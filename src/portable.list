@@ -12,7 +12,6 @@ bm25/bitmap/bitmap.h
 bm25/bitmap/kern.h
 bm25/bridge/host_try.h
 bm25/bridge/int.h
-bm25/bridge/postw_int.h
 bm25/dict/dict.h
 bm25/eval/eval.h
 bm25/eval/int.h
@@ -21,7 +20,6 @@ bm25/kernels/int.h
 bm25/kernels/kernels.h
 bm25/merge/merge.h
 bm25/parallel.h
-bm25/posting/int.h
 bm25/posting/posting.h
 bm25/prefix.h
 bm25/query/query.h
@@ -47,7 +45,6 @@ core/extent.h
 core/f1/live/live.h
 core/f1/page.h
 core/f1/store/store.h
-core/f2/ux.h
 core/filter.h
 core/fmv.h
 core/format_ux.h
