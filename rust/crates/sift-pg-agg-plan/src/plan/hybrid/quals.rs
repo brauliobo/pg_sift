@@ -15,7 +15,7 @@ use sift_ht::hybrid_plan::{HYB_OID_INT4ARRAY, HYB_OID_INT8ARRAY};
 use sift_planner::hybrid_scan::{hybrid_btree_op, hybrid_key_set_scale};
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_children, pg_node_list, pg_op};
+use crate::hooks::{pg_children_iter, pg_node_list, pg_op};
 use crate::plan::s1::host::{s1_ast_6, s1_exec_6, s1_exec_q, s1_special_vars, s1_tree_mut};
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValUnion, SiftColValue};
 
@@ -72,7 +72,7 @@ fn has_extern_param(root: u64) -> Result<bool, SiftError> {
         if pg_op(9, n, 0, 0)? == TAG_PARAM && (pg_op(19, n, 0, 0)? & 0xff) == PARAM_EXTERN {
             return Ok(true);
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             st.push(ch);
         }
     }

@@ -12,18 +12,15 @@ use sift_plan_ir::pg_ast::{
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_FROM_LIST,
     FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
-    FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GSETS, FD_Q_HAS_AGGS,
-    FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE, FD_Q_HAS_RLS, FD_Q_HAS_SRFS,
-    FD_Q_HAS_SUBLINKS, FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
-    FD_Q_PERMINFOS, FD_Q_ROWMARKS, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_WCLAUSE, FD_RTR_RTI,
-    FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SGC_REF,
-    FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK,
-    PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER,
-    PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED,
-    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY,
-    PG_RTE_VALUES, PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES,
-    cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_member, p_bms_members, p_lappend,
-    p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid, pred,
+    FD_Q_HAS_GROUP_RTE, FD_RTR_RTI, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP,
+    FD_SET_COMBINE_RARG, FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY,
+    NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI,
+    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
+    PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN,
+    PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION,
+    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags, p_bms_add,
+    p_bms_empty, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_len,
+    p_list_nth, p_list_nth_int, p_list_nth_oid, pred,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
@@ -191,37 +188,36 @@ fn enc_rte_kind_u8(k: u64) -> u8 {
     }
 }
 
+#[inline]
 pub fn query_flags(q: PgPtr) -> u32 {
     if q.is_null() {
         return 0;
     }
     let p = q.0;
-    let b = |id: u16, bit: u32| if fd_get(p, id) != 0 { 1u32 << bit } else { 0 };
-    (if fd_get(p, FD_Q_CMD_TYPE) == PG_CMD_SELECT {
-        1
-    } else {
-        0
-    }) | b(FD_Q_HAS_AGGS, 1)
-        | b(FD_Q_HAS_WIN, 2)
-        | b(FD_Q_HAS_SRFS, 3)
-        | b(FD_Q_HAS_SUBLINKS, 4)
-        | b(FD_Q_HAS_DIST_ON, 5)
-        | b(FD_Q_HAS_MOD_CTE, 6)
-        | b(FD_Q_HAS_RLS, 7)
-        | b(FD_Q_HAS_GROUP_RTE, 8)
-        | b(FD_Q_GSETS, 9)
-        | b(FD_Q_GCLAUSE, 10)
-        | b(FD_Q_DCLAUSE, 11)
-        | b(FD_Q_SCLAUSE, 12)
-        | b(FD_Q_LIMIT_CNT, 13)
-        | b(FD_Q_ROWMARKS, 14)
-        | b(FD_Q_HAVING, 15)
-        | b(FD_Q_SETOPS, 16)
-        | b(FD_Q_CTES, 17)
-        | b(FD_Q_PERMINFOS, 18)
-        | b(FD_Q_LIMIT_OFF, 19)
+    let b = |v: u64, bit: u32| if v != 0 { 1u32 << bit } else { 0 };
+    u32::from(read::query_command_type(p) == PG_CMD_SELECT)
+        | b(read::query_has_aggs(p), 1)
+        | b(read::query_has_window_funcs(p), 2)
+        | b(read::query_has_target_srfs(p), 3)
+        | b(read::query_has_sub_links(p), 4)
+        | b(read::query_has_distinct_on(p), 5)
+        | b(read::query_has_modifying_cte(p), 6)
+        | b(read::query_has_row_security(p), 7)
+        | b(fd_get(p, FD_Q_HAS_GROUP_RTE), 8)
+        | b(read::query_grouping_sets(p), 9)
+        | b(read::query_group_clause(p), 10)
+        | b(read::query_distinct_clause(p), 11)
+        | b(read::query_sort_clause(p), 12)
+        | b(read::query_limit_count(p), 13)
+        | b(read::query_row_marks(p), 14)
+        | b(read::query_having_qual(p), 15)
+        | b(read::query_set_operations(p), 16)
+        | b(read::query_cte_list(p), 17)
+        | b(read::query_rteperminfos(p), 18)
+        | b(read::query_limit_offset(p), 19)
 }
 
+#[inline]
 pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
     if q.is_null() {
         return SiftPgQueryPtrs::default();
@@ -229,13 +225,13 @@ pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
     let p = q.0;
     SiftPgQueryPtrs {
         rtable: read::query_rtable(p) as usize as *mut PgList,
-        jointree: fd_get(p, FD_Q_JOINTREE) as usize as *mut c_void,
-        setops: fd_get(p, FD_Q_SETOPS) as usize as *mut c_void,
+        jointree: read::query_jointree(p) as usize as *mut c_void,
+        setops: read::query_set_operations(p) as usize as *mut c_void,
         tlist: read::query_target_list(p) as usize as *mut PgList,
-        ctes: fd_get(p, FD_Q_CTES) as usize as *mut c_void,
-        gclause: fd_get(p, FD_Q_GCLAUSE) as usize as *mut c_void,
-        wclause: fd_get(p, FD_Q_WCLAUSE) as usize as *mut c_void,
-        having: fd_get(p, FD_Q_HAVING) as usize as *mut c_void,
+        ctes: read::query_cte_list(p) as usize as *mut c_void,
+        gclause: read::query_group_clause(p) as usize as *mut c_void,
+        wclause: read::query_window_clause(p) as usize as *mut c_void,
+        having: read::query_having_qual(p) as usize as *mut c_void,
     }
 }
 

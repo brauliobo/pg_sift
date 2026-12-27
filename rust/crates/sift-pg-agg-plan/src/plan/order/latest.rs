@@ -11,7 +11,7 @@ use sift_col_am::order_latest::{
 };
 use sift_host::SiftError;
 
-use crate::hooks::{pg_bool, pg_children, pg_i64, pg_op};
+use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_op};
 
 use super::first_path::sgc_meta;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
@@ -105,7 +105,7 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
         if pg_op(9, cur, 0, 0)? == LATEST_TAG_WINDOW_FUNC {
             cnt += 1;
         }
-        for ch in pg_children(cur, 0, 0, false)? {
+        for ch in pg_children_iter(cur, 0, 0, false)? {
             stack.push(ch);
         }
     }

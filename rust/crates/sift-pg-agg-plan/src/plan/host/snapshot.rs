@@ -1,4 +1,36 @@
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
+use std::sync::OnceLock;
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ApImmutableTags {
+    pub(crate) distinct_expr: u64,
+    pub(crate) custom_scan: u64,
+    pub(crate) null_if: u64,
+    pub(crate) seq_scan: u64,
+    pub(crate) values_scan: u64,
+    pub(crate) index_only: u64,
+    pub(crate) pg_version: u64,
+}
+
+#[inline]
+pub(crate) fn immutable_tags() -> &'static ApImmutableTags {
+    static TAGS: OnceLock<ApImmutableTags> = OnceLock::new();
+    TAGS.get_or_init(|| {
+        let p = path_settings();
+        let s = planner_settings();
+        ApImmutableTags {
+            distinct_expr: p.distinct_expr,
+            custom_scan: p.custom_scan,
+            null_if: p.null_if,
+            seq_scan: p.seq_scan,
+            values_scan: p.values_scan,
+            index_only: p.index_only,
+            pg_version: s.version & 0xFFFF_FFFF,
+        }
+    })
+}
+
 #[repr(C)]
 #[derive(Debug, Default)]
 pub(crate) struct ApPlannerSettings {
@@ -24,11 +56,14 @@ pub(crate) struct ApPlannerSettings {
 unsafe extern "C" {
     fn sift_ap_planner_settings(out: *mut ApPlannerSettings);
 }
+#[inline]
 pub(crate) fn planner_settings() -> ApPlannerSettings {
-    let mut out = ApPlannerSettings::default();
-    // SAFETY: the C host fills a matching planner snapshot.
-    unsafe { sift_ap_planner_settings(&raw mut out) };
-    out
+    let mut out = MaybeUninit::<ApPlannerSettings>::uninit();
+    // SAFETY: the C host fills every field of the matching planner snapshot.
+    unsafe {
+        sift_ap_planner_settings(out.as_mut_ptr());
+        out.assume_init()
+    }
 }
 #[repr(C)]
 #[derive(Debug, Default)]

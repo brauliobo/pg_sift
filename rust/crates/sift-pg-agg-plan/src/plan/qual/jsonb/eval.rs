@@ -359,7 +359,7 @@ pub fn collect_vatt_tree(root: u64, out: &mut Vec<i32>) -> Result<(), SiftError>
                 out.push(att);
             }
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             stack.push(ch);
         }
     }

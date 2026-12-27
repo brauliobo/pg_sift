@@ -72,7 +72,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
             } else {
                 99
             };
-            let g6 = crate::plan::host::snapshot::path_settings();
+            let g6 = crate::plan::host::snapshot::immutable_tags();
             let is_upper = par != 0 && (rok == 4 || rok == 5); // RELOPT_UPPER_REL / OTHER_UPPER_REL
             out = [
                 code | (u64::from(scan) << 8)
@@ -132,8 +132,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
         }
         _ => {
             let [sp, um] = fd_batch(u2p(a), [FD_UNIQUEPATH_SUBPATH, FD_UNIQUEPATH_UMETHOD]);
-            let settings = crate::plan::host::snapshot::planner_settings();
-            let pg_ver = settings.version & 0xFFFF_FFFF;
+            let pg_ver = crate::plan::host::snapshot::immutable_tags().pg_version;
             out = [
                 read::path_target(sp),
                 u64::from(pg_ver < 190_000 && um == 1),
@@ -187,7 +186,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
             let m = join_cb(17 + b)?;
             let cp = if b == 0 {
                 let cp = pg_leaf::make_or_copy(21, core::ptr::null_mut())?;
-                let g6 = crate::plan::host::snapshot::path_settings();
+                let g6 = crate::plan::host::snapshot::immutable_tags();
                 let ca = pg_leaf::clamp_rows(f64::from_bits(g(2)))?;
                 let rt = read::relopt_reltarget(a);
                 fd_set_batch(

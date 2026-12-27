@@ -10,7 +10,7 @@ use sift_host::SiftError;
 use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children, pg_i64, pg_node_list, pg_op};
+use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_node_list, pg_op};
 use crate::plan::s1::host::{
     pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_6, s1_exec_q,
 };
@@ -37,7 +37,7 @@ pub fn has_param_tree(root: u64) -> Result<bool, SiftError> {
         if pg_op(9, n, 0, 0)? == TAG_PARAM {
             return Ok(true);
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             st.push(ch);
         }
     }
@@ -56,7 +56,7 @@ pub fn score_outside(root: u64, relid: u64) -> Result<bool, SiftError> {
         if (s1_ast_6(50, [n, relid, 0, 0, 0, 0], 16, 5)?[0] & 1) != 0 {
             return Ok(true);
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             st.push(ch);
         }
     }
@@ -380,7 +380,7 @@ impl SemiPlanHost for S1SemiHost {
                     return Ok(true);
                 }
             }
-            for ch in pg_children(n, 0, 0, false)? {
+            for ch in pg_children_iter(n, 0, 0, false)? {
                 st.push(ch);
             }
         }
@@ -401,7 +401,7 @@ impl SemiPlanHost for S1SemiHost {
             if pg_op(9, n, 0, 0)? == TAG_VAR && ((pg_op(10, n, 0, 0)? >> 32) & 0xffff) > 0 {
                 return Ok(false);
             }
-            for ch in pg_children(n, 0, 0, false)? {
+            for ch in pg_children_iter(n, 0, 0, false)? {
                 st.push(ch);
             }
         }

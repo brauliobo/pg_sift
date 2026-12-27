@@ -130,7 +130,8 @@ pub unsafe fn write_opt<T>(out: *mut T, val: T) {
 ///
 /// # Safety
 /// `err_out` must be null or a valid, writable `SiftErrBuf`.
-#[inline]
+#[cold]
+#[inline(never)]
 pub unsafe fn write_error(err_out: *mut SiftErrBuf, e: &SiftError) -> SiftStatus {
     // SAFETY: caller upholds `err_out` contract.
     if let Some(eb) = unsafe { err_out.as_mut() } {
@@ -160,7 +161,8 @@ unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) 
 }
 
 /// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
-#[inline]
+#[cold]
+#[inline(never)]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     match st {
         SiftStatus::ErrArenaFull => SiftError::ArenaFull {

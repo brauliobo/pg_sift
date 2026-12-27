@@ -150,7 +150,7 @@ host_pg/col_scope_journal_pg.c	loop*2	fill_row scan_journal_rows
 host_pg/col_scope_pg.c		sift_sc_parent
 host_pg/col_scope_pg.c	allocate	member_of_group sift_sc_names
 host_pg/col_scope_pg.c	loop	sift_sc_group_members sift_sc_predicate_attrs
-host_pg/core_entry_pg.c	allocate	SIFT_PG_LEAF
+host_pg/core_entry_pg.c	allocate	sift_entry_pg_hash
 host_pg/core_entry_pg.c	loop	adjust_indexes
 host_pg/core_entry_pg.c	loop*3 read	sift_vis_host_heap_filter_page
 host_pg/core_entry_pg.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf

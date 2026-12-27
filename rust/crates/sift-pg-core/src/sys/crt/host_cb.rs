@@ -336,6 +336,72 @@ pub fn pg_node_list(nodes: &[u64], conjunction: bool) -> Result<u64, SiftError> 
     Ok(out)
 }
 
+/// Stack-buffered iterator over direct child pointers of a PG AST node (zero heap allocation for <= 16 children).
+#[derive(Debug)]
+pub struct PgChildrenIter {
+    stack: [u64; 16],
+    heap: Vec<u64>,
+    len: usize,
+    idx: usize,
+}
+
+impl Iterator for PgChildrenIter {
+    type Item = u64;
+
+    #[inline]
+    fn next(&mut self) -> Option<u64> {
+        if self.idx >= self.len {
+            return None;
+        }
+        let item = if self.heap.is_empty() {
+            self.stack[self.idx]
+        } else {
+            self.heap[self.idx]
+        };
+        self.idx += 1;
+        Some(item)
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let rem = self.len - self.idx;
+        (rem, Some(rem))
+    }
+}
+
+impl ExactSizeIterator for PgChildrenIter {}
+
+/// Iterates direct child pointers of a PG AST node without heap allocation when `len <= 16`.
+#[inline]
+pub fn pg_children_iter(
+    node: u64,
+    kind: i32,
+    flags: i32,
+    skip_const_list: bool,
+) -> Result<PgChildrenIter, SiftError> {
+    let mut stack = [0u64; 16];
+    if node == 0 {
+        return Ok(PgChildrenIter {
+            stack,
+            heap: Vec::new(),
+            len: 0,
+            idx: 0,
+        });
+    }
+    let total = pg_children_into(node, kind, flags, skip_const_list, &mut stack)?;
+    let mut heap = Vec::new();
+    if total > stack.len() {
+        heap.resize(total, 0);
+        pg_children_into(node, kind, flags, skip_const_list, &mut heap)?;
+    }
+    Ok(PgChildrenIter {
+        stack,
+        heap,
+        len: total,
+        idx: 0,
+    })
+}
+
 /// Collects direct child pointers of a PG AST node (`kind`: 0=expr, 1=query, 2=rte, 3=rtable).
 pub fn pg_children(
     node: u64,

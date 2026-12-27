@@ -493,24 +493,23 @@ pub struct PgCostGucs {
 }
 
 pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
-    let a = join_host::structs::tail::costs()?;
-    let b = join_host::structs::tail::settings()?;
-    let fl = b[2];
+    let g0 = crate::plan::host::snapshot::planner_settings();
+    let g6 = crate::plan::host::snapshot::path_settings();
     Ok(PgCostGucs {
-        seq_page_cost: f64::from_bits(a[0]),
-        cpu_tuple_cost: f64::from_bits(a[1]),
-        cpu_operator_cost: f64::from_bits(a[2]),
-        cpu_index_tuple_cost: f64::from_bits(a[3]),
-        disable_cost: f64::from_bits(b[0]),
-        enable_sort: (fl & 1) != 0,
-        enable_hashjoin: (fl & 2) != 0,
-        enable_mergejoin: (fl & 4) != 0,
-        enable_nestloop: (fl & 8) != 0,
-        sift_enable_agg: (fl & 16) != 0,
-        sift_planning_without_sift_agg: (fl & 32) != 0,
-        max_parallel_workers_per_gather: (fl >> 16) as u32 as i32,
-        blcksz: b[3] as u32,
-        planner_epoch: b[3] >> 32,
+        seq_page_cost: g0.seq_cost,
+        cpu_tuple_cost: g0.tuple_cost,
+        cpu_operator_cost: g0.operator_cost,
+        cpu_index_tuple_cost: g0.index_cost,
+        disable_cost: g6.disable_cost,
+        enable_sort: (g6.flags & 1) != 0,
+        enable_hashjoin: ((g0.flags >> 11) & 1) != 0,
+        enable_mergejoin: ((g6.flags >> 1) & 1) != 0,
+        enable_nestloop: ((g0.flags >> 8) & 1) != 0,
+        sift_enable_agg: (g0.flags & 1) != 0,
+        sift_planning_without_sift_agg: ((g0.flags >> 6) & 1) != 0,
+        max_parallel_workers_per_gather: g0.max_workers as i32,
+        blcksz: g0.block_size as u32,
+        planner_epoch: g6.flags >> 32,
     })
 }
 

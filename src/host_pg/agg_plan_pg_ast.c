@@ -568,3 +568,170 @@ extern const ApLayout sift_ap_layout;
 const ApLayout sift_ap_layout = {
 	ap_fds, lengthof(ap_fds), ap_tags, lengthof(ap_tags), AP_AST_Invalid
 };
+
+/* `pl_cte_tree::WalkCtrl`: what the Rust visitor of a deep walk answers per node. */
+enum { AP_WALK_RECURSE, AP_WALK_SKIP, AP_WALK_STOP };
+extern const uint8 sift_pg_rewrite_codes[1024];
+typedef struct ApDeepWalk
+{
+	uint32		(*visit) (Node *, void *);
+	void	   *ctx;
+	bool		skip_const_list;
+	uint64		target;
+} ApDeepWalk;
+
+static bool
+ap_deep_walk_cb(Node *n, ApDeepWalk *w)
+{
+	uint32		ctrl;
+	NodeTag		tag;
+	List	   *args;
+
+	if (n == NULL)
+		return false;
+	tag = nodeTag(n);
+	if (unlikely(tag == T_ArrayExpr) && w->skip_const_list && sift_const_list(n))
+		return false;
+	if (!w->target || tag == T_Query || tag == T_RangeTblEntry ||
+		((unsigned) tag < lengthof(sift_pg_rewrite_codes) && sift_pg_rewrite_codes[tag] == w->target))
+	{
+		ctrl = w->visit(n, w->ctx);
+		if (ctrl != AP_WALK_RECURSE)
+			return ctrl == AP_WALK_STOP;
+	}
+	switch (tag)
+	{
+		case T_Var:
+		case T_Const:
+		case T_Param:
+		case T_RangeTblRef:
+		case T_SortGroupClause:
+		case T_CaseTestExpr:
+			return false;
+		case T_TargetEntry:
+			if (unlikely(InterruptPending))
+				CHECK_FOR_INTERRUPTS();
+			if (unlikely(stack_is_too_deep()))
+				check_stack_depth();
+			return ap_deep_walk_cb((Node *) ((TargetEntry *) n)->expr, w);
+		case T_RelabelType:
+			return ap_deep_walk_cb((Node *) ((RelabelType *) n)->arg, w);
+		case T_NullTest:
+			return ap_deep_walk_cb((Node *) ((NullTest *) n)->arg, w);
+		case T_BooleanTest:
+			return ap_deep_walk_cb((Node *) ((BooleanTest *) n)->arg, w);
+		case T_CoerceViaIO:
+			return ap_deep_walk_cb((Node *) ((CoerceViaIO *) n)->arg, w);
+		case T_List:
+			args = (List *) n;
+			break;
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			args = ((OpExpr *) n)->args;
+			break;
+		case T_FuncExpr:
+			args = ((FuncExpr *) n)->args;
+			break;
+		case T_BoolExpr:
+			args = ((BoolExpr *) n)->args;
+			break;
+		case T_ScalarArrayOpExpr:
+			args = ((ScalarArrayOpExpr *) n)->args;
+			break;
+		case T_CoalesceExpr:
+			args = ((CoalesceExpr *) n)->args;
+			break;
+		case T_FromExpr:
+			if (unlikely(stack_is_too_deep()))
+				check_stack_depth();
+			foreach_ptr(Node, item, ((FromExpr *) n)->fromlist)
+			{
+				if (ap_deep_walk_cb(item, w))
+					return true;
+			}
+			return ap_deep_walk_cb(((FromExpr *) n)->quals, w);
+		case T_JoinExpr:
+			if (unlikely(stack_is_too_deep()))
+				check_stack_depth();
+			if (ap_deep_walk_cb(((JoinExpr *) n)->larg, w))
+				return true;
+			if (ap_deep_walk_cb(((JoinExpr *) n)->rarg, w))
+				return true;
+			return ap_deep_walk_cb(((JoinExpr *) n)->quals, w);
+		case T_SubLink:
+			if (unlikely(stack_is_too_deep()))
+				check_stack_depth();
+			if (ap_deep_walk_cb(((SubLink *) n)->testexpr, w))
+				return true;
+			return ap_deep_walk_cb(((SubLink *) n)->subselect, w);
+		case T_CaseWhen:
+			if (unlikely(stack_is_too_deep()))
+				check_stack_depth();
+			if (ap_deep_walk_cb((Node *) ((CaseWhen *) n)->expr, w))
+				return true;
+			return ap_deep_walk_cb((Node *) ((CaseWhen *) n)->result, w);
+		case T_CaseExpr:
+			if (unlikely(stack_is_too_deep()))
+				check_stack_depth();
+			if (ap_deep_walk_cb((Node *) ((CaseExpr *) n)->arg, w))
+				return true;
+			foreach_ptr(Node, item, ((CaseExpr *) n)->args)
+			{
+				if (ap_deep_walk_cb(item, w))
+					return true;
+			}
+			return ap_deep_walk_cb((Node *) ((CaseExpr *) n)->defresult, w);
+		default:
+			CHECK_FOR_INTERRUPTS();
+			return expression_tree_walker(n, ap_deep_walk_cb, w);
+	}
+	if (unlikely(InterruptPending))
+		CHECK_FOR_INTERRUPTS();
+	if (unlikely(stack_is_too_deep()))
+		check_stack_depth();
+	foreach_ptr(Node, item, args)
+	{
+		if (ap_deep_walk_cb(item, w))
+			return true;
+	}
+	return false;
+}
+
+SiftStatus
+sift_ap_deep_expr(Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL)
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip, target};
+		*out = ap_deep_walk_cb(node, &w);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_ap_deep_query(Query *node, void *callback, void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL)
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip, target};
+		*out = query_tree_walker(node, ap_deep_walk_cb, &w, flags);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}

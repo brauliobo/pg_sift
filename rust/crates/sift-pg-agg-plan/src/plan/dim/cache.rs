@@ -15,7 +15,7 @@ use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_tick as sift_cache_tick,
 };
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::plan::dim::registry::{
     bump_expr_epoch, bump_type_epoch, dimcache_evict_one_inner, dimcache_expr_changed_inner,
     dimcache_inval_inner, dimcache_oldest_inner, dimcache_pin_inner, dimcache_unpin_inner,
@@ -330,7 +330,7 @@ fn has_unstable_node(node: *const c_void) -> Result<bool, SiftError> {
         if matches!(tag, 3 | 21 | 22) {
             return Ok(true);
         }
-        for ch in pg_children(cur, 0, 0, false)? {
+        for ch in pg_children_iter(cur, 0, 0, false)? {
             stack.push(ch);
         }
     }
@@ -365,7 +365,7 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
         match tag {
             38 => {
                 // T_List
-                for ch in pg_children(cur, 0, 0, false)? {
+                for ch in pg_children_iter(cur, 0, 0, false)? {
                     stack.push(ch);
                 }
                 continue;
@@ -391,7 +391,7 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
         if typid >= FIRST_NORMAL_OBJECT_ID || typid == RECORDOID || typid == RECORDARRAYOID {
             return Ok(true);
         }
-        for ch in pg_children(cur, 0, 0, false)? {
+        for ch in pg_children_iter(cur, 0, 0, false)? {
             stack.push(ch);
         }
     }

@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use crate::hooks::expr_eval_dispatch;
 use crate::hooks::expr_plan_run;
 use crate::hooks::pg_list;
-use crate::hooks::{pg_bool, pg_children, pg_op};
+use crate::hooks::{pg_bool, pg_children_iter, pg_op};
 use crate::plan::abi::unnest::CSiftAggInCol;
 use crate::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
 use crate::plan::expr::lower::CSiftAggInput;
@@ -362,7 +362,7 @@ fn tree_reads_numeric(root: u64) -> Result<bool, SiftError> {
         {
             return Ok(true);
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             stack.push(ch);
         }
     }
@@ -381,7 +381,7 @@ fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
                 return Ok(true);
             }
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             stack.push(ch);
         }
     }

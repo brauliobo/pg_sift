@@ -313,13 +313,136 @@ pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> u64 {
 }
 
 #[inline]
-pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
+pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
     let n = list_length(l) as usize;
     if n == 0 {
-        return Vec::new();
+        return &[];
     }
     // SAFETY: a non-empty pointer list stores n contiguous pointer-sized cells.
-    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }.to_vec()
+    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }
+}
+
+#[inline]
+pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
+    ptr_list_slice(l).to_vec()
+}
+
+#[inline]
+fn emit_node<E>(
+    v: u64,
+    mutate: bool,
+    visit: &mut impl FnMut(u64) -> Result<bool, E>,
+) -> Result<bool, E> {
+    if !mutate && v == 0 {
+        return Ok(false);
+    }
+    visit(v)
+}
+
+#[inline]
+fn emit_list<E>(
+    list: u64,
+    mutate: bool,
+    visit: &mut impl FnMut(u64) -> Result<bool, E>,
+) -> Result<bool, E> {
+    if mutate {
+        return emit_node(list, true, visit);
+    }
+    for &item in ptr_list_slice(list as *const _) {
+        if item != 0 && visit(item)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Visits direct children of common expression nodes (`!query`) without FFI.
+/// Returns `Ok(Some(stopped))` when handled directly, or `Ok(None)` to fall back to C.
+#[inline]
+pub(crate) fn try_visit_expr_children<E>(
+    node: u64,
+    mutate: bool,
+    mut visit: impl FnMut(u64) -> Result<bool, E>,
+) -> Result<Option<bool>, E> {
+    if node == 0 {
+        return Ok(Some(false));
+    }
+    let ast = node_tags(node as *const _, false).1;
+    let stopped = match ast {
+        2 | 6 | 7 | 8 | 32 => false,
+        20 => {
+            let mut hit = false;
+            for &item in ptr_list_slice(node as *const _) {
+                if (mutate || item != 0) && visit(item)? {
+                    hit = true;
+                    break;
+                }
+            }
+            hit
+        }
+        9 | 38 | 39 => emit_list(read::op_args(node), mutate, &mut visit)?,
+        10 => emit_list(read::func_args(node), mutate, &mut visit)?,
+        12 => emit_list(read::bool_args(node), mutate, &mut visit)?,
+        19 => emit_node(read::tle_expr(node), mutate, &mut visit)?,
+        16 => {
+            // SAFETY: node is a live RelabelType.
+            let arg = unsafe { pg::pg_relabel_arg(node as *const _) as u64 };
+            emit_node(arg, mutate, &mut visit)?
+        }
+        11 => emit_node(read::null_arg(node), mutate, &mut visit)?,
+        13 => emit_node(read::boolean_arg(node), mutate, &mut visit)?,
+        3 => {
+            emit_list(read::from_list(node), mutate, &mut visit)?
+                || emit_node(read::from_quals(node), mutate, &mut visit)?
+        }
+        4 => {
+            emit_node(read::join_left(node), mutate, &mut visit)?
+                || emit_node(read::join_right(node), mutate, &mut visit)?
+                || emit_node(read::join_quals(node), mutate, &mut visit)?
+        }
+        15 => {
+            emit_node(read::sublink_test(node), mutate, &mut visit)?
+                || emit_node(read::sublink_select(node), mutate, &mut visit)?
+        }
+        17 if !mutate => {
+            emit_list(read::agg_directargs(node), false, &mut visit)?
+                || emit_list(read::agg_args(node), false, &mut visit)?
+                || emit_list(read::agg_order(node), false, &mut visit)?
+                || emit_list(read::agg_distinct(node), false, &mut visit)?
+                || emit_node(read::agg_filter(node), false, &mut visit)?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(stopped))
+}
+
+/// Fast-path direct Rust child collection for common expression nodes (`!query`).
+/// Returns `Some(count)` when handled directly without FFI, or `None` to fall back to C.
+#[inline]
+pub(crate) fn try_expr_children_fast(
+    node: u64,
+    mutate: bool,
+    local: &mut [u64; 8],
+    wide: &mut Vec<u64>,
+) -> Option<usize> {
+    let mut n = 0usize;
+    let Ok(Some(_)) = try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
+        if wide.is_empty() {
+            if n < local.len() {
+                local[n] = val;
+                n += 1;
+                return Ok(false);
+            }
+            wide.reserve(n + 4);
+            wide.extend_from_slice(local);
+        }
+        wide.push(val);
+        n += 1;
+        Ok(false)
+    }) else {
+        return None;
+    };
+    Some(n)
 }
 
 #[inline(always)]

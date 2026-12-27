@@ -13,7 +13,7 @@ use sift_host::SiftError;
 
 use crate::guard::opt_slice;
 use crate::hooks::sift_agg_spec_fold_set;
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
@@ -208,7 +208,7 @@ fn reads_json_type(node: *const c_void) -> Result<bool, SiftError> {
             }
             continue;
         }
-        for ch in pg_children(cur, 0, 0, false)? {
+        for ch in pg_children_iter(cur, 0, 0, false)? {
             stack.push(ch);
         }
     }
@@ -819,7 +819,7 @@ fn collect_aggs_preorder(node: *mut c_void, out: &mut Vec<*mut c_void>) -> Resul
         out.push(node);
         return Ok(());
     }
-    for ch in pg_children(node as usize as u64, 0, 0, false)? {
+    for ch in pg_children_iter(node as usize as u64, 0, 0, false)? {
         collect_aggs_preorder(ch as usize as *mut c_void, out)?;
     }
     Ok(())

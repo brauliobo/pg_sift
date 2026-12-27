@@ -225,30 +225,54 @@ SIFT_PG_LEAF(sift_root_pg_relation,
 	(*arg_u640) = rel->rd_rel->relam;
 }
 SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_format, (int32 arg_i320, void **arg_p1, uint32 arg_u320, int32 *arg_i322, bool arg_b0, void *arg_p0, void *arg_p2, uint32 *arg_u321, uint32 arg_u322, void *arg_p3, SiftErrBuf *err)) {
+extern SiftStatus sift_root_pg_format(int32 arg_i320, void **arg_p1, uint32 arg_u320, int32 *arg_i322, bool arg_b0, void *arg_p0, void *arg_p2, uint32 *arg_u321, uint32 arg_u322, void *arg_p3, SiftErrBuf *err);
+SiftStatus
+sift_root_pg_format(int32 arg_i320, void **arg_p1, uint32 arg_u320, int32 *arg_i322, bool arg_b0, void *arg_p0, void *arg_p2, uint32 *arg_u321, uint32 arg_u322, void *arg_p3, SiftErrBuf *err)
+{
+	SiftStatus st = SIFT_STATUS_OK;
 	int32 k = arg_i320;
-	if (k <= 9)
-		(*arg_p1) = k == 0	 ? (void *) format_type_be(arg_u320)
-					: k == 1 ? (void *) get_attname(arg_u320, (AttrNumber) (*arg_i322), arg_b0)
-					: k == 2 ? (void *) sift_col_track_deaf(arg_p0)
-					: k == 3 ? (void *) sift_col_open_heap_briefly(arg_p0, AccessShareLock, arg_p2)
-					: k == 4 ? (void *) sift_col_peer_open(arg_u320)
-					: k == 5 ? (void *) sift_col_index_ref(arg_p0)
-					: k == 6 ? (void *) sift_col_leaf_name(arg_p0, arg_p2)
-					: k == 7 ? (void *) RelationGetIndexList(arg_p0)
-					: k == 8 ? list_nth(arg_p0, (*arg_i322))
-							 : (void *) lcons_oid(arg_u320, get_partition_ancestors(arg_u320));
-	else if (k <= 15)
-		(k == 10   ? (void) ((*arg_i322) = get_attnum(arg_u320, arg_p0))
-		 : k == 11 ? (void) ((*arg_i322) = list_length(arg_p0))
-		 : k == 12 ? (void) ((*arg_i322) = (int32) sift_col_sketch_columns(arg_p0, (*arg_p1)))
-		 : k == 13 ? (void) ((*arg_u321) = get_opcode(
-								 get_opfamily_member(arg_u320, arg_u322, arg_u322, (StrategyNumber) (*arg_i322))))
-		 : k == 14 ? (void) ((*arg_u321) = RelationGetNumberOfBlocks(arg_p0))
-				   : (void) ((*arg_u321) = list_nth_oid(arg_p0, (*arg_i322))));
-	else
-		(k == 16 ? sift_col_set_option(arg_p0, arg_p2, arg_p3) : k == 17 ? sift_col_peer_close(arg_p0) : list_free(arg_p0));
-} SIFT_PG_END
+
+	if (k == 8)
+	{
+		(*arg_p1) = list_nth(arg_p0, (*arg_i322));
+		return SIFT_STATUS_OK;
+	}
+	if (k == 11)
+	{
+		(*arg_i322) = list_length(arg_p0);
+		return SIFT_STATUS_OK;
+	}
+	if (k == 15)
+	{
+		(*arg_u321) = list_nth_oid(arg_p0, (*arg_i322));
+		return SIFT_STATUS_OK;
+	}
+	if (k == 18 && arg_p0 == NULL)
+		return SIFT_STATUS_OK;
+	SIFT_HOST_TRY(err, st)
+	{
+		if (k <= 9)
+			(*arg_p1) = k == 0	 ? (void *) format_type_be(arg_u320)
+						: k == 1 ? (void *) get_attname(arg_u320, (AttrNumber) (*arg_i322), arg_b0)
+						: k == 2 ? (void *) sift_col_track_deaf(arg_p0)
+						: k == 3 ? (void *) sift_col_open_heap_briefly(arg_p0, AccessShareLock, arg_p2)
+						: k == 4 ? (void *) sift_col_peer_open(arg_u320)
+						: k == 5 ? (void *) sift_col_index_ref(arg_p0)
+						: k == 6 ? (void *) sift_col_leaf_name(arg_p0, arg_p2)
+						: k == 7 ? (void *) RelationGetIndexList(arg_p0)
+								 : (void *) lcons_oid(arg_u320, get_partition_ancestors(arg_u320));
+		else if (k <= 15)
+			(k == 10   ? (void) ((*arg_i322) = get_attnum(arg_u320, arg_p0))
+			 : k == 12 ? (void) ((*arg_i322) = (int32) sift_col_sketch_columns(arg_p0, (*arg_p1)))
+			 : k == 13 ? (void) ((*arg_u321) = get_opcode(
+									 get_opfamily_member(arg_u320, arg_u322, arg_u322, (StrategyNumber) (*arg_i322))))
+					   : (void) ((*arg_u321) = RelationGetNumberOfBlocks(arg_p0)));
+		else
+			(k == 16 ? sift_col_set_option(arg_p0, arg_p2, arg_p3) : k == 17 ? sift_col_peer_close(arg_p0) : list_free(arg_p0));
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 SIFT_PG_LEAF(sift_root_pg_catalog, (int32 arg_i320, bool arg_b0, uint32 arg_u320, bool arg_b3, bool *arg_b1, int32 *arg_i322, bool *arg_b2, double *arg_f640, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	HeapTuple tp = arg_b0	? SearchSysCache1(INDEXRELID, ObjectIdGetDatum(arg_u320))

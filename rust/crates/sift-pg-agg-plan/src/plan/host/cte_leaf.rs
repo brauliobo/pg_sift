@@ -22,7 +22,6 @@ fn u2p(v: u64) -> *mut c_void {
 }
 
 fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
     let p1 = u2p(a[1]);
     let p2 = u2p(a[2]);
     let p3 = u2p(a[3]);
@@ -33,6 +32,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         3 => out[0] = pg_leaf::ast_window(p1)?,
         4 => out[0] = pg_leaf::ast_returns_set(p1)?,
         5 | 6 | 10 | 11 | 12 | 22 | 29 | 107 | 108 => {
+            let mut ap = SiftApArgs::default();
             ap.u[0] = 10;
             ap.i[0] = match sub {
                 5 => 9,
@@ -76,6 +76,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         }
         47 => out[0] = pg_leaf::ast_add_nulling(p1, p2, p3)? as usize as u64,
         53 => {
+            let mut ap = SiftApArgs::default();
             host_op!(ap, unnest_plan, u = [9], i = [0])?;
             out[0] = ap.u[0];
         }
@@ -104,8 +105,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             let settings = crate::plan::host::snapshot::plan_limits();
             out[0] = settings.cte_steps;
             out[1] = settings.derived;
-            let settings = crate::plan::host::snapshot::planner_settings();
-            out[2] = u64::from((settings.version & 0xFFFF_FFFF) >= 180_000);
+            out[2] = u64::from(crate::plan::host::snapshot::immutable_tags().pg_version >= 180_000);
         }
         71 => {
             let ap = pg_leaf::expression_info(p1)?;
@@ -169,6 +169,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         114 => out[0] = pg_leaf::ast_is_not(p1),
         115 => out[0] = pg_leaf::ast_not_arg(p1) as usize as u64,
         117 => {
+            let mut ap = SiftApArgs::default();
             host_op!(ap, unnest_plan, u = [12, 35], p = [p1])?;
             out[0] = ap.p[0] as usize as u64;
         }
@@ -279,6 +280,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                 | (((j >> 9) & 1) << 5);
         }
         _ => {
+            let mut ap = SiftApArgs::default();
             ap.u[0] = sub;
             ap.p[0] = p1;
             ap.p[1] = p2;
@@ -348,10 +350,10 @@ pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
 
 pub fn plan(a: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
-    let mut ap = SiftApArgs::default();
     if a[0] == 11 {
         pg_leaf::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
     } else {
+        let mut ap = SiftApArgs::default();
         ap.u[0] = a[0];
         ap.p[0] = u2p(a[1]);
         ap.p[1] = u2p(a[2]);

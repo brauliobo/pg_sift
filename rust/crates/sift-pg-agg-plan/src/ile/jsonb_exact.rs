@@ -18,7 +18,7 @@ use sift_agg_vexpr::jsonb_exact_ops::{
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
@@ -56,7 +56,7 @@ fn has_non_zero_cost(n: *mut c_void) -> Result<bool, SiftError> {
     ) {
         return Ok(true);
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, true)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, true)? {
         if has_non_zero_cost(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -359,7 +359,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         w.stack.remove(0);
         return Ok(());
     }
-    for ch in pg_children(n, 0, 0, true)? {
+    for ch in pg_children_iter(n, 0, 0, true)? {
         if !w.ok {
             break;
         }
@@ -718,7 +718,7 @@ fn exact_expr_walk(n: *mut c_void, cx: &mut CExactQueryCx) -> Result<(), SiftErr
         let saved = cx.stack;
         cx.stack = (native::cons_ptr(n as *mut _, cx.stack as *mut _)?).cast();
         let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;
-        for ch in pg_children(ptr_u64(n), 1, fl, false)? {
+        for ch in pg_children_iter(ptr_u64(n), 1, fl, false)? {
             if cx.bad {
                 break;
             }
@@ -744,7 +744,7 @@ fn exact_expr_walk(n: *mut c_void, cx: &mut CExactQueryCx) -> Result<(), SiftErr
         ExactWalkAction::SafeSkipChildren => return Ok(()),
         ExactWalkAction::SafeRecurse => {}
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, true)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, true)? {
         if cx.bad {
             break;
         }

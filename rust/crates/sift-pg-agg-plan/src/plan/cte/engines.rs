@@ -88,12 +88,13 @@ pub fn resolve_values_rtes_rs(q: u64, outer: u64) -> Result<u64, SiftError> {
     pred(162, q, outer, 0)
 }
 
+#[inline]
 fn pack_qflags_rs(q: u64) -> u64 {
     if q == 0 {
         return 0;
     }
-    let jt = fd_get(q, FD_Q_JOINTREE);
-    let fl = if jt != 0 { fd_get(jt, FD_FROM_LIST) } else { 0 };
+    let jt = read::query_jointree(q);
+    let fl = if jt != 0 { read::from_list(jt) } else { 0 };
     let f0 = if p_list_len(fl) == 1 {
         p_list_nth(fl, 0)
     } else {
@@ -102,38 +103,33 @@ fn pack_qflags_rs(q: u64) -> u64 {
     let rt = read::query_rtable(q);
     let rlen = p_list_len(rt);
     let rti0 = if f0 != 0 && node_tags(f0).1 == NK_RTR {
-        fd_get(f0, FD_RTR_RTI) as usize
+        read::range_index(f0) as usize
     } else {
         0
     };
-    let f0_fn = rti0 >= 1
-        && rti0 <= rlen
-        && fd_get(p_list_nth(rt, rti0 - 1), FD_RTE_KIND) == PG_RTE_FUNCTION;
-    let jq = if jt != 0 {
-        fd_get(jt, FD_FROM_QUALS)
-    } else {
-        0
-    };
+    let f0_fn =
+        rti0 >= 1 && rti0 <= rlen && read::rte_kind(p_list_nth(rt, rti0 - 1)) == PG_RTE_FUNCTION;
+    let jq = if jt != 0 { read::from_quals(jt) } else { 0 };
     let bit = |cond: bool, sh: u32| if cond { 1u64 << sh } else { 0 };
-    bit(fd_get(q, FD_Q_CMD_TYPE) == PG_CMD_SELECT, 0)
-        | bit(fd_get(q, FD_Q_SETOPS) != 0, 1)
-        | bit(fd_get(q, FD_Q_LIMIT_CNT) != 0, 2)
-        | bit(fd_get(q, FD_Q_LIMIT_OFF) != 0, 3)
-        | bit(fd_get(q, FD_Q_HAVING) != 0, 4)
+    bit(read::query_command_type(q) == PG_CMD_SELECT, 0)
+        | bit(read::query_set_operations(q) != 0, 1)
+        | bit(read::query_limit_count(q) != 0, 2)
+        | bit(read::query_limit_offset(q) != 0, 3)
+        | bit(read::query_having_qual(q) != 0, 4)
         | bit(jt != 0, 5)
         | bit(jq != 0, 6)
-        | bit(fd_get(q, FD_Q_HAS_AGGS) != 0, 7)
-        | bit(fd_get(q, FD_Q_GCLAUSE) != 0, 8)
-        | bit(fd_get(q, FD_Q_GSETS) != 0, 9)
-        | bit(fd_get(q, FD_Q_HAS_WIN) != 0, 10)
-        | bit(fd_get(q, FD_Q_DCLAUSE) != 0, 11)
-        | bit(fd_get(q, FD_Q_HAS_SUBLINKS) != 0, 12)
-        | bit(fd_get(q, FD_Q_ROWMARKS) != 0, 13)
-        | bit(fd_get(q, FD_Q_HAS_SRFS) != 0, 14)
-        | bit(fd_get(q, FD_Q_CTES) != 0, 15)
-        | bit(fd_get(q, FD_Q_SCLAUSE) != 0, 16)
-        | bit(fd_get(q, FD_Q_HAS_MOD_CTE) != 0, 17)
-        | bit(fd_get(q, FD_Q_HAS_RLS) != 0, 18)
+        | bit(read::query_has_aggs(q) != 0, 7)
+        | bit(read::query_group_clause(q) != 0, 8)
+        | bit(read::query_grouping_sets(q) != 0, 9)
+        | bit(read::query_has_window_funcs(q) != 0, 10)
+        | bit(read::query_distinct_clause(q) != 0, 11)
+        | bit(read::query_has_sub_links(q) != 0, 12)
+        | bit(read::query_row_marks(q) != 0, 13)
+        | bit(read::query_has_target_srfs(q) != 0, 14)
+        | bit(read::query_cte_list(q) != 0, 15)
+        | bit(read::query_sort_clause(q) != 0, 16)
+        | bit(read::query_has_modifying_cte(q) != 0, 17)
+        | bit(read::query_has_row_security(q) != 0, 18)
         | bit(jt != 0 && fl == 0, 19)
         | bit(f0 != 0, 20)
         | bit(rti0 != 0, 21)
@@ -143,7 +139,7 @@ fn pack_qflags_rs(q: u64) -> u64 {
         | bit(rlen == 1, 25)
         | bit(rlen == 3, 26)
         | bit(jq != 0 && node_tags(jq).1 == NK_CONST, 27)
-        | bit(fd_get(q, FD_Q_LIMIT_OPT) == PG_LIMIT_COUNT, 28)
+        | bit(read::query_limit_option(q) == PG_LIMIT_COUNT, 28)
         | bit(rlen == 1 && rti0 == 1 && f0_fn, 29)
 }
 

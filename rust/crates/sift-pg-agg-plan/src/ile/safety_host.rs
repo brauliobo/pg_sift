@@ -71,21 +71,10 @@ impl TreeHost for IleSafetyHost {
         node: u64,
         mut found: impl FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
-        use crate::plan::host::client::{list_length, list_ptr, read};
-        let tag = read::node_tag(node) as i32;
-        let layout = sift_pg_sys::pg_layout();
-        if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
-            return Ok(false);
-        }
-        if tag == layout.t_list {
-            let list = node as *const _;
-            for i in 0..list_length(list) {
-                let item = list_ptr(list, i as i64);
-                if item != 0 && found(item)? {
-                    return Ok(true);
-                }
-            }
-            return Ok(false);
+        if let Some(hit) =
+            crate::plan::host::client::try_visit_expr_children(node, false, &mut found)?
+        {
+            return Ok(hit);
         }
         sift_pg_core::sys::crt::host_cb::with_pg_children(node, 0, 0, true, |items| {
             for &item in items {

@@ -122,6 +122,76 @@ collect_expr_fields(Node *n, ChildBuf *b)
 		case T_BooleanTest:
 			collect_child_cb((Node *) ((BooleanTest *) n)->arg, b);
 			return true;
+		case T_CoerceViaIO:
+			collect_child_cb((Node *) ((CoerceViaIO *) n)->arg, b);
+			return true;
+		case T_FieldSelect:
+			collect_child_cb((Node *) ((FieldSelect *) n)->arg, b);
+			return true;
+		case T_CollateExpr:
+			collect_child_cb((Node *) ((CollateExpr *) n)->arg, b);
+			return true;
+		case T_CoerceToDomain:
+			collect_child_cb((Node *) ((CoerceToDomain *) n)->arg, b);
+			return true;
+		case T_PlaceHolderVar:
+			collect_child_cb((Node *) ((PlaceHolderVar *) n)->phexpr, b);
+			return true;
+		case T_CoalesceExpr:
+			args = ((CoalesceExpr *) n)->args;
+			break;
+		case T_MinMaxExpr:
+			args = ((MinMaxExpr *) n)->args;
+			break;
+		case T_RowExpr:
+			args = ((RowExpr *) n)->args;
+			break;
+		case T_GroupingFunc:
+			args = ((GroupingFunc *) n)->args;
+			break;
+		case T_ArrayExpr:
+			args = ((ArrayExpr *) n)->elements;
+			break;
+		case T_CaseWhen:
+			collect_child_cb((Node *) ((CaseWhen *) n)->expr, b);
+			collect_child_cb((Node *) ((CaseWhen *) n)->result, b);
+			return true;
+		case T_CaseExpr:
+			collect_child_cb((Node *) ((CaseExpr *) n)->arg, b);
+			foreach_ptr(Node, child, ((CaseExpr *) n)->args)
+				collect_child_cb(child, b);
+			collect_child_cb((Node *) ((CaseExpr *) n)->defresult, b);
+			return true;
+		case T_FromExpr:
+			foreach_ptr(Node, child, ((FromExpr *) n)->fromlist)
+				collect_child_cb(child, b);
+			collect_child_cb((Node *) ((FromExpr *) n)->quals, b);
+			return true;
+		case T_JoinExpr:
+			collect_child_cb((Node *) ((JoinExpr *) n)->larg, b);
+			collect_child_cb((Node *) ((JoinExpr *) n)->rarg, b);
+			collect_child_cb((Node *) ((JoinExpr *) n)->quals, b);
+			return true;
+		case T_SubLink:
+			collect_child_cb((Node *) ((SubLink *) n)->testexpr, b);
+			collect_child_cb((Node *) ((SubLink *) n)->subselect, b);
+			return true;
+		case T_Aggref:
+			foreach_ptr(Node, child, ((Aggref *) n)->aggdirectargs)
+				collect_child_cb(child, b);
+			foreach_ptr(Node, child, ((Aggref *) n)->args)
+				collect_child_cb(child, b);
+			foreach_ptr(Node, child, ((Aggref *) n)->aggorder)
+				collect_child_cb(child, b);
+			foreach_ptr(Node, child, ((Aggref *) n)->aggdistinct)
+				collect_child_cb(child, b);
+			collect_child_cb((Node *) ((Aggref *) n)->aggfilter, b);
+			return true;
+		case T_WindowFunc:
+			foreach_ptr(Node, child, ((WindowFunc *) n)->args)
+				collect_child_cb(child, b);
+			collect_child_cb((Node *) ((WindowFunc *) n)->aggfilter, b);
+			return true;
 		case T_RangeTblRef:
 		case T_SortGroupClause:
 		case T_CaseTestExpr:
@@ -200,6 +270,11 @@ sift_agg_node_list(const uint64 *nodes, int count, bool conjunction, uint64 *out
 {
 	SiftStatus st;
 
+	if (count <= 0)
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, st)
 	{
 		List *list = NIL;

@@ -15,7 +15,7 @@ use sift_col_am::agg_heavy::may_raise::{Call, RaiseWalk, WalkFlags};
 use sift_col_am::agg_heavy::tree::{OuterRefs, Seek, contains};
 use sift_host::SiftError;
 
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile_pg_entry;
 
 use super::bounds::int_const_in_impl;
@@ -23,9 +23,8 @@ use super::call_raises::{
     hashed_test_may_raise_impl, inner_quals_impl, sublink_accumulates_arrays_impl,
 };
 use super::pg_leaf::{
-    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_PARAM,
-    TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR, children_of, copy_object, list_len, list_nth,
-    node_tag, ptr_u64, tree_mutate, u64_ptr,
+    MutAction, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR,
+    children_of, copy_object, list_len, list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::pg_leaf::{TAG_AGGREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_WINFUNC};
 use super::safety_host::IleSafetyHost;
@@ -36,7 +35,6 @@ use crate::plan::consts::ANY_SUBLINK_ID as ANY_SUBLINK;
 use crate::plan::consts::EXPR_SUBLINK;
 const INNER_VAR_SPECIAL_LO: u32 = 65000;
 
-const SAFETY_PRED_TAG_TARGETENTRY: i32 = 19;
 const SAFETY_PRED_TAG_GROUPINGFUNC: i32 = 23;
 
 const RAISE_OUTER_CTES: u32 = 1;
@@ -392,63 +390,65 @@ const fn opfunc_trivially_safe(fid: u32) -> bool {
 }
 
 fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
+    use crate::plan::host::client::{node_tags, ptr_list_slice, read};
     if n.is_null() {
         return Ok(true);
     }
-    match node_tag(n)? {
-        TAG_VAR | TAG_CONST => Ok(true),
-        TAG_PARAM => Ok((pg_op(19, ptr_u64(n), 0, 0)? & 0xff) as u32 == PARAM_EXTERN),
-        SAFETY_PRED_TAG_TARGETENTRY => node_trivially_safe(u64_ptr(pg_op(18, ptr_u64(n), 0, 0)?)),
-        TAG_RESTRICTINFO => {
-            let w = fields::restriction(ptr_u64(n));
-            Ok(w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))?)
-        }
-        TAG_BOOLEXPR => node_trivially_safe(u64_ptr(pg_op(14, ptr_u64(n), 0, 1)?)),
-        TAG_OPEXPR => {
-            let o0 = pg_op(12, ptr_u64(n), 0, 0)?;
-            let opno = o0 as u32;
-            let opfid = (o0 >> 32) as u32;
+    let u = ptr_u64(n);
+    match node_tags(n, false).1 {
+        // NK_VAR(6), NK_CONST(7)
+        6 | 7 => Ok(true),
+        // NK_PARAM(8)
+        8 => Ok(read::param_kind(u) as u32 == PARAM_EXTERN),
+        // NK_TE(19)
+        19 => node_trivially_safe(u64_ptr(read::tle_expr(u))),
+        // NK_BOOL(12)
+        12 => node_trivially_safe(u64_ptr(read::bool_args(u))),
+        // NK_OP(9)
+        9 => {
+            let opno = read::op_no(u) as u32;
+            let opfid = read::op_funcid(u) as u32;
             Ok(opno < FIRST_NORMAL_OID
                 && opfunc_trivially_safe(opfid)
-                && node_trivially_safe(u64_ptr(pg_op(12, ptr_u64(n), 0, 1)?))?)
+                && node_trivially_safe(u64_ptr(read::op_args(u)))?)
         }
-        TAG_AGGREF => {
-            let a0 = pg_op(16, ptr_u64(n), 0, 0)?;
-            let fnoid = a0 as u32;
-            let fl = pg_op(16, ptr_u64(n), 0, 3)?;
-            if pg_op(16, ptr_u64(n), 0, 2)? != 0
-                || ((fl >> 10) & 1) != 0
-                || ((fl >> 11) & 1) != 0
-                || (fl & 0xff) != AGGKIND_NORMAL
-                || ((fl >> 9) & 1) != 0
+        // NK_AGGREF(17)
+        17 => {
+            let fnoid = read::agg_fnoid(u) as u32;
+            if read::agg_filter(u) != 0
+                || read::agg_distinct(u) != 0
+                || read::agg_order(u) != 0
+                || read::agg_kind(u) != u64::from(AGGKIND_NORMAL)
+                || read::agg_variadic(u) != 0
             {
                 return Ok(false);
             }
-            let star = ((fl >> 8) & 1) != 0;
-            if star || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
-                return node_trivially_safe(u64_ptr(pg_op(16, ptr_u64(n), 0, 1)?));
+            if read::agg_star(u) != 0 || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
+                return node_trivially_safe(u64_ptr(read::agg_args(u)));
             }
             Ok(false)
         }
-        TAG_LIST => {
-            for i in 0..list_len(n)? {
-                if !node_trivially_safe(list_nth(n, i)?)? {
+        // NK_LIST(20)
+        20 => {
+            for &item in ptr_list_slice(n.cast()) {
+                if !node_trivially_safe(u64_ptr(item))? {
                     return Ok(false);
                 }
             }
             Ok(true)
         }
-        _ => Ok(false),
+        _ => {
+            if node_tag(n)? == TAG_RESTRICTINFO {
+                let w = fields::restriction(u);
+                return Ok(w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))?);
+            }
+            Ok(false)
+        }
     }
 }
 
 pub fn list_to_u64s(l: *const sift_abi::PgList) -> Result<Vec<u64>, SiftError> {
-    let n = list_len(l.cast())?.max(0) as usize;
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        out.push(ptr_u64(list_nth(l.cast(), i as i32)?));
-    }
-    Ok(out)
+    Ok(crate::plan::host::client::ptr_list_vec(l))
 }
 
 fn run_raises(
@@ -750,7 +750,7 @@ fn aggs_rwalk(n: *mut c_void, q: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(n)? == TAG_AGGREF {
         return query_expr_may_raise_impl(q, n);
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, true)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, true)? {
         if aggs_rwalk(u64_ptr(ch), q)? {
             return Ok(true);
         }

@@ -24,7 +24,7 @@ use sift_agg_vexpr::lateral_memo_ops::{
 };
 use sift_host::SiftError;
 
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::dim::lateral_memo::{
@@ -88,14 +88,14 @@ pub fn lat_levels_walk(n: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), 
         }
         _ => {}
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         lat_levels_walk(u64_ptr(ch), r)?;
     }
     Ok(())
 }
 
 pub fn lat_levels_query(q: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
-    for ch in pg_children(ptr_u64(q), 1, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(q), 1, 0, false)? {
         lat_levels_walk(u64_ptr(ch), r)?;
     }
     Ok(())

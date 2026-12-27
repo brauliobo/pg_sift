@@ -581,40 +581,58 @@ SIFT_PG_LEAF(sift_entry_pg_snapshot, (void *arg_p0, bool *arg_b0, bool *arg_b1, 
 	(*arg_p1) = mv ? sn->xip : NULL;
 	(*arg_p2) = mv ? sn->subxip : NULL;
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_hash,
-			 (int32 arg_i320, void **arg_p2, void *arg_p0, uint64 arg_u640, uint64 arg_u641, uint64 arg_u642,
-			  void **arg_p1, int32 *arg_i321, void *arg_p3, bool arg_b0, int64 *arg_i640, int64 *arg_i641,
-			  int64 *arg_i642, int64 *arg_i643, SiftErrBuf *err))
+extern SiftStatus sift_entry_pg_hash(int32 arg_i320, void **arg_p2, void *arg_p0, uint64 arg_u640, uint64 arg_u641, uint64 arg_u642,
+				   void **arg_p1, int32 *arg_i321, void *arg_p3, bool arg_b0, int64 *arg_i640, int64 *arg_i641,
+				   int64 *arg_i642, int64 *arg_i643, SiftErrBuf *err);
+SiftStatus
+sift_entry_pg_hash(int32 arg_i320, void **arg_p2, void *arg_p0, uint64 arg_u640, uint64 arg_u641, uint64 arg_u642,
+				   void **arg_p1, int32 *arg_i321, void *arg_p3, bool arg_b0, int64 *arg_i640, int64 *arg_i641,
+				   int64 *arg_i642, int64 *arg_i643, SiftErrBuf *err)
 {
-	if (arg_i320 == 0)
-		(*arg_p2) = hash_create(arg_p0, (long) arg_u640, &(HASHCTL) {.keysize = (Size) arg_u641, .entrysize = (Size) arg_u642, .hcxt = (*arg_p1)}, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	else if (arg_i320 == 1)
-		(*arg_p2) = hash_search(arg_p0, (*arg_p1), (HASHACTION) (*arg_i321), arg_p3);
-	else if (arg_i320 == 2)
-		MemoryContextRegisterResetCallback(arg_p0, (*arg_p1));
-	else if (arg_i320 == 3)
-		sift_phase_visit(sift_resource_id(core_cache_eviction, registry_add_visits, count));
-	else if (arg_i320 == 4)
-		(*arg_p1) = ((Relation) arg_p0)->rd_options;
-	else if (arg_i320 == 5 && sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL)
+	SiftStatus st = SIFT_STATUS_OK;
+
+	if (arg_i320 == 1 && (HASHACTION) (*arg_i321) == HASH_FIND)
 	{
-		(*arg_i321) = sift_ffi_top->saved_err->sqlerrcode;
-		(*arg_p1) = sift_ffi_top->saved_err;
-		if (arg_b0)
-		{
-			FreeErrorData(sift_ffi_top->saved_err);
-			sift_ffi_top->saved_err = NULL;
-		}
+		(*arg_p2) = hash_search(arg_p0, (*arg_p1), HASH_FIND, arg_p3);
+		return SIFT_STATUS_OK;
 	}
-	else if (arg_i320 == 6)
+	if (arg_i320 == 4)
+	{
+		(*arg_p1) = ((Relation) arg_p0)->rd_options;
+		return SIFT_STATUS_OK;
+	}
+	if (arg_i320 == 6)
 	{
 		(*arg_i640) = sift_limit(write_buffer_kb, SIFT_DEFAULT_WRITE_BUFFER_LIMIT);
 		(*arg_i641) = sift_limit(prefix_index, SIFT_MAX_PREFIX_INDEX);
 		(*arg_i642) = sift_limit(quarantine_entries, QUAR_ENTRIES);
 		(*arg_i643) = sift_limit_or(shared_tables, 1024);
+		return SIFT_STATUS_OK;
 	}
+	SIFT_HOST_TRY(err, st)
+	{
+		if (arg_i320 == 0)
+			(*arg_p2) = hash_create(arg_p0, (long) arg_u640, &(HASHCTL) {.keysize = (Size) arg_u641, .entrysize = (Size) arg_u642, .hcxt = (*arg_p1)}, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		else if (arg_i320 == 1)
+			(*arg_p2) = hash_search(arg_p0, (*arg_p1), (HASHACTION) (*arg_i321), arg_p3);
+		else if (arg_i320 == 2)
+			MemoryContextRegisterResetCallback(arg_p0, (*arg_p1));
+		else if (arg_i320 == 3)
+			sift_phase_visit(sift_resource_id(core_cache_eviction, registry_add_visits, count));
+		else if (arg_i320 == 5 && sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL)
+		{
+			(*arg_i321) = sift_ffi_top->saved_err->sqlerrcode;
+			(*arg_p1) = sift_ffi_top->saved_err;
+			if (arg_b0)
+			{
+				FreeErrorData(sift_ffi_top->saved_err);
+				sift_ffi_top->saved_err = NULL;
+			}
+		}
+	}
+	SIFT_HOST_CATCH();
+	return st;
 }
-SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_vacuum_error, (void *arg_p0, SiftErrBuf *err)) {
 	SIFT_INVARIANT(false, "%s writes a catalog row in a VACUUM or a parallel operation", (const char *) arg_p0);
 } SIFT_PG_END

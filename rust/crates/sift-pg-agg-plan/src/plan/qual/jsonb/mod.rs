@@ -21,7 +21,7 @@ use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children, pg_node_list, pg_op};
+use crate::hooks::{pg_bool, pg_children_iter, pg_node_list, pg_op};
 use crate::plan::s1::host::{
     S1Io, pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q,
     s1_special_vars, s1_tree_mut,
@@ -197,7 +197,7 @@ fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
         } else if s1_ast_q(31, n, 0, 0, 0, 0)?[0] != 0 {
             return Ok(true);
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             stack.push(ch);
         }
     }

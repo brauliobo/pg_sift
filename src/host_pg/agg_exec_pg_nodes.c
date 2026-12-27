@@ -113,10 +113,82 @@ sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err)
     }
     return SIFT_STATUS_OK;
 }
-NODE_CALL(sift_ast_typmod(const Node *node, uint64 *out, SiftErrBuf *err),
-    (uint64) (int64) exprTypmod(node))
-NODE_CALL(sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err),
-    exprCollation(node))
+extern SiftStatus sift_ast_typmod(const Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_typmod(const Node *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL)
+	{
+		*out = (uint64) (int64) -1;
+		return SIFT_STATUS_OK;
+	}
+	switch (nodeTag(node))
+	{
+		case T_Var:
+			*out = (uint64) (int64) ((const Var *) node)->vartypmod;
+			return SIFT_STATUS_OK;
+		case T_Const:
+			*out = (uint64) (int64) ((const Const *) node)->consttypmod;
+			return SIFT_STATUS_OK;
+		case T_Param:
+			*out = (uint64) (int64) ((const Param *) node)->paramtypmod;
+			return SIFT_STATUS_OK;
+		case T_RelabelType:
+			*out = (uint64) (int64) ((const RelabelType *) node)->resulttypmod;
+			return SIFT_STATUS_OK;
+		default:
+			break;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = (uint64) (int64) exprTypmod(node);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+extern SiftStatus sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL)
+	{
+		*out = InvalidOid;
+		return SIFT_STATUS_OK;
+	}
+	switch (nodeTag(node))
+	{
+		case T_Var:
+			*out = ((const Var *) node)->varcollid;
+			return SIFT_STATUS_OK;
+		case T_Const:
+			*out = ((const Const *) node)->constcollid;
+			return SIFT_STATUS_OK;
+		case T_Param:
+			*out = ((const Param *) node)->paramcollid;
+			return SIFT_STATUS_OK;
+		case T_OpExpr:
+			*out = ((const OpExpr *) node)->opcollid;
+			return SIFT_STATUS_OK;
+		case T_FuncExpr:
+			*out = ((const FuncExpr *) node)->funccollid;
+			return SIFT_STATUS_OK;
+		case T_RelabelType:
+			*out = ((const RelabelType *) node)->resultcollid;
+			return SIFT_STATUS_OK;
+		default:
+			break;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = exprCollation(node);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_CALL(sift_ast_base_type(Oid id, uint64 *out, SiftErrBuf *err),
     getBaseType(id))
 NODE_CALL(sift_ast_implicit(Expr *node, uint64 *out, SiftErrBuf *err),
@@ -127,12 +199,60 @@ NODE_CALL(sift_ast_conjunction(void *node, void *other, uint64 *out, SiftErrBuf 
     SIFT_U64_PTR(make_andclause(list_make2(node, other))))
 NODE_CALL(sift_ast_clauses(Node *node, uint64 *out, SiftErrBuf *err),
     (node == 0 ? 0 : SIFT_U64_PTR(IsA(node, BoolExpr) && ((BoolExpr *) node)->boolop == AND_EXPR ? ((BoolExpr *) node)->args : list_make1(node))))
-NODE_CALL(sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err),
-    contain_volatile_functions(node))
-NODE_CALL(sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err),
-    contain_mutable_functions(node))
-NODE_CALL(sift_ast_subplans(Node *node, uint64 *out, SiftErrBuf *err),
-    contain_subplans(node))
+extern SiftStatus sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param))
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = contain_volatile_functions(node);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+extern SiftStatus sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param))
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = contain_mutable_functions(node);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+extern SiftStatus sift_ast_subplans(Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_subplans(Node *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param))
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = contain_subplans(node);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_CALL(sift_ast_raises(Node *node, uint64 *out, SiftErrBuf *err),
     agg_node_may_raise(node))
 NODE_CALL(sift_ast_quiet(Node *node, uint64 *out, SiftErrBuf *err),

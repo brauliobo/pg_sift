@@ -31,16 +31,16 @@ use crate::plan::cte::leaf::{
     FD_Q_HAS_DIST_ON, FD_Q_HAS_SUBLINKS, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
     FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST,
     FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS,
-    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_INH, FD_RTE_KIND,
-    FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS,
-    FD_SET_COMBINE_COLTYPES, FD_SET_COMBINE_COLTYPMODS, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP,
-    FD_SET_COMBINE_RARG, FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID,
-    FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE,
-    PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION,
-    PG_RTE_SUBQUERY, PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE,
-    ProbedRelRs, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64,
-    fd_get, fd_set, is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len,
-    p_list_nth, p_list_vec, pred, pred_full, with_cstr,
+    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SELF_REF,
+    FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS, FD_SET_COMBINE_COLTYPES,
+    FD_SET_COMBINE_COLTYPMODS, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG,
+    FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID, FD_SP_SL_TYPE,
+    FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE, PG_BOOL_NOT,
+    PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs,
+    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set,
+    is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth,
+    p_list_vec, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 
@@ -699,36 +699,65 @@ pub fn probe_once_stats_hook_rs(
     attnum: i16,
     vardata: u64,
 ) -> Result<bool, SiftError> {
-    let prev = PROBE_ONCE.with(|p| p.borrow().prev_hook);
-    if prev != 0 && pred_full(154, &[prev, root, rte, attnum as i64 as u64, vardata])?[0] != 0 {
-        return Ok(true);
-    }
     let rk = read::rte_kind(rte);
-    if (rk == PG_RTE_SUBQUERY && fd_get(rte, FD_RTE_INH) == 0)
-        || (rk == PG_RTE_CTE && fd_get(rte, FD_RTE_SELF_REF) == 0)
-    {
-        PROBE_ONCE.with(|p| {
-            let mut st = p.borrow_mut();
+    let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(rte) == 0)
+        || (rk == PG_RTE_CTE && read::rte_self_reference(rte) == 0);
+    enum Action {
+        Prev(u64),
+        Done,
+        Proceed(u64),
+    }
+    let action = PROBE_ONCE.with(|p| {
+        let mut st = p.borrow_mut();
+        if st.prev_hook != 0 {
+            return Action::Prev(st.prev_hook);
+        }
+        if is_subq_or_cte {
             st.subquery_vardata = vardata;
             st.subquery_root = root;
-        });
-        return Ok(false);
-    }
-    let (from_subq, mcxt) = PROBE_ONCE.with(|p| {
-        let mut st = p.borrow_mut();
-        let fs = vardata == st.subquery_vardata && root != st.subquery_root;
+            return Action::Done;
+        }
+        let from_subq = vardata == st.subquery_vardata && root != st.subquery_root;
         st.subquery_vardata = 0;
         st.subquery_root = 0;
-        (fs, st.mcxt)
+        if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
+            return Action::Done;
+        }
+        Action::Proceed(st.mcxt)
     });
-    if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
-        return Ok(false);
-    }
+    let mcxt = match action {
+        Action::Prev(prev) => {
+            if pred_full(154, &[prev, root, rte, attnum as i64 as u64, vardata])?[0] != 0 {
+                return Ok(true);
+            }
+            if is_subq_or_cte {
+                PROBE_ONCE.with(|p| {
+                    let mut st = p.borrow_mut();
+                    st.subquery_vardata = vardata;
+                    st.subquery_root = root;
+                });
+                return Ok(false);
+            }
+            let (from_subq, mcxt) = PROBE_ONCE.with(|p| {
+                let mut st = p.borrow_mut();
+                let fs = vardata == st.subquery_vardata && root != st.subquery_root;
+                st.subquery_vardata = 0;
+                st.subquery_root = 0;
+                (fs, st.mcxt)
+            });
+            if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
+                return Ok(false);
+            }
+            mcxt
+        }
+        Action::Done => return Ok(false),
+        Action::Proceed(mcxt) => mcxt,
+    };
     let rel = rel_for_rte_rs(root, rte);
     if rel == 0 {
         return Ok(false);
     }
-    let indexes = fd_get(rel, FD_REL_IDXLIST);
+    let indexes = read::relopt_indexlist(rel);
     let has_ordered = (0..p_list_len(indexes)).any(|i| {
         let idx = p_list_nth(indexes, i);
         fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0

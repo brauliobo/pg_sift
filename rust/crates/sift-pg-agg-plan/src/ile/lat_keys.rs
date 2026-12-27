@@ -77,7 +77,7 @@ fn walk_outer_cols(
         }
         _ => {}
     }
-    for ch in crate::hooks::pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in crate::hooks::pg_children_iter(ptr_u64(n), 0, 0, false)? {
         walk_outer_cols(u64_ptr(ch), cols, ok)?;
     }
     Ok(())
@@ -86,7 +86,7 @@ fn walk_outer_cols(
 pub fn outer_cols_impl(sub: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut cols = ptr::null_mut();
     let mut ok = true;
-    for ch in crate::hooks::pg_children(ptr_u64(sub), 1, 0, false)? {
+    for ch in crate::hooks::pg_children_iter(ptr_u64(sub), 1, 0, false)? {
         walk_outer_cols(u64_ptr(ch), &mut cols, &mut ok)?;
     }
     Ok(if ok { cols.cast() } else { ptr::null_mut() })

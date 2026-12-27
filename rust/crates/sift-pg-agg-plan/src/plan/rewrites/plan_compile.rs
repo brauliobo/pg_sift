@@ -104,9 +104,11 @@ pub fn scan_tlist_has(p: *const CAggPlan, e: u64) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let eh = crate::ile::util::node_hash_impl(e as *mut _)?;
-    for te in list_to_vec(tl)? {
-        let cand = node_get(28, te, 0)[0];
-        if crate::ile::util::node_hash_impl(cand as *mut _)? == eh && pg_equal(cand, e)? {
+    for &te in crate::plan::host::client::ptr_list_slice(u2p(tl)) {
+        let cand = crate::plan::host::client::read::tle_expr(te);
+        if cand == e
+            || (crate::ile::util::node_hash_impl(cand as *mut _)? == eh && pg_equal(cand, e)?)
+        {
             return Ok(true);
         }
     }

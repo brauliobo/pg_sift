@@ -13,7 +13,7 @@ use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_DCOLS};
 use crate::host::{gensort_begin, gensort_drain, gensort_each, gensort_end, gensort_put_weighted};
 use crate::host::{s1_ast_q, s1_bms, s1_exec_6, s1_exec_q};
 use crate::shared::plan_s1_host::S1Io;
-use sift_pg_core::sys::crt::host_cb::{pg_bool, pg_children, pg_op};
+use sift_pg_core::sys::crt::host_cb::{pg_bool, pg_children_iter, pg_op};
 
 use crate::generic::agg::{
     gen_carries_value, gen_fits, gen_sort_share_kb, gen_tmp_reset_thresh, gen_unbounded_builtin,
@@ -144,7 +144,7 @@ fn tree_has_any_tag(root: u64, tags: &[u64]) -> Result<bool, SiftError> {
         if tags.contains(&pg_op(9, n, 0, 0)?) {
             return Ok(true);
         }
-        for ch in pg_children(n, 0, 0, false)? {
+        for ch in pg_children_iter(n, 0, 0, false)? {
             stack.push(ch);
         }
     }

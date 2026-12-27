@@ -44,4 +44,6 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_store_table_qual(t: *const core::ffi::c_void, clause: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     [unsafe extern "C" ] unsafe fn sift_worker_subject(index: *mut sift_abi::HostRel) -> *mut core::ffi::c_char;
 }
-pub use sift_pg_core::sys::crt::host_cb::{pg_bool, pg_children, pg_i64, pg_node_list};
+pub use sift_pg_core::sys::crt::host_cb::{
+    pg_bool, pg_children, pg_children_iter, pg_i64, pg_node_list,
+};

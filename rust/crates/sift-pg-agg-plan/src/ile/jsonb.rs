@@ -21,7 +21,7 @@ use sift_agg_vexpr::jsonb_check_ops::{
 use sift_host::SiftError;
 
 use crate::guard::cstr_or_empty;
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::PgAstBridge;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -367,7 +367,7 @@ fn walk_fact_numeric_paths(
         *leaves = native::change_ptr(ptr_u64(*leaves), 2, (col.jleaf - 1) as i64 as u64, 0)?.cast();
         *found = true;
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         walk_fact_numeric_paths(p, u64_ptr(ch), leaves, found)?;
     }
     Ok(())

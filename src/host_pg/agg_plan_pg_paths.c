@@ -777,15 +777,30 @@ AP_PG_CALL(sift_ap_allow_materialize, (void *extra, uint64 *out, SiftErrBuf *err
 	*out=sift_nestloop_materialize_allowed((const JoinPathExtraData *) extra))
 AP_PG_CALL(sift_ap_unique_subpath, (void *path, void **out, SiftErrBuf *err),
 	*out=sift_is_sorted_unique_path(path)?((const SiftSortedUniquePath *)path)->subpath:NULL)
-AP_PG_CALL(sift_ap_join_type, (uint64 kind, uint64 *out, SiftErrBuf *err),
-	*out=sift_agg_join_type_code(kind))
+SiftStatus
+sift_ap_join_type(uint64 kind, uint64 *out, SiftErrBuf *err)
+{
+	(void) err;
+	*out = sift_agg_join_type_code(kind);
+	return SIFT_STATUS_OK;
+}
 AP_PG_CALL(sift_ap_node_string, (void *node, void **out, SiftErrBuf *err),
 	*out=nodeToString(node))
 AP_PG_CALL(sift_ap_format_type, (uint64 oid, void **out, SiftErrBuf *err),
 	*out=format_type_be(oid))
-AP_PG_CALL(sift_ap_pushed_down, (void *info, void *ids, uint64 *out, SiftErrBuf *err),
-	*out=RINFO_IS_PUSHED_DOWN((RestrictInfo *)info,(Relids)ids))
-AP_PG_CALL(sift_ap_is_aggregate, (void *path, uint64 *out, SiftErrBuf *err),
-	*out=sift_is_agg_path(path))
+SiftStatus
+sift_ap_pushed_down(void *info, void *ids, uint64 *out, SiftErrBuf *err)
+{
+	(void) err;
+	*out = RINFO_IS_PUSHED_DOWN((RestrictInfo *) info, (Relids) ids);
+	return SIFT_STATUS_OK;
+}
+SiftStatus
+sift_ap_is_aggregate(void *path, uint64 *out, SiftErrBuf *err)
+{
+	(void) err;
+	*out = sift_is_agg_path(path);
+	return SIFT_STATUS_OK;
+}
 
 AP_PG_CALL(sift_ap_float_node, (double value, void **out, SiftErrBuf *err), *out=makeFloat(psprintf("%.0f",value)))

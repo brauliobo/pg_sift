@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, ex_run_main_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
 
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
@@ -163,7 +163,7 @@ fn exists_subplan_walk(n: *const c_void) -> Result<bool, SiftError> {
     if !exists_subplan_impl(n)?.is_null() {
         return Ok(true);
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         if exists_subplan_walk(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -252,7 +252,7 @@ fn filter_dim_walk(
                 collect_clause_filter_dims(root, sh, SAGG_TEST_AGG_FILTER, flt)?;
             }
             let args = pg_op(16, ptr_u64(n), 0, 1)?;
-            for ch in pg_children(args, 0, 0, false)? {
+            for ch in pg_children_iter(args, 0, 0, false)? {
                 filter_dim_walk(root, sh, u64_ptr(ch))?;
             }
             return Ok(());
@@ -267,7 +267,7 @@ fn filter_dim_walk(
         }
         _ => {}
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         filter_dim_walk(root, sh, u64_ptr(ch))?;
     }
     Ok(())
@@ -358,7 +358,7 @@ fn split_walk(
         }
         _ => {}
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         split_walk(root, fact_relids, sp, u64_ptr(ch), inner, ok)?;
     }
     Ok(())
@@ -500,7 +500,7 @@ fn raises_beside_exists(n: *mut c_void) -> Result<bool, SiftError> {
     {
         return node_may_raise_impl(no_subplans(n)?);
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         if raises_beside_exists(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -515,7 +515,7 @@ fn case_subplans(n: *const c_void) -> Result<bool, SiftError> {
     if matches!(node_tag(n)?, TAG_CASE_EXPR | TAG_COALESCE) {
         return Ok(pg_op(8, ptr_u64(n), 0, 2)? != 0);
     }
-    for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         if case_subplans(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -528,7 +528,7 @@ fn case_late(n: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if node_tag(n)? != TAG_AGGREF {
-        for ch in pg_children(ptr_u64(n), 0, 0, false)? {
+        for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
             if case_late(u64_ptr(ch))? {
                 return Ok(true);
             }

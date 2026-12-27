@@ -13,7 +13,7 @@ use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
 };
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
 use crate::plan::dim::keyed_driver::run::{
     keyed_close_run, keyed_fallback_open_run, keyed_next_run, keyed_shm_open_run,
@@ -56,7 +56,7 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
                 return Ok(true);
             }
         }
-        for ch in pg_children(cur, 0, 0, false)? {
+        for ch in pg_children_iter(cur, 0, 0, false)? {
             stack.push(ch);
         }
     }

@@ -193,7 +193,7 @@ pub fn build_expr(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftE
         0 => {
             let e = pg_leaf::make_op(a, g(0), 0, u2p(b), u2p(g(1)), 0, g(2), 1)?;
             if g(3) == 1 || g(3) == 2 {
-                let g6 = crate::plan::host::snapshot::path_settings();
+                let g6 = crate::plan::host::snapshot::immutable_tags();
                 let tag = if g(3) == 1 {
                     g6.null_if as u32
                 } else {

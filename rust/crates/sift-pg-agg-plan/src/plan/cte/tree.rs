@@ -77,6 +77,20 @@ pub(crate) fn tree_children(
     mutate: bool,
     flags: u64,
 ) -> Result<TreeChildren, SiftError> {
+    let mut local = [0; 8];
+    let mut wide = Vec::new();
+    if !query {
+        if let Some(count) =
+            crate::plan::host::client::try_expr_children_fast(node, mutate, &mut local, &mut wide)
+        {
+            return Ok(TreeChildren {
+                local,
+                wide,
+                count,
+                index: 0,
+            });
+        }
+    }
     let collect = |buf: &mut [u64]| {
         if !mutate {
             return sift_pg_core::sys::crt::host_cb::pg_children_into(
@@ -97,14 +111,7 @@ pub(crate) fn tree_children(
         }
         .map(|n| n as usize)
     };
-    let mut local = [0; 8];
-    let count =
-        if node == 0 || (!query && matches!(node_tags(node).1, NK_VAR | NK_CONST | NK_PARAM)) {
-            0
-        } else {
-            collect(&mut local)?
-        };
-    let mut wide = Vec::new();
+    let count = if node == 0 { 0 } else { collect(&mut local)? };
     if count > local.len() {
         wide.resize(count, 0);
         collect(&mut wide)?;
