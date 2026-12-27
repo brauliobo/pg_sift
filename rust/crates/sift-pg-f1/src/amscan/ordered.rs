@@ -345,7 +345,7 @@ unsafe fn ord_sort(
             check_status(ord_sort_perform_pg_try((*o).sort, err))?;
         } else if (*o).pair {
             if (*o).nrows > 1 {
-                sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(
+                sift_host::sort::sort_unstable(sift_pg_base::guard::opt_slice_mut(
                     (*o).rows,
                     (*o).nrows as usize,
                 ));
@@ -353,7 +353,7 @@ unsafe fn ord_sort(
             (*o).left = (*o).nrows;
             (*o).idx = if (*o).desc { (*o).nrows as i64 - 1 } else { 0 };
         } else if (*o).npairs > 1 {
-            sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(
+            sift_host::sort::sort_unstable(sift_pg_base::guard::opt_slice_mut(
                 (*o).pairs,
                 (*o).npairs as usize,
             ));
