@@ -122,24 +122,28 @@ lut_subplan_ok(PlannerInfo *root, SubPlan *sp)
 	SERVER_CALL();
 }
 
+#undef agg_node_may_raise
 bool
 agg_node_may_raise(Node *n)
 {
 	SERVER_CALL();
 }
 
+#undef agg_node_quiet
 bool
 agg_node_quiet(Node *n)
 {
 	SERVER_CALL();
 }
 
+#undef agg_query_has_extern_param
 bool
 agg_query_has_extern_param(const Node *node)
 {
 	SERVER_CALL();
 }
 
+#undef agg_type_equal_image
 bool
 agg_type_equal_image(Oid typid, Oid coll)
 {

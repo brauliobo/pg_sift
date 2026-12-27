@@ -145,8 +145,9 @@ $(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HO
 # Standalone sanitizer harnesses built for scripts/run/fuzz.sh, sharing libsift_rs.a and rs_shim without libFuzzer coverage hooks
 TOOL_CFLAGS = -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
  -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
-TOOL_LINK = $(CC) $(TOOL_CFLAGS) $(FZ_GC_LDFLAGS) -o $@ $^ $(LDLIBS)
-TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(RS_LINK)
+TOOL_LINK = $(CC) $(TOOL_CFLAGS) $(FZ_GC_LDFLAGS) -o $@ $(filter-out $(AUTOSTUB_INDEX) $(RS_LINK) $(HOST_PG_LIB),$^) $(RS_GROUP)
+TOOL_AUTOLINK = LC_ALL=C $(TOOL_LINK) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c && $(TOOL_LINK) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
+TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
 
 $(OUT)/tool/cpushim.o: $(COMMON)/cpushim.c $(wildcard $(COMMON)/*.h)
 	@mkdir -p $(@D)
@@ -182,31 +183,31 @@ $(OUT)/tool/bench_on-%.o: ../bench_on/%.c ../bench_on/host.h
 
 $(OUT)/tools/codec-test: $(OUT)/tool/codec-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/codec-fuzz: $(OUT)/tool/codec-fuzz.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/kernels-test: $(OUT)/tool/kernels-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/colwide-test: $(OUT)/tool/colwide-test.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/gquant-test: $(OUT)/tool/gquant-test.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/query: $(OUT)/tool/query.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
-	$(TOOL_LINK)
+	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/bench_on-u64set: $(OUT)/tool/bench_on-u64set.o $(OUT)/tool/bench_on-host.o
 	@mkdir -p $(@D)

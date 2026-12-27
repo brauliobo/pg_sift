@@ -236,7 +236,6 @@ collect_query_fields(Query *q, int flags, ChildBuf *b)
 	collect_child_cb(q->havingQual, b);
 	collect_child_cb(q->limitOffset, b);
 	collect_child_cb(q->limitCount, b);
-	collect_child_cb((Node *) q->groupingSets, b);
 	collect_child_cb((Node *) q->windowClause, b);
 	if (flags & QTW_EXAMINE_SORTGROUP)
 	{

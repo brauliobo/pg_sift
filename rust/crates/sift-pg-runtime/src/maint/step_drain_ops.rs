@@ -375,23 +375,25 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
     ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
-    let mut n: c_int = 0;
+    let mut args = [0u64; 4];
+    let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
     pg_call(|| {
-        let mut args = [0u64; 4];
-        let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
         let mut wa = pg::RequireWritable {
             arg0: (c"sift.promote()".as_ptr().cast_mut()).cast(),
         };
-        wa.execute()?;
-        let index = unsafe { sift_mops_open_maintain(ops, args[2] as u32) };
-        let mut ctx = ErrCtxScratch([0; 256]);
-        unsafe {
-            let _ = sift_maint_lock(index.cast(), true);
-            sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
-            n = promote_locked(ops, index.cast(), true, true);
-            sift_errctx_pop((&raw mut ctx).cast());
-            sift_maint_unlock(index.cast());
-        }
+        wa.execute()
+    });
+    let index = unsafe { sift_mops_open_maintain(ops, args[2] as u32) };
+    let mut ctx = ErrCtxScratch([0; 256]);
+    let n = unsafe {
+        let _ = sift_maint_lock(index.cast(), true);
+        sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
+        let n = promote_locked(ops, index.cast(), true, true);
+        sift_errctx_pop((&raw mut ctx).cast());
+        sift_maint_unlock(index.cast());
+        n
+    };
+    pg_call(|| {
         let mut ca = pg::IndexClose {
             arg0: (index),
             number1: ROW_EXCLUSIVE_LOCK,
@@ -406,22 +408,24 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
 ) -> usize {
     unsafe {
         let mut n: c_int = 0;
+        let mut args = [0u64; 4];
+        let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
+        let force = args[0] > 1 && args[3] != 0;
         pg_call(|| {
-            let mut args = [0u64; 4];
-            let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
-            let force = args[0] > 1 && args[3] != 0;
             let mut wa = pg::RequireWritable {
                 arg0: (c"sift.merge()".as_ptr().cast_mut()).cast(),
             };
-            wa.execute()?;
-            let index = sift_mops_open_maintain(ops, args[2] as u32);
-            let mut ctx = ErrCtxScratch([0; 256]);
-            let force_seals = (*ops.cast::<CMaintOpsHead>()).force_seals;
-            {
-                let _ = sift_maint_lock(index.cast(), true);
-                sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
-                let _ = promote_locked(ops, index.cast(), force && force_seals, true);
-            }
+            wa.execute()
+        });
+        let index = sift_mops_open_maintain(ops, args[2] as u32);
+        let mut ctx = ErrCtxScratch([0; 256]);
+        let force_seals = (*ops.cast::<CMaintOpsHead>()).force_seals;
+        {
+            let _ = sift_maint_lock(index.cast(), true);
+            sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
+            let _ = promote_locked(ops, index.cast(), force && force_seals, true);
+        }
+        pg_call(|| {
             let has_ml = leaf_q(4, ops.cast(), ptr::null(), 12) != 0;
             if has_ml {
                 let mut ma = pg::MergeLocked {

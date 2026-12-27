@@ -86,7 +86,8 @@ def restore_mtimes(root, target_dir):
 
 
 def selftest():
-    with tempfile.TemporaryDirectory() as d:
+    base = os.environ.get("SIFT_TMP", "/tmp")
+    with tempfile.TemporaryDirectory(dir=base) as d:
         os.makedirs(os.path.join(d, "rust", "crates", "a", "src"))
         os.makedirs(os.path.join(d, "rust", "target"))
         f1 = os.path.join(d, "rust", "crates", "a", "src", "lib.rs")

@@ -338,7 +338,6 @@ rust/crates/sift-pg-runtime/src/crt/host/prog_sql.rs	1
 rust/crates/sift-pg-runtime/src/crt/host/prog_sql_emit.rs	1
 rust/crates/sift-pg-runtime/src/crt/host/sql.rs	1
 rust/crates/sift-pg-runtime/src/crt/test/mod.rs	1
-rust/crates/sift-pg-runtime/src/crt/vector_strings.rs	1
 rust/crates/sift-pg-runtime/src/maint/sched.rs	1
 rust/crates/sift-pg-runtime/src/root/col/dictcache.rs	1
 rust/crates/sift-pg-runtime/src/shm/agg_join/ext/ro.rs	1
