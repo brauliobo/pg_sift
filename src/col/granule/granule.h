@@ -242,7 +242,6 @@ typedef struct SiftGranuleView
 extern SiftGranuleView sift_granule_open(Relation rel, const char *rec, uint32 len, const SiftGranuleDesc *desc);
 extern SiftGranuleView sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *desc);
 extern void sift_granule_tids(const SiftGranuleView *v, uint64 *out);
-extern void sift_granule_tids_head(const SiftGranuleView *v, int w, uint64 *out);
 extern void sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull);
 extern void sift_granule_point_ints(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull);
 extern void sift_granule_point_f8(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull);
@@ -323,13 +322,10 @@ typedef struct SiftGranVecCursor
 	const char **batch_p;
 	uint32	   *batch_len;
 } SiftGranVecCursor;
-extern void sift_vec_cursor_open(const SiftGranuleView *v, int col, SiftVecType vtype, SiftGranVecCursor *cur);
-extern void sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out);
 extern void sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecCursor *cur);
 extern SiftMaskState sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask);
 extern void sift_vec_cursor_close(SiftGranVecCursor *cur);
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);
-extern bool sift_granule_array_layout_valid(const SiftGranuleView *v, int col, SiftArrayLayout *out, uint64 *doc_valid);
 extern void sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out);
 typedef struct SiftStrCell
 {
@@ -435,7 +431,6 @@ typedef struct SiftLazyGranule
 	uint32		prefix_len;
 	uint32		nchunks;
 } SiftLazyGranule;
-extern void sift_lazy_granule_open(Relation rel, const SiftPart *part, uint32 g, SiftLazyGranule *lg);
 extern void sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg);
 #define SIFT_GRANULE_READ_BATCH 8
 extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 *granules, int n, SiftLazyGranule *batch);

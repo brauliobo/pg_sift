@@ -120,7 +120,6 @@ static FOREIGN_HOST_OPS: CForeignHostOps = CForeignHostOps {
     cache_room: sift_cache_room,
 };
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_cd_touched_foreign_install() {
     unsafe {
         sift_rs_touched_set_host_ops(&TOUCHED_HOST_OPS);
@@ -130,7 +129,6 @@ pub extern "C" fn sift_rs_cd_touched_foreign_install() {
 
 /* ---- Col-Delta WAL / Redo page appliers ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cdxl_apply(
     page: *mut u8,
     dpage: *mut u8,
@@ -144,7 +142,6 @@ pub unsafe extern "C" fn sift_rs_cdxl_apply(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
     tpage: *mut u8,
     dblk: u32,
@@ -198,7 +195,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_cddir_apply_both(
     dpage: *mut u8,
@@ -274,7 +270,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
 
 /* ---- Scan Prune builder called from `f2_pr_walk_ps` ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     rel: *mut HostRel,
     st_p: *mut c_void,
@@ -321,3 +316,17 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
         )
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl18C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl18C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_18_cd_helpers: SiftFnTbl18C = SiftFnTbl18C([
+    sift_rs_cd_touched_foreign_install as *const core::ffi::c_void,
+    sift_rs_cdxl_apply as *const core::ffi::c_void,
+    sift_rs_cddir_apply_tail as *const core::ffi::c_void,
+    sift_rs_cddir_apply_both as *const core::ffi::c_void,
+    sift_rs_f2_pr_build_prune as *const core::ffi::c_void,
+]);

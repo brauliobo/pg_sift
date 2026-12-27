@@ -508,7 +508,6 @@ pub(crate) fn schema_of_rs(
     Ok(gscan_schema_of_rs(rel, st, unsafe { segs.add(seg_idx) })?.cast_mut())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_paths_check(
     rel: *mut HostRel,
     attno: i16,

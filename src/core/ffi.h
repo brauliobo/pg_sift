@@ -625,8 +625,6 @@ typedef enum SiftStepResult
 	SIFT_STEP_BUSY				/* nothing was done because the maintenance lock or the segments were held: work may be left, look again */
 } SiftStepResult;
 typedef SiftStepResult (*SiftWorkerStep) (Oid indexoid, TimestampTz start, bool last);
-extern void sift_maint_worker_stay(Oid indexoid, TimestampTz start, SiftWorkerStep step);
-extern bool sift_maint_stay_begin(Oid indexoid, SiftWorkerKind kind);
 typedef enum SiftMergeGoal
 {
 	SIFT_GOAL_ANY,
@@ -675,16 +673,13 @@ extern int	sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait,
 extern bool sift_mops_make_room(const SiftMaintOps *ops, Relation index);
 extern bool sift_maint_make_room(Relation index);
 extern bool sift_mops_merge_step(const SiftMaintOps *ops, Relation index, bool wait);
-extern void sift_mops_cut_free_end(const SiftMaintOps *ops, Relation index);
 extern void sift_mops_reclaim_space(const SiftMaintOps *ops, Relation index, int elevel);
 extern IndexBulkDeleteResult *sift_mops_bulkdelete(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_mops_vacuumcleanup(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
-extern Relation sift_mops_open(const SiftMaintOps *ops, Oid indexoid, LOCKMODE lock);
 extern Relation sift_mops_open_maintain(const SiftMaintOps *ops, Oid indexoid);
 extern Datum sift_mops_sql_promote(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
 extern Datum sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
 extern int	sift_mops_rewrite(const SiftMaintOps *ops, Relation index);
-extern bool sift_maint_register_worker(Relation index, SiftWorkerKind kind);
 extern int64 sift_maint_orphan_sweep(Relation index);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_cut_with_standby;

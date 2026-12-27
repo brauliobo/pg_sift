@@ -625,7 +625,6 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
 }
 
 /// Public C entrypoint `sift_col_ambuildphasename`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
     sift_rs_col_ambuildphasename(phase).cast_mut()
 }
@@ -634,7 +633,6 @@ pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -663,7 +661,6 @@ pub unsafe extern "C" fn sift_col_ambuild(
 }
 
 /// Public C entrypoint `sift_col_ambuildempty`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, true)) };
 }

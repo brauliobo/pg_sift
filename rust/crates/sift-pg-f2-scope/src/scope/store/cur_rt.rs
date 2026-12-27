@@ -53,7 +53,7 @@ use super::structs::CScopeParts;
 use super::twohop_rt::{CConnKeysFull, sift_f2s_probe_edited};
 use super::v3_rt::sift_pg_pairs_multiset;
 
-mod pair_currency;
+pub mod pair_currency;
 pub use self::pair_currency::*;
 
 pub(super) use crate::abi::consts::SIFT_CONN_OVERFLOW;

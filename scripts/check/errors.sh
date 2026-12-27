@@ -123,7 +123,8 @@ def scan(path):
 
 
 # blank() walks every character: the 1,767 sources are split over the cores (a regex in its place backtracks and was 2.8 times slower), the sites kept in the order of the walk
-paths = [os.path.join(root, name) for root, _, names in os.walk(src) for name in sorted(names) if name.endswith((".c", ".h"))]
+pg_dir = os.path.join(os.path.dirname(src), "postgres")
+paths = [os.path.join(r, n) for base in (src, pg_dir) if os.path.isdir(base) for r, _, names in os.walk(base) for n in sorted(names) if n.endswith((".c", ".h"))]
 with ProcessPoolExecutor(min(os.cpu_count() or 1, 16), mp_context=multiprocessing.get_context("fork")) as pool:
     scanned = [r for r in pool.map(scan, paths, chunksize=16) if r is not None]
 bad = [b for sites, _ in scanned for b in sites]

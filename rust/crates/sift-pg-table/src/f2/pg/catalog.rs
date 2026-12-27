@@ -124,12 +124,14 @@ unsafe extern "C" {
         out_value: *mut *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_lappend"]
     pub fn sift_table_pg_append(
         in_list: *mut c_void,
         in_arg: *mut c_void,
         out_value: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_lappend_oid"]
     pub fn sift_table_pg_append_oid(
         in_list: *mut sift_abi::PgList,
         in_oid: u32,

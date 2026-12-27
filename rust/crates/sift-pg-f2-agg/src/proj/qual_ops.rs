@@ -308,7 +308,6 @@ unsafe fn f2as_sample_admits(
     !any
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_range_prune(
     indexoid: u32,
     quals: *const sift_abi::PgList,

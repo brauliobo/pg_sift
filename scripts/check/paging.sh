@@ -42,7 +42,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 cd "$(dirname "$0")/../.."
-mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h')
+mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h' 'postgres/*.c' 'postgres/*.h')
 bad=$(check "${files[@]}")
 [[ -z $bad ]] || { echo "check-paging:"; echo "$bad"; exit 1; }
 echo "check-paging: ok, ${#files[@]} files"

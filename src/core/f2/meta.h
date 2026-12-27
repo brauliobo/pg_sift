@@ -387,8 +387,6 @@ extern SiftExtent sift_fsm_alloc(Relation rel, uint32 nblocks);
 struct SiftBulkRun;
 extern void sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, struct SiftBulkRun **run_out);
 extern bool sift_fsm_try_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out);
-extern int	sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_run, SiftExtent *out, int max);
-extern int sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max);
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
 extern void sift_fsm_meta_pool_drain(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);

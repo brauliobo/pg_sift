@@ -821,7 +821,5 @@ typedef struct SiftOptWriters
 	bool		v2;
 } SiftOptWriters;
 extern void sift_opt_writers_emit_v2(SiftOptWriters *w, SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec);
-extern bool sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 expect_magic, SiftScopeOptStreamFooter *ft);
 extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir, uint32 expect_magic);
-extern bool sift_opt_stream_verify_ranges(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft, uint64 pay_end, uint64 *off_out);
 #endif /* SIFT_COL_SCOPE_INT_H */

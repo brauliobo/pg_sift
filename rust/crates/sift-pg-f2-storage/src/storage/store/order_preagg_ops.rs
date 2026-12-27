@@ -681,7 +681,6 @@ fn preagg_answered_impl(
 
 /// # Safety
 /// `SiftOrderOps.lead_att`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
     run_store(ptr::null_mut(), 0, || {
         let st = store_from_oid_impl(relid)?;
@@ -700,7 +699,6 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
 
 /// # Safety
 /// `SiftPreaggOps.keeps_cubes`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
     run_store(ptr::null_mut(), false, || {
         let st = store_from_oid_impl(relid)?;
@@ -711,7 +709,6 @@ pub unsafe extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool)
 
 /// # Safety
 /// `SiftPreaggOps.answered`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_preagg_answered(
     relid: u32,
     is_table: bool,
@@ -725,7 +722,6 @@ pub unsafe extern "C" fn sift_rs_preagg_answered(
 
 /// # Safety
 /// `SiftPreaggOps.stored_share`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64 {
     run_store(ptr::null_mut(), 0.0, || {
         let sp = extract_spec(spec)?;
@@ -779,7 +775,6 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64
 
 /// # Safety
 /// `SiftPreaggOps.stored_read_cost`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
     spec: *const c_void,
     rows: f64,

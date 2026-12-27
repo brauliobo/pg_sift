@@ -759,7 +759,6 @@ extern void sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64
 extern void sift_maint_replace_partitions(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease,
 										 const char *what, TimestampTz start, int64 docs, int part_first, int part_n,
 										 const uint8 (*part_lo)[SIFT_BOUND_BYTES]);
-extern void sift_maint_promote_n(Relation index, uint64 sealed, uint32 records, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs);
 extern BlockNumber sift_maint_space_budget(Relation rel, SiftRelocatePage relocate_page, int elevel, uint64 budget);
 extern void sift_maint_space_rounds(Relation rel, SiftRelocatePage relocate_page, int elevel, uint64 budget);
 extern void sift_maint_rescan_database(SiftMaintShmem *m, Oid db);

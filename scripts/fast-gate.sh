@@ -242,7 +242,7 @@ resolve_sql() {
 	names=(${SQL_EDITED[@]+"${SQL_EDITED[@]}"})
 	if [[ -n $INCLUDE_SQL ]]; then
 		source "$REPO/scripts/ci/focus.sh"
-		for p in ${PATHS[@]+"${PATHS[@]}"}; do [[ $p =~ ^src/.*\.[ch]$ && -f $REPO/$p ]] && src+=("$p"); done
+		for p in ${PATHS[@]+"${PATHS[@]}"}; do [[ $p =~ ^(src|postgres)/.*\.[ch]$ && -f $REPO/$p ]] && src+=("$p"); done
 		if (( ${#src[@]} )); then
 			mapfile -t pin_t < <(focus_pins ${src[@]+"${src[@]}"})
 			names+=(${pin_t[@]+"${pin_t[@]}"})

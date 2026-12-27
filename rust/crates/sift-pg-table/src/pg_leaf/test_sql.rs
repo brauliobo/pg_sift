@@ -41,7 +41,6 @@ use crate::pg_leaf::SIFT_TBL_OFFMASK_WORDS;
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     index_rel: *mut HostRel,
     scan: *mut c_void,
@@ -108,7 +107,6 @@ fn write_c_str(out_buf: *mut c_char, cap: usize, s: &str) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     rel: *mut HostRel,
     budget: i32,
@@ -138,7 +136,6 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     cap.saturating_sub(cap.min(budget.max(0) as u64))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_plan_table_run(
     rel: *mut HostRel,
     snap: *mut c_void,
@@ -199,7 +196,6 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
     oid: u32,
     next_vb: i64,
@@ -263,7 +259,6 @@ struct CF2BatchPrefix {
     n: c_int,
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -324,7 +319,6 @@ fn test_close_rel(rel: *mut HostRel, lock: u32) {
     );
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
     rel: *mut HostRel,
     oldest: u64,
@@ -439,7 +433,6 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_locate_ref(
     oid: u32,
     tid: u64,
@@ -476,7 +469,6 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
     unsafe { sift_pg_base::guard::run_ffi(err, f) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
     oid: u32,
     next_vb: u64,
@@ -515,7 +507,6 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
     oid: u32,
     do_gc: bool,
@@ -596,7 +587,6 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
     oid: u32,
     step: *const c_char,
@@ -648,7 +638,6 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize) {
     let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
     sift_rs_test_last_scan_work(&mut w);
@@ -663,3 +652,23 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
         *buf.add(n) = 0;
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl1C([*const core::ffi::c_void; 11]);
+unsafe impl Sync for SiftFnTbl1C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_1_test_sql: SiftFnTbl1C = SiftFnTbl1C([
+    sift_rs_test_plan_index_run as *const core::ffi::c_void,
+    sift_rs_test_maint_budgeted_vm_seed as *const core::ffi::c_void,
+    sift_rs_test_plan_table_run as *const core::ffi::c_void,
+    sift_rs_test_vm_lease_floor as *const core::ffi::c_void,
+    sift_rs_test_filter_pages_run as *const core::ffi::c_void,
+    sift_rs_test_maint_budgeted_vm_body as *const core::ffi::c_void,
+    sift_rs_test_locate_ref as *const core::ffi::c_void,
+    sift_rs_test_set_next_vblock as *const core::ffi::c_void,
+    sift_rs_test_delta_maintenance as *const core::ffi::c_void,
+    sift_rs_test_tbl_par_scan_run as *const core::ffi::c_void,
+    sift_rs_test_scan_work_fmt as *const core::ffi::c_void,
+]);

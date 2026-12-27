@@ -17,7 +17,7 @@
 #include "col/f2/part/ffi.h"
 #include "col/f2/tier/ffi.h"
 #include "core/ffi.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 
 extern bool sift_tier_test_revalidate_cycle(bool setup);
 extern SiftStatus sift_tier_pg_op_try(int op, void *a, SiftErrBuf *err);

@@ -59,14 +59,12 @@ thread_local! {
     static TRACK_CACHE: RefCell<TrackCache> = RefCell::new(TrackCache::new());
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_track_bump_gen() {
     TRACK_CACHE.with(|cell| {
         cell.borrow_mut().generation += 1;
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_track_end_xact() {
     let entries: Vec<Box<CColTrackEntry>> = TRACK_CACHE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -130,12 +128,10 @@ thread_local! {
     };
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ioss_add(w: *mut c_void) {
     IOSS.with(|cell| cell.borrow_mut().pending.push(w));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ioss_remove(w: *mut c_void) {
     IOSS.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -167,7 +163,6 @@ pub unsafe extern "C" fn sift_rs_ioss_take_for_ps(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ioss_swap_cur(next: *mut c_void) -> *mut c_void {
     IOSS.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -177,7 +172,6 @@ pub extern "C" fn sift_rs_ioss_swap_cur(next: *mut c_void) -> *mut c_void {
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ioss_cur() -> *mut c_void {
     IOSS.with(|cell| cell.borrow().cur)
 }
@@ -185,3 +179,18 @@ pub extern "C" fn sift_rs_ioss_cur() -> *mut c_void {
 pub fn sift_rs_ioss_pending_len() -> i32 {
     IOSS.with(|cell| cell.borrow().pending.len() as i32)
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl16C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl16C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_16_col_am_rest: SiftFnTbl16C = SiftFnTbl16C([
+    sift_rs_col_track_bump_gen as *const core::ffi::c_void,
+    sift_rs_col_track_end_xact as *const core::ffi::c_void,
+    sift_rs_ioss_add as *const core::ffi::c_void,
+    sift_rs_ioss_remove as *const core::ffi::c_void,
+    sift_rs_ioss_swap_cur as *const core::ffi::c_void,
+    sift_rs_ioss_cur as *const core::ffi::c_void,
+]);

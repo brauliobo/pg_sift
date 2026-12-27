@@ -61,7 +61,6 @@ pub static sift_tbl_f2_option_names: [CStrPtr; SIFT_TBL_F2_OPTIONS] = [
 ///
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_option_known(name: *const c_char) -> bool {
     // SAFETY: caller guarantees valid C string when non-null.
     let Ok(s) = core::str::from_utf8(unsafe { cstr_bytes(name) }) else {

@@ -565,7 +565,6 @@ unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
 
 /* ---- C-ABI entrypoints called by CustomExecMethods in bm25_pg_query.c ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -637,7 +636,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
     node: *mut c_void,
     rs_ptr: *mut c_void,
@@ -664,7 +662,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
     node: *mut c_void,
     rs_ptr: *mut c_void,
@@ -681,7 +678,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_rescan(
     node: *mut c_void,
     rs_ptr: *mut c_void,
@@ -695,7 +691,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_rescan(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
     node: *mut c_void,
     rs_ptr: *mut c_void,
@@ -733,7 +728,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
     op: c_int,
     node: *mut c_void,
@@ -765,3 +759,18 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
         Ok(())
     })
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl17C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl17C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_17_custom_scan: SiftFnTbl17C = SiftFnTbl17C([
+    sift_rs_bm25a_cscan_begin as *const core::ffi::c_void,
+    sift_rs_bm25a_cscan_exec as *const core::ffi::c_void,
+    sift_rs_bm25a_cscan_end as *const core::ffi::c_void,
+    sift_rs_bm25a_cscan_rescan as *const core::ffi::c_void,
+    sift_rs_bm25a_cscan_explain as *const core::ffi::c_void,
+    sift_rs_bm25a_cscan_dsm as *const core::ffi::c_void,
+]);

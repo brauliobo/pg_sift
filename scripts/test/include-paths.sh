@@ -37,7 +37,7 @@ check_build() {
 
 check_build pgxs . PG_CPPFLAGS \
 	"src" "-Isrc" "-I./src" \
-	"$T/pgxs/src/host_pg/core_entry_pg.o" \
+	"$T/pgxs/postgres/pg_hooks.o" \
 	SIFT_CCACHE=0 SIFT_BUILD_DIR="$T/pgxs"
 
 check_build unit test/unit CFLAGS \

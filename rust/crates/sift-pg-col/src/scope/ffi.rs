@@ -187,6 +187,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_sc_snapshot(snap: *mut *mut HostSnap, eb: *mut SiftErrBuf) -> SiftStatus;
+    #[link_name = "UnregisterSnapshot"]
     pub(super) fn sift_sc_release_snapshot(snap: *mut HostSnap);
     pub(super) fn sift_sc_floor(meta: *mut c_void, ord: i32, out: *mut c_void);
     pub(super) fn sift_sc_paid(

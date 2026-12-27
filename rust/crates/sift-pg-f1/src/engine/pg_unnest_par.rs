@@ -29,7 +29,6 @@ struct F1UnPar {
     morsel_cx: *mut HostMemCtx,
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_unnest_run(
     spec: *const c_void,
@@ -50,7 +49,6 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     cohort: *mut c_void,
     arms: *const c_void,
@@ -66,7 +64,6 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     spec: *const c_void,
@@ -125,7 +122,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
     scan: *mut c_void,
     _router: *const c_void,
@@ -134,7 +130,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
     unsafe { pg_result(ptr::null_mut(), || (&*scan.cast::<F1UnPar>()).plan(out)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
     scan: *mut c_void,
     view: *const u64,
@@ -145,7 +140,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
     scan: *mut c_void,
     into: *mut c_void,
@@ -180,7 +174,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {

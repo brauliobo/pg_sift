@@ -523,7 +523,6 @@ pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
     r.cast()
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) -> bool {
     let mut res = false;
     unsafe {
@@ -534,7 +533,6 @@ pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_
     res
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int, n: c_int) -> bool {
     let mut res = false;
     unsafe {

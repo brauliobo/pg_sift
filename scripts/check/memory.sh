@@ -141,12 +141,15 @@ def code_of(line):
 def scan(src, allow=None, strict=False):
     bad, files = [], 0
     sites = collections.Counter()
-    for root, _, names in os.walk(src):
+    pg_dir = os.path.join(os.path.dirname(src), "postgres")
+    for base in (src, pg_dir):
+      if not os.path.isdir(base): continue
+      for root, _, names in os.walk(base):
         for name in sorted(names):
             if not name.endswith((".c", ".h")):
                 continue
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, src)
+            rel = os.path.relpath(path, os.path.dirname(src) if base != src else src)
             with open(path, encoding="utf-8") as f:
                 lines = f.read().split("\n")
             files += 1

@@ -299,7 +299,6 @@ pub unsafe extern "C" fn sift_f2_journal_unaffected(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -310,7 +309,6 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
     unsafe { sift_f2_journal_take(heap, index, snap, false, stamp) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -341,7 +339,6 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
     _heap: *mut HostRel,
     index: *mut HostRel,
@@ -364,7 +361,6 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -421,7 +417,6 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -474,7 +469,6 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(
     index: *mut HostRel,
     lineage: *mut u64,

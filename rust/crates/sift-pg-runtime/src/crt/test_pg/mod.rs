@@ -293,7 +293,6 @@ pub(crate) fn pg_f1_check_int(err: *mut SiftErrBuf) -> CtResult<()> {
 ///
 /// # Safety
 /// `fcinfo`, `res_out`, `is_null_out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_dispatch(
     id: u32,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -332,7 +331,6 @@ pub unsafe extern "C" fn sift_rs_core_test_dispatch(
 }
 
 /// Dispatches worker entrypoints (`0=maint_pg_worker_main`, `1=morsel`, `2=par_barrier`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_worker(
     which: u32,
     p0: *mut c_void,
@@ -348,7 +346,6 @@ pub unsafe extern "C" fn sift_rs_core_test_worker(
     r.err().unwrap_or(SiftStatus::Ok)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_am_build(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -365,7 +362,6 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
@@ -416,7 +412,6 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_guc_check(
     newval: *mut *mut c_char,
     extra: *mut *mut c_void,
@@ -424,7 +419,6 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_check(
     unsafe { gucs::crash_point_check_cb(newval, extra) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_guc_assign(
     which: u32,
     _newval: i32,
@@ -436,3 +430,18 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_assign(
 pub(crate) fn checked(status: SiftStatus) -> CtResult<()> {
     if status.is_ok() { Ok(()) } else { Err(status) }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl15C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl15C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_15_mod: SiftFnTbl15C = SiftFnTbl15C([
+    sift_rs_core_test_dispatch as *const core::ffi::c_void,
+    sift_rs_core_test_worker as *const core::ffi::c_void,
+    sift_rs_core_test_am_build as *const core::ffi::c_void,
+    sift_rs_core_test_am_buildempty as *const core::ffi::c_void,
+    sift_rs_core_test_guc_check as *const core::ffi::c_void,
+    sift_rs_core_test_guc_assign as *const core::ffi::c_void,
+]);

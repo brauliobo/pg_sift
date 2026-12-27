@@ -21,7 +21,7 @@ focus_regex() {
 	local t f rest=() star=() sel names
 	for t; do
 		f=${t%%:*}
-		[[ $f =~ ^src/(agg|col|table|bm25)/(.+/)?[^/]+\.[ch]$ ]] || { rest+=("$f"); continue; }
+		[[ $f =~ ^(src/(agg|col|table|bm25)|postgres)/(.+/)?[^/]+\.[ch]$ ]] || { rest+=("$f"); continue; }
 		[[ $t != *:'*' ]] || star+=("$f")
 	done
 	sel=$(focus_select "$@")
@@ -129,7 +129,7 @@ if [[ $MODE == affected ]]; then
 		fi
 		if [[ -n $FOCUS && $RE != . ]]; then
 			# the functions of the changed files of src/ from the diff (a file with no tokens is new: its callers are the other tokens), the other files as themselves
-			mapfile -t TOK < <({ printf '%s\n' ${FILES[@]+"${FILES[@]}"} | grep -v '^src/'; focus_tokens "$MB"; } | sort -u)
+			mapfile -t TOK < <({ printf '%s\n' ${FILES[@]+"${FILES[@]}"} | grep -Ev '^(src|postgres)/'; focus_tokens "$MB"; } | sort -u)
 			RE=$(focus_regex ${TOK[@]+"${TOK[@]}"}) || exit $?
 			FASTRE=$RE
 		fi

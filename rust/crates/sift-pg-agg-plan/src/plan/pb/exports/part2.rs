@@ -41,7 +41,6 @@ pub unsafe extern "C" fn sift_agg_join_key_share(
     share
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_off_key_sel(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -69,7 +68,6 @@ pub unsafe extern "C" fn sift_agg_card_group_estimate(
     planner_entry(|| crate::plan::pb::cost_share::export_card_group_est(r, l, ix, g, rw))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_ncols_read(s: *mut c_void) -> c_int {
     (planner_entry(|| crate::plan::pb::cost_scan::spec_ncols_read_rs(s).map(i64::from))) as c_int
 }
@@ -121,7 +119,6 @@ pub unsafe extern "C" fn sift_agg_key_skew(
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_top_excess(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -163,12 +160,10 @@ pub unsafe extern "C" fn sift_agg_table_prune(
     planner_entry(|| crate::plan::pb::price::table_prune_rs(r, ri, cl.cast(), ld))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lead_heap_att(ix: *mut sift_abi::HostIndexOptInfo) -> i16 {
     (planner_entry(|| crate::plan::pb::price::lead_heap_att_rs(ix).map(i64::from))) as i16
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_index_prune(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -240,7 +235,6 @@ pub unsafe extern "C" fn sift_agg_scan_price(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_read_cost(l: *mut sift_abi::HostRelOptInfo) -> f64 {
     planner_entry(|| crate::plan::pb::read_plan::export_rel_read_cost(l))
 }
@@ -252,7 +246,6 @@ pub unsafe extern "C" fn sift_agg_native_read_cost(
     planner_entry(|| crate::plan::pb::read_plan::export_native_read_cost(r, l))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_probe_run_cost(i: *mut c_void) -> f64 {
     planner_entry(|| crate::plan::pb::read_plan::export_probe_run_cost(i))
 }
@@ -266,7 +259,6 @@ pub unsafe extern "C" fn sift_agg_dim_cost(
     planner_entry(|| crate::plan::pb::read_plan::export_dim_cost(r, c, f))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_read_cost(
     r: *mut c_void,
     c: *mut c_void,
@@ -523,3 +515,21 @@ pub unsafe extern "C" fn sift_agg_join_dim_always_read(
         crate::plan::pb::join_star::join_dim_always_read_rs(r.cast(), o, dr).map(u64::from)
     })) != 0
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl4C([*const core::ffi::c_void; 9]);
+unsafe impl Sync for SiftFnTbl4C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_4_part2: SiftFnTbl4C = SiftFnTbl4C([
+    sift_agg_off_key_sel as *const core::ffi::c_void,
+    sift_agg_spec_ncols_read as *const core::ffi::c_void,
+    sift_agg_key_top_excess as *const core::ffi::c_void,
+    sift_agg_lead_heap_att as *const core::ffi::c_void,
+    sift_agg_index_prune as *const core::ffi::c_void,
+    sift_agg_in_lists_cost as *const core::ffi::c_void,
+    sift_agg_rel_read_cost as *const core::ffi::c_void,
+    sift_agg_probe_run_cost as *const core::ffi::c_void,
+    sift_agg_read_cost as *const core::ffi::c_void,
+]);

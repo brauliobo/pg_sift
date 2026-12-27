@@ -1,312 +1,277 @@
-core/sift.h	allocate	sift_vec_alloc
-core/sift.h	allocate*2	sift_regrow_to
 core/cachebudget.h	loop	sift_bound_ceil_log
 core/cachebudget.h	loop	sift_cache_kind_evict_all
 core/cachebudget.h	loop	sift_i64_sort_unique
 core/compat.h	loop	eclass_member_iterator_next sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
-core/f1/page.h	loop	sift_segs_have_layout
 core/f1/lane.h	read	new_locked read_share_locked
 core/f1/page.h	allocate	sift_extlist_add sift_extlist_init
 core/f1/page.h	loop	sift_extents_block sift_extents_pagestart
+core/f1/page.h	loop	sift_segs_have_layout
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots
 core/f2/ffi.h	loop*2	sift_col_delta_patch_next
 core/ffi.h	loop*4	spool_roundtrip
-host_pg/plan_maint_pg_activity.c	loop	sift_maint_worker_by_pid
 core/pg.h	loop	sift_nodes_disabled
+core/pg.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
 core/pg/extension.c	loop	sift_pg_extend_by
 core/pg/memory.c	allocate*2	sift_pg_resize_huge
 core/runtime.h	allocate*2	sift_u64set_alloc
 core/runtime.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/scan_types.h	loop	sift_catmemo_gen
-core/pg.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
-core/span.h	loop	sift_span_try_read_varint
-core/span.h	loop	sift_tidbridge_intersect_pages
+core/sift.h	allocate	sift_vec_alloc
+core/sift.h	allocate*2	sift_regrow_to
 core/sift.h	loop	sift_put_varint
 core/span.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
-host_pg/agg_exec_pg_buffers.c	allocate	sift_pg_rw_init_slot sift_pg_rw_sort_begin
-host_pg/agg_exec_pg_buffers.c	loop*4	sift_pg_rw_fifo
-host_pg/agg_exec_pg_catalog.c	allocate	sift_ile_regex
-host_pg/agg_exec_pg_catalog.c	loop	ile_rte_check_conjs sift_ile_record_types
-host_pg/agg_exec_pg_catalog.c	loop*3	ile_family_of_user
-host_pg/agg_exec_pg_core.c	allocate	sift_ca_shape
-host_pg/agg_exec_pg_core.c	callback	ca_shape_init sip_exec
-host_pg/agg_exec_pg_core.c	loop	sift_ca_expression
-host_pg/agg_exec_pg_core.c	sql	sift_approx_combine sift_approx_final
-host_pg/agg_exec_pg_datum.c	allocate	sift_ile_map
-host_pg/agg_exec_pg_datum.c	loop	sift_ile_transitions
-host_pg/agg_exec_pg_distinct.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
-host_pg/agg_exec_pg_executor.c	allocate	sift_ile_alloc sift_ile_rank sift_ile_visibility
-host_pg/agg_exec_pg_executor.c	loop	sift_ile_slot
-host_pg/agg_exec_pg_expr.c	loop*3	sift_pgexpr_eval_mask
-host_pg/agg_exec_pg_expressions.c	loop	sift_ile_int_list
-host_pg/agg_exec_pg_first.c	allocate	sift_pg_ps_init_datum_col
-host_pg/agg_exec_pg_first.c	allocate loop	sift_pg_gtopk_init sift_pg_gtopk_sort_init
-host_pg/agg_exec_pg_first.c	allocate loop*3	sift_pg_first_init
-host_pg/agg_exec_pg_first.c	loop	first_same_group r3_simd_key0_op sift_pg_first_before_held sift_pg_first_row_hash sift_pg_first_sort_next
-host_pg/agg_exec_pg_first.c	loop*2	sift_pg_first_pass_new sift_pg_gtopk_row
-host_pg/agg_exec_pg_first.c	loop*3	sift_pg_rows_init
-host_pg/agg_exec_pg_fixture.c	allocate	sift_check_alloc
-host_pg/agg_exec_pg_fixture.c	loop	sift_check_finish sift_check_group sift_check_scale
-host_pg/agg_exec_pg_gpu.c	loop	sift_gpu_pg_fold sift_gpu_pg_idle
-host_pg/agg_exec_pg_group_spill.c	allocate	sift_host_approx_ensure_acc
-host_pg/agg_exec_pg_group_spill.c	callback	spill_err_ctx
-host_pg/agg_exec_pg_group_spill.c	loop	dsm_init_shared_words osa_sample_col sift_col_position
-host_pg/agg_exec_pg_hash.c	allocate*18 loop	sift_pg_th_init
-host_pg/agg_exec_pg_hash.c	allocate*3 loop	sift_pg_th_restore_row sift_pg_th_save_row
-host_pg/agg_exec_pg_hash.c	loop	sift_pg_th_eq_probe sift_pg_th_eval_spine sift_pg_th_probe_eval th_can_match th_keys_hash th_spine_eq_raw
-host_pg/agg_exec_pg_hash.c	loop*2	sift_pg_th_spill_row
-host_pg/agg_exec_pg_host.c	loop	sift_agg_node_list
-host_pg/agg_exec_pg_json_order.c	loop*2	sift_json_order_reads
-host_pg/agg_exec_pg_keyed.c	allocate	sift_keyed_restore sift_keyed_table
-host_pg/agg_exec_pg_keyed.c	allocate loop	keyed_tuple
-host_pg/agg_exec_pg_keyed.c	allocate*2	sift_keyed_insert
-host_pg/agg_exec_pg_keyed.c	callback	keyed_cmp keyed_hash
-host_pg/agg_exec_pg_keyed.c	loop	sift_keyed_project sift_keyed_start
-host_pg/agg_exec_pg_nodes.c	loop	aggregate_name
-host_pg/agg_exec_pg_order.c		sift_ord_phase_visit
-host_pg/agg_exec_pg_order.c	allocate loop	sift_rank_begin_pg
-host_pg/agg_exec_pg_order.c	loop	sift_apc_rank_exec_child sift_rank_explain_keys
-host_pg/agg_exec_pg_parallel.c	allocate	sift_pwt_bytes
-host_pg/agg_exec_pg_paths.c	loop	sift_ca_row
-host_pg/agg_exec_pg_plan.c	allocate	sift_plan_limit
-host_pg/agg_exec_pg_planner.c	allocate	sift_ile_callback sift_ile_upper
-host_pg/agg_exec_pg_planner.c	loop*2	ile_dim_sample_entries
-host_pg/agg_exec_pg_prune.c	allocate	sift_prune_begin
-host_pg/agg_exec_pg_prune.c	allocate loop	sift_prune_levels
-host_pg/agg_exec_pg_prune.c	allocate*2	sift_prune_init
-host_pg/agg_exec_pg_prune.c	loop	init_step_exprs match_level sift_prune_prepare
-host_pg/agg_exec_pg_prune.c	loop*2	part_key_eq
-host_pg/agg_exec_pg_row.c	allocate	sift_row_regex
-host_pg/agg_exec_pg_scan.c	allocate	sift_scan_pg_attrs sift_scan_pg_open
-host_pg/agg_exec_pg_scan.c	loop	sift_scan_pg_detach
-host_pg/agg_exec_pg_sort_gpu.c	allocate loop	bsort_copy_row
-host_pg/agg_exec_pg_sort_gpu.c	allocate*5 loop*2	sift_bsort_tuple_init
-host_pg/agg_exec_pg_sort_gpu.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_bms
-host_pg/agg_exec_pg_sort_gpu.c	loop*2	sift_tgv_bsort_tuple_cmp
-host_pg/agg_exec_pg_sql.c	allocate	sift_sql_pg_hash_init
-host_pg/agg_exec_pg_sql.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
-host_pg/agg_exec_pg_sql.c	loop	shard_sum
-host_pg/agg_exec_pg_state.c	allocate	sift_ca_sources sift_ca_star
-host_pg/agg_exec_pg_state.c	loop	sift_ca_explain_info sift_ca_runtime
-host_pg/agg_exec_pg_two_exec.c	allocate loop	sift_two_pg_bind
-host_pg/agg_exec_pg_two_exec.c	allocate*2	sift_two_pg_begin
-host_pg/agg_exec_pg_two_exec.c	loop	sift_two_pg_pair_source tgv_same_dim_plan
-host_pg/agg_exec_pg_two_exec.c	loop*2	sift_two_pg_compatible
-host_pg/agg_exec_pg_two_level.c	loop	sift_two_pg_append sift_two_pg_columns sift_two_pg_literal sift_two_pg_path sift_two_pg_subquery tgv_expr_nn tgv_row_col
-host_pg/agg_exec_pg_two_level.c	loop*2	sift_two_pg_groups sift_two_pg_unique tgv_dim_vars_m tgv_qual_nn
-host_pg/agg_exec_pg_value.c		sift_ca_phase
-host_pg/agg_exec_pg_value.c	allocate	sift_ca_serialize sift_ca_sort_support
-host_pg/agg_exec_pg_value.c	loop	sift_ca_numeric sift_ca_stats
-host_pg/agg_exec_pg_value.c	read	sift_ca_read
-host_pg/agg_exec_pg_vector.c	loop	sift_vx_constant sift_vx_index sift_vx_literal sift_vx_step
-host_pg/agg_exec_pg_vector.c	loop*3	sift_vx_order
-host_pg/agg_plan_pg_ast/nodes.c	allocate*2	ap_make_or_copy
-host_pg/agg_plan_pg_ast/nodes.c	loop	sift_ap_method_flags
-host_pg/agg_plan_pg_bridge.c	allocate	ap_d_s1_plan ap_s1_compile_quals
-host_pg/agg_plan_pg_bridge.c	allocate*2	ap_d_pb_plan_refuse
-host_pg/agg_plan_pg_bridge.c	loop*2	ap_d_scope_cat
-host_pg/agg_plan_pg_catalog.c	loop	ap_scan_constraint ap_stat_nan
-host_pg/agg_plan_pg_executor.c		ap_e_join_exec ap_e_scope_exec
-host_pg/agg_plan_pg_executor.c	allocate	ap_e_s1_exec ap_gen_init_fn
-host_pg/agg_plan_pg_executor.c	callback	ap_hyb_agg_exec ap_hyb_pathlist_hook ap_hyb_upper_hook ap_semi_planner
-host_pg/agg_plan_pg_executor.c	loop	ap_recfn_open_body
-host_pg/agg_plan_pg_executor.c	loop*3	ap_win_feed_next
-host_pg/agg_plan_pg_paths.c	callback	ap_push_exec ap_sc_exec ap_union_exec order_pathlist_c
-host_pg/agg_plan_pg_paths.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
-host_pg/bm25_pg_runtime.c		BM25_RUNTIME_LEAF
-host_pg/bm25_pg_runtime.c	allocate	rs_register_drop_handle sift_bm25_alloc_aligned
-host_pg/bm25_pg_runtime.c	allocate*2	sift_bm25_repalloc
-host_pg/bm25_pg_runtime.c	allocate*3	sift_bm25_alloc
-host_pg/bm25_pg_runtime.c	callback	bm25_regex_free rs_drop_cb
-host_pg/bm25_pg_runtime.c	loop	bm25_raise
-host_pg/col_keystore_catalog_pg.c	allocate	sift_ks_needs
-host_pg/col_keystore_catalog_pg.c	allocate loop	sift_cm_dep_scan
-host_pg/col_misc_gran_pg.c		sift_cm_gp_phase_visit sift_cm_gpw_phase_visit
-host_pg/col_misc_gran_pg.c	allocate	sift_cm_dc_pin_register sift_cm_jsonb_shred_ensure sift_cm_shape_fmgr_init
-host_pg/col_misc_gran_pg.c	allocate loop	sift_r3_recheck_init_fmgr
-host_pg/col_misc_gran_pg/fold.c	loop	sift_cm_fold_scan_quals sift_cm_fold_vectors
-host_pg/col_misc_pg_access.c	allocate	sift_cm_option_pairs sift_cm_register_reset
-host_pg/col_misc_pg_access.c	loop	sift_r3_th_swap_pre_commit_one
-host_pg/col_misc_pg_access/names.c	loop	sift_cm_foreign_key sift_r3_ixscan_fetch_heap sift_r3_ixscan_index_row
-host_pg/col_misc_pg_access/tracking.c	allocate	sift_cm_th_list_to_ptr_array
-host_pg/col_misc_pg_access/tracking.c	allocate loop	sift_cm_names_spi_oids
-host_pg/col_misc_pg_access/tracking.c	loop	sift_cm_names_parse_options sift_r3_th_oid_list_make
-host_pg/col_misc_pg_access/tracking.c	read	sift_cm_root_tuples
-host_pg/col_misc_pg_keystore.c		sift_ks_drop_page_events sift_ks_visit
-host_pg/col_misc_pg_keystore.c	allocate	sift_ks_repalloc_try
-host_pg/col_misc_pg_keystore.c	allocate callback	vs_scan_begin
-host_pg/col_misc_pg_keystore.c	allocate*2	sift_ks_read_run_try
-host_pg/col_misc_pg_keystore.c	callback	ks_dir_edit_cb vs_cluster vs_est vs_getnext vs_new_loc vs_scan_end
-host_pg/col_misc_pg_keystore.c	read	ks_hdr_extents sift_ks_drop_file_read_try
-host_pg/col_misc_pg_keystore.c	sql	sift_col_value_store_drop_unused sift_values_handler
-host_pg/col_misc_pg_keystore.c	write	sift_ks_drop_file_write_try
-host_pg/col_scope_journal_pg.c	allocate	sift_sc_create_journal
-host_pg/col_scope_journal_pg.c	allocate loop	sift_sc_managed_journals
-host_pg/col_scope_journal_pg.c	allocate*7 loop*6	sift_scope_journal_fill
-host_pg/col_scope_journal_pg.c	callback	jphase_ctx
-host_pg/col_scope_journal_pg.c	loop	jprog_restore row_desc sift_sc_validate_finish sift_sc_validate_group
-host_pg/col_scope_journal_pg.c	loop*2	fill_row scan_journal_rows
-host_pg/col_scope_pg.c		sift_sc_parent
-host_pg/col_scope_pg.c	allocate	member_of_group sift_sc_names
-host_pg/col_scope_pg.c	loop	sift_sc_group_members sift_sc_predicate_attrs
-host_pg/core_entry_pg.c	allocate	sift_entry_pg_hash
-host_pg/core_entry_pg.c	loop	adjust_indexes
-host_pg/core_entry_pg.c	loop*3 read	sift_vis_host_heap_filter_page
-host_pg/core_entry_pg.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf
-host_pg/core_entry_pg.c	sql	sift_handler
-host_pg/core_f1_leaf_pg.c	allocate loop write	SIFT_PG_LEAF
-host_pg/core_f1_leaf_pg.c	callback	tomb_close_runs
-host_pg/core_f1_pg.c		f1_delta_next f1_delta_open
-host_pg/core_f1_pg.c	allocate	f1_delta_changes
-host_pg/core_f1_pg.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist f1_sql insp_fl insp_lw insp_pr insp_qm
-host_pg/core_f1_pg.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
-host_pg/core_f1_pg.c	loop*6 write*2	sift_page_edit_end
-host_pg/core_f2_pg_leaf.c		cf2_phase_visit
-host_pg/core_f2_pg_leaf.c	allocate	copy_extents_out
-host_pg/core_f2_pg_leaf.c	loop	emit_part_row
-host_pg/core_f2_pg_rt.c	callback	swept_oldest_cb vm_desc vm_redo
-host_pg/core_f2_pg_rt.c	loop	publish_init
-host_pg/core_f2_pg_rt.c	write	sift_cf2_redo_dirty
-host_pg/core_f2_pg_rt.c	write*2	sift_cf2_rt_xlog_crit
-host_pg/core_rt_pg.c	allocate	sift_crt_pg_alloc sift_crt_pg_alloc_aligned sift_crt_pg_alloc_local sift_crt_pg_alloc_owner sift_crt_pg_alloc_zero sift_crt_pg_index_list sift_crt_pg_resize sift_crt_pg_take_refusals
-host_pg/core_rt_pg.c	callback	crt_entry_rel_info crt_entry_simple_rel
-host_pg/core_rt_pg.c	loop	sift_crt_pg_depend_next
-host_pg/core_rt_pg.c	loop*3 write*2	sift_crt_pg_log_pages
-host_pg/core_rt_pg.c	read	sift_crt_pg_next_buffer sift_crt_pg_peek_meta sift_crt_pg_read_buffer
-host_pg/core_rt_pg.c	write	sift_crt_pg_log_reuse
-host_pg/core_rt_pg/runtime.c	loop	sift_crt_pg_lock_held
-host_pg/core_rt_pg/runtime.c	loop*2	sift_crt_pg_standby_xmin
-host_pg/core_rt_pg_sql.c	allocate	sift_crt_pg_arg_meta sift_crt_pg_epoch_hold
-host_pg/core_rt_pg_sql.c	callback	crt_per_node_hook crt_per_plan_hook
-host_pg/core_rt_pg_sql.c	loop	sift_crt_pg_attr_types sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_quarantine sift_crt_pg_reserve_blocks
-host_pg/core_rt_pg_sql.c	write	sift_crt_pg_record_reuse
-host_pg/core_rt_pg_sql/runtime.c	allocate loop	sift_crt_pg_invalidations
-host_pg/core_rt_pg_sql/runtime.c	loop	sift_crt_pg_scan_indexes
-host_pg/core_test_leaf_pg.c	callback	ct_par_emit ct_par_fill ct_par_overflow
-host_pg/core_test_leaf_pg.c	loop	SIFT_PG_LEAF
-host_pg/core_test_pg.c	allocate callback	ct_ambulkdelete
-host_pg/core_test_pg.c	allocate*2 loop*3 read	SIFT_PG_LEAF
-host_pg/core_test_pg.c	callback	ct_ambeginscan ct_ambuild ct_ambuildempty ct_amcostestimate ct_aminsert rss_handler
-host_pg/core_util_pg.c	allocate	sift_util_alloc_huge_aligned sift_util_mcxt_register_cb
-host_pg/core_util_pg.c	loop	sift_util_raise
-host_pg/f1_pg_index_scan.c	callback	f1a1_set_rel_pathlist
-host_pg/f1_pg_index_scan.c	callback loop	f1a1_publish_cb
-host_pg/f1_pg_index_scan.c	loop	f1a1_exec_param_of_parent f1a1_scan_add
-host_pg/f1_pg_parallel_build.c	callback	f1_scope_layout
-host_pg/f1_pg_parallel_build.c	loop*4	SIFT_PG_LEAF
-host_pg/f1_pg_parallel_build/json.c	loop*2	SIFT_PG_LEAF
-host_pg/f1_pg_reader.c	allocate	sift_pg_f1_tuplesort_begin_datum
-host_pg/f1_pg_root_hooks.c	allocate*2 loop*3	sift_col_make_row
-host_pg/f1_pg_root_hooks.c	allocate*3 read	SIFT_PG_LEAF
-host_pg/f1_pg_root_hooks/queries.c	allocate*3	SIFT_PG_LEAF
-host_pg/f2_agg_pg_custom_scan.c	allocate	sift_pg_f2exec_tuplesort_begin_heap
-host_pg/f2_agg_pg_custom_scan.c	callback	leaf_c_raise_jexpr sort_pathlist um_begin
-host_pg/f2_agg_pg_custom_scan.c	loop	f2s_find_var_walk leaf_c_expr_mut sift_proj_merge_next
-host_pg/f2_agg_pg_custom_scan/unnest.c	allocate*2	two_preagg_scratch_vec
-host_pg/f2_agg_pg_custom_scan/unnest.c	callback	sift_agg_unnest_run sift_agg_unnest_two_level sift_agg_unnest_two_level_multi
-host_pg/f2_agg_pg_f2as.c		sift_f2as_pg_phase
-host_pg/f2_agg_pg_f2as.c	callback	f2as_arms_mask_cb
-host_pg/f2_agg_pg_preagg_scan.c	loop	leaf_b_bin_key
-host_pg/f2_agg_pg_preagg_scan/scan.c	allocate	sift_agg_correction_view
-host_pg/f2_agg_pg_preagg_scan/scan.c	loop	sift_f2_agg_strip_relabel_node
-host_pg/f2_agg_pg_primitives.c	allocate	sift_f2agg_context_huge sift_f2agg_resize sift_f2agg_resize_zero
-host_pg/f2_agg_pg_primitives.c	allocate*3	sift_f2agg_context_alloc
-host_pg/f2_agg_pg_primitives.c	loop	leaf_a_phase_visit leaf_a_strip_relabel
-host_pg/f2_cube_pg_leaf.c		f2a_phase_visit
-host_pg/f2_cube_pg_leaf.c	loop	f2a_cow_touched_fallback_cb f2a_remap_mmask
-host_pg/f2_cube_pg_leaf.c	sql	sift_scope_section_sizes sift_scope_stats
-host_pg/f2_journal_pg.c	allocate	sift_jrnl_index_oids
-host_pg/f2_journal_pg.c	allocate*2 loop	sift_jrnl_edges
-host_pg/f2_journal_pg.c	loop	jrnl_find_indkey sift_f2s3_jrnl_changed_attrs_try sift_f2s3_jrnl_hear_check_try sift_f2s3_jrnl_strong_rand_u64_try sift_f2s3_jrnl_visit sift_jrnl_explicit sift_jrnl_has_consumer
-host_pg/f2_journal_tail_pg.c		sift_f2s3_tail_visit
-host_pg/f2_journal_tail_pg.c	loop	chk_heap_flush_recheck sift_f2s3_chk_par_run_try
-host_pg/f2_journal_tail_pg.c	loop*2	sift_scope_meta_fit
-host_pg/f2_pdl_pg_access.c	callback	pdl_aminsert
-host_pg/f2_pg_prims.c		sift_f2_pg_xform_visit
-host_pg/f2_root_cost_pg.c		f2r_cost_visit
-host_pg/f2_root_cost_pg.c	allocate	f2r_column_clauses f2r_planner_indexes
-host_pg/f2_root_cost_pg.c	allocate*2	f2r_ordered_paths
-host_pg/f2_root_cost_pg.c	callback	ord_pathlist
-host_pg/f2_root_cost_pg.c	loop	cost_items cost_prefix_sel f2r_array_values f2r_compare_path
-host_pg/f2_root_cost_pg.c	loop*2	f2r_cost_inputs
-host_pg/f2_root_hear_pg.c	loop	f2r_seal_state
-host_pg/f2_root_pg.c		f2r_visit_admit_directory f2r_visit_fingerprint f2r_visit_load f2r_visit_plan_scope_map_get f2r_visit_plan_scope_map_put
-host_pg/f2_root_pg.c	loop	f2r_read_scope_map f2r_write_scope_map
-host_pg/f2_root_pg.c	loop*2	f2r_write_pages
-host_pg/f2_root_pg.c	read	f2r_test_init_hash f2r_try_meta_lock lock_meta
-host_pg/f2_root_pg.c	read write	f2r_seal_init
-host_pg/f2_root_pg_dml_maint.c	allocate	f2e_vac_prepare
-host_pg/f2_root_pg_dml_maint.c	allocate*2	f2e_bulk_begin sift_f2s3_hp_begin_try
-host_pg/f2_root_pg_dml_maint.c	loop	f2e_vac_dead hp_probe_gone wr_log_older_snaps
-host_pg/f2_root_pg_dml_maint.c	loop read*2	f2e_probe_next
-host_pg/f2_root_pg_inspect.c	allocate	f2e_worker_state
-host_pg/f2_root_pg_inspect.c	loop	check_delta f2e_check_relation f2e_emit mt_derived_parts_cb
-host_pg/f2_root_pg_inspect.c	sql	sift_col_granules sift_index_size_breakdown sift_shrink_detail
-host_pg/f2_root_pg_pack.c		f2e_pack_track sift_f2s3_pack_visit
-host_pg/f2_root_pg_pack.c	allocate	f2e_pack_begin
-host_pg/f2_root_pg_parallel.c		f2e_stream_note
-host_pg/f2_root_pg_parallel.c	allocate	f2e_parallel_spans
-host_pg/f2_root_pg_parallel.c	allocate*2	f2e_morsel_init
-host_pg/f2_root_pg_pin.c	allocate	f2e_pin_predicates sift_f2s3_pin_win_init_cx_try
-host_pg/f2_root_pg_pin.c	allocate loop	f2e_pin_reserve
-host_pg/f2_root_pg_pin.c	allocate*2	sift_f2s3_pin_win_attach_part_try
-host_pg/f2_root_pg_pin.c	allocate*2 loop	sift_f2s3_pin_win_table_preds_try
-host_pg/f2_root_pg_pin.c	loop	f2e_pin_eligible sift_f2s3_pin_win_drain_batch_try sift_f2s3_pin_win_json_has_kinds sift_f2s3_pin_win_take_check_try
-host_pg/f2_root_pg_scan.c		f2e_loc_begin f2e_loc_candidates sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep
-host_pg/f2_root_pg_scan.c	allocate	f2e_slab_part
-host_pg/f2_root_pg_scan.c	loop	f2e_slab_visible
-host_pg/f2_root_pg_storage.c	allocate	f2e_wrap scope_copy
-host_pg/f2_root_plan_pg.c		f2r_journal_info f2r_swap_origin
-host_pg/f2_root_plan_pg.c	allocate	f2r_copy_sample
-host_pg/f2_root_plan_pg.c	loop	f2r_candidates f2r_native_order f2r_parents f2r_scan_range f2r_visit_stored
-host_pg/f2_root_plan_pg.c	loop*2	f2r_sample_values
-host_pg/f2_root_rel_pg.c	allocate loop	f2r_rename_hash
-host_pg/f2_root_rel_pg.c	allocate loop*3	f2r_make_row
-host_pg/f2_root_rel_pg.c	allocate*4 loop*2	f2r_build_rel
-host_pg/f2_root_rel_pg.c	loop	f2r_key_values
-host_pg/f2_root_track_pg.c	allocate	f2r_recursive_track f2r_reset_track
-host_pg/f2_root_track_pg.c	allocate loop	f2r_track_target
-host_pg/f2_root_track_pg.c	loop	f2r_extract_key
-host_pg/f2_scope_pg_reads.c	callback	pg_map_peak_cb pg_pred_free
-host_pg/f2_storage_leaf_pg.c	callback	st_same_shard
-host_pg/f2_store_pg_delta_scan.c	allocate	sift_store_build sift_store_indexes
-host_pg/f2_store_pg_delta_scan.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
-host_pg/f2_store_pg_delta_scan.c	allocate*3 loop	sift_scan_pg_op_try
-host_pg/f2_store_pg_delta_scan.c	allocate*3 loop*3	sift_store_shred
-host_pg/f2_store_pg_delta_scan.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_attributes sift_store_bitmap sift_store_index_att sift_store_join_stats sift_store_windows
-host_pg/f2_store_pg_delta_scan/visibility.c	read	sift_cd_pg_tmp_read
-host_pg/f2_store_pg_delta_scan/visibility.c	write	sift_cd_pg_tmp_write
-host_pg/f2_test_pg.c	allocate*9 loop read*2 write*2	f2t_host_exec
-host_pg/f2_tier_pg_compact.c		sift_f2st_phase_visit
-host_pg/f2_tier_pg_compact.c	allocate loop	spi_read_all
-host_pg/f2_tier_pg_compact.c	allocate*2	curl_grow_cb
-host_pg/f2_tier_pg_compact.c	loop	sift_f2c_par_finish_workers
-host_pg/f2_tier_pg_compact.c	loop read	sift_f2v_vm_read_page
-host_pg/f2_tier_pg_compact.c	sql	sift_drop_parts_before sift_set_tier_policy sift_set_ttl
-host_pg/f2_tier_pg_compact.c	write	sift_f2c_par_write_wide sift_tier_pg_op_try
-host_pg/f2_tier_pg_compact/curl.c	loop	sift_f2c_hyb_copy_preagg_plan sift_f2c_needs_dicts
-host_pg/f2_tier_pg_compact/curl.c	read	sift_f2c_par_read_wide
-host_pg/f2_tier_pg_compact/curl.c	sql	sift_clear_tier_policy sift_tier_status
-host_pg/ffi_pg.c	allocate	sift_host_mcxt_register_cb sift_host_realloc sift_host_xlog_start sift_rs_own
-host_pg/ffi_pg.c	allocate*2	sift_host_alloc
-host_pg/ffi_pg.c	allocate*2 loop*2	sift_host_buf_read_slices
-host_pg/ffi_pg.c	callback	sift_rs_owned_cb
-host_pg/ffi_pg.c	loop	sift_host_buf_release_batch
-host_pg/ffi_pg.c	loop*2 read	sift_host_buf_read_batch
-host_pg/ffi_pg.c	read	sift_host_buf_read sift_host_buffile_read_exact
-host_pg/ffi_pg.c	write	sift_host_buffile_write sift_host_xlog_register
-host_pg/primitives.c	read	sift_host_pg_blk_read_copy sift_host_pg_buffile_read
-host_pg/primitives.c	write	sift_host_pg_buffile_write
-host_pg/table_f1_pg.c	allocate*2	sift_table_pg_validation_build
-host_pg/table_f1_pg.c	callback	t_cluster t_idx_build t_upd
-host_pg/table_f1_pg.c	loop	sift_table_pg_collect_addresses sift_table_pg_enqueue_change sift_table_pg_slot_decodes
-host_pg/table_f1_pg.c	write	sift_table_pg_log_change
-host_pg/table_f1_pg_index.c	allocate	sift_table_pg_cluster_sort sift_table_pg_heap_sort sift_table_pg_root_sort sift_table_pg_vacuum_indexes
-host_pg/table_f1_pg_index.c	loop	sift_table_pg_bulk_delete sift_table_pg_cleanup_indexes sift_table_pg_index_attrs
-host_pg/table_f1_pg_slots.c	callback	f1_cluster_wrap
-host_pg/table_f1_pg_slots.c	loop	sift_table_pg_copy_storage
-host_pg/table_f1_pg_slots.c	read	sift_table_pg_read_next
-host_pg/table_f1_pg_slots.c	write	sift_table_pg_xlog_register
-host_pg/table_f2_pg.c	callback	sift_tbl_f2_relation_copy_for_cluster
-host_pg/test_ffi.c	allocate loop	load_i64_col
+core/span.h	loop	sift_span_try_read_varint
+core/span.h	loop	sift_tidbridge_intersect_pages
+postgres/am/pg_am_02.c	allocate	sift_cm_option_pairs sift_cm_register_reset
+postgres/am/pg_am_02.c	loop	sift_r3_th_swap_pre_commit_one
+postgres/am/pg_am_03.c	allocate	sift_pg_f1_tuplesort_begin_datum
+postgres/am/pg_am_06.c		sift_cm_gp_phase_visit sift_cm_gpw_phase_visit
+postgres/am/pg_am_06.c	allocate	sift_cm_dc_pin_register sift_cm_jsonb_shred_ensure sift_cm_shape_fmgr_init
+postgres/am/pg_am_06.c	allocate loop	sift_r3_recheck_init_fmgr
+postgres/am/pg_am_09.c	callback	sift_tbl_f2_relation_copy_for_cluster
+postgres/am/pg_am_10.c	allocate*2 loop*3	sift_col_make_row
+postgres/am/pg_am_10.c	allocate*3 read	SIFT_PG_LEAF
+postgres/am/pg_am_12.c	allocate*2 loop*3 write	sift_table_pg_lock_index_heap
+postgres/am/pg_am_12.c	callback	t_cluster t_idx_build t_upd
+postgres/am/pg_am_13.c		f1_delta_next f1_delta_open
+postgres/am/pg_am_13.c	allocate	f1_delta_changes
+postgres/am/pg_am_13.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist insp_fl insp_lw insp_pr insp_qm
+postgres/am/pg_am_13.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
+postgres/am/pg_am_13.c	loop*6 write*2	sift_page_edit_end
+postgres/am/pg_am_14.c	allocate	member_of_group
+postgres/am/pg_am_14.c	allocate loop	sift_sc_parent
+postgres/am/pg_am_14.c	allocate loop write	SIFT_PG_LEAF
+postgres/am/pg_am_14.c	callback	tomb_close_runs
+postgres/am/pg_am_14.c	loop	sift_sc_predicate_attrs
+postgres/am/pg_am_15.c	loop	sift_cm_fold_scan_quals sift_cm_fold_vectors
+postgres/am/pg_am_16.c	allocate*2	sift_table_pg_heap_sort
+postgres/am/pg_am_16.c	allocate*2 loop*3	sift_sc_create_journal sift_table_pg_build_callback
+postgres/am/pg_am_16.c	allocate*7 loop*6	sift_scope_journal_fill
+postgres/am/pg_am_16.c	callback	jphase_ctx
+postgres/am/pg_am_16.c	loop	jprog_restore row_desc
+postgres/am/pg_am_16.c	loop*2	fill_row scan_journal_rows
+postgres/am/pg_am_17.c		sift_ks_drop_page_events sift_ks_visit
+postgres/am/pg_am_17.c	allocate	sift_ks_repalloc_try
+postgres/am/pg_am_17.c	allocate callback	vs_scan_begin
+postgres/am/pg_am_17.c	allocate*2	sift_ks_read_run_try
+postgres/am/pg_am_17.c	callback	f1_cluster_wrap ks_dir_edit_cb vs_cluster vs_est vs_getnext vs_new_loc vs_scan_end
+postgres/am/pg_am_17.c	loop*2 read*2	sift_table_pg_copy_storage
+postgres/am/pg_am_17.c	read	ks_hdr_extents sift_ks_drop_file_read_try
+postgres/am/pg_am_17.c	sql	sift_col_value_store_drop_unused sift_values_handler
+postgres/am/pg_am_17.c	write	sift_ks_drop_file_write_try sift_table_pg_xlog_register
+postgres/am/pg_am_18.c	allocate	sift_cm_th_list_to_ptr_array
+postgres/am/pg_am_18.c	allocate loop	sift_cm_names_spi_oids
+postgres/am/pg_am_18.c	loop	sift_cm_names_parse_options sift_r3_th_oid_list_make
+postgres/am/pg_am_18.c	read	sift_cm_root_tuples
+postgres/am/pg_am_19.c	loop	sift_cm_foreign_key sift_r3_ixscan_fetch_heap sift_r3_ixscan_index_row
+postgres/am/pg_am_20.c	allocate*3	SIFT_PG_LEAF
+postgres/ast/pg_ast_01.c	loop*3	sift_pgexpr_eval_mask
+postgres/ast/pg_ast_02.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
+postgres/ast/pg_ast_02.c	allocate*2	ap_make_or_copy
+postgres/ast/pg_ast_02.c	loop	sift_ap_method_flags
+postgres/ast/pg_ast_03.c		sift_ord_phase_visit
+postgres/ast/pg_ast_03.c	allocate	sift_pg_ps_init_datum_col
+postgres/ast/pg_ast_03.c	allocate loop*2	sift_apc_rank_exec_child
+postgres/ast/pg_ast_03.c	allocate loop*3	sift_pg_first_init
+postgres/ast/pg_ast_03.c	allocate*2 loop*4	sift_pg_gtopk_init
+postgres/ast/pg_ast_03.c	loop	first_same_group r3_simd_key0_op sift_pg_first_before_held sift_pg_first_row_hash sift_pg_first_sort_next sift_rank_explain_keys
+postgres/ast/pg_ast_03.c	loop*2	sift_pg_first_pass_new
+postgres/ast/pg_ast_03.c	loop*3	sift_pg_rows_init
+postgres/ast/pg_ast_04.c	allocate	sift_row_regex
+postgres/ast/pg_ast_04.c	loop	sift_ile_int_list
+postgres/ast/pg_ast_05.c		sift_ca_phase
+postgres/ast/pg_ast_05.c	allocate*2 loop	sift_ca_numeric
+postgres/ast/pg_ast_05.c	loop	sift_ca_stats sift_vx_constant sift_vx_inspect sift_vx_literal
+postgres/ast/pg_ast_05.c	loop*4	sift_vx_order
+postgres/ast/pg_ast_05.c	read	sift_ca_read
+postgres/ast/pg_ast_06.c	allocate loop	sift_ile_map
+postgres/ast/pg_ast_07.c	allocate*18 loop	sift_pg_th_init
+postgres/ast/pg_ast_07.c	allocate*3 loop	sift_pg_th_restore_row sift_pg_th_save_row
+postgres/ast/pg_ast_07.c	loop	aggregate_name sift_pg_th_eq_probe sift_pg_th_eval_spine sift_pg_th_probe_eval th_can_match th_keys_hash th_spine_eq_raw
+postgres/ast/pg_ast_07.c	loop*2	sift_pg_th_spill_row
+postgres/ast/pg_ast_08.c	loop*2	sift_json_order_reads
+postgres/buf/pg_buf_01.c	loop	sift_scope_list_meas_slots
+postgres/buf/pg_buf_02.c		cf2_phase_visit
+postgres/buf/pg_buf_02.c	allocate	copy_extents_out
+postgres/buf/pg_buf_02.c	loop	emit_part_row
+postgres/buf/pg_buf_03.c		sift_f2s3_pack_visit
+postgres/buf/pg_buf_03.c	allocate	f2e_pack_begin
+postgres/buf/pg_buf_05.c		f2a_phase_visit
+postgres/buf/pg_buf_05.c	allocate	sift_scope_bytes_view
+postgres/buf/pg_buf_05.c	loop	f2a_cow_touched_fallback_cb f2a_remap_mmask
+postgres/buf/pg_buf_05.c	sql	sift_scope_section_sizes sift_scope_stats
+postgres/buf/pg_buf_07.c		sift_f2st_phase_visit
+postgres/buf/pg_buf_07.c	allocate loop	spi_read_all
+postgres/buf/pg_buf_07.c	allocate*2	curl_grow_cb
+postgres/buf/pg_buf_07.c	loop	sift_f2c_par_finish_workers
+postgres/buf/pg_buf_07.c	loop read	sift_f2v_vm_read_page
+postgres/buf/pg_buf_07.c	sql	sift_drop_parts_before sift_set_tier_policy sift_set_ttl
+postgres/buf/pg_buf_07.c	write	sift_f2c_par_write_wide sift_tier_pg_op_try
+postgres/buf/pg_buf_08.c	allocate	sift_f2agg_context_huge sift_f2agg_resize sift_f2agg_resize_zero
+postgres/buf/pg_buf_08.c	allocate*3	sift_f2agg_context_alloc
+postgres/buf/pg_buf_08.c	loop	leaf_a_phase_visit leaf_a_strip_relabel sift_pg_f2agg_relation_get_descr
+postgres/buf/pg_buf_09.c	callback	pdl_aminsert
+postgres/buf/pg_buf_10.c	callback	pg_map_peak_cb pg_pred_free
+postgres/buf/pg_buf_11.c	callback	st_same_shard
+postgres/buf/pg_buf_12.c	loop	sift_f2c_hyb_copy_preagg_plan sift_f2c_needs_dicts
+postgres/buf/pg_buf_12.c	read	sift_f2c_par_read_wide
+postgres/buf/pg_buf_12.c	sql	sift_clear_tier_policy sift_tier_status
+postgres/buf/pg_buf_13.c		sift_f2s3_tail_visit
+postgres/buf/pg_buf_13.c	loop	chk_heap_flush_recheck f2r_seal_state sift_f2s3_chk_par_run_try
+postgres/buf/pg_buf_13.c	loop*2	sift_scope_meta_fit
+postgres/buf/pg_buf_14.c		f2r_visit_admit_directory f2r_visit_fingerprint f2r_visit_load f2r_visit_plan_scope_map_get f2r_visit_plan_scope_map_put
+postgres/buf/pg_buf_14.c	allocate	sift_f2s3_pin_win_init_cx_try
+postgres/buf/pg_buf_14.c	allocate*2 loop	sift_f2s3_pin_win_attach_part_try
+postgres/buf/pg_buf_14.c	allocate*4 loop*3	sift_f2s3_pin_win_take_check_try
+postgres/buf/pg_buf_14.c	loop*2	f2r_read_scope_map sift_f2s3_pin_win_drain_batch_try
+postgres/buf/pg_buf_14.c	loop*2 read write	f2r_seal_init
+postgres/buf/pg_buf_14.c	read	f2r_test_init_hash f2r_try_meta_lock lock_meta
+postgres/buf/pg_buf_15.c	allocate*3 loop*2	sift_jrnl_edges
+postgres/buf/pg_buf_15.c	loop	jrnl_find_indkey sift_f2s3_jrnl_visit sift_jrnl_explicit
+postgres/buf/pg_buf_15.c	loop*3	sift_f2s3_jrnl_hear_check_try
+postgres/buf/pg_buf_16.c		sift_f2_pg_xform_visit
+postgres/buf/pg_buf_16.c	allocate loop*2 read*2	f2e_probe_next
+postgres/buf/pg_buf_16.c	allocate*2	f2e_vac_hash sift_f2s3_hp_begin_try
+postgres/buf/pg_buf_16.c	loop	hp_probe_gone wr_log_older_snaps
+postgres/buf/pg_buf_17.c	allocate	f2e_wrap scope_copy
+postgres/buf/pg_buf_17.c	allocate loop	f2r_track_target
+postgres/buf/pg_buf_17.c	allocate*2	f2r_recursive_track
+postgres/buf/pg_buf_17.c	loop	f2r_extract_key
+postgres/buf/pg_buf_18.c	allocate loop	f2r_rename_hash
+postgres/buf/pg_buf_18.c	allocate loop*3	f2r_make_row
+postgres/buf/pg_buf_18.c	allocate*4 loop*2	f2r_build_rel
+postgres/buf/pg_buf_18.c	loop	f2r_key_values
+postgres/buf/pg_buf_19.c	callback	swept_oldest_cb vm_desc vm_redo
+postgres/buf/pg_buf_19.c	loop	publish_init
+postgres/buf/pg_buf_19.c	write	sift_cf2_redo_dirty
+postgres/buf/pg_buf_19.c	write*2	sift_cf2_rt_xlog_crit
+postgres/exec/pg_exec_01.c	callback	f1a1_set_rel_pathlist
+postgres/exec/pg_exec_01.c	callback loop	f1a1_publish_cb
+postgres/exec/pg_exec_01.c	loop	f1a1_exec_param_of_parent f1a1_scan_add
+postgres/exec/pg_exec_02.c	allocate	sift_f2_card_view_alloc
+postgres/exec/pg_exec_02.c	loop	leaf_b_bin_key
+postgres/exec/pg_exec_03.c	allocate	sift_pg_f2exec_tuplesort_begin_heap
+postgres/exec/pg_exec_03.c	callback	leaf_c_raise_jexpr sort_pathlist um_begin
+postgres/exec/pg_exec_03.c	loop	f2s_find_var_walk leaf_c_expr_mut sift_proj_merge_next
+postgres/exec/pg_exec_03.c	read write	sift_cd_pg_tmp_read
+postgres/exec/pg_exec_04.c	allocate	sift_store_build sift_store_indexes
+postgres/exec/pg_exec_04.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
+postgres/exec/pg_exec_04.c	allocate*3 loop	sift_scan_pg_op_try
+postgres/exec/pg_exec_04.c	allocate*3 loop*3	sift_store_shred
+postgres/exec/pg_exec_04.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_attributes sift_store_bitmap sift_store_index_att sift_store_join_stats sift_store_windows
+postgres/exec/pg_exec_05.c	loop*4	SIFT_PG_LEAF
+postgres/exec/pg_exec_06.c	allocate	sift_pwt_bytes
+postgres/exec/pg_exec_06.c	loop	sift_two_pg_path tgv_expr_nn tgv_row_col
+postgres/exec/pg_exec_06.c	loop*2	sift_two_pg_unique tgv_dim_vars_m tgv_qual_nn
+postgres/exec/pg_exec_06.c	loop*6	sift_two_pg_groups
+postgres/exec/pg_exec_07.c		f2e_stream_note sift_f2as_pg_phase
+postgres/exec/pg_exec_07.c	allocate	sift_col_plan_memo_htab
+postgres/exec/pg_exec_07.c	allocate*3	f2e_parallel_spans
+postgres/exec/pg_exec_07.c	callback	f2as_arms_mask_cb
+postgres/exec/pg_exec_08.c	allocate	sift_host_approx_ensure_acc sift_scan_pg_attrs sift_scan_pg_open
+postgres/exec/pg_exec_08.c	callback	spill_err_ctx
+postgres/exec/pg_exec_08.c	loop	dsm_init_shared_words osa_sample_col sift_col_position sift_scan_pg_detach
+postgres/exec/pg_exec_09.c	allocate loop	keyed_tuple
+postgres/exec/pg_exec_09.c	allocate*4	sift_keyed_table
+postgres/exec/pg_exec_09.c	allocate*6 loop*3	sift_bsort_tuple_init
+postgres/exec/pg_exec_09.c	callback	keyed_cmp keyed_hash
+postgres/exec/pg_exec_09.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_bms
+postgres/exec/pg_exec_09.c	loop*2	sift_keyed_start sift_tgv_bsort_tuple_cmp
+postgres/exec/pg_exec_10.c	allocate	sift_pg_rw_init_slot sift_pg_rw_sort_begin
+postgres/exec/pg_exec_10.c	allocate loop*3	sift_two_pg_compatible
+postgres/exec/pg_exec_10.c	allocate*2	sift_two_pg_begin
+postgres/exec/pg_exec_10.c	loop	sift_fused_drain sift_two_pg_pair_source tgv_same_dim_plan
+postgres/exec/pg_exec_10.c	loop*4	sift_pg_rw_fifo
+postgres/exec/pg_exec_11.c	allocate	sift_ca_sources
+postgres/exec/pg_exec_11.c	allocate loop*2	sift_ca_runtime
+postgres/exec/pg_exec_11.c	loop	sift_agg_spec_rows_dim_fetch sift_agg_spec_rows_fetch
+postgres/exec/pg_exec_12.c	allocate loop*2	sift_ca_shape
+postgres/exec/pg_exec_12.c	callback	ca_shape_init sip_exec
+postgres/exec/pg_exec_12.c	loop	sift_ca_expression
+postgres/exec/pg_exec_12.c	sql	sift_approx_combine sift_approx_final
+postgres/exec/pg_exec_13.c	allocate	sift_ile_alloc
+postgres/exec/pg_exec_13.c	allocate*2 loop	sift_ile_close
+postgres/exec/pg_exec_14.c	loop	sift_agg_preagg_reads_for_aggs sift_gpu_pg_fold sift_gpu_pg_idle sift_preagg_inputs_att_bloom
+postgres/exec/pg_exec_15.c	allocate	sift_plan_limit
+postgres/exec/pg_exec_15.c	loop*3	two_preagg_sort_stored
+postgres/exec/pg_exec_16.c		f2e_loc_begin f2e_loc_candidates sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep
+postgres/exec/pg_exec_16.c	allocate	sift_agg_correction_view
+postgres/exec/pg_exec_16.c	allocate loop	f2e_loc_finish
+postgres/exec/pg_exec_16.c	loop	sift_f2_agg_strip_relabel_node
+postgres/exec/pg_exec_17.c	allocate	f2e_worker_state
+postgres/exec/pg_exec_17.c	loop	check_delta f2e_check_relation f2e_emit mt_derived_parts_cb
+postgres/exec/pg_exec_17.c	sql	sift_col_granules sift_index_size_breakdown sift_shrink_detail
+postgres/exec/pg_exec_18.c	allocate	sift_sql_pg_hash_init
+postgres/exec/pg_exec_18.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
+postgres/exec/pg_exec_18.c	loop	shard_sum
+postgres/exec/pg_exec_19.c	loop	sift_agg_node_list
+postgres/exec/pg_exec_20.c	allocate*2	two_preagg_scratch_vec
+postgres/pg_bm25_rt.c		BM25_RUNTIME_LEAF
+postgres/pg_bm25_rt.c	allocate	rs_register_drop_handle sift_bm25_alloc_aligned
+postgres/pg_bm25_rt.c	allocate*2	sift_bm25_repalloc
+postgres/pg_bm25_rt.c	allocate*3	sift_bm25_alloc
+postgres/pg_bm25_rt.c	callback	bm25_regex_free rs_drop_cb
+postgres/pg_bm25_rt.c	loop	bm25_raise
+postgres/pg_err.c	allocate	sift_host_mcxt_register_cb sift_host_realloc sift_host_xlog_start sift_rs_own
+postgres/pg_err.c	allocate*2	sift_host_alloc
+postgres/pg_err.c	allocate*2 loop*2	sift_host_buf_read_slices
+postgres/pg_err.c	callback	sift_rs_owned_cb
+postgres/pg_err.c	loop	sift_host_buf_release_batch
+postgres/pg_err.c	loop*2 read	sift_host_buf_read_batch
+postgres/pg_err.c	read	sift_host_buf_read sift_host_buffile_read_exact
+postgres/pg_err.c	write	sift_host_buffile_write sift_host_xlog_register
+postgres/pg_hooks.c	allocate	sift_entry_pg_hash
+postgres/pg_hooks.c	loop	adjust_indexes
+postgres/pg_hooks.c	loop*3 read	sift_vis_host_heap_filter_page
+postgres/pg_hooks.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf
+postgres/pg_hooks.c	sql	sift_handler
+postgres/pg_mem.c	read	sift_host_pg_blk_read_copy sift_host_pg_buffile_read
+postgres/pg_mem.c	write	sift_host_pg_buffile_write
+postgres/pg_util.c	allocate	sift_util_alloc_huge_aligned sift_util_mcxt_register_cb
+postgres/pg_util.c	loop	sift_util_raise
+postgres/plan/pg_plan_02.c	loop	ap_scan_constraint ap_stat_nan
+postgres/plan/pg_plan_03.c		ap_e_join_exec ap_e_scope_exec
+postgres/plan/pg_plan_03.c	allocate	ap_e_s1_exec ap_gen_init_fn
+postgres/plan/pg_plan_03.c	callback	ap_hyb_agg_exec ap_hyb_pathlist_hook ap_hyb_upper_hook ap_semi_planner
+postgres/plan/pg_plan_03.c	loop	ap_recfn_open_body
+postgres/plan/pg_plan_03.c	loop*3	ap_win_feed_next
+postgres/plan/pg_plan_04.c	allocate	ap_d_s1_plan ap_s1_compile_quals
+postgres/plan/pg_plan_04.c	allocate*2	ap_d_pb_plan_refuse
+postgres/plan/pg_plan_04.c	loop*2	ap_d_scope_cat
+postgres/plan/pg_plan_08.c	callback	ap_push_exec ap_sc_exec ap_union_exec order_pathlist_c
+postgres/plan/pg_plan_08.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
+postgres/plan/pg_plan_09.c	allocate*2	sift_ile_callback
+postgres/plan/pg_plan_09.c	loop	sift_agg_join_closing_dim
+postgres/plan/pg_plan_09.c	loop*2	ile_dim_sample_entries
+postgres/plan/pg_plan_10.c	allocate*2 loop	sift_ca_row
+postgres/plan/pg_plan_11.c		f2r_cost_visit f2r_journal_info
+postgres/plan/pg_plan_11.c	allocate	f2r_column_clauses f2r_copy_sample f2r_planner_indexes
+postgres/plan/pg_plan_11.c	allocate*2	f2r_ordered_paths
+postgres/plan/pg_plan_11.c	callback	ord_pathlist
+postgres/plan/pg_plan_11.c	loop	cost_items cost_prefix_sel f2r_array_values f2r_compare_path f2r_native_order f2r_parents
+postgres/plan/pg_plan_11.c	loop*2	f2r_cost_inputs f2r_visit_stored
+postgres/plan/pg_plan_11.c	loop*3	f2r_candidates
+postgres/plan/pg_plan_13.c	allocate	sift_ks_needs
+postgres/plan/pg_plan_13.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
+postgres/plan/pg_plan_13.c	loop	ile_rte_check_conjs sift_maint_worker_by_pid
+postgres/plan/pg_plan_13.c	loop*3	ile_family_of_user
+postgres/plan/pg_plan_14.c	allocate	sift_prune_begin
+postgres/plan/pg_plan_14.c	allocate loop	sift_prune_levels
+postgres/plan/pg_plan_14.c	allocate*2	sift_prune_init
+postgres/plan/pg_plan_14.c	loop	init_step_exprs match_level sift_prune_prepare
+postgres/plan/pg_plan_14.c	loop*2	part_key_eq
+postgres/rt/runtime.c	allocate	sift_crt_pg_alloc sift_crt_pg_alloc_aligned sift_crt_pg_alloc_local sift_crt_pg_alloc_owner sift_crt_pg_alloc_zero sift_crt_pg_index_list sift_crt_pg_resize sift_crt_pg_take_refusals
+postgres/rt/runtime.c	callback	crt_entry_rel_info crt_entry_simple_rel
+postgres/rt/runtime.c	loop	sift_crt_pg_depend_next
+postgres/rt/runtime.c	loop*3 write*2	sift_crt_pg_log_pages
+postgres/rt/runtime.c	read	sift_crt_pg_next_buffer sift_crt_pg_peek_meta sift_crt_pg_read_buffer
+postgres/rt/runtime.c	write	sift_crt_pg_log_reuse
+postgres/rt/runtime_ext.c	loop	sift_crt_pg_lock_held
+postgres/rt/runtime_ext.c	loop*2	sift_crt_pg_standby_xmin
+postgres/rt/sql.c	allocate	sift_crt_pg_arg_meta sift_crt_pg_epoch_hold
+postgres/rt/sql.c	callback	crt_per_node_hook crt_per_plan_hook
+postgres/rt/sql.c	loop	sift_crt_pg_attr_types sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_quarantine sift_crt_pg_reserve_blocks
+postgres/rt/sql.c	write	sift_crt_pg_record_reuse
+postgres/rt/sql_ext.c	allocate loop	sift_crt_pg_invalidations
+postgres/rt/sql_ext.c	loop	sift_crt_pg_scan_indexes

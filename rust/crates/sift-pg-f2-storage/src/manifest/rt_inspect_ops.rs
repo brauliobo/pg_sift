@@ -212,7 +212,6 @@ fn tally_one_partition(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_fill(
     row: *mut c_void,
     r: *const CInspectRelation,
@@ -320,7 +319,6 @@ fn read_shape(rel: *mut sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), 
     Ok((dead, cnt, blks))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_maintain(
     r: *const CInspectRelation,
     res: *mut CManifestMaintainResult,
@@ -391,7 +389,6 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_progress_total(
     rel: *mut sift_abi::HostRel,
     _promote: bool,
@@ -401,7 +398,6 @@ pub unsafe extern "C" fn sift_rs_f2_progress_total(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
     rel: *mut sift_abi::HostRel,
     already_flagged: bool,

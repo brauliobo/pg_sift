@@ -60,7 +60,6 @@ fn km_value_bytes(typid: u32, d: usize) -> Result<(*const c_char, u32, *mut c_vo
     Ok((a.arg1.cast(), a.value1 as u32, a.arg2))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
     let mut h = 0u64;
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -231,7 +230,6 @@ pub unsafe extern "C" fn sift_keymap_release(m: *mut CSiftKeyMap) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_open(
     rel: *mut c_void,
     att: i16,
@@ -330,19 +328,16 @@ pub unsafe fn sift_keymap_transient_n(m: *const CSiftKeyMap) -> u32 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_collation(m: *const CSiftKeyMap) -> u32 {
     // SAFETY: `m` is valid.
     unsafe { (*m).collation }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_typid(m: *const CSiftKeyMap) -> u32 {
     // SAFETY: `m` is valid.
     unsafe { (*m).typid }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_collect_begin(m: *mut CSiftKeyMap) {
     crate::plan::bridge::pg_common::pg_call(|| {
         // SAFETY: `m` is valid.
@@ -362,7 +357,6 @@ pub unsafe extern "C" fn sift_keymap_collect_begin(m: *mut CSiftKeyMap) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_collect_end(
     m: *mut CSiftKeyMap,
     keep_codes: bool,
@@ -473,7 +467,6 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_code(m: *mut CSiftKeyMap, d: usize, code: *mut i64) -> bool {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -489,7 +482,6 @@ pub unsafe extern "C" fn sift_keymap_code(m: *mut CSiftKeyMap, d: usize, code: *
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> usize {
     let mut out = 0usize;
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -587,7 +579,6 @@ pub unsafe extern "C" fn sift_keymap_find_bytes(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_batch_codes(
     m: *mut CSiftKeyMap,
     dict: *const CSiftCDictHead,
@@ -720,3 +711,21 @@ pub unsafe extern "C" fn sift_scope_keystores(
     let _ = sift_agg_class;
     let _ = sift_agg_type_native;
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl3C([*const core::ffi::c_void; 9]);
+unsafe impl Sync for SiftFnTbl3C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_3_keymap: SiftFnTbl3C = SiftFnTbl3C([
+    sift_member_hash as *const core::ffi::c_void,
+    sift_keymap_open as *const core::ffi::c_void,
+    sift_keymap_collation as *const core::ffi::c_void,
+    sift_keymap_typid as *const core::ffi::c_void,
+    sift_keymap_collect_begin as *const core::ffi::c_void,
+    sift_keymap_collect_end as *const core::ffi::c_void,
+    sift_keymap_code as *const core::ffi::c_void,
+    sift_keymap_datum as *const core::ffi::c_void,
+    sift_keymap_batch_codes as *const core::ffi::c_void,
+]);

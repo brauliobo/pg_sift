@@ -529,7 +529,7 @@ extern bool sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *
 #include "core/ffi.h"
 #include "core/maint/ffi.h"
 #include "core/sift.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 StaticAssertDecl(sizeof(RelFileLocator) == 12, "RelFileLocator Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSection) == 40, "SiftScopeSection Rust ABI parity");
 StaticAssertDecl(sizeof(ScopePlaneSpan) == 12, "ScopePlaneSpan Rust ABI parity");

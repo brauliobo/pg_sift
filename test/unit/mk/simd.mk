@@ -39,5 +39,5 @@ FX_agg/kern_edges = $(SIMD_FX)
 
 TESTS += core/simd_dispatch
 AUTOSTUB += core/simd_dispatch
-LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) host_pg/bm25_pg_runtime.c host_pg/primitives.c host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c
+LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) postgres/pg_bm25_rt.c postgres/pg_mem.c postgres/exec/pg_exec_12.c postgres/exec/pg_exec_08.c
 FX_core/simd_dispatch  = $(SIMD_FX)

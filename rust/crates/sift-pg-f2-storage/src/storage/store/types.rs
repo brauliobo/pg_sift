@@ -374,6 +374,7 @@ unsafe extern "C" {
     pub(crate) fn sift_store_schema(rel: *mut HostRel) -> *mut c_void;
     pub(crate) fn sift_store_invalidations() -> i64;
     pub(crate) fn sift_store_command() -> i64;
+    #[link_name = "RecoveryInProgress"]
     pub(crate) fn sift_store_recovery() -> bool;
     pub(crate) fn sift_store_snapshot() -> *mut sift_abi::HostSnap;
     pub(crate) fn sift_store_locator(rel: *mut HostRel, loc: *mut c_void) -> u32;

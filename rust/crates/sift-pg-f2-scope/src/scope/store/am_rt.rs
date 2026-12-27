@@ -1,7 +1,7 @@
 //! Pure-Rust `sift_scope` access method orchestration
 //! (replaces 100% of domain logic in `src/col/f2/scope/am.c`).
 
-mod summary_maintenance;
+pub mod summary_maintenance;
 pub use self::summary_maintenance::*;
 
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -165,7 +165,6 @@ thread_local! {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_covers(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
@@ -190,7 +189,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_validate(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
@@ -239,7 +237,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_prepare(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -258,7 +255,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_prepare_concurrent(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -782,7 +778,6 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
     base: *mut c_void,
     index: *mut sift_abi::HostRel,

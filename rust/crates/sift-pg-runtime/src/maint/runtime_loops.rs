@@ -329,7 +329,6 @@ pub fn sift_maint_skip_until(why: u32, horizon: u64) {
 
 /* ---- Worker & Launcher Main Loops ---- */
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sqlstate: c_int) {
     let st = super::runtime::rt_snap();
     let (tbl, connected, wticket, wdb, lreg) = (
@@ -367,7 +366,6 @@ pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sql
     }
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_launcher_exit_cb() {
     let tbl = RT.with(|r| r.borrow().table);
     if !tbl.is_null() {
@@ -482,7 +480,6 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
     m: *mut sift_abi::HostMaintTable,
     ed: *const c_void,
@@ -556,7 +553,6 @@ fn nap_ms(ms: i64) -> bool {
     timed_out
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
@@ -725,7 +721,6 @@ fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_sched_launcher_main() {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
@@ -804,3 +799,17 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         }
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl19C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl19C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_19_runtime_loops: SiftFnTbl19C = SiftFnTbl19C([
+    sift_rs_maint_worker_exit_cb as *const core::ffi::c_void,
+    sift_rs_maint_launcher_exit_cb as *const core::ffi::c_void,
+    sift_rs_maint_run_catch_cb as *const core::ffi::c_void,
+    sift_rs_maint_sched_worker_main as *const core::ffi::c_void,
+    sift_rs_maint_sched_launcher_main as *const core::ffi::c_void,
+]);

@@ -141,7 +141,6 @@ pub(crate) fn read_root_inner(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_share_root(rel: *mut sift_abi::HostRel) -> i32 {
     pg_call_res(rel, || {
         Ok(read_root_inner(rel, BUFFER_LOCK_SHARE)?.into_raw())
@@ -348,7 +347,6 @@ pub(crate) fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_ctx_open(rel: *mut sift_abi::HostRel) -> CFsmCtx {
     pg_call_res(rel, || {
         let mut c = CFsmCtx {
@@ -364,7 +362,6 @@ pub unsafe extern "C" fn sift_fsm_ctx_open(rel: *mut sift_abi::HostRel) -> CFsmC
 ///
 /// # Safety
 /// `c` must be a valid `FsmCtx`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_ctx_close(c: *mut CFsmCtx) {
     // SAFETY: releases block 0 buffer held by `FsmCtx`.
     unsafe {
@@ -536,7 +533,6 @@ pub(crate) fn alloc_below_inner(
 ///
 /// # Safety
 /// `rel` and `out[0..max]` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_below(
     rel: *mut sift_abi::HostRel,
     npages: u64,
@@ -595,7 +591,6 @@ pub(crate) unsafe fn sift_fsm_alloc_stream_into(
 ///
 /// # Safety
 /// `rel` and `out[0..max]` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_stream(
     rel: *mut sift_abi::HostRel,
     nblocks: u64,
@@ -607,3 +602,17 @@ pub unsafe extern "C" fn sift_fsm_alloc_stream(
     unsafe { sift_fsm_alloc_stream_into(rel, nblocks, SIFT_FSM_MAX_EXTENT, out, max, &mut n) };
     n
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl20C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl20C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_20_fsm_rt_core: SiftFnTbl20C = SiftFnTbl20C([
+    sift_fsm_share_root as *const core::ffi::c_void,
+    sift_fsm_ctx_open as *const core::ffi::c_void,
+    sift_fsm_ctx_close as *const core::ffi::c_void,
+    sift_fsm_alloc_below as *const core::ffi::c_void,
+    sift_fsm_alloc_stream as *const core::ffi::c_void,
+]);

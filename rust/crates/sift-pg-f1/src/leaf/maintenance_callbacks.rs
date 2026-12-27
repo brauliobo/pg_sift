@@ -243,7 +243,6 @@ pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
 
 // ---- `maint_col_ops` vtable callbacks ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
     index: *mut HostRel,
     e: *const SiftSegEntry,
@@ -271,7 +270,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
     index: *mut HostRel,
     e: *const SiftSegEntry,
@@ -312,7 +310,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
     index: *mut HostRel,
     _prop: bool,
@@ -326,7 +323,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     index: *mut HostRel,
     force: bool,
@@ -342,7 +338,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
@@ -352,7 +347,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
@@ -362,7 +356,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut H
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
@@ -372,7 +365,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut Ho
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_switching(
     index: *mut HostRel,
     old: *const u64,
@@ -386,7 +378,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_switching(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
     index: *mut HostRel,
     g1: u64,
@@ -401,7 +392,6 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
@@ -411,13 +401,11 @@ pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *co
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_all(why: *const c_char) -> bool {
     // SAFETY: pure Rust string check.
     unsafe { crate::maint::sift_rs_maint_rewrite_all(why) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe { pg_rs_call(index, |eb| maint_buffer_request_rs(index, eb)) };

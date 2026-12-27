@@ -413,7 +413,7 @@ struct SiftPredSet;
 #include "col/pg.h"
 #include "col/granule/granule.h"
 #include "postgres.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include "access/transam.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_index.h"
@@ -823,12 +823,6 @@ extern Relation f2t_open_col_index(FunctionCallInfo fcinfo, int lockmode);
 extern Datum f2t_record_result(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
 extern ReturnSetInfo *f2t_srf_begin(FunctionCallInfo fcinfo);
 extern void f2t_srf_put(ReturnSetInfo *rsi, Datum *values, bool *nulls);
-extern SiftPartDesc *f2t_find_parts(Relation rel, FunctionCallInfo fcinfo, int idarg, int loarg, int *n, SiftPartitionEntry *entry);
-extern SiftPartDesc *f2t_find_gen(SiftPartDesc *parts, int n, uint64 gen);
-extern uint64 f2t_tid(int64 base, int i);
-extern SiftPartSpec f2t_spec(bool preagg);
-extern void f2t_key(int64 v, uint8 *out);
-extern void f2t_check_compact_locks(Relation rel, uint64 part_id);
 extern const uint8 *f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf);
 extern uint64 *f2t_arg_gens(FunctionCallInfo fcinfo, int argno, int *ng);
 static inline void

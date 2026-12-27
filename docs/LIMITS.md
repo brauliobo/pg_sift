@@ -29,7 +29,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | operations of a compiled expression | `1,024 operations` | the expression is not compiled: normal plan | — | `agg/vec.h` `SIFT_VEXPR_MAX_OPS` |
 | arguments of a call, and arms of a CASE, in a compiled expression | `255 arguments` | the expression is not compiled: normal plan | — | `agg/vec.h` `SIFT_VEXPR_MAX_ARGS` |
 | distinct FILTER clauses of the aggregates of one scan, evaluated once per batch | `64 filters` | normal plan | — | `agg/ext.h` `SIFT_PIVOT_MAX_FILTERS` |
-| rows in one in-memory block sort run, also bounded by the sort budget | `4,294,967,295 rows` | write the run and start another | `work_mem` | `host_pg/agg_exec_pg_sort_gpu.c` |
 | count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs | `65,535 aggregates` | the scan runs without parallel workers | — | `agg/gen/gen.h` `SIFT_PAR_MAX_DIST` |
 | GROUP BY keys of a scan that a parallel plan groups | `32 keys` | the scan runs without parallel workers | — | `agg/par/ffi.h` `SIFT_PAR_GROUP_MAX_KEYS` |
 | 64-bit accumulator words after the row count, for the aggregates of one grouped scan on compute threads | `64 words` | the scan runs without parallel workers | — | `agg/par/ffi.h` `SIFT_PAR_GROUP_MAX_SUM` |
@@ -37,14 +36,12 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/ffi.h` `SIFT_AGG_FIRST_MAX_COLS` |
 | rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/accumulator.h` `SIFT_AGG_FSUM_MAX_ROWS` |
 | single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/planning.h` |
-| serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `host_pg/agg_plan_pg_ast.c` |
 | query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/expr/pg.h` `SIFT_CTE_READ_MAX_STEPS` |
 | elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vec.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
 | host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
 | arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/expr/pg.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
 | DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/expr/pg.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
 | LIMIT + OFFSET of an ordered row Top-N that a parallel plan runs on compute threads | `1,024 rows` | the scan runs serially (the rows are the same) | — | `agg/par/ffi.h` `SIFT_PAR_ROWS_K_MAX` |
-| regular expression pattern length assumed safe against compilation failure | `4,096 (4 KiB) bytes` | treated as potentially raising; normal plan when required | — | `host_pg/agg_exec_pg_host.c` |
 
 ## Column index (`src/col`)
 
@@ -146,7 +143,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment) | `16 units` | the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole | — | `rust/crates/sift-pg-f1/src/root/rel_cache.rs` |
 | the distinct values of a wide column (a numeric past 18 digits, an unconstrained numeric, money, an interval) in the rows of one unit of a sift_table, as the scan keeps them to compare and group | `1,073,741,823 (~1024 MiB) bytes` | ERROR 54000 naming the column | — | `rust/crates/sift-pg-f1/src/dml/reader_io.rs` |
 | directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `1,024 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
-| resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena | `67,108,864 (64 MiB) bytes` | the rest goes to a temporary file | `maintenance_work_mem` | `host_pg/bm25_pg_runtime.c` |
 | a BM25 token | `255 bytes` | the token is its first 236 bytes and a hash of all of it | — | `core/sift.h` `SIFT_MAX_TERM_BYTES` |
 | term frequency in one document | `255 occurrences` | saturated | — | `core/sift.h` `SIFT_MAX_TF` |
 | length of one document | `65,535 tokens` | saturated | — | `core/sift.h` `SIFT_MAX_DL` |
@@ -161,14 +157,10 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | terms of one phrase | `4,096 terms` | ERROR 54000 | — | `core/sift.h` `SIFT_MAX_PHRASE` |
 | combined boost of a query term | `1,000,000,000,000,000,000 factor` | ERROR 54000 | — | `bm25/query/query.h` `SIFT_MAX_BOOST` |
 | a regular expression of a query | `1,000 bytes` | ERROR 54000 | — | `bm25/query/query.h` `SIFT_MAX_REGEX_BYTES` |
-| rows a query list (= ANY(array)) may match in one scan | `100,000 rows` | normal plan | — | `host_pg/bm25_pg_maint.c` |
-| longest wait before a failing background maintenance retries | `3,600,000 ms` | retried once an hour | — | `host_pg/plan_maint_pg_workers.c` |
 | rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys) | `65,536 rows` | the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns) | — | `bm25/ffi.h` `SIFT_SEMI_MAX_SET` |
 | a text a word or a keyword of a sift_bm25 index is case or accent folded from (three bytes of folding a byte must have an int length) | `715,827,882 (~682.667 MiB) bytes` | ERROR 54000 | — | `rust/crates/sift-pg-bm25/src/abi.rs` `FOLD_MAX_LEN` |
 | one block of 32 terms of the dictionary of a BM25 segment, header included (a block takes about 22 kB at most: terms of 255 bytes with their inline postings and positions) | `65,535 (~63.999 KiB) bytes` | ERROR 54000 at build or merge | — | `bm25/segment/segment.h` `SIFT_DICT_BLOCK_MAX_BYTES` |
 | index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted) | `1,024 index files` | the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again | — | `core/ffi.h` `QUAR_ENTRIES` |
-| named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it | `1,024 tables` | the table is not made and the backend goes without that cache (sift.shared_memory() says why) | — | `host_pg/core_entry_pg.c` |
-| write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots) | `256 write buffers` | a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back | — | `host_pg/f1_pg_reader.c` `ARENA_SLOTS` |
 | attempts to copy a coherent checkpoint | `3 attempts` | report the lost checkpoint in registry health | — | `rust/crates/sift-pg-runtime/src/crt/progress.rs` `PROGRESS_ATTEMPTS` |
 | declared metrics per participant in a phase | `5 resources` | continue the operation and mark reporting incomplete | — | `core/scan_types.h` `PROGRESS_CELLS` |
 | nested operations reported in a backend | `8 operations` | continue the operation and mark reporting incomplete | — | `rust/crates/sift-pg-runtime/src/crt/progress.rs` `PROGRESS_DEPTH` |
@@ -177,13 +169,10 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | leader and worker records per operation | `5 processes` | continue the operation and mark reporting incomplete | — | `core/scan_types.h` `PROGRESS_PARTICIPANTS` |
 | storage for the last operation of a session | `65,536 (64 KiB) bytes` | continue the operation and mark reporting incomplete | — | `rust/crates/sift-pg-runtime/src/crt/progress.rs` |
 | shared progress segment including its header | `528,384 (516 KiB) bytes` | continue the operation and mark reporting incomplete | — | `rust/crates/sift-pg-runtime/src/crt/host/leaf_q.rs` `PROGRESS_TOTAL` |
-| operations that can publish live progress at one time | `256 jobs` | the job runs and the reporting registry records the lost claim | — | `host_pg/core_rt_pg.c` `PROGRESS_SLOTS` |
 | segments waiting for the rollup refresh worker, for all databases (sift.col_rollup_queue) | `64 segments` | the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again | — | `rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs` `ROLLUP_QUEUE` |
 | databases with a rollup refresh worker running | `8 databases` | no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session | — | `rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs` `ROLLUP_WORKERS` |
 | workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16) | `15 workers` | fewer workers are launched than max_parallel_maintenance_workers allows | `max_parallel_maintenance_workers` | `rust/crates/sift-pg-f1/src/build/pg_par_build.rs` `PAR_MAX_WORKERS` |
 | minimum posting blob size for backend caching or streaming | `8,192 (8 KiB) bytes` | smaller blobs are copied into the query | — | `rust/crates/sift-pg-bm25/src/posting_api.rs` `BLOB_KEEP_MIN` |
-| scoring leaves of a top-k query up to which the batched block-max ranking is used | `4 terms` | normal plan: the query is ranked by max-score over the superblocks instead | — | `host_pg/bm25_pg_runtime.c` `RANK_BATCH_MAX_LEAVES` |
-| ranking units of a top-k query up to which the batched block-max ranking is used | `65,536 units` | normal plan: the query is ranked by max-score over the superblocks instead | — | `host_pg/bm25_pg_runtime.c` `RANK_BATCH_MAX_UNITS` |
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `rust/crates/sift-pg-runtime/src/crt/reader.rs` `SIFT_PREFETCH_MAX_BLKS` |
 | rows a window of a SiftAgg scan holds while it puts them together by PARTITION BY (no array of them passes 1 GB; work_mem bounds them sooner at its default) | `67,108,863 rows` | ERROR 54000 naming work_mem | `work_mem` | `rust/crates/sift-agg-exec/src/win/regroup.rs` `RG_MAX_ROWS` |
 | partitions a window of a SiftAgg scan holds while it puts its rows together by PARTITION BY (no array of their keys passes 1 GB; work_mem bounds them sooner at its default) | `33,554,431 partitions` | ERROR 54000 naming work_mem | `work_mem` | `rust/crates/sift-agg-exec/src/win/regroup.rs` `RG_MAX_GROUPS` |
@@ -199,21 +188,13 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | list pages scanned per online sparse-slab repack step | `64 pages` | cursor resumes on the next maintenance step | — | `core/f2/meta.h` `SIFT_FSM_SPARSE_SCAN_MAX` |
 | row locks held for a partition before escalation | `32,768 rows` | the transaction can lock the partition | — | `rust/crates/sift-table-f2/src/lock/esc.rs` `SIFT_ROWLOCK_ESCALATE_AT` |
 | 64-block masks of concurrent validation in one window | `1,024 words` | the leader pages the remaining masks through a temporary file | — | `rust/crates/sift-pg-f2-storage/src/storage/build/core/validate.rs` |
-| resident prefix of the slab address map in concurrent validation | `32 kB` | more addresses use one page of a temporary file | — | `host_pg/f2_store_pg_delta_scan.c` |
 | rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/sift.h` `SIFT_GRANULE_ROWS` |
 | smallest Format 1 table write buffer option | `2,048 (2 MiB) kB` | a smaller option is rejected | — | `rust/crates/sift-table-f1/src/options.rs` `SIFT_TBL_WBUF_MIN_KB` |
 | reference test ceiling for a lookup whose dense capacity depends on memory | `524,288 slots` | keys outside the dense span use a hash table | — | `rust/crates/sift-pg-agg-plan/src/plan/star/dense.rs` |
 | smallest part of an S3 or R2 multipart upload | `16,777,216 (16 MiB) bytes` | larger parts are used when needed to stay within S3_MAX_PARTS | — | `rust/crates/sift-pg-f2-storage/src/storage/abi/mod.rs` `S3_PART_MIN` |
-| changed members a scope refresh reconciles when the journals cannot name them | `1,048,576 members` | the next steps reconcile the members past it | `maintenance_work_mem` | `host_pg/f2_scope_pg_access.c` |
-| test override of the entity-month accumulator budget | `2,097,152 (2 MiB) bytes` | the accumulator spills its sorted slots | `maintenance_work_mem` | `host_pg/f2_cube_pg_leaf.c` |
 | uncompressed bytes of a compressed part section | `135,266,304 (129 MiB) bytes` | a section exceeding the bound is written plain, or rejected as corrupt on read | — | `core/limits.h` `SIFT_SEC_DECOMP_MAX` |
 | pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `core/f2/ffi.h` `SIFT_COL_DELTA_MAX_PAGES` |
 | write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `core/f2/ffi.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |
-| validation TID batch read from the heap-ordered sort | `1,073,741,823 (~1024 MiB) bytes` | a heap page shared by consecutive batches is read once | `maintenance_work_mem` | `host_pg/f2_root_pg_dml_maint.c` |
-| validation visibility bitset cache before falling back to per-block VM reads | `1,073,741,823 (~1024 MiB) bytes` | VM pages beyond the cached range are checked in heap block order | `maintenance_work_mem` | `host_pg/f2_root_pg_dml_maint.c` |
-| live index addresses one pass of sift.check(..., heapallindexed) keeps in memory (half of maintenance_work_mem, 8 bytes each, at least 1 MB and at most 256 MB) | `33,554,432 addresses` | the heap tuples of the blocks above the kept ones are looked up in the index by address, in batches | `maintenance_work_mem` | `host_pg/f2_journal_tail_pg.c` |
-| matching superblocks in one keyword facet pass | `4,294,967,295 superblocks` | continue in the next pass when the groups reach this limit or fill work_mem | `work_mem` | `host_pg/bm25_pg_build.c` |
-| test ceiling for each facet count sort (normally a quarter of work_mem) | `1,024 (1 MiB) kB` | larger sets spill to temporary files | `work_mem` | `host_pg/bm25_pg_build.c` |
 | distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
 | expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/runs.h` `SIFT_PLAN_MAX_EXPANSIONS` |
 | columns of the key_order option of a sift_col index or projection | `8 columns` | CREATE INDEX, ALTER INDEX or projection rejected | `key_order option` | `core/sift.h` `SIFT_KEY_ORDER_MAX` |
@@ -223,7 +204,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | LIMIT + OFFSET row hint accepted by BM25 custom scan plans | `1,048,576 rows` | clamped to the cap or planned without bounded hint | — | `rust/crates/sift-pg-bm25/src/index_access/custom_scan.rs` `LIMIT_HINT_MAX` |
 | minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout | `32 columns` | narrower parts stay compact PAX | — | `rust/crates/sift-f2-part/src/wide/mod.rs` `SIFT_WIDE_MIN_COLS` |
 | column index drops sorted together before cleaning up their tables | `1,024 count` | larger transactions merge sorted pages in temporary files | — | `core/limits.h` `SIFT_DROP_PAGE_EVENTS` |
-| parts and L0 lists in one batch of the key check | `32,768 units` | remaining units are checked in later batches | `maintenance_work_mem` | `host_pg/f2_journal_tail_pg.c` |
 
 ## `sift_table` (`src/table`)
 

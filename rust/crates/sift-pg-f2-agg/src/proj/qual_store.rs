@@ -488,7 +488,6 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
 
 /* ---- SiftStoreOps vtable Rust implementations ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
     let rk = unsafe { get_rel_relkind(relid) };
     if is_table {
@@ -503,7 +502,6 @@ pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> b
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     relid: u32,
     is_table: bool,
@@ -593,7 +591,6 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut lf = -1;
     unsafe {
@@ -631,7 +628,6 @@ struct F2AsStatsMemo {
     stats: [u8; 40],
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *mut c_void) -> bool {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -735,7 +731,6 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_open(
     es: *mut c_void,
     in_p: *const c_void,
@@ -752,7 +747,6 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
     r.p[3]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
     let mut c = false;
     unsafe {

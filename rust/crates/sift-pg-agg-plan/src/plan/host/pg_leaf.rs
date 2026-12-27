@@ -77,6 +77,7 @@ pg_call!(free, sift_ap_free, (value: Ptr), Ptr);
 pg_call!(duplicate, sift_ap_duplicate, (value: Ptr), Ptr);
 pg_call!(duplicate_n, sift_ap_duplicate_n, (value: Ptr, bytes: u64), Ptr);
 unsafe extern "C" {
+    #[link_name = "sift_pg_mcxt_switch"]
     fn sift_ap_switch(context: Ptr) -> Ptr;
 }
 pub(crate) fn switch(context: Ptr) -> Ptr {
@@ -96,6 +97,7 @@ pg_call!(huge_zero, sift_ap_huge_zero, (context: Ptr, bytes: u64), Ptr);
 pg_call!(allocated, sift_ap_allocated, (context: Ptr, recurse: u64), u64);
 pg_call!(small_context, sift_ap_small_context, (context: Ptr, label: Ptr), Ptr);
 unsafe extern "C" {
+    #[link_name = "sift_pg_mcxt_chunk_ctx"]
     fn sift_ap_chunk_context(p: Ptr) -> Ptr;
 }
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {

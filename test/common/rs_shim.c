@@ -1,7 +1,7 @@
 /*
  * test/common/rs_shim.c - Standalone C harness implementations of the Rust
  * host callbacks (src/core/span.h) and PG FFI frame helpers
- * (src/host_pg/ffi_pg.h).
+ * (postgres/ffi.h).
  *
  * Compiled in three modes via rules.mk's sift_rs_harness:
  *   - default:           malloc/free only (tools/kernels, tools/codec, tools/aggkern)
@@ -27,11 +27,11 @@
 #include "core/cachebudget.h"
 #include "core/ffi.h"
 #include "core/span.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
 
-_Thread_local SiftFfiFrame *sift_ffi_top = NULL;
+SiftFfiFrame *sift_ffi_top = NULL;
 
 SiftFfiFrame **
 sift_ffi_frame_slot(void)
@@ -163,7 +163,7 @@ sift_rs_sqlstate_to_status(int sqlerrcode)
 	}
 }
 
-/* Frame stack & error translation (host_pg/ffi_pg.h) */
+/* Frame stack & error translation (postgres/ffi.h) */
 
 void
 sift_ffi_frame_push(SiftFfiFrame *f, Relation rel)
@@ -507,7 +507,7 @@ sift_host_pin_heap(void)
 {
 }
 
-/* Weak helpers matching src/host_pg/agg_exec_shells.c for targets that do not link it. */
+/* Weak helpers matching postgres/agg_exec_shells.c for targets that do not link it. */
 __attribute__((weak)) void *
 sift_host_current_mcxt(void)
 {

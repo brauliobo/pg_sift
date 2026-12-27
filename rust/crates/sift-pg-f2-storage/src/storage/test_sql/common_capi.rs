@@ -23,14 +23,12 @@ use super::common::*;
 
 /// # Safety
 /// C-ABI export of `f2t_spec` (`src/col/f2/journal.h`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
     make_test_spec(preagg)
 }
 
 /// # Safety
 /// `out` must point to at least `SIFT_BOUND_BYTES` writable bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_key(v: i64, out: *mut u8) {
     let k = encode_key(v);
     // SAFETY: caller guarantees `out` has `SIFT_BOUND_BYTES` writable bytes.
@@ -39,7 +37,6 @@ pub unsafe extern "C" fn f2t_key(v: i64, out: *mut u8) {
 
 /// # Safety
 /// C-ABI export of `f2t_tid`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
     make_tid(base, i)
 }
@@ -145,7 +142,6 @@ pub unsafe extern "C" fn f2t_arg_gens(
 
 /// # Safety
 /// `rel`, `fcinfo`, `n`, and `entry` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_find_parts(
     rel: *mut sift_abi::HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -182,7 +178,6 @@ pub unsafe extern "C" fn f2t_find_parts(
 
 /// # Safety
 /// `parts` must point to `n` valid `CSiftPartDesc` entries.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_find_gen(
     parts: *mut CSiftPartDesc,
     n: c_int,
@@ -231,7 +226,6 @@ pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> 
 
 /// # Safety
 /// `rel` must be a valid open relation.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, part_id: u64) {
     // SAFETY: `pg_rs_call` raises PG error only after dropping Rust locals.
     unsafe {
@@ -240,3 +234,18 @@ pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, pa
         });
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl13C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl13C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_13_common_capi: SiftFnTbl13C = SiftFnTbl13C([
+    f2t_spec as *const core::ffi::c_void,
+    f2t_key as *const core::ffi::c_void,
+    f2t_tid as *const core::ffi::c_void,
+    f2t_find_parts as *const core::ffi::c_void,
+    f2t_find_gen as *const core::ffi::c_void,
+    f2t_check_compact_locks as *const core::ffi::c_void,
+]);

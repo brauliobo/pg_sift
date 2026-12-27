@@ -732,7 +732,6 @@ thread_local! {
         core::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_par_reg_add(
     ps: *mut c_void,
     prune: *const c_void,
@@ -751,7 +750,6 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_add(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_par_reg_take(
     ps: *mut c_void,
     prune_out: *mut *const c_void,
@@ -779,7 +777,6 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_gone(ps: *mut c_void) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_epq_reg_has(kind: c_int, ps: *mut c_void) -> bool {
     if kind == 0 {
         EPQ_MT_REG.with(|m| m.borrow().contains_key(&(ps as usize)))
@@ -788,7 +785,6 @@ pub unsafe extern "C" fn sift_rs_epq_reg_has(kind: c_int, ps: *mut c_void) -> bo
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_epq_reg_add(
     mt_ps: *mut c_void,
     mt_orig: *const c_void,
@@ -817,7 +813,6 @@ pub unsafe extern "C" fn sift_rs_epq_reg_add(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_epq_reg_mt_enter(
     ps: *mut c_void,
     orig_out: *mut *const c_void,
@@ -837,7 +832,6 @@ pub unsafe extern "C" fn sift_rs_epq_reg_mt_enter(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut c_void) -> *const c_void {
     let mk = EPQ_LEFT_REG.with(|m| m.borrow().get(&(ps as usize)).copied());
     let Some(mk) = mk else {
@@ -865,3 +859,18 @@ pub unsafe extern "C" fn sift_rs_epq_reg_gone(ps: *mut c_void) {
         }
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl11C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl11C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_11_scan_prune: SiftFnTbl11C = SiftFnTbl11C([
+    sift_rs_f2_par_reg_add as *const core::ffi::c_void,
+    sift_rs_f2_par_reg_take as *const core::ffi::c_void,
+    sift_rs_epq_reg_has as *const core::ffi::c_void,
+    sift_rs_epq_reg_add as *const core::ffi::c_void,
+    sift_rs_epq_reg_mt_enter as *const core::ffi::c_void,
+    sift_rs_epq_reg_left_clear as *const core::ffi::c_void,
+]);

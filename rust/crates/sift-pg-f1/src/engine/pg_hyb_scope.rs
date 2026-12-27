@@ -373,7 +373,6 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_batch(
 
 /* ---- `f1_hybrid_ops` vtable callbacks ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
     s: *const c_void,
     sink: *const c_void,
@@ -382,7 +381,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hybrid_scan(s, sink, arg)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> u64 {
     let mut out = 1u64;
     unsafe {
@@ -403,12 +401,10 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_table_has_preds(q: *const c_void) -> bool {
     !q.is_null() && !unsafe { (*q.cast::<SiftStoreQualsC>()).clauses.is_null() }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     spec: *const c_void,
@@ -427,7 +423,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
     f: *mut c_void,
@@ -447,7 +442,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hyb_fold_end(f)) };
 }
@@ -504,7 +498,6 @@ pub(crate) unsafe fn sift_cpg_scope_alloc_members(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
@@ -520,7 +513,6 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut HostRel) -> c_int {
     let mut out = 0;
     unsafe {
@@ -564,12 +556,10 @@ pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int
     col
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_scp_key_codes(kt: u32, t: u32) -> bool {
     sift_conn_integer_type(kt) && sift_conn_integer_type(t)
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
     heap: *mut HostRel,

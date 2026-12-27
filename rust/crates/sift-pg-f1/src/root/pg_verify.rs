@@ -767,7 +767,6 @@ pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo)
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` values on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     // SAFETY: `pg_rs_call` runs inner closure and raises only after dropping all Rust locals.
     unsafe {

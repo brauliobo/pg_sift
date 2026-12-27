@@ -7,7 +7,7 @@
 #include "commands/tablecmds.h"
 #include "col/pg.h"
 #include "core/compat.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 
 SIFT_PG_LEAF(sift_entry_pg_catalog_update, (void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
 	CatalogTupleUpdate(arg_p0, &((HeapTuple) arg_p1)->t_self, arg_p1);

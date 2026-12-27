@@ -41,6 +41,7 @@ unsafe extern "C" {
     pub fn sift_fast_phase(index: u64) -> u64;
     pub fn sift_fast_clear(slot: *mut c_void) -> u64;
     pub fn sift_fast_store(slot: *mut HostSlot) -> u64;
+    #[link_name = "sift_pg_list_length"]
     pub fn sift_fast_length(list: *mut c_void) -> u64;
     pub fn sift_fast_item(list: *mut c_void, index: u64) -> u64;
     pub fn sift_fast_integer(list: *mut c_void, index: u64) -> u64;

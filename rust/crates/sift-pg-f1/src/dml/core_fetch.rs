@@ -380,7 +380,6 @@ pub unsafe extern "C" fn sift_tbl_wbuf_page(
     unsafe { tbl_pg_val(rel, || wbuf_page_rs(rel, seg, idx)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe { tbl_pg_val(rel, || nvblocks_rs(rel)) }
 }

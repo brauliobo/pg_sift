@@ -210,7 +210,6 @@ pub(crate) unsafe fn unit_part_col<'a>(
     (col >= 0).then_some((p, col))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_read(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -410,7 +409,6 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -450,7 +448,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rows(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -467,7 +464,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rows(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -501,7 +497,6 @@ fn column_def(part: &TblPartRs, col: c_int) -> *const u8 {
     unsafe { cols.add(col as usize * col_off::DEF_SIZE) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -532,7 +527,6 @@ fn ensure_hcx(t: &mut SiftF1TblRs) -> Result<*mut c_void, SiftError> {
     Ok(t.hcx)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -563,7 +557,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -592,7 +585,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -616,7 +608,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_seg(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -633,7 +624,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_seg(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -655,7 +645,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut sift_abi::HostRel, pa: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {
@@ -762,3 +751,58 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut sift_abi::HostRel, out_st: 
         });
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftF1TblReaderOps([*const c_void; 41]);
+unsafe impl Sync for SiftF1TblReaderOps {}
+
+const _: () = assert!(
+    core::mem::size_of::<SiftF1TblReaderOps>()
+        == core::mem::size_of::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>()
+);
+
+#[unsafe(no_mangle)]
+pub static sift_f1_tbl_reader: SiftF1TblReaderOps = SiftF1TblReaderOps([
+    super::reader_exec::sift_f1_tbl_layout as *const c_void,
+    sift_f1_tbl_stats as *const c_void,
+    sift_f1_tbl_preagg as *const c_void,
+    ptr::null(),
+    super::reader_exec::sift_rs_f1_rdr_open as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_view_size as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_view_export as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_close as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_pruned as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_source_layout as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_nsb as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_select as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_begin as *const c_void,
+    ptr::null(),
+    super::reader_exec::sift_rs_f1_rdr_next as *const c_void,
+    ptr::null(),
+    super::reader_exec::sift_rs_f1_rdr_live as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_vet_needed as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_vet as *const c_void,
+    sift_rs_f1_rdr_filter_types as *const c_void,
+    sift_f1_tbl_read as *const c_void,
+    super::reader_exec::sift_f1_tbl_dict_match as *const c_void,
+    super::reader_exec::sift_f1_tbl_filter_text as *const c_void,
+    super::reader_exec::sift_rs_f1_rdr_tids as *const c_void,
+    sift_rs_f1_rdr_unit_head as *const c_void,
+    sift_rs_f1_rdr_unit_rows as *const c_void,
+    sift_rs_f1_rdr_unit_agg as *const c_void,
+    sift_rs_f1_rdr_unit_hist as *const c_void,
+    sift_rs_f1_rdr_unit_rollup as *const c_void,
+    sift_rs_f1_rdr_unit_presence as *const c_void,
+    sift_rs_f1_rdr_unit_seg as *const c_void,
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    ptr::null(),
+    sift_rs_f1_rdr_seg_hist as *const c_void,
+]);

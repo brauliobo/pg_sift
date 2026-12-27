@@ -302,7 +302,6 @@ pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || {

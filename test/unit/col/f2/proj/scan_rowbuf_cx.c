@@ -19,7 +19,7 @@
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/v2.h"
 #include "col/granule/granule.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 
 struct SiftProjRead
 {

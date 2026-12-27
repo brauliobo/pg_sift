@@ -20,7 +20,7 @@ SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb', '.rs')
 SQL = ('.sql', '.spec')
 MAKE = ('.mk',)
 # a copy of the declarations of an outside API: its enum ranges and types follow the API (the Vulkan subset of agg/vk), not the uses here
-USE_DIRS = ('src', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
+USE_DIRS = ('src', 'postgres', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
 INCLUDE_ROOTS = ('', 'src', 'test/unit', 'sqlite', 'mariadb')
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
@@ -261,7 +261,7 @@ def resolve(includer, name, files):
 def built_by_make(makefile, files):
     """The .c files of src/ the OBJS wildcard of the Makefile matches."""
     m = re.search(r'^OBJS\s*=.*\$\(wildcard ((?:[^()]|\$\([^()]*\))*)\)', makefile, re.M)
-    pats = [re.escape(p.replace('$(SRC)', 'src')).replace(r'\*', '[^/]*') for p in m.group(1).split()] if m else []
+    pats = [re.escape(p.replace('$(SRC)', 'src').replace('$(PG)', 'postgres')).replace(r'\*', '[^/]*') for p in m.group(1).split()] if m else []
     return {f for f in files if any(re.fullmatch(p, f) for p in pats)}
 
 

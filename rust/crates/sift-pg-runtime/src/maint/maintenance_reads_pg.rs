@@ -1,13 +1,17 @@
 use core::ffi::c_void;
 unsafe extern "C" {
+    #[link_name = "GetCurrentTimestamp"]
     fn sift_pg_maint_read_get_current_timestamp() -> u64;
     fn sift_pg_maint_read_my_database_id() -> u64;
     fn sift_pg_maint_read_my_proc_pid() -> u64;
     fn sift_pg_maint_read_my_proc_number() -> u64;
     fn sift_pg_maint_read_my_backend_type() -> u64;
+    #[link_name = "RecoveryInProgress"]
     fn sift_pg_maint_read_recovery_in_progress() -> u64;
     fn sift_pg_maint_read_is_under_postmaster() -> u64;
+    #[link_name = "IsInParallelMode"]
     fn sift_pg_maint_read_is_in_parallel_mode() -> u64;
+    #[link_name = "sift_pg_is_parallel_worker_u64"]
     fn sift_pg_maint_read_is_parallel_worker() -> u64;
     fn sift_pg_maint_read_am_auto_vacuum_worker_process() -> u64;
     fn sift_pg_maint_read_active_snapshot_set() -> u64;
@@ -22,7 +26,9 @@ unsafe extern "C" {
     fn sift_pg_maint_read_my_beentry() -> u64;
     fn sift_pg_maint_read_my_proc() -> u64;
     fn sift_pg_maint_read_max_backends() -> u64;
+    #[link_name = "GetCurrentSubTransactionId"]
     fn sift_pg_maint_read_get_current_sub_transaction_id() -> u64;
+    #[link_name = "GetTopTransactionIdIfAny"]
     fn sift_pg_maint_read_get_top_transaction_id_if_any() -> u64;
     fn sift_pg_maint_read_async_maintenance() -> u64;
     fn sift_pg_maint_read_maintenance_naptime() -> u64;

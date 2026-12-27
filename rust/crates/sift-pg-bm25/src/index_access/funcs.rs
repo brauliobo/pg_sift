@@ -595,7 +595,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_field_query(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_match(
     fcinfo: *mut HostCallInfo,
     with_index: bool,
@@ -609,7 +608,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_match(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_match_any(
     fcinfo: *mut HostCallInfo,
     hit_out: *mut bool,
@@ -622,7 +620,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_any(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
     fcinfo: *mut HostCallInfo,
     eq_out: *mut bool,
@@ -675,7 +672,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_highlight(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_score_only(
     fcinfo: *mut HostCallInfo,
     is_max: bool,
@@ -714,7 +710,6 @@ pub unsafe fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(ptr::null_mut(), || index_serves_impl(indexoid, analyzer))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_match_support(
     req: *mut c_void,
     out_node: *mut *mut c_void,
@@ -727,7 +722,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_support(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
     fcinfo: *mut HostCallInfo,
     sel_out: *mut f64,
@@ -740,7 +734,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_build_info(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
@@ -749,3 +742,19 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_info(
         sift_pg_base::host_result!(build_info_srf_rs(fcinfo))
     })
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl9C([*const core::ffi::c_void; 7]);
+unsafe impl Sync for SiftFnTbl9C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_9_funcs: SiftFnTbl9C = SiftFnTbl9C([
+    sift_rs_bm25a_match as *const core::ffi::c_void,
+    sift_rs_bm25a_match_any as *const core::ffi::c_void,
+    sift_rs_bm25a_key_equal as *const core::ffi::c_void,
+    sift_rs_bm25a_score_only as *const core::ffi::c_void,
+    sift_rs_bm25a_match_support as *const core::ffi::c_void,
+    sift_rs_bm25a_matchsel as *const core::ffi::c_void,
+    sift_rs_bm25a_build_info as *const core::ffi::c_void,
+]);

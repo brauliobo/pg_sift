@@ -118,7 +118,6 @@ pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan, err: *mut SiftErrBuf)
 ///
 /// # Safety
 /// `s` must be a valid `AggScan`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_derive_columns(s: *mut CAggScan) {
     // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
@@ -169,7 +168,6 @@ pub(crate) unsafe fn bin_keys_impl(
 ///
 /// # Safety
 /// `s` and `bs` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_bin_keys(s: *mut CAggScan, bs: *const CSiftBatchSel) {
     // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
@@ -184,7 +182,6 @@ pub unsafe extern "C" fn sift_f2_agg_bin_keys(s: *mut CAggScan, bs: *const CSift
 ///
 /// # Safety
 /// All pointers must match `sift_f2_agg_vet_slice` in `col/f2/agg/scan_int.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_vet_slice(
     s: *mut CAggScan,
     part: *const c_void,
@@ -243,7 +240,6 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
 ///
 /// # Safety
 /// `s` and `b` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_batch_visible(
     s: *const CAggScan,
     b: *const F2ScanBatch,
@@ -392,7 +388,6 @@ unsafe extern "C" fn zone_offer_cb(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_agg_fold_slice` in `col/f2/agg/scan_int.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     s: *mut CAggScan,
     views: *const CColView,
@@ -755,3 +750,17 @@ pub unsafe extern "C" fn sift_f2_agg_configure_scan(
         });
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl23C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl23C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_23_scan: SiftFnTbl23C = SiftFnTbl23C([
+    sift_f2_agg_derive_columns as *const core::ffi::c_void,
+    sift_f2_agg_bin_keys as *const core::ffi::c_void,
+    sift_f2_agg_vet_slice as *const core::ffi::c_void,
+    sift_f2_agg_batch_visible as *const core::ffi::c_void,
+    sift_f2_agg_fold_slice as *const core::ffi::c_void,
+]);

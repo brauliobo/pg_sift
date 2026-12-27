@@ -194,7 +194,6 @@ pub unsafe extern "C" fn sift_skip_join(
 
 // ---- 6. Scope List-Cube Bridge ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_slc_merge(
     src: *const *const c_void,
     nsrc: u32,
@@ -299,7 +298,6 @@ pub unsafe extern "C" fn sift_slc_read_key(
 
 // ---- 7. Scope Map/List Measure & Base-Bin Bridge ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_map_meas_write(out: *mut c_void, maps: *const CMapMeasures) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
@@ -310,7 +308,6 @@ pub unsafe extern "C" fn sift_scope_map_meas_write(out: *mut c_void, maps: *cons
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_map_meas_read(
     maps: *mut CMapMeasures,
     sec: *const c_void,
@@ -323,7 +320,6 @@ pub unsafe extern "C" fn sift_scope_map_meas_read(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut c_void, bins: *const CBaseBins) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
@@ -334,7 +330,6 @@ pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut c_void, bins: *con
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_base_bins_read(
     bins: *mut CBaseBins,
     maps: *mut CMapMeasures,
@@ -348,7 +343,6 @@ pub unsafe extern "C" fn sift_scope_base_bins_read(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_list_meas_write(out: *mut c_void, lists: *const CListMeasures) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
@@ -359,7 +353,6 @@ pub unsafe extern "C" fn sift_scope_list_meas_write(out: *mut c_void, lists: *co
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
     let mut lists = ptr::null_mut();
     let mut maps = ptr::null_mut();
@@ -460,7 +453,6 @@ pub unsafe extern "C" fn sift_prefix_get_head(
 
 // ---- 9. Scope OptStream v2 Directory Bridge ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_opt_dir_read_footer(
     opt_dir: *const c_void,
     expect_magic: u32,
@@ -488,7 +480,6 @@ pub unsafe extern "C" fn sift_opt_dir_read_footer(
     unsafe { sift_rs_opt_dir_read_footer(hdr.as_ptr(), hdr.len(), size_out, expect_magic, ft) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
     dir_sec: *const c_void,
     ft: *const COptStreamFooter,
@@ -601,3 +592,21 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl2C([*const core::ffi::c_void; 9]);
+unsafe impl Sync for SiftFnTbl2C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_2_scope_api: SiftFnTbl2C = SiftFnTbl2C([
+    sift_slc_merge as *const core::ffi::c_void,
+    sift_scope_map_meas_write as *const core::ffi::c_void,
+    sift_scope_map_meas_read as *const core::ffi::c_void,
+    sift_scope_base_bins_write as *const core::ffi::c_void,
+    sift_scope_base_bins_read as *const core::ffi::c_void,
+    sift_scope_list_meas_write as *const core::ffi::c_void,
+    sift_scope_list_meas_read as *const core::ffi::c_void,
+    sift_opt_dir_read_footer as *const core::ffi::c_void,
+    sift_opt_stream_verify_ranges as *const core::ffi::c_void,
+]);

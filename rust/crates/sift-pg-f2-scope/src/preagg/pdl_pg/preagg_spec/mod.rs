@@ -29,7 +29,7 @@ use super::preagg_core::{preagg_cond_parse_raw_rs, preagg_index_granularity_rs};
 use super::*;
 use crate::f2::preagg::spec::sift_rs_preagg_parse_grouping_sets;
 
-mod part1;
+pub mod part1;
 pub use self::part1::*;
 
 pub(super) use crate::f2::consts::{SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAX_CUBES};

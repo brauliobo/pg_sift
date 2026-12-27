@@ -7,6 +7,7 @@ pub mod arena_sort;
 pub mod expression_hooks;
 pub mod helpers;
 pub mod maintenance_callbacks;
+pub mod ops_vtables;
 pub mod predicate_hooks;
 pub mod reader_hooks;
 pub mod reader_vtables;

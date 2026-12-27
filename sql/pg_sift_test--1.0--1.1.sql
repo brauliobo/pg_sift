@@ -531,7 +531,7 @@ CREATE FUNCTION sift._test_maint_rss_probe(alloc_kb int4, OUT rss_before int8, O
 	AS 'MODULE_PATHNAME', 'sift_test_maint_rss_probe' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_scope_meta_linear(nparts int4, OUT elapsed_us int8, OUT ok bool) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_scope_meta_linear' LANGUAGE C STRICT;
--- Phase 0 Rust FFI boundary smoke tests (src/host_pg/test_ffi.c)
+-- Phase 0 Rust FFI boundary smoke tests (postgres/test/pg_test_04.c)
 CREATE FUNCTION sift._test_rs_roundtrip(x bigint) RETURNS bigint
 	AS 'MODULE_PATHNAME', 'sift_test_rs_roundtrip' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_rs_panic() RETURNS void

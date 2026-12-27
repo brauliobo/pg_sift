@@ -40,7 +40,6 @@ pub unsafe extern "C" fn sift_f2_slot_patch_datum(
 ///
 /// # Safety
 /// `slot` and `isnull` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slot_getattr_single(
     slot: *mut sift_abi::HostSlot,
     attnum: c_int,

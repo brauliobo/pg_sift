@@ -236,7 +236,6 @@ pub unsafe extern "C" fn sift_derived_proj_spec(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_validate(
     index: *mut HostRel,
     base_ptr: *const CDerivedBase,
@@ -256,7 +255,6 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_prepare(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -313,12 +311,10 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
     p.cast()
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_col_delta_bloom_cb(spec: *const c_void) -> u64 {
     unsafe { (*spec.cast::<ProjBuildSpec>()).att_bloom }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -344,7 +340,6 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_part_cb(
     _heap: *mut HostRel,
     index: *mut HostRel,
@@ -361,7 +356,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_part_cb(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
     _index: *mut c_void,
     source_ptr: *const SiftDerivedSourcePart,
@@ -389,7 +383,6 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(index: *mut HostRel, spec_si: *mut c_void) {
     let inc = unsafe { stor_rel_info(index, ptr::null_mut()).i32s[7] };
     let s = format!(" {inc}");

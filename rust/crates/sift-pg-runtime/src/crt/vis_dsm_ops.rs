@@ -65,6 +65,7 @@ unsafe extern "C" {
         out_contents: *mut *const u8,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "BufferGetBlockNumber"]
     pub(crate) fn sift_vis_host_buf_block_num(buf: i32) -> u32;
     pub(crate) fn sift_vis_host_buf_contents(buf: i32) -> *const u8;
     pub(crate) fn sift_vis_host_begin(

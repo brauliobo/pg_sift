@@ -40,8 +40,10 @@ unsafe extern "C" {
     fn sift_pg_plan_read_pg_atomic_fetch_add_u32(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_pg_atomic_read_u64(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_is_parallel_worker_u64"]
     fn sift_pg_plan_read_is_parallel_worker() -> u64;
     fn sift_pg_plan_read_stat_add(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_is_parallel_worker_u64"]
     fn sift_pg_plan_read_is_parallel_worker_3_12() -> u64;
     fn sift_pg_plan_read_row_marks(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_lateral(p0: *const c_void, p1: *const c_void) -> u64;

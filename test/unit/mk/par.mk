@@ -1,9 +1,9 @@
 # The engine threads: the pool, the arena and the operators of src/agg that run on pool threads, on the host stand-in of agg/par/host.c.
-POOL_LIB = host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c core/par/radix.c core/par/topk.c
+POOL_LIB = postgres/rt/runtime.c postgres/rt/sql.c core/par/radix.c core/par/topk.c
 HOST         = $(B)/agg/par/host.o
 GROUP_LIB    = agg/par/group.c agg/par/group_key.c core/nan_fold.c agg/group/cmp.c agg/distinct/u64.c
 DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c
-SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) host_pg/agg_exec_pg_two_level.c agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
+SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) postgres/exec/pg_exec_06.c agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c
 
 TESTS += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
@@ -20,7 +20,7 @@ XFLAGS_core/par/pool     += -DSIFT_TESTING
 LIB_core/par/ring         = $(POOL_LIB)
 FX_core/par/ring          = $(HOST)
 LIB_agg/inset          = host_pg/agg_exec_inset_host.c
-LIB_agg/jsonb_order    = host_pg/agg_exec_pg_sort_gpu.c
+LIB_agg/jsonb_order    = postgres/exec/pg_exec_09.c
 LIB_agg/gather         = agg/gather.c
 LIB_agg/pct            = agg/pct.c
 LIB_agg/par/rows       = $(POOL_LIB) agg/par/rows.c $(GROUP_LIB)
@@ -34,16 +34,16 @@ FX_agg/par/distinct = $(HOST)
 LIB_agg/par/derive = agg/par/derive.c
 LIB_agg/par/tseries = $(POOL_LIB) agg/par/tseries.c $(GROUP_LIB) $(WINDOW_LIB)
 FX_agg/par/tseries = $(HOST)
-LIB_agg/par/star = $(SINK_LIB) host_pg/agg_exec_pg_core.c agg/par/star.c host_pg/agg_exec_pg_host.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_host.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/plan_maint_pg.c host_pg/agg_plan_pg_ast.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
+LIB_agg/par/star = $(SINK_LIB) postgres/exec/pg_exec_12.c agg/par/star.c postgres/exec/pg_exec_19.c postgres/exec/pg_exec_08.c host_pg/agg_exec_inset_host.c postgres/pg_hooks.c postgres/rt/runtime.c postgres/rt/sql.c postgres/plan/pg_plan_05.c postgres/ast/pg_ast_01.c postgres/plan/pg_plan_02.c postgres/plan/pg_plan_08.c postgres/plan/pg_plan_04.c postgres/plan/pg_plan_03.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
 FX_agg/par/star = $(HOST) $(FX_CONTEXT) $(B)/agg/par/pipe_stubs.o
-LIB_agg/par/unnest = $(SINK_LIB) host_pg/agg_exec_pg_core.c agg/par/unnest.c host_pg/agg_exec_pg_host.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_host.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_sql.c host_pg/plan_maint_pg.c host_pg/agg_plan_pg_ast.c host_pg/agg_plan_pg_catalog.c host_pg/agg_plan_pg_paths.c host_pg/agg_plan_pg_bridge.c host_pg/agg_plan_pg_executor.c agg/unnest/unnest.c agg/unnest/pairs.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
+LIB_agg/par/unnest = $(SINK_LIB) postgres/exec/pg_exec_12.c agg/par/unnest.c postgres/exec/pg_exec_19.c postgres/exec/pg_exec_08.c host_pg/agg_exec_inset_host.c postgres/pg_hooks.c postgres/rt/runtime.c postgres/rt/sql.c postgres/plan/pg_plan_05.c postgres/ast/pg_ast_01.c postgres/plan/pg_plan_02.c postgres/plan/pg_plan_08.c postgres/plan/pg_plan_04.c postgres/plan/pg_plan_03.c agg/unnest/unnest.c agg/unnest/pairs.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
 FX_agg/par/unnest = $(HOST) $(FX_CONTEXT) $(B)/agg/par/pipe_stubs.o
 LIB_agg/par/win = agg/par/winpart.c agg/window.c agg/win/frame.c $(WINDOW_LIB)
 FX_agg/par/win = $(HOST)
 
 TESTS += agg/group/topk
 AUTOSTUB += agg/group/topk
-LIB_agg/group/topk = agg/group/topk.c host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c
+LIB_agg/group/topk = agg/group/topk.c postgres/exec/pg_exec_12.c postgres/exec/pg_exec_08.c
 
 
 
@@ -52,14 +52,14 @@ AUTOSTUB += agg/fsum
 
 TESTS += agg/star/exec
 AUTOSTUB += agg/star/exec
-LIB_agg/star/exec = host_pg/plan_maint_pg.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/distinct/pg.c
+LIB_agg/star/exec = postgres/plan/pg_plan_05.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/distinct/pg.c
 
 TESTS += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
 AUTOSTUB += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
-LIB_agg/ht/core  = host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c
-LIB_agg/ht/spill = host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
-LIB_agg/ht/twolevel = host_pg/agg_exec_pg_core.c host_pg/agg_exec_pg_group_spill.c host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
-LIB_agg/order/bsort = $(POOL_LIB) host_pg/agg_exec_inset_keys.c host_pg/agg_exec_pg_sort_gpu.c
+LIB_agg/ht/core  = postgres/exec/pg_exec_12.c postgres/exec/pg_exec_08.c
+LIB_agg/ht/spill = postgres/exec/pg_exec_12.c postgres/exec/pg_exec_08.c host_pg/agg_exec_inset_keys.c postgres/exec/pg_exec_09.c
+LIB_agg/ht/twolevel = postgres/exec/pg_exec_12.c postgres/exec/pg_exec_08.c host_pg/agg_exec_inset_keys.c postgres/exec/pg_exec_09.c
+LIB_agg/order/bsort = $(POOL_LIB) host_pg/agg_exec_inset_keys.c postgres/exec/pg_exec_09.c
 FX_agg/order/bsort = $(HOST)
 LIB_agg/osa/tdigest = agg/osa/tdigest.c
 

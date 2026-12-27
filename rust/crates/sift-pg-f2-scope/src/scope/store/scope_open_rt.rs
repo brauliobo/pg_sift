@@ -43,7 +43,7 @@ use super::store_host::scope_root_at as sift_scope_root_at;
 use super::store_structs::sift_pg_rel_locator_copy;
 use super::structs::CScopeHandle;
 
-mod scope_handle;
+pub mod scope_handle;
 pub use self::scope_handle::*;
 
 pub(super) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
@@ -302,7 +302,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_base_bins_match(
 }
 
 /// Replaces `sift_f2_nscopes` (`src/col/f2/scope/scope.c`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_nscopes(rel: *mut HostRel) -> i32 {
     unsafe { sift_f2s_nscopes(open_store(rel).cast()) }
 }

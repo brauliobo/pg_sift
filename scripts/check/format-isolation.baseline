@@ -7,15 +7,3 @@ FORMAT_TOKEN	src/core/f1/lane.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/page.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/page.h	format_major	W1-A
 FORMAT_TOKEN	src/core/sift.h	SIFT_FORMAT2_MAJOR	W1-A
-FORMAT_TOKEN	src/host_pg/bm25_pg_build/facets.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/bm25_pg_maint/planner.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/bm25_pg_runtime.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/col_misc_gran_pg.c	SiftColSegment	W1-A
-FORMAT_TOKEN	src/host_pg/col_misc_gran_pg.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/col_misc_pg_keystore.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/col_misc_pg_test.c	SiftColSegment	W1-A
-FORMAT_TOKEN	src/host_pg/col_misc_pg_test.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/col_misc_pg_test.c	SiftTombLog	W2-B
-FORMAT_TOKEN	src/host_pg/col_pg_prim.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/col_pg_prim.c	SiftTombLog	W2-B
-FORMAT_TOKEN	src/host_pg/plan_maint_pg_workers.c	SiftDirSnapshot	W3

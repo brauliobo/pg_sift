@@ -40,7 +40,7 @@ def knob(name):
 def stale(names):
     """the sift settings of names that no Define*Variable or option of src/ or rust/ registers (a selftest needs no server)"""
     src = set()
-    for base, ext in ((f'{REPO}/src', '.c'), (f'{REPO}/rust/crates', '.rs')):
+    for base, ext in ((f'{REPO}/src', '.c'), (f'{REPO}/postgres', '.c'), (f'{REPO}/rust/crates', '.rs')):
         for d, _, files in os.walk(base):
             for f in files:
                 if f.endswith(ext):

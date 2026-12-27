@@ -126,7 +126,6 @@ pub unsafe extern "C" fn sift_agg_resolve_column(
 pub unsafe fn sift_agg_single_refused(p: *mut c_void) {
     let _ = pl_call(28, &[p2u(p)]);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut c_void) {
     let _ = pl_call(30, &[p2u(q)]);
 }
@@ -146,11 +145,9 @@ pub unsafe extern "C" fn sift_agg_lateral_raising_ok(
 pub unsafe extern "C" fn sift_agg_place_dimension_unnests(q: *mut c_void) -> bool {
     pl_call(34, &[p2u(q)]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plain_grouping_sets(q: *mut c_void) {
     let _ = pl_call(35, &[p2u(q)]);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_prune_grouping_sets(q: *mut c_void) -> bool {
     pl_call(36, &[p2u(q)]) != 0
 }
@@ -229,7 +226,6 @@ pub unsafe extern "C" fn sift_cte_inlined(c: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_cte_join_needs_deferred_fence(r: *mut c_void) -> bool {
     pl_call(54, &[p2u(r)]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_mark_join_origins(q: *mut c_void) -> *mut c_void {
     pl_call(57, &[p2u(q)]) as usize as *mut c_void
 }
@@ -279,11 +275,9 @@ pub unsafe extern "C" fn sift_cte_prepare_safe_queries(
 pub unsafe fn sift_cte_probe_once_begin() -> bool {
     pl_call(64, &[0]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_probe_once_end(ob: bool) {
     let _ = pl_call(65, &[u64::from(ob)]);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_probe_once_open() -> bool {
     pl_call(66, &[0]) != 0
 }
@@ -351,7 +345,6 @@ pub unsafe extern "C" fn sift_cte_resolve_rte_values_rows(
 pub unsafe extern "C" fn sift_cte_restore_deferred_fences(f: *mut c_void) {
     let _ = pl_call(73, &[p2u(f), 0]);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_restore_join_origins(s: *mut c_void, o: *mut c_void) {
     let _ = pl_call(74, &[p2u(s), p2u(o), 0]);
 }
@@ -399,3 +392,19 @@ pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(f: *mut c_void, w: *mut c
 pub unsafe extern "C" fn sift_cte_wrap_rte_offset_zero(r: *mut c_void) {
     let _ = pl_call(89, &[p2u(r)]);
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl5C([*const core::ffi::c_void; 7]);
+unsafe impl Sync for SiftFnTbl5C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_5_exports: SiftFnTbl5C = SiftFnTbl5C([
+    sift_agg_drop_unused_laterals as *const core::ffi::c_void,
+    sift_agg_plain_grouping_sets as *const core::ffi::c_void,
+    sift_agg_prune_grouping_sets as *const core::ffi::c_void,
+    sift_cte_mark_join_origins as *const core::ffi::c_void,
+    sift_cte_probe_once_end as *const core::ffi::c_void,
+    sift_cte_probe_once_open as *const core::ffi::c_void,
+    sift_cte_restore_join_origins as *const core::ffi::c_void,
+]);

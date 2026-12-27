@@ -186,7 +186,7 @@ EOF
 fi
 
 cd "$(dirname "$0")/../.."
-mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h')
+mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h' 'postgres/*.c' 'postgres/*.h')
 if [[ ${1:-} == --list ]]; then
 	rows "${files[@]}" | awk -F'\t' '{ printf "%s\t%s\t%s\t%s\t%s\t\t\t\t\t\n", $1, $2, $3, $4, $5 }'
 	exit 0

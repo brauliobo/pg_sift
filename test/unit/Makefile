@@ -51,7 +51,7 @@ LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm $(SIFT_RS_LINK_FLAGS)
 SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
 FX_CRC     = $(B)/fx/crc.o
 FX_CONTEXT = $(B)/fx/context.o
-CACHEBUDGET_LIB = core/shm/budget.c host_pg/core_entry_pg.c
+CACHEBUDGET_LIB = core/shm/budget.c postgres/pg_hooks.c
 TIMEOUT    = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs       = $(patsubst $(SRC)/%.c,$(B)/lib/%.o,$(wildcard $(addprefix $(SRC)/,$(sort $(LIB_$(1))))))
 
@@ -81,6 +81,9 @@ $(B)/lib/host_pg/%.o: $(SRC)/host_pg/%.c | $(B)/core/code_id.h
 	$(CCACHE) $(CC) $(CFLAGS) -DSIFT_TESTING $(DEPFLAGS) -c -o $@ $<
 
 $(B)/lib/%.o: $(SRC)/%.c | $(B)/core/code_id.h
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
+$(B)/lib/postgres/%.o: $(SRC)/../postgres/%.c | $(B)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
 

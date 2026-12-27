@@ -72,7 +72,6 @@ static ROLLUP_SAID: SyncSaid = SyncSaid(UnsafeCell::new(RollupSkipSaid { relid: 
 ///
 /// # Safety
 /// Safe to call from C/PG backend.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
     // SAFETY: reads `sift_limit(col_leaves, SIFT_COL_MAX_COLS)`.
     unsafe { crate::c_host::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as c_int }
@@ -82,7 +81,6 @@ pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_derived_leaves(
     index: *mut HostRel,
     r: *mut c_void,
@@ -304,7 +302,6 @@ unsafe fn f1_init_rel_impl(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_init_rel(
     index: *mut HostRel,
     r: *mut c_void,
@@ -318,7 +315,6 @@ pub unsafe extern "C" fn sift_f1_init_rel(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_stored_layout(
     index: *mut HostRel,
     hash: *mut u32,
@@ -379,7 +375,6 @@ unsafe fn f1_rekey_layout_impl(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_rekey_layout(
     index: *mut HostRel,
     schema: *const SiftColSchema,
@@ -402,7 +397,6 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
     unsafe { pg_result(ptr::null_mut(), || relops_alter_check_rs(index)) };
 }
@@ -411,7 +405,6 @@ pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) 
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || {

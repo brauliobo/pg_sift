@@ -350,12 +350,12 @@ def scan_source(rel, raw):
 
 
 def tracked(root):
-    out = subprocess.run(["git", "ls-files", "--", "src/*.c", "src/*.h", "sqlite/*.c", "sqlite/*.h", "mariadb/*.c", "mariadb/*.h"], cwd=root, capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "ls-files", "--", "src/*.c", "src/*.h", "postgres/*.c", "postgres/*.h", "sqlite/*.c", "sqlite/*.h", "mariadb/*.c", "mariadb/*.h"], cwd=root, capture_output=True, text=True, check=True)
     return [f for f in out.stdout.split() if not SKIP_FILE.search(f)]
 
 
 def changed(root, base):
-    out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", base, "--", "src", "sqlite", "mariadb"], cwd=root, capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", base, "--", "src", "postgres", "sqlite", "mariadb"], cwd=root, capture_output=True, text=True, check=True)
     return [f for f in out.stdout.split() if f.endswith((".c", ".h")) and not SKIP_FILE.search(f) and os.path.exists(os.path.join(root, f))]
 
 
@@ -718,7 +718,7 @@ def ast_check(root, base):
         gen_core.mkdir()
         (gen_core / 'build_id.h').write_text('#define SIFT_BUILD_ID "lint"\n')
         (gen_core / 'code_id.h').write_text('#define SIFT_CODE_ID "lint"\n')
-        flags = ['-std=gnu11', '-D_GNU_SOURCE', '-DSIFT_TESTING', '-I' + gen_inc, '-I' + root + '/src', '-I' + inc, '-resource-dir=' + resource]
+        flags = ['-std=gnu11', '-D_GNU_SOURCE', '-DSIFT_TESTING', '-I' + gen_inc, '-I' + root + '/src', '-I' + root, '-I' + inc, '-resource-dir=' + resource]
         index = Index.create()
         allowed = set()
         for line in (Path(root) / 'scripts/check/complexity.sites').read_text().splitlines():

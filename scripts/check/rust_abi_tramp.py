@@ -1,7 +1,7 @@
 """Trampoline signature checks of rust-abi.py.
 
 Rust calls C functions through `tfn(sig, fn, &[args])` / `try_fn` / `tf!`, and C casts `fn` to the type of `case sig:` in a
-`*_try_fn*` switch of src/host_pg/*.c; no compiler sees the two sides together. Every call must name a literal signature whose
+`*_try_fn*` switch of postgres/*.c; no compiler sees the two sides together. Every call must name a literal signature whose
 parameter count, classes, widths and return match the target, and pass that many arguments, a float never by an integer cast.
 
 Targets: a named function (src, a Rust `extern "C" fn`, a PostgreSQL header), `fd_get(_, FD_*)` (the ap_fds[] struct field),
@@ -37,7 +37,7 @@ def pg_declarations(src_dir):
 def scan_cases(src_dir, h):
     """sig -> (file, line, ret, params, arity, float slots); ret/params are None for a case that never calls `fn`."""
     cases, dups = {}, []
-    for path in sorted((src_dir / "host_pg").rglob("*.c")):
+    for path in sorted((src_dir.parent / "postgres").rglob("*.c")):
         text = h.strip_c(path.read_text(errors="ignore"))
         for fm in re.finditer(r"^(\w*try_fn\w*)\(uint32 sig, void \*fn, const uint64 \*a[^)]*\)\s*\{", text, re.M):
             body = text[fm.end() - 1:h.find_balanced(text, fm.end() - 1)]
@@ -58,7 +58,7 @@ def scan_cases(src_dir, h):
 
 def field_table(src_dir, h):
     """FD_* index -> (struct, field) from the ap_fds[] initializer, taking the first branch of each #if."""
-    for path in sorted((src_dir / "host_pg").rglob("*.c")):
+    for path in sorted((src_dir.parent / "postgres").rglob("*.c")):
         text = h.strip_c(path.read_text(errors="ignore"))
         if not (m := re.search(r"\bap_fds\[\]\s*=\s*\{", text)): continue
         body = text[m.end():h.find_balanced(text, m.end() - 1)]
@@ -232,7 +232,7 @@ def check_trampolines(root, h):
     findings, checked = [], 0
 
     def rec(fl, line, sym, rv, cv):
-        findings.append({"kind": "tramp", "file": fl, "line": line, "symbol": sym, "rust": cv, "c": rv, "header": "src/host_pg/*try_fn*"})
+        findings.append({"kind": "tramp", "file": fl, "line": line, "symbol": sym, "rust": cv, "c": rv, "header": "postgres/*try_fn*"})
 
     for fl, line, sig in res.dups: rec(fl, line, f"case {sig}", "one case per signature", "duplicate")
     for rel, text in files:

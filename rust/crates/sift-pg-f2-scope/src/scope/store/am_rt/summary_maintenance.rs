@@ -58,7 +58,6 @@ pub(super) unsafe fn link_covered_rows(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_am_build(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

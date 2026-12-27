@@ -652,7 +652,6 @@ pub(crate) fn scan_init_pg() {
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_amcostestimate(
     root: *mut HostPlannerInfo,

@@ -134,6 +134,7 @@ unsafe extern "C" {
         i_2: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_check_interrupts"]
     pub(super) fn sift_pg_maint_check_for_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_maint_meta_update(
         p_0: *mut c_void,

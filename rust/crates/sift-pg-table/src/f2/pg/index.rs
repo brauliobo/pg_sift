@@ -1,5 +1,6 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 unsafe extern "C" {
+    #[link_name = "sift_pg_exec_drop_slot"]
     pub fn sift_table_pg_drop_slot(in_slot: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_result_row(
         in_fc: *mut sift_abi::HostCallInfo,

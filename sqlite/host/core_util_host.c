@@ -1,6 +1,6 @@
 /*
  * sqlite/host/core_util_host.c - Embedded host (SQLite & MariaDB) core arena,
- * spool, stream, and error-raise leaf primitives shared from src/host_pg/.
+ * spool, stream, and error-raise leaf primitives shared from postgres/.
  */
 #include "core/host.h"
 #include "core/f1/page.h"
@@ -56,7 +56,7 @@ util_capture_sq_err(SiftErrBuf *err)
 		SQ_END(); \
 	} while (0)
 
-#include "host_pg/core_util_pg.c"
+#include "postgres/pg_util.c"
 
 extern SiftStatus sift_util_embed_stream_op(int op, void *target, const void *buf, size_t len, uint64 *u_io, SiftErrBuf *err);
 

@@ -293,7 +293,6 @@ pub unsafe fn sift_f2_inspect_partitions(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || {
         let mut due = false;
@@ -353,7 +352,6 @@ pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec
     preagg_section_bytes(slice)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -447,7 +445,6 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || {
         if unsafe { sift_f2_pg_rel_is_derived(rel) } {

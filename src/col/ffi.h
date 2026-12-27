@@ -416,11 +416,7 @@ extern List *sift_col_hear_find(Relation index, bool row);
 extern void sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2]);
 extern bool sift_col_hear_lock_briefly(Oid relid, LOCKMODE mode);
 extern Relation sift_col_open_heap_briefly(Relation index, LOCKMODE mode, const char *what);
-extern void sift_col_hear_create(Relation heap, Relation index);
-extern void sift_col_hear_drop_all(Relation index);
-extern HearPlan sift_col_hear_plan(Relation heap, Relation index, List *trigs);
 extern bool sift_col_hear_plan_empty(const HearPlan *plan);
-extern bool sift_col_hear_apply(Relation heap, Relation index, const HearPlan *plan);
 typedef struct SiftSwapOrigin
 {
 	Oid			origin;
@@ -433,9 +429,6 @@ typedef struct SiftSwapOrigin
 	bool		per_event_shape;	/* every trigger matches copy's row/statement shape and is single-event */
 	Oid			first_trigger;	/* first trigger OID when origin has triggers, else InvalidOid */
 } SiftSwapOrigin;
-extern bool sift_col_hear_may_make(Relation heap, Relation index, bool concurrent);
-extern void sift_col_hear_remove(Relation index);
-extern bool sift_col_swap_origin_evidence(Relation heap, Relation index, bool row, SiftSwapOrigin *out);
 #define SIFT_KEYSTORE_AM_NAME		"sift_values"
 #define SIFT_KEYSTORE_LABEL			"sift_values"
 #define SIFT_KEYSTORE_MAX_CODES		(UINT64CONST(1) << 30)	/* keys of one store: a code is 32 bits (all ones: no code) */

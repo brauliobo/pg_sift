@@ -407,15 +407,12 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_create(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_create(heap, index)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_drop_all(index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_drop_all(index)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -428,7 +425,6 @@ pub unsafe extern "C" fn sift_col_hear_plan(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_apply(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -440,7 +436,6 @@ pub unsafe extern "C" fn sift_col_hear_apply(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_may_make(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -452,7 +447,6 @@ pub unsafe extern "C" fn sift_col_hear_may_make(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_remove(index)) };
 }
@@ -483,7 +477,6 @@ pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
 pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_col_ric_record(copy, am)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_swap_origin_evidence(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -587,3 +580,19 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl8C([*const core::ffi::c_void; 7]);
+unsafe impl Sync for SiftFnTbl8C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_8_host: SiftFnTbl8C = SiftFnTbl8C([
+    sift_col_hear_create as *const core::ffi::c_void,
+    sift_col_hear_drop_all as *const core::ffi::c_void,
+    sift_col_hear_plan as *const core::ffi::c_void,
+    sift_col_hear_apply as *const core::ffi::c_void,
+    sift_col_hear_may_make as *const core::ffi::c_void,
+    sift_col_hear_remove as *const core::ffi::c_void,
+    sift_col_swap_origin_evidence as *const core::ffi::c_void,
+]);

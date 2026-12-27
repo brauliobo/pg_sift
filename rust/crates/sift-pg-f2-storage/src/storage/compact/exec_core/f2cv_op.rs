@@ -23,8 +23,10 @@ unsafe extern "C" {
     pub(crate) fn sift_f2c_holdoff_count() -> u32;
     pub(crate) fn sift_r3_temp_file_limit() -> c_int;
     pub(crate) fn sift_f2c_adopt_limit() -> c_int;
+    #[link_name = "GetCurrentTimestamp"]
     pub(crate) fn sift_f2v_now_us() -> i64;
     pub(crate) fn sift_f2v_naptime_ms() -> c_int;
+    #[link_name = "GetTopTransactionIdIfAny"]
     pub(crate) fn sift_f2v_top_xid() -> u32;
     pub(crate) fn sift_f2v_is_autovac() -> bool;
     pub(crate) fn sift_f2c_err_is_space() -> bool;

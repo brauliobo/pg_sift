@@ -235,7 +235,6 @@ pub(crate) unsafe fn sift_col_meta_read(rel: *mut HostRel) -> super::abi::CColMe
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_reuse_part(
     index: *mut HostRel,
     source: *const SiftDerivedSourcePart,

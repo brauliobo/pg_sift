@@ -26,7 +26,6 @@ use crate::host::sift_col_shred_reset_keys;
 
 /// # Safety
 /// Caller upholds `SiftF2HostOps.filter_granule_vis` invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
     vis_ctx: *mut c_void,
     tidx: *const c_void,
@@ -40,7 +39,6 @@ pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
 
 /// # Safety
 /// Caller upholds `SiftF2HostOps.needs_heap_vet` invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(
     _store: *const CSiftF2Store,
     meta: *const CMetaCommon,
@@ -213,7 +211,6 @@ unsafe fn host_load_options_impl(
 
 /// # Safety
 /// Caller upholds `SiftF2HostOps.load_options` invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_load_options(
     rel: *mut HostRel,
     s: *mut CSiftF2Store,
@@ -227,7 +224,6 @@ pub unsafe extern "C" fn sift_rs_cd_host_load_options(
 
 /// # Safety
 /// Caller upholds `SiftF2HostOps.reset_shred_keys` invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
     rel: *mut HostRel,
     _store: *const CSiftF2Store,
@@ -250,7 +246,6 @@ pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
 
 /// # Safety
 /// Caller upholds `SiftF2HostOps.key_leaf` invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
     s: *const CSiftF2Store,
     attno: c_int,

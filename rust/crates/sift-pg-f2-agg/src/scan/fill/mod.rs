@@ -8,7 +8,7 @@ pub(crate) mod pg_scan_host;
 mod prepare;
 pub(crate) mod scan;
 pub(crate) mod scan_filter;
-mod scan_morsel;
+pub mod scan_morsel;
 mod scan_pipe_setup;
 pub(crate) mod scan_run;
 pub(crate) mod scan_setup;

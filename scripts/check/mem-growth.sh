@@ -55,10 +55,13 @@ def body(L, j):
 
 def scan(src):
     found, files = [], 0
-    for root, _, names in os.walk(src):
+    pg_dir = os.path.join(os.path.dirname(src), 'postgres')
+    for base in (src, pg_dir):
+      if not os.path.isdir(base): continue
+      for root, _, names in os.walk(base):
         for name in sorted(names):
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, src)
+            rel = os.path.relpath(path, os.path.dirname(src) if base != src else src)
             if not name.endswith(".c") or any(s in rel or s in name for s in SKIP):
                 continue
             files += 1

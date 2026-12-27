@@ -79,8 +79,11 @@ pub unsafe fn mcxt_pfree(ptr: *mut c_void) {
 }
 
 unsafe extern "C" {
+    #[link_name = "sift_pg_mcxt_reset_if"]
     pub fn sift_ord_reset(cx: *mut c_void);
+    #[link_name = "sift_pg_mcxt_delete_if"]
     pub fn sift_ord_delete(cx: *mut c_void);
+    #[link_name = "MemoryContextMemAllocated"]
     pub fn sift_ord_ctx_mem(cx: *mut c_void, recurse: bool) -> u64;
     pub fn sift_ord_work_mem_bytes() -> usize;
     pub fn sift_ord_buffile_tell(f: *mut HostBufFile, fileno: *mut c_int, offset: *mut i64);

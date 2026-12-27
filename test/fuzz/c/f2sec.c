@@ -21,7 +21,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/f2/tier/ffi.h"
 #include "col/skip/skip.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include "f2sec.h"
 #include "shim.h"
 #include "../unit/col/granule/fixture.h"

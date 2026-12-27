@@ -288,7 +288,6 @@ pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
 ///
 /// # Safety
 /// All output pointers must be writable and `rel` valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_chain_end(
     rel: *mut HostRel,
     tid: u64,

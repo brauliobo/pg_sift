@@ -29,7 +29,7 @@
 #include "core/cachebudget.h"
 #include "core/limits.h"
 #include "core/span.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
 

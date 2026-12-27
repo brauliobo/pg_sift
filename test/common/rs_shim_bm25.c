@@ -1,5 +1,5 @@
 /*
- * test/common/rs_shim_bm25.c - weak stand-ins for host_pg/bm25_pg_runtime.c in standalone harnesses:
+ * test/common/rs_shim_bm25.c - weak stand-ins for postgres/pg_bm25_rt.c in standalone harnesses:
  * memory contexts, encoding checks, float formatting, regular expressions and limits.
  */
 #include "postgres.h"

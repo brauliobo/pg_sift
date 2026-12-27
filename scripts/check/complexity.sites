@@ -34,7 +34,7 @@ unclassified-walk	src/agg/plan/pg_hooks.c	plan_walk	dd79c2407b5934c0	Depth-guard
 unclassified-walk	src/agg/scope/cover.c	sift_agg_scope_match_mat_cte	df1c761decd0dbbf	Walks one query's top-level WHERE quals once during planning.
 unclassified-walk	src/agg/scope/path.c	sift_agg_scope_summary_groups	8b7201cda6981b5b	Planner-time pass over query GROUP BY clauses estimating scope summary output groups.
 unclassified-walk	src/agg/unnest/month_shift.c	month_inv_list	c3efbf6b33f63061	Planner-time recursive pass over expression argument list.
-unclassified-walk	src/host_pg/bm25_ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
+unclassified-walk	postgres/bm25_ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
 unclassified-walk	src/col/f2/agg/map_preagg_dim.c	init_jexpr	215ff19fc01c4a1b	Bounded by SIFT_AGG_MAX_KEYS joined expressions per statement.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
@@ -46,33 +46,33 @@ unclassified-walk	src/col/f2/vacuum/request.c	ask_queue	5cbf77afef2dacb3	One pas
 unclassified-walk	src/col/f2/vacuum/request.c	maint_request_opts	e3c09da825201147	Only on a hash hit: one pass over the coalesced requests of the transaction to merge the repeated request into its twin.
 unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One DDL-time pass over reloptions of a single owner index.
 unclassified-walk	src/core/f2/manifest/log.c	sift_source_next	01d647b33dce5b63	Bounded cursor advancing once per checkpoint or delta page in the manifest chain.
-unclassified-walk	src/host_pg/plan_bridge_rules.c	rel_att_notnull	00fef83afeacd67e	Planner-time pass over inheritors of one base relation.
-unclassified-walk	src/host_pg/plan_bridge_rules.c	rel_att_unique_notnull	5f909b6530c92ac8	Planner-time pass over indexes of one base relation.
-unclassified-walk	src/host_pg/plan_bridge_scope.c	sift_agg_scope_shape_why	ee24b2a22ae35185	Planner-time pass over one base relation's baserestrictinfo clauses.
-unclassified-walk	src/host_pg/plan_extract.c	sift_pg_extract_query_ir	f349452dd74ec431	Planner-time single pass over the query range table entries (q->rtable).
-unclassified-walk	src/host_pg/bm25_host_eval.c	r3_rank_cur_rewind_list	27703e1693b2f33f	Single pass over small query leaf cursor array.
-unclassified-walk	src/host_pg/bm25_host_eval.c	r3_rank_cur_reset_ops	9bcd66b38244bf38	Single pass over small query leaf cursor array.
-unbounded-loop	src/host_pg/bm25_host_par.c	r3_par_stream_wait_consumed	18cdf409d1300e26	WaitLatch loop bounded by leader progress and CHECK_FOR_INTERRUPTS.
-unbounded-loop	src/host_pg/bm25_host_par.c	r3_par_stream_wait_ready	b5c47a56a458493c	WaitLatch loop bounded by worker completion and CHECK_FOR_INTERRUPTS.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	bitmap_indexes	7ee14017dc56c8d7	Planner-time pass over bitmap index path tree.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	sift_filter_bitmap_path	9480528effbb7f26	Planner-time pass over index paths of one relation.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	3274a9aefe869cad	Planner-time pass over bitmap path children.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	9094676a338c424d	Planner-time pass over bitmap path children.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	bc3a0f02eb044720	Planner-time pass over bitmap path children.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	4e9311bdea336258	Planner-time pass over bitmap path children.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_descents	a6954f8e8ac290a0	Planner-time pass over index clauses of one path.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_descents	824b3adf129ff367	Planner-time pass over index clauses of one path.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_saving	d39a29d2f8a60ac6	Planner-time pass over index clauses of one path.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_saving	7233ba8a7631669e	Planner-time pass over index clauses of one path.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_saving	931cef8ca5c1738e	Planner-time pass over index clauses of one path.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	sift_filter_plan_deps	42ea9d0197eb1968	Planner-time pass over plan node dependency list.
-unclassified-walk	src/host_pg/bm25_plan_attr.c	sift_filter_plan_deps	fb66739fa964ec8e	Planner-time pass over plan node dependency list.
-unclassified-walk	src/host_pg/bm25_plan_match.c	floor_scans	9b165377cc0faa29	Planner-time pass over query paths to inspect floor scans.
-unclassified-walk	src/host_pg/bm25_plan_match.c	floor_scans	08bb4ccea949749b	Planner-time pass over query paths to inspect floor scans.
-unclassified-walk	src/host_pg/bm25_plan_path.c	rel_index	bfb38a3d23f63361	Planner-time pass over index list of one relation.
-unclassified-walk	src/host_pg/bm25_plan_path.c	scan_tlist	fe09c5ae3a253310	Planner-time pass over scan target list.
-unclassified-walk	src/host_pg/bm25_plan_path.c	scan_tlist	96bd2d2aa0422674	Planner-time pass over scan target list.
-unclassified-walk	src/host_pg/bm25_plan_path.c	score_outputs	e54141bc377b7644	Planner-time pass over score expressions.
-unclassified-walk	src/host_pg/bm25_plan_path.c	sift_plan_scan	56e72254f0c11cc0	Planner-time pass over custom scan plan lists.
-unclassified-walk	src/host_pg/core_rt_pg/runtime.c	sift_crt_pg_lock_held	2bab4d10baf8b39e	Each PROCLOCK belongs to one of MyProc's disjoint lock partitions and is inspected at most once.
-lookup-walk	src/host_pg/f2_pdl_pg_access.c	sift_pdl_pg_find_base	e3b0c44298fc1c14	DependDependerIndexId restricts the cursor by classid and objid to dependencies of this index.
+unclassified-walk	postgres/plan_bridge_rules.c	rel_att_notnull	00fef83afeacd67e	Planner-time pass over inheritors of one base relation.
+unclassified-walk	postgres/plan_bridge_rules.c	rel_att_unique_notnull	5f909b6530c92ac8	Planner-time pass over indexes of one base relation.
+unclassified-walk	postgres/plan_bridge_scope.c	sift_agg_scope_shape_why	ee24b2a22ae35185	Planner-time pass over one base relation's baserestrictinfo clauses.
+unclassified-walk	postgres/plan_extract.c	sift_pg_extract_query_ir	f349452dd74ec431	Planner-time single pass over the query range table entries (q->rtable).
+unclassified-walk	postgres/bm25_host_eval.c	r3_rank_cur_rewind_list	27703e1693b2f33f	Single pass over small query leaf cursor array.
+unclassified-walk	postgres/bm25_host_eval.c	r3_rank_cur_reset_ops	9bcd66b38244bf38	Single pass over small query leaf cursor array.
+unbounded-loop	postgres/bm25_host_par.c	r3_par_stream_wait_consumed	18cdf409d1300e26	WaitLatch loop bounded by leader progress and CHECK_FOR_INTERRUPTS.
+unbounded-loop	postgres/bm25_host_par.c	r3_par_stream_wait_ready	b5c47a56a458493c	WaitLatch loop bounded by worker completion and CHECK_FOR_INTERRUPTS.
+unclassified-walk	postgres/bm25_plan_attr.c	bitmap_indexes	7ee14017dc56c8d7	Planner-time pass over bitmap index path tree.
+unclassified-walk	postgres/bm25_plan_attr.c	sift_filter_bitmap_path	9480528effbb7f26	Planner-time pass over index paths of one relation.
+unclassified-walk	postgres/bm25_plan_attr.c	path_span	3274a9aefe869cad	Planner-time pass over bitmap path children.
+unclassified-walk	postgres/bm25_plan_attr.c	path_span	9094676a338c424d	Planner-time pass over bitmap path children.
+unclassified-walk	postgres/bm25_plan_attr.c	path_span	bc3a0f02eb044720	Planner-time pass over bitmap path children.
+unclassified-walk	postgres/bm25_plan_attr.c	path_span	4e9311bdea336258	Planner-time pass over bitmap path children.
+unclassified-walk	postgres/bm25_plan_attr.c	saop_descents	a6954f8e8ac290a0	Planner-time pass over index clauses of one path.
+unclassified-walk	postgres/bm25_plan_attr.c	saop_descents	824b3adf129ff367	Planner-time pass over index clauses of one path.
+unclassified-walk	postgres/bm25_plan_attr.c	saop_saving	d39a29d2f8a60ac6	Planner-time pass over index clauses of one path.
+unclassified-walk	postgres/bm25_plan_attr.c	saop_saving	7233ba8a7631669e	Planner-time pass over index clauses of one path.
+unclassified-walk	postgres/bm25_plan_attr.c	saop_saving	931cef8ca5c1738e	Planner-time pass over index clauses of one path.
+unclassified-walk	postgres/bm25_plan_attr.c	sift_filter_plan_deps	42ea9d0197eb1968	Planner-time pass over plan node dependency list.
+unclassified-walk	postgres/bm25_plan_attr.c	sift_filter_plan_deps	fb66739fa964ec8e	Planner-time pass over plan node dependency list.
+unclassified-walk	postgres/bm25_plan_match.c	floor_scans	9b165377cc0faa29	Planner-time pass over query paths to inspect floor scans.
+unclassified-walk	postgres/bm25_plan_match.c	floor_scans	08bb4ccea949749b	Planner-time pass over query paths to inspect floor scans.
+unclassified-walk	postgres/bm25_plan_path.c	rel_index	bfb38a3d23f63361	Planner-time pass over index list of one relation.
+unclassified-walk	postgres/bm25_plan_path.c	scan_tlist	fe09c5ae3a253310	Planner-time pass over scan target list.
+unclassified-walk	postgres/bm25_plan_path.c	scan_tlist	96bd2d2aa0422674	Planner-time pass over scan target list.
+unclassified-walk	postgres/bm25_plan_path.c	score_outputs	e54141bc377b7644	Planner-time pass over score expressions.
+unclassified-walk	postgres/bm25_plan_path.c	sift_plan_scan	56e72254f0c11cc0	Planner-time pass over custom scan plan lists.
+unclassified-walk	postgres/rt/runtime_ext.c	sift_crt_pg_lock_held	2bab4d10baf8b39e	Each PROCLOCK belongs to one of MyProc's disjoint lock partitions and is inspected at most once.
+lookup-walk	postgres/buf/pg_buf_09.c	sift_pdl_pg_find_base	e3b0c44298fc1c14	DependDependerIndexId restricts the cursor by classid and objid to dependencies of this index.

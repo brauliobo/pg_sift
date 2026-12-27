@@ -139,5 +139,5 @@ SIFT_SLC_MAX_VAL	maximum numeric measure leaves per SEC_SCOPE_LIST_CUBE group (2
 SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/skip/skip.h (4): bounded internal cache avoiding EOF/payload eviction without changing results
 SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	maximum heavy-hitter scope keys stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (64 in col/f2/scope/plan_synopsis.h): remaining keys use median/bloom estimate without refusing queries
 SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	maximum binned base measures stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (8 in col/f2/scope/plan_synopsis.h): wider scopes fall back to SEC_SCOPE_HDR without refusing queries
-F1A2_MAX_RANGES	stack array bound in host_pg/f1_pg_parallel_build.c range dispatch
-F2C_PROJ_MAX_COLS	local alias for SIFT_PROJ_MAX_COLS in host_pg/f2_agg_pg_custom_scan.c
+F1A2_MAX_RANGES	stack array bound in postgres/exec/pg_exec_05.c range dispatch
+F2C_PROJ_MAX_COLS	local alias for SIFT_PROJ_MAX_COLS in postgres/exec/pg_exec_03.c

@@ -299,7 +299,7 @@ typedef struct SiftTblScan {
 #include "core/sift.h"
 #include "core/scan_types.h"
 #include "core/span.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #define CF_TRY(err, ...) \
 	do { \
 		SiftStatus _cf_st = SIFT_STATUS_OK; \
@@ -328,10 +328,8 @@ extern void sift_rs_col_ric_clear(void);
 extern SiftStatus sift_rs_col_rollup_refresh(Oid index_oid, int *out_n, SiftErrBuf *eb);
 extern void sift_rs_col_rows_memo_inval(bool is_indexrelid, uint32 hashvalue);
 extern int sift_rs_col_sqlstate_for_tag(int tag);
-extern void sift_rs_col_track_bump_gen(void);
 extern bool sift_rs_col_track_concurrent_valid(void);
 extern SiftStatus sift_rs_col_track_convert(int *out_n, SiftErrBuf *eb);
-extern void sift_rs_col_track_end_xact(void);
 extern SiftStatus sift_rs_col_track_gone_xact(int event, SiftErrBuf *eb);
 extern bool sift_rs_col_track_is_xact_end(int ev);
 extern StrategyNumber sift_rs_col_translatecmptype(int cmptype);
@@ -345,10 +343,6 @@ extern SiftStatus sift_rs_f1_test_sql(int32 id, FunctionCallInfo fcinfo, Datum *
 extern void sift_rs_f2b_btree_memo_inval(uint32 hashvalue);
 extern MemoryContext sift_rs_gkept_evict_pick(bool *evicted);
 extern uint64 sift_rs_gkept_oldest(void);
-extern void sift_rs_ioss_add(void *w);
-extern void *sift_rs_ioss_cur(void);
-extern void sift_rs_ioss_remove(void *w);
-extern void *sift_rs_ioss_swap_cur(void *next);
 extern void *sift_rs_ioss_take_for_ps(void *ps, void *(*get_ps)(const void *));
 extern bool sift_rs_ks_cache_evict(void);
 extern uint64 sift_rs_ks_cache_oldest(void);

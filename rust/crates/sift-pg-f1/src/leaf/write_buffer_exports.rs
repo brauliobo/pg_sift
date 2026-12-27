@@ -76,19 +76,16 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o))
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(index, o)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
 }

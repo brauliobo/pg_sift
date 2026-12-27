@@ -112,7 +112,6 @@ pub unsafe extern "C" fn sift_col_fold_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 2, sift_rs_col_fold_due) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambulkdelete(
     info: *mut c_void,
     stats: *mut c_void,
@@ -146,7 +145,6 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amvacuumcleanup(
     info: *mut c_void,
     stats: *mut c_void,

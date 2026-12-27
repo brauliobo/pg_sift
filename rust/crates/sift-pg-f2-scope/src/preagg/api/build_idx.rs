@@ -391,7 +391,6 @@ pub(super) unsafe fn write_cube(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_part(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

@@ -362,7 +362,6 @@ pub fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_orphan_dropping`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
     if sift_tbl_tid_written(relid) {
         sift_tbl_vm_orphan_note(relid);

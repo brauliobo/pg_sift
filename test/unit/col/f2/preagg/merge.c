@@ -8,7 +8,7 @@
 #include "col/col.h"
 #include "core/limits.h"
 #include "core/cachebudget.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

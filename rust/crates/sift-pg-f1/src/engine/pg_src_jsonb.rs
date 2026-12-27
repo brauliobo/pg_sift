@@ -454,7 +454,6 @@ unsafe fn jsonb_key_leaf_impl(
     res
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     relid: u32,
     is_t: bool,
@@ -471,7 +470,6 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
     relid: u32,
     att: c_int,
@@ -504,7 +502,6 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
     relid: u32,
     is_t: bool,

@@ -18,6 +18,7 @@ use host::host;
 pub mod leaf;
 pub mod map;
 pub mod map_helpers;
+pub mod ops_vtables;
 pub mod preagg;
 pub mod proj;
 pub mod scan;

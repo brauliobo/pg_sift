@@ -406,7 +406,6 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
 /// # Safety
 /// All pointers must match `sift_agg_scan_rows` in `col/f2/agg/ffi.h`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_rows(
     spec: *const CSiftAggSpec,
     rows: *mut c_void,

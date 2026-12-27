@@ -212,7 +212,6 @@ fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMem
 
 /// # Safety
 /// `SiftScopeOps.readable`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> bool {
     run_store(rel, false, || {
         let op_scoped = super::op_dispatch_meta::scoped(rel)?;
@@ -222,7 +221,6 @@ pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> 
 
 /// # Safety
 /// `SiftScopeOps.layout`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_layout(
     rel: *mut sift_abi::HostRel,
     ord: c_int,
@@ -235,7 +233,6 @@ pub unsafe extern "C" fn sift_rs_scope_layout(
 
 /// # Safety
 /// `SiftScopeOps.derived_layout`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_derived_layout(
     base: *mut c_void,
     summary: *mut c_void,
@@ -248,7 +245,6 @@ pub unsafe extern "C" fn sift_rs_scope_derived_layout(
 
 /// # Safety
 /// `SiftScopeOps.key_codes`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_key_codes(key_type: u32, typid: u32) -> bool {
     sift_keymap_same_kind(key_type, typid) || (sift_scope_word_type(key_type) && typid == key_type)
 }
@@ -256,7 +252,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_codes(key_type: u32, typid: u32) -> b
 /// # Safety
 /// `SiftScopeOps.key_members`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_key_members(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -327,7 +322,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
 
 /// # Safety
 /// `SiftScopeOps.upper_paths`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -341,7 +335,6 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
 
 /// # Safety
 /// `SiftScopeOps.topk_paths`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -355,7 +348,6 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
 /// # Safety
 /// `SiftScopeOps.route_key`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_route_key(
     root: *mut c_void,
     fact: *mut c_void,
@@ -385,7 +377,6 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
 /// # Safety
 /// `SiftScopeOps.route_member`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_route_member(
     root: *mut c_void,
     fact: *mut c_void,
@@ -410,7 +401,6 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
 
 /// # Safety
 /// `SiftScopeOps.key_rows`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_key_rows(
     base_oid: u32,
     summary_oid: u32,
@@ -491,7 +481,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
 
 /// # Safety
 /// `SiftScopeOps.topk_window_in_reach`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_topk_window_in_reach(
     base_oid: u32,
     summary_oid: u32,
@@ -521,7 +510,6 @@ pub unsafe extern "C" fn sift_rs_scope_topk_window_in_reach(
 /// # Safety
 /// `SiftScopeOps.key_summary_state`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     base_oid: u32,
     summary_oid: u32,
@@ -642,7 +630,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
 
 /// # Safety
 /// `SiftScopeOps.route_share_est`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_route_share_est(
     summary_oid: u32,
     ord: c_int,
@@ -712,7 +699,6 @@ fn build_router_common(
 
 /// # Safety
 /// `SiftScopeOps.build_router`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_build_router(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
@@ -729,7 +715,6 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
 
 /// # Safety
 /// `SiftScopeOps.build_member_router`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
@@ -747,7 +732,6 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
 /// # Safety
 /// `SiftScopeOps.probe_members`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_members(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
@@ -777,7 +761,6 @@ pub unsafe extern "C" fn sift_rs_scope_probe_members(
 
 /// # Safety
 /// `SiftScopeOps.router_counts`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_router_counts(
     r: *const CSiftScopeRouter,
     kept: *mut i64,

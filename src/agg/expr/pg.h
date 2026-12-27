@@ -154,7 +154,7 @@ extern bool sift_lookup_reads(PlanState *ps, SiftLookupReads *r);
 #include "core/ffi.h"
 #include "core/compat.h"
 #include "core/span.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include "core/limits.h"
 #include "nodes/makefuncs.h"
 #include "nodes/pg_list.h"
@@ -163,8 +163,6 @@ extern bool sift_lookup_reads(PlanState *ps, SiftLookupReads *r);
 #include "agg/planning.h"
 #include "col/ffi.h"
 typedef struct SiftJoinOrigins SiftJoinOrigins;
-extern SiftJoinOrigins *sift_cte_mark_join_origins(Query *query);
-extern void sift_cte_restore_join_origins(PlannedStmt *stmt, const SiftJoinOrigins *origins);
 struct HTAB;
 #define SIFT_CTE_READ_MAX_STEPS	4096
 typedef enum SiftCteReaders
@@ -181,9 +179,6 @@ extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const C
 										 List **mat_barriers_out, List **fence_rtes_out,
 										 List **deferred_fence_rtes_out);
 extern void sift_agg_normalize_or_membership(Query *q);
-extern void sift_agg_drop_unused_laterals(Query *q);
-extern void sift_agg_plain_grouping_sets(Query *q);
-extern bool sift_agg_prune_grouping_sets(Query *q);
 extern bool sift_agg_one_table(const Query *s);
 #define SIFT_LATERAL_UNION_MAX_ARMS		64
 #define SIFT_LATERAL_UNION_MAX_DISTINCT	512
@@ -386,8 +381,6 @@ extern bool sift_cte_discover_scans(Node *n, ScanDiscovery *d);
 extern bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w);
 extern bool sift_cte_lateral_share_eligible(const CommonTableExpr *cte, const Query *owner, const Query *top, const CteRead *read);
 extern bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *cte, const CteRead *read, const CteWalk *w);
-extern bool sift_cte_probe_once_open(void);
-extern void sift_cte_probe_once_end(bool opened_before);
 typedef struct SiftAggLeaves
 {
 	const SiftColSchema *schema;

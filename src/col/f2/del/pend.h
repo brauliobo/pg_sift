@@ -30,10 +30,6 @@ typedef struct SiftScopeBaseBins
 struct SiftScopeSection;
 struct SiftScopeMeta;
 struct SiftScopeCubeAcc;
-extern void sift_scope_map_meas_write(StringInfo out, const SiftScopeMapMeasures *maps);
-extern bool sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const struct SiftScopeSection *sec);
-extern void sift_scope_base_bins_write(StringInfo out, const SiftScopeBaseBins *bins);
-extern bool sift_scope_base_bins_read(SiftScopeBaseBins *bins, SiftScopeMapMeasures *maps, const struct SiftScopeSection *sec);
 extern void sift_scope_meta_fit(const struct SiftScopeMeta *m, struct SiftScopeCubeAcc *a);
 #define SIFT_SCOPE_LIST_MAX			4
 #define SIFT_SCOPE_LIST_ENUM_MAX	12
@@ -64,8 +60,6 @@ typedef struct SiftScopeListMeasures
 } SiftScopeListMeasures;
 struct SiftScopeMeta;
 struct SiftScopeSection;
-extern void sift_scope_list_meas_write(StringInfo out, const SiftScopeListMeasures *lists);
-extern bool sift_scope_list_meas_read(struct SiftScopeMeta *meta, const struct SiftScopeSection *sec);
 #include "col/hll.h"
 #include "col/ffi.h"
 #include "col/granule/granule.h"
@@ -700,7 +694,6 @@ typedef struct SiftScopeListCubeCell
 } SiftScopeListCubeCell;
 struct SiftScopeMeta;
 struct SiftScopeSection;
-extern bool sift_slc_merge(const struct SiftScopeMeta *const *src, uint32 nsrc, StringInfo out);
 extern bool sift_slc_read_header(const struct SiftScopeSection *sec, SiftScopeListCubeHdr *hdr, SiftScopeListCubeGroup *groups);
 extern bool sift_slc_read_dict(const struct SiftScopeSection *sec, const SiftScopeListCubeHdr *hdr, uint32 **offs_out, char **data_out);
 extern bool sift_slc_read_key(const struct SiftScopeSection *sec, const SiftScopeListCubeHdr *hdr, int64 scope_key, SiftScopeListCubeCell **cells_out, uint32 *ncells_out);

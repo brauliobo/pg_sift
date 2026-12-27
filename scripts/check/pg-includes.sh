@@ -204,7 +204,7 @@ def compile_failures(root, jobs, server, cache, file_info=None):
         for name in ('build_id', 'code_id'):
             (gen / f'core/{name}.h').write_text(f'#define SIFT_{name.upper()} "check"\n')
         cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror',
-               '-D_GNU_SOURCE', '-Isrc', '-I' + temp, *flags]
+               '-D_GNU_SOURCE', '-Isrc', '-I.', '-I' + temp, *flags]
         stamp, dirs = toolchain(root, cmd, gen, pg_config) if cache else (None, [])
         shared = {} if file_info is None else file_info
         isfile_cache = {}

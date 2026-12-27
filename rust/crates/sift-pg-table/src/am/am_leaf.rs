@@ -141,7 +141,6 @@ pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, va
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tbl_slot_values(
     desc: *mut c_void,
     slot: *mut sift_abi::HostSlot,
@@ -150,7 +149,6 @@ pub unsafe extern "C" fn sift_rs_tbl_slot_values(
     unsafe { tbl_pg_ptr(ptr::null_mut(), || slot_values_rs(desc, slot)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
     desc: *mut c_void,
     slot: *mut sift_abi::HostSlot,
@@ -288,7 +286,6 @@ pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
 }
 
 /// Direct Rust implementation behind `PG_FUNCTION_INFO_V1(sift_table_paths_trg)`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void {
     // SAFETY: extracts trigger OIDs via leaf op and notifies path change in Rust.
     unsafe {
@@ -307,7 +304,6 @@ pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallIn
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tblref_in_rs(
     input: *const c_char,
     context: *mut c_void,
@@ -326,7 +322,6 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_option_values_trg_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> *mut c_void {
@@ -347,7 +342,6 @@ pub unsafe extern "C" fn sift_table_option_values_trg_rs(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -381,3 +375,18 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
         });
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl12C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl12C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_12_am_leaf: SiftFnTbl12C = SiftFnTbl12C([
+    sift_rs_tbl_slot_values as *const core::ffi::c_void,
+    sift_rs_tbl_slot_values_free as *const core::ffi::c_void,
+    sift_tbl_paths_trg_rs as *const core::ffi::c_void,
+    sift_tblref_in_rs as *const core::ffi::c_void,
+    sift_table_option_values_trg_rs as *const core::ffi::c_void,
+    sift_table_options_rs as *const core::ffi::c_void,
+]);

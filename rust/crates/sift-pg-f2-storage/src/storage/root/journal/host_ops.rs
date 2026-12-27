@@ -803,5 +803,6 @@ unsafe extern "C" {
         found: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "ReleaseBuffer"]
     fn sift_jrnl_release(buf: c_int);
 }

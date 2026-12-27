@@ -435,9 +435,6 @@ typedef struct SiftConnPred
 	struct EState *estate;
 	struct ExprState *qual;
 } SiftConnPred;
-extern void sift_conn_pred_begin(SiftConnPred *pr, Oid btree);
-extern bool sift_conn_pred_test(const SiftConnPred *pr, TupleTableSlot *slot);
-extern void sift_conn_pred_end(SiftConnPred *pr);
 typedef struct SiftConnProbeScan
 {
 	Relation	heap,
@@ -447,35 +444,24 @@ typedef struct SiftConnProbeScan
 typedef bool (*SiftConnProbeFn) (void *arg, TupleTableSlot *slot);
 extern SiftConnProbe *sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap);
 extern void sift_conn_probe_reads(SiftConnProbe *p, AttrNumber a, AttrNumber b);
-extern void sift_conn_probe_codec(SiftConnProbe *p, SiftKeyMap *km);
 extern void sift_conn_probe_open(SiftConnProbe *p, SiftConnProbeScan *s);
 extern void sift_conn_probe_key(SiftConnProbe *p, SiftConnProbeScan *s, int64 key, SiftConnProbeFn each, void *arg);
-extern void sift_conn_probe_keys(SiftConnProbe *p, SiftConnProbeScan *s, const int64 *keys, uint32 n, SiftConnProbeFn each, void *arg);
 extern void sift_conn_probe_close(SiftConnProbeScan *s);
-extern void sift_keymap_batch_codes(SiftKeyMap *m, const struct SiftCDict *dict, const int64 *key, const uint64 *nulls, uint32 nrows, bool intern, int64 *out);
 extern bool sift_keymap_type(Oid typid);
 extern const char *sift_keymap_column_refusal(Oid typid, Oid collation);
-extern uint64 sift_member_hash(Oid typid, Datum d);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_member_hash_bits;
 #endif
 extern SiftKeyMap *sift_keymap_transient(Relation rel, AttrNumber att);
 extern void sift_keymap_forget(SiftKeyMap *m);
-extern SiftKeyMap *sift_keymap_open(Relation rel, AttrNumber att, bool write);
-extern Oid	sift_keymap_collation(const SiftKeyMap *m);
-extern Oid	sift_keymap_typid(const SiftKeyMap *m);
-extern void sift_keymap_collect_begin(SiftKeyMap *m);
-extern uint32 *sift_keymap_collect_end(SiftKeyMap *m, bool keep_codes);
 extern void sift_keymap_hold(SiftKeyMap *m);
 extern void sift_keymap_release(SiftKeyMap *m);
-extern bool sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code);
 extern const char *sift_keymap_bytes(SiftKeyMap *m, int64 code, uint32 *len);
 extern bool sift_keymap_find_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
-extern Datum sift_keymap_datum(SiftKeyMap *m, int64 code);
 extern void sift_list_lookup_reset(Relation index, Datum before);
 #include "utils/memutils.h"
 #include "core/cachebudget.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 #include <math.h>
 typedef struct SiftScopeMemoSlot
 {

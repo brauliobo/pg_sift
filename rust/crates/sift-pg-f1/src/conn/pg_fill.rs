@@ -462,7 +462,6 @@ pub unsafe extern "C" fn sift_conn_probe_reads(p: *mut SiftConnProbeC, a: i16, b
     unsafe { conn_probe_reads_rs(p, a, b) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_codec(
     p: *mut SiftConnProbeC,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -567,7 +566,6 @@ pub unsafe extern "C" fn sift_conn_fill_end(fill: *mut SiftColFillC) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_pred_begin(pr: *mut c_void, btree: u32) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
@@ -577,7 +575,6 @@ pub unsafe extern "C" fn sift_conn_pred_begin(pr: *mut c_void, btree: u32) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_void) -> bool {
     let mut ok = false;
     // SAFETY: zero live Drops across `pg_rs_call`.
@@ -591,13 +588,11 @@ pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_voi
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_pred_end(pr: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::raw::free_executor_state(pr, eb).0) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_keys(
     p: *mut SiftConnProbeC,
     s: *mut SiftConnProbeScanC,
@@ -613,3 +608,17 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
         })
     };
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl21C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl21C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_21_pg_fill: SiftFnTbl21C = SiftFnTbl21C([
+    sift_conn_probe_codec as *const core::ffi::c_void,
+    sift_conn_pred_begin as *const core::ffi::c_void,
+    sift_conn_pred_test as *const core::ffi::c_void,
+    sift_conn_pred_end as *const core::ffi::c_void,
+    sift_conn_probe_keys as *const core::ffi::c_void,
+]);

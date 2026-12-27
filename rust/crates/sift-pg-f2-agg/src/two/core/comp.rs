@@ -57,7 +57,6 @@ unsafe extern "C" fn gran_set_gone(arg: *mut c_void) {
 ///
 /// # Safety
 /// `cx` must be a valid PostgreSQL `MemoryContext`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_void {
     let mut out = ptr::null_mut();
     sift_pg_base::ffi_catch_or!((), {
@@ -211,7 +210,6 @@ fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u3
 ///
 /// # Safety
 /// `star` and `ext` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
     star: *const c_void,
     ext: *const CSiftTwoExtPlan,

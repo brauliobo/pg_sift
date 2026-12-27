@@ -225,7 +225,6 @@ pub unsafe extern "C" fn sift_maint_replace_partitions(
     );
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_promote_n(
     index: *mut sift_abi::HostRel,
@@ -339,7 +338,6 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
     has
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_cut_free_end(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -421,7 +419,6 @@ fn mops_open_impl(
     Ok(idx.cast())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_open(
     ops: *const sift_abi::HostMaintOps,
     indexoid: u32,
@@ -469,7 +466,6 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_register_worker(
     index: *mut sift_abi::HostRel,
     kind: u32,
@@ -649,7 +645,6 @@ pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut
     oid
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step: *const c_void) {
     pg_call(|| {
         let mut look = 100i64;
@@ -705,3 +700,18 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         Ok(())
     });
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl14C([*const core::ffi::c_void; 6]);
+unsafe impl Sync for SiftFnTbl14C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_14_core_ops_req: SiftFnTbl14C = SiftFnTbl14C([
+    sift_maint_promote_n as *const core::ffi::c_void,
+    sift_mops_cut_free_end as *const core::ffi::c_void,
+    sift_mops_open as *const core::ffi::c_void,
+    sift_maint_register_worker as *const core::ffi::c_void,
+    sift_maint_stay_begin as *const core::ffi::c_void,
+    sift_maint_worker_stay as *const core::ffi::c_void,
+]);

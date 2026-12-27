@@ -11,14 +11,14 @@ export PATH := $(if $(findstring /,$(PG_CONFIG)),$(dir $(PG_CONFIG)):)$(PATH)
 include $(SRC)/areas.mk
 
 # The sources that write and read a Format 2 granule, which test/unit (mk/granule.mk) and the f2granule target of test/fuzz link
-GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/f2_storage_pg.c host_pg/f1_pg_segments.c host_pg/primitives.c \
+GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/pg_buf_11.c host_pg/f2_storage_pg.c postgres/am/pg_am_01.c postgres/pg_mem.c \
  col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
-GRANULE_READ = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/f2_storage_pg.c col/f2/agg/f2e_pg_hooks.c \
+GRANULE_READ = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/pg_buf_11.c host_pg/f2_storage_pg.c col/f2/agg/f2e_pg_hooks.c \
  col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
  col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/granule/cfilt/simd.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c
 
 # Format 2 scope-cube core sources shared by test/unit (mk/f2.mk) and the f2granule target of test/fuzz
-F2_CUBE_READ   = host_pg/f2_cube_pg_leaf.c host_pg/primitives.c
+F2_CUBE_READ   = postgres/buf/pg_buf_05.c postgres/pg_mem.c
 
 # Format 2 pre-aggregate SoA sources shared by test/unit (mk/f2.mk) and the f2granule target of test/fuzz
 PREAGG_SOA     =
@@ -80,16 +80,16 @@ SIFT_TEST_INC += $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_HOST_PG)
 include $(ROOT)/scripts/build/rust.mk
 SIFT_RS_SHIM := $(1)/rs_shim.o $(if $(filter host-pg,$(2)),$(1)/rs_shim_pg.o $(1)/rs_shim_bm25.o $(1)/core_util_pg.o)
 SIFT_RS_SHIM_CFLAGS := -std=gnu17 $$(or $$(OPT_$$(MODE)),-O2) -g -fPIC $$(GC_CFLAGS) -D_GNU_SOURCE $$(SIFT_PREFIX_MAP) -Wall -Werror $$(SIFT_INC) $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_PG -DSIFT_TESTING -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD $$(SIFT_TEST_INC) -I$$(PGINC) $$(SIFT_PGCPP),$(if $(filter pg,$(2)),-DSIFT_RS_SHIM_PG))
-$(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(SRC)/core/span.h $(if $(filter host-pg,$(2)),$(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h)
+$(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(SRC)/core/span.h $(if $(filter host-pg,$(2)),$(SRC)/../postgres/ffi.h $(COMMON)/pgshim.h)
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h
+$(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/../postgres/ffi.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 $(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/core/sift.h $(SRC)/core/sift.h $(COMMON)/pgshim.h
+$(1)/core_util_pg.o: $(SRC)/../postgres/pg_util.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/core/sift.h $(SRC)/core/sift.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 endef
@@ -97,13 +97,13 @@ endef
 # $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive the PostgreSQL host sources (excluding ffi_pg.c and core_util_pg.c) into DIR/libhost_pg.a,
 # weakening defined globals so explicit LIB_* objects, test doubles, and rs_shim_pg weak shims keep priority while undefined PG symbols stay strong.
 define sift_host_pg_archive
-HOST_PG_DIRS := $$(addprefix $$(SRC)/,host_pg agg/pg core/pg col/f1/test)
-HOST_PG_SRCS := $$(filter-out $$(SRC)/host_pg/ffi_pg.c $$(SRC)/host_pg/core_util_pg.c,\
+HOST_PG_DIRS := $$(SRC)/../postgres $$(addprefix $$(SRC)/,agg/pg core/pg col/f1/test)
+HOST_PG_SRCS := $$(filter-out $$(SRC)/../postgres/pg_err.c $$(SRC)/../postgres/pg_util.c,\
                   $$(sort $$(shell find $$(HOST_PG_DIRS) -name '*.c')))
 HOST_PG_OBJS := $$(patsubst $$(SRC)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
 HOST_PG_LIB  := $(1)/libhost_pg.a
 
-$$(filter-out $(2)/host_pg/%,$$(HOST_PG_OBJS)): private CFLAGS += -DSIFT_TESTING
+$$(filter-out $(2)/postgres/%,$$(HOST_PG_OBJS)): private CFLAGS += -DSIFT_TESTING
 
 $$(HOST_PG_LIB): $$(HOST_PG_OBJS)
 	@mkdir -p $$(@D)/weak_host_pg

@@ -39,12 +39,13 @@ LIMIT_NAME = re.compile(r'_MAX_|_LIMIT|_ENTRIES$|_SLOTS$|_QUEUE$|_WORKERS$')
 sources = {}
 defs = {}      # name -> [(file from src/, line, body, function-like)]
 sites = []     # (file, line, id, macro text)
-for dirpath, _, files in os.walk(SRC):
+for base_dir in (SRC, os.path.join(ROOT, 'postgres')):
+  for dirpath, _, files in os.walk(base_dir):
     for fn in sorted(files):
         if not fn.endswith(('.c', '.h')):
             continue
         path = os.path.join(dirpath, fn)
-        rel = os.path.relpath(path, SRC)
+        rel = os.path.relpath(path, ROOT) if base_dir != SRC else os.path.relpath(path, SRC)
         text = strip_comments(read(path))
         sources[rel] = text
         lines = text.split('\n')
@@ -155,7 +156,7 @@ for r in rows:
     except Exception as ex:
         err('limits.h: %s: %s' % (r['id'], ex))
         r['v'] = 0
-    target_path = os.path.join(ROOT, r['file']) if r['file'].startswith('rust/') else os.path.join(SRC, r['file'])
+    target_path = os.path.join(ROOT, r['file']) if r['file'].startswith(('rust/', 'postgres/')) else os.path.join(SRC, r['file'])
     if r['macro'] != '-':
         pool = rust_defs if r['file'].startswith('rust/') else defs
         d = [d for d in pool.get(r['macro'], []) if d[0] == r['file'] and not d[3]]

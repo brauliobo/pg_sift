@@ -6,7 +6,7 @@
 #include "nodes/nodeFuncs.h"
 
 #include "agg/expr/pg.h"
-#include "host_pg/ffi_pg.h"
+#include "postgres/ffi.h"
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

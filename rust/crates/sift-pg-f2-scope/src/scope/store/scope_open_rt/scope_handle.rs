@@ -87,7 +87,6 @@ pub unsafe extern "C" fn sift_f2_scope_ring_of(sc: *const CScopeHandle, col: i32
 }
 
 /// Replaces `sift_f2_scope_ring_eligible` (`src/col/f2/scope/scope.c`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32) -> bool {
     let store = unsafe { &*open_store(rel) };
     let leaf = unsafe { *store.att_first.add(col as usize) };

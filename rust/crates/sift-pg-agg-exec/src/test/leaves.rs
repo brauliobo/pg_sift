@@ -86,6 +86,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_check_output_info(oid: i32, result: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_check_float4(value: f64, result: *mut u64) -> SiftStatus;
+    #[link_name = "sift_pg_check_interrupts"]
     fn sift_check_interrupt(err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_check_error(
         code: i32,

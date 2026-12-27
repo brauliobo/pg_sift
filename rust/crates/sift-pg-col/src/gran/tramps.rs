@@ -315,7 +315,6 @@ pub unsafe extern "C" fn sift_granule_filter_compressed(
     unsafe { sift_granule_filter_compressed_live(v, cp, ptr::null(), om) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_cursor_open(
     v: *const c_void,
     c: c_int,
@@ -329,7 +328,6 @@ pub unsafe extern "C" fn sift_vec_cursor_open(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_cursor_decode(
     cur: *mut c_void,
     ro: u32,
@@ -360,7 +358,6 @@ pub unsafe extern "C" fn sift_granule_decode_vec(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_array_layout_valid(
     v: *const c_void,
     c: c_int,
@@ -490,7 +487,6 @@ pub unsafe extern "C" fn sift_promo_strs(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_tids_head(v: *const CGranuleView, w: c_int, o: *mut u64) {
     unsafe { gran_result(ptr::null_mut(), || sift_rs_granule_tids_head(v, w, o)) };
 }
@@ -638,7 +634,6 @@ pub unsafe extern "C" fn sift_lazy_granule_open_batch(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lazy_granule_open(
     r: *mut c_void,
     p: *const c_void,
@@ -663,3 +658,17 @@ pub unsafe extern "C" fn sift_part_rows_in_memory(
         })
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl24C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl24C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_24_tramps: SiftFnTbl24C = SiftFnTbl24C([
+    sift_vec_cursor_open as *const core::ffi::c_void,
+    sift_vec_cursor_decode as *const core::ffi::c_void,
+    sift_granule_array_layout_valid as *const core::ffi::c_void,
+    sift_granule_tids_head as *const core::ffi::c_void,
+    sift_lazy_granule_open as *const core::ffi::c_void,
+]);

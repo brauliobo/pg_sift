@@ -276,7 +276,6 @@ pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
     r
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_f2_card_view(relid: u32, is_table: bool) -> *const c_void {
     let mut ctx = [0u64; 32];
     unsafe {

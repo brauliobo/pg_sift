@@ -5,6 +5,7 @@ unsafe extern "C" {
         out_page: *mut *mut c_void,
         out_block: *mut u32,
     );
+    #[link_name = "sift_pg_rel_nblocks"]
     pub fn sift_table_pg_blocks(
         in_relation: *mut sift_abi::HostRel,
         out_value: *mut u32,

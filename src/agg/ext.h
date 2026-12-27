@@ -221,7 +221,6 @@ typedef struct SiftAggCostIn
 extern double sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules);
 extern Cost sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table);
 extern void sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
-extern int	sift_agg_spec_ncols_read(const SiftAggSpec *spec);
 typedef struct SiftAggCardQuery
 {
 	SiftCardPred preds[SIFT_CARD_MAX_PREDS];
@@ -236,8 +235,6 @@ extern void sift_agg_card_query(const List *clauses, Index relid, const IndexOpt
 extern bool sift_agg_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view);
 extern int sift_agg_card_leaf(const IndexOptInfo *ix, int col);
 extern double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows);
-extern AttrNumber sift_agg_lead_heap_att(const IndexOptInfo *ix);
-extern double sift_agg_off_key_sel(PlannerInfo *root, RelOptInfo *rel, AttrNumber lead, double cap);
 extern Cost sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes);
 typedef struct SiftAggAggPrice
 {
@@ -253,16 +250,10 @@ typedef struct SiftAggAggPrice
 extern SiftAggAggPrice sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec);
 extern void sift_agg_price_cost(const SiftAggAggPrice *price, double groups, Cost *startup, Cost *total);
 extern void sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, const List *vqual, Cost *open, Cost *total);
-extern Cost sift_agg_in_lists_cost(const IndexOptInfo *ix, const List *clauses);
 extern Cost sift_agg_fetch_cost(bool is_table);
 extern uint32 sift_agg_const_array_len(const Node *e);
-extern Cost sift_agg_rel_read_cost(const RelOptInfo *rel);
 extern Cost sift_agg_dim_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact);
-extern Cost sift_agg_read_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact);
-extern Cost sift_agg_probe_run_cost(const Path *inner);
-extern double sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys, double share);
 extern double sift_agg_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNumber lead_att);
-extern double sift_agg_index_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses);
 #include "access/tupdesc.h"
 #include "nodes/pg_list.h"
 #include "commands/explain.h"

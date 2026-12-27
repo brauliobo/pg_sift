@@ -215,7 +215,6 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_open(
     heap: *mut sift_abi::HostRel,
     _index: *mut c_void,
@@ -505,14 +504,12 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_view_size(impl_ptr: *mut c_void) -> usize {
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     maxalign(size_of::<TblViewHdr>() + dir_bytes_rs(t.dir))
         + t.wbuf.len() * size_of::<CSiftTblSeg>()
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_view_export(impl_ptr: *mut c_void, buf: *mut c_void) {
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     let dlen = dir_bytes_rs(t.dir);
@@ -536,7 +533,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_view_export(impl_ptr: *mut c_void, buf: 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_close(impl_ptr: *mut c_void) {
     let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
@@ -550,7 +546,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_close(impl_ptr: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_pruned(impl_ptr: *mut c_void, out: *mut c_void) {
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
@@ -563,12 +558,10 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_pruned(impl_ptr: *mut c_void, out: *mut 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_source_layout(impl_ptr: *const c_void) -> *const c_void {
     unsafe { (*impl_ptr.cast::<SiftF1TblRs>()).lay }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_nsb(impl_ptr: *mut c_void) -> u32 {
     let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     if t.parts.is_empty() {
@@ -662,7 +655,6 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_begin(
     impl_ptr: *mut c_void,
     sb_lo: u32,
@@ -681,7 +673,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_begin(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c_void) -> bool {
     let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
@@ -732,13 +723,11 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_select(impl_ptr: *mut c_void, keep: *const c_void) {
     let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe { wr_at(t.sel.as_mut_ptr(), src_off::SEL_KEEP, keep) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_dict_match(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -763,7 +752,6 @@ pub unsafe extern "C" fn sift_f1_tbl_dict_match(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_tbl_filter_text(
     impl_ptr: *mut c_void,
@@ -801,7 +789,6 @@ pub unsafe extern "C" fn sift_f1_tbl_filter_text(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_live(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -821,7 +808,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_live(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_vet(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -842,7 +828,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_vet(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_vet_needed(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -855,7 +840,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_vet_needed(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rdr_tids(
     impl_ptr: *mut c_void,
     unit: *const c_void,

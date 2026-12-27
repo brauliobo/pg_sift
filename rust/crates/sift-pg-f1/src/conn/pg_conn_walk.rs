@@ -361,7 +361,6 @@ pub(crate) unsafe fn sift_r3_conn_scan_keys(
 
 /* ---- Public C connection entrypoints ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_inserted_rows(
     _heap: *mut HostRel,
     index: *mut HostRel,
@@ -550,7 +549,6 @@ pub unsafe extern "C" fn sift_conn_changed(
 
 /* ---- Vtable entrypoints wired into `f1_pg_parallel_build.c` ops tables ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_take(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -560,7 +558,6 @@ pub unsafe extern "C" fn sift_rs_f1_jops_take(
     unsafe { sift_conn_take(heap, index, snap, stamp, ptr::null_mut()) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_state(
     index: *mut HostRel,
     lineage: *mut u64,
@@ -582,12 +579,10 @@ pub unsafe extern "C" fn sift_rs_f1_jops_state(
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut HostRel, index: *mut HostRel) {
     unsafe { sift_conn_alter(index) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_fill(
     index: *mut HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,

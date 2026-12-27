@@ -505,7 +505,6 @@ unsafe fn members_covered_impl(
 ///
 /// # Safety
 /// `vals` must hold `nvals` readable `i64`s when `nvals > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_members_covered(
     base_oid: Oid,
     summary_oid: Oid,

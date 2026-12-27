@@ -24,6 +24,8 @@ pub mod leaf_bridge;
 pub mod lookup;
 pub mod meta;
 #[cfg(feature = "host-pg")]
+pub mod ops_vtables;
+#[cfg(feature = "host-pg")]
 pub mod part;
 #[cfg(feature = "host-pg")]
 pub mod preagg;

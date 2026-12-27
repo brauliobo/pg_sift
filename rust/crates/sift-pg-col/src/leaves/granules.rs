@@ -2,6 +2,7 @@ use super::{ErrorBuf, Handle, Status};
 
 unsafe extern "C" {
     pub fn sift_cm_alloc_aligned(bytes: u64, u1: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
+    #[link_name = "sift_pg_mcxt_chunk_ctx"]
     pub fn sift_cm_col_rel_rowcxt(r_ptr: Handle) -> Handle;
     #[cfg(feature = "testing")]
     pub fn sift_cm_filter_counts(p0: Handle, b0: bool);

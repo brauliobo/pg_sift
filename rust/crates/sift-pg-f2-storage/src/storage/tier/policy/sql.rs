@@ -290,7 +290,6 @@ fn new_scope_id() -> Result<u64, SiftError> {
 
 /// # Safety
 /// Backing entrypoint for `sift_set_tier_policy` in `f2_tier_pg.c`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
     relid: u32,
     uri: *const c_char,
@@ -447,7 +446,6 @@ pub unsafe fn sift_ttl_rearm_rocompat(rel: *mut sift_abi::HostRel) -> bool {
 
 /// # Safety
 /// Backing entrypoint for `sift_set_ttl` in `f2_tier_pg.c`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
     relid: u32,
     col: *const c_char,
@@ -669,7 +667,6 @@ fn open_test_target(relid: u32) -> Result<TierRelCloseGuard, SiftError> {
 
 /// # Safety
 /// Backing entrypoint for `sift_test_tier_evict_cache`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
     run_pg_out(ptr::null_mut(), 0, || {
         let g = open_test_target(relid)?;
@@ -693,7 +690,6 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
 
 /// # Safety
 /// Backing entrypoint for `sift_test_tier_batch`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -777,7 +773,6 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
 
 /// # Safety
 /// Backing entrypoint for `sift_test_tier_point_pages`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64) -> i32 {
     run_pg_out(ptr::null_mut(), 0, || {
         let g = open_test_target(relid)?;
@@ -798,7 +793,6 @@ pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64
 
 /// # Safety
 /// Backing entrypoint for `sift_test_tier_ref_info`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -> *mut c_char {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
         let g = open_test_target(relid)?;
@@ -830,7 +824,6 @@ pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -
 
 /// # Safety
 /// Backing entrypoint for `sift_test_tier_plan_ranges`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
     offs: *const i64,
     lens: *const i64,
@@ -873,3 +866,19 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
         Ok(dst.cast())
     })
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl6C([*const core::ffi::c_void; 7]);
+unsafe impl Sync for SiftFnTbl6C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_6_sql: SiftFnTbl6C = SiftFnTbl6C([
+    sift_rs_tier_sql_set_policy as *const core::ffi::c_void,
+    sift_rs_tier_sql_set_ttl as *const core::ffi::c_void,
+    sift_rs_tier_test_evict_cache as *const core::ffi::c_void,
+    sift_rs_tier_test_batch as *const core::ffi::c_void,
+    sift_rs_tier_test_point_pages as *const core::ffi::c_void,
+    sift_rs_tier_test_ref_info as *const core::ffi::c_void,
+    sift_rs_tier_test_plan_ranges as *const core::ffi::c_void,
+]);

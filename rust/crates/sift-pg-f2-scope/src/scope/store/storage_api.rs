@@ -524,7 +524,6 @@ pub(crate) unsafe fn sift_f2s_readiness_memo(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_derived_readiness(
     base: *mut c_void,
     summary: *mut c_void,
@@ -544,7 +543,6 @@ pub unsafe extern "C" fn sift_f2s_derived_readiness(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_relocate_tail(
     index: *mut sift_abi::HostRel,
     previous: *const c_void,

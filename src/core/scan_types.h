@@ -416,14 +416,9 @@ struct SiftStrMemo;
 typedef struct SiftPinWin SiftPinWin;
 typedef struct SiftPinSlot SiftPinSlot;
 typedef bool (*SiftPinPartOk) (void *arg, const struct SiftPartDesc *d);
-extern SiftPinWin *sift_pin_win_new(Relation rel, Snapshot snap, const int *leaves, int nleaves, uint32 nslots, SiftPinPartOk part_ok, void *part_arg);
-extern uint32 sift_pin_win_items(const SiftPinWin *w);
-extern uint32 sift_pin_win_refused(const SiftPinWin *w);
 extern bool sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 job);
 extern void sift_pin_win_release(SiftPinWin *w, uint32 item);
-extern const SiftPinSlot *sift_pin_win_slot(const SiftPinWin *w, uint32 item);
 extern void sift_pin_win_end(SiftPinWin *w);
-extern struct SiftStrMemo *sift_pin_memo_new(SiftArena *a);
 extern bool sift_pin_slot_filter_a(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, struct SiftStrMemo *memo, uint64 *active, uint32 *nactive);
 #define SIFT_PAR_BUDGET_MIN_SLICE	((uint64) 64 * 1024)
 typedef struct SiftParMemBudget

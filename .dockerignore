@@ -9,6 +9,7 @@
 !pg_sift.control
 !pg_sift_test.control
 !src
+!postgres
 !rust
 !sql
 !scripts/build/ccache-env.sh

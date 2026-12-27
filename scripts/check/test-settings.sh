@@ -62,7 +62,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 if [[ ${1:-} == --testing ]]; then
-	mapfile -t files < <(git ls-files 'src/*.c')
+	mapfile -t files < <(git ls-files 'src/*.c' 'postgres/*.c' 'postgres/*.c')
 	testing "${files[@]}"
 	exit 0
 fi

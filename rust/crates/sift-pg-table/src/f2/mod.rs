@@ -18,6 +18,7 @@ pub mod gcache_fb;
 pub mod leaf;
 pub mod leaf_fast;
 pub mod mvcc;
+pub mod ops_vtable;
 pub mod page_sample;
 pub mod pg;
 pub mod scan_prune;

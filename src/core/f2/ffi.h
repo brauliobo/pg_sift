@@ -640,10 +640,7 @@ typedef struct FsmCtx
 	FullTransactionId standby_lag;	/* the standby-safe horizon taken with it while a physical standby streams (invalid: none streams) */
 	bool		vacuum_reading;	/* a VACUUM read lock-free when horizon was taken */
 } FsmCtx;
-extern Buffer sift_fsm_share_root(Relation rel);
-extern FsmCtx sift_fsm_ctx_open(Relation rel);
 extern void sift_fsm_ctx_horizon(FsmCtx *c);
-extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
 #define SIFT_UNCOMMITTED_EXT_INLINE		8

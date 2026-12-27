@@ -27,7 +27,7 @@ def part(body, fn):
 
 def c_emitters():
     out = []
-    for path in sorted(git_files('src')):
+    for path in sorted(git_files('src') + git_files('postgres')):
         if not path.endswith(('.c', '.h')) or SKIP_C.search(path):
             continue
         text = read(path)

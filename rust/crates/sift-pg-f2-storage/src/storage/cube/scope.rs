@@ -175,7 +175,6 @@ fn rmask_want_span(m_n: u32, words: &[u64], first: u32, n: u32) -> bool {
 
 /// # Safety
 /// `r` must point to a valid `SiftScopeRouter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_router_nparts(r: *const SiftScopeRouter) -> u32 {
     // SAFETY: caller passes a valid `SiftScopeRouter`.
     unsafe { r.as_ref() }.map_or(0, |rr| rr.parts_touched)
@@ -200,7 +199,6 @@ pub(crate) unsafe fn sift_scope_router_part_ngranules(
 
 /// # Safety
 /// `a` and `b` must be null or point to valid `SiftScopeRouter` structs.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_router_equal(
     a: *const SiftScopeRouter,
     b: *const SiftScopeRouter,
@@ -721,7 +719,6 @@ fn intersect_pass(
 
 /// # Safety
 /// `a` and `b` must be null or valid `SiftScopeRouter` pointers; `cx` is a valid host `MemoryContext`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_router_intersect(
     a: *const SiftScopeRouter,
     b: *const SiftScopeRouter,

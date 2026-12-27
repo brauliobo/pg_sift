@@ -172,7 +172,6 @@ pub(crate) fn tbl_verify_run_rs(
     Ok(tv.live)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_check(ck: *mut c_void, rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || {

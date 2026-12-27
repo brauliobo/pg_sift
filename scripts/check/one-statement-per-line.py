@@ -217,7 +217,7 @@ def collect_files(paths):
         return sorted(out)
 
     return subprocess.check_output(
-        ["git", "ls-files", "src/*.c", "src/*.h", "test/*.c"], text=True
+        ["git", "ls-files", "src/*.c", "src/*.h", "postgres/*.c", "postgres/*.h", "test/*.c"], text=True
     ).splitlines()
 
 
@@ -261,7 +261,7 @@ def changed_added_lines():
     if not base:
         return {}
     res = subprocess.run(
-        ["git", "diff", "-U0", base, "--", "src"],
+        ["git", "diff", "-U0", base, "--", "src", "postgres"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

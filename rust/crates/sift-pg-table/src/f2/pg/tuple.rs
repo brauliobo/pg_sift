@@ -1,5 +1,6 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 unsafe extern "C" {
+    #[link_name = "sift_pg_exec_clear_tuple"]
     pub fn sift_table_pg_clear_slot(in_slot: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_store_virtual(in_slot: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_copy_tuple(

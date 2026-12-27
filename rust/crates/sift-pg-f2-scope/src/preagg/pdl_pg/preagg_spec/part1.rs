@@ -435,7 +435,6 @@ pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_base_error(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

@@ -321,7 +321,6 @@ unsafe fn aminsert_impl(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
     unsafe { pg_result(ptr::null_mut(), || flush_held_impl()) };
 }
@@ -433,7 +432,6 @@ pub unsafe extern "C" fn sift_col_updates_supersede() -> bool {
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_aminsert(
     index: *mut sift_abi::HostRel,
     values: *mut usize,

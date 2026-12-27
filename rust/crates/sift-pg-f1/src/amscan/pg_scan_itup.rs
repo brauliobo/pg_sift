@@ -746,7 +746,6 @@ pub(crate) unsafe fn emit_tuple_pg_try(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambeginscan(
     index: *mut HostRel,
     nkeys: c_int,
@@ -764,7 +763,6 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amrescan(
     scan: *mut sift_abi::HostIndexScan,
     keys: *const c_void,
@@ -784,7 +782,6 @@ pub unsafe extern "C" fn sift_col_amrescan(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb)) };
@@ -808,7 +805,6 @@ pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int)
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ammarkpos(scan, eb)) };
@@ -818,7 +814,6 @@ pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) 
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amrestrpos(scan, eb)) };
@@ -842,7 +837,6 @@ unsafe fn scan_with_context(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amgetbitmap(
     scan: *mut sift_abi::HostIndexScan,
     tbm: *mut c_void,
@@ -861,7 +855,6 @@ pub unsafe extern "C" fn sift_col_amgetbitmap(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amgettuple(
     scan: *mut sift_abi::HostIndexScan,
     dir: c_int,

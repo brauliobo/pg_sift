@@ -54,7 +54,6 @@ pub use crate::consts::SSO_SCAN;
 // 1. SiftAggState scan execution (`src/agg/exec/scan.c`)
 // ============================================================================
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     // SAFETY: runs under `pg_rs_call`.
@@ -70,7 +69,6 @@ pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_text_end(text: *mut c_void) {
     if !text.is_null() {
         // SAFETY: `sift_agg_text_close` is a non-throwing cleanup helper.
@@ -86,7 +84,6 @@ unsafe fn exec_star_finish_inner(st: *mut c_void) -> Result<(), SiftError> {
     cb_scan(ScanExecOp::StarFinish as u32, &mut a)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe { exec_star_finish_inner(st) });
@@ -277,7 +274,6 @@ unsafe fn exec_agg_path_avgs_ok_inner(
     Ok(safe)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_path_avgs_ok(
     st: *mut c_void,
     snap: *mut sift_abi::HostSnap,
@@ -300,7 +296,6 @@ pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut c_void) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::HostSnap) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
@@ -398,7 +393,6 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     let mut ok = false;
     // SAFETY: runs under `pg_rs_call`.
@@ -427,7 +421,6 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_enter_sources(
     st: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -535,3 +528,19 @@ pub unsafe extern "C" fn exec_agg_shutdown(node: *mut c_void) {
         cb_scan(ScanExecOp::EnterDetachShutdown as u32, &mut a)
     });
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl10C([*const core::ffi::c_void; 7]);
+unsafe impl Sync for SiftFnTbl10C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_10_exec: SiftFnTbl10C = SiftFnTbl10C([
+    exec_text_begin as *const core::ffi::c_void,
+    exec_text_end as *const core::ffi::c_void,
+    exec_star_finish as *const core::ffi::c_void,
+    exec_agg_path_avgs_ok as *const core::ffi::c_void,
+    exec_agg_scan as *const core::ffi::c_void,
+    exec_next_part as *const core::ffi::c_void,
+    exec_agg_enter_sources as *const core::ffi::c_void,
+]);

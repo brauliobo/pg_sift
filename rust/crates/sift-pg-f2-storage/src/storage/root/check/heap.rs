@@ -85,7 +85,6 @@ unsafe fn run_key_units_impl(
 /// # Safety
 /// `units` holds `nunits` `KeyCheckUnit`s; `next_atomic` is a PG `pg_atomic_uint32`;
 /// `counts_out` is a writable `KeyCheckCounts`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
     rel: *mut HostRel,
     units: *const c_void,
@@ -274,7 +273,6 @@ pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut HostRel) -> *mut c_char {
 
 /// # Safety
 /// `tracker` is a live `&mut HeapTidTracker`; `tids` holds `n` entries; `live` holds `ceil(n/64)`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
     tracker: *mut c_void,
     tids: *const u64,
@@ -298,7 +296,6 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
 
 /// # Safety
 /// `tracker` is a live `&mut HeapTidTracker`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_heap_tid_step_rs(tracker: *mut c_void, tid: u64) -> u8 {
     let mut act = 0u8;
     sift_pg_base::ffi_catch_or!((), {
@@ -310,7 +307,6 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_tid_step_rs(tracker: *mut c_void, ti
 
 /// # Safety
 /// `tracker` is live; `tids_out` and `n_out` are writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
     tracker: *mut c_void,
     tids_out: *mut *const u64,
@@ -329,7 +325,6 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
 
 /// # Safety
 /// `tracker` is a live `&mut HeapTidTracker`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
         // SAFETY: `tracker` is live.
@@ -385,3 +380,17 @@ pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
     // before any PG error raise.
     unsafe { pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(index))) };
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl22C([*const core::ffi::c_void; 5]);
+unsafe impl Sync for SiftFnTbl22C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_22_heap: SiftFnTbl22C = SiftFnTbl22C([
+    sift_f2s3_chk_run_units_rs as *const core::ffi::c_void,
+    sift_f2s3_chk_heap_mark_rs as *const core::ffi::c_void,
+    sift_f2s3_chk_heap_tid_step_rs as *const core::ffi::c_void,
+    sift_f2s3_chk_heap_recheck_slice_rs as *const core::ffi::c_void,
+    sift_f2s3_chk_heap_recheck_clear_rs as *const core::ffi::c_void,
+]);

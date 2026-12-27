@@ -381,7 +381,6 @@ pub(crate) fn preagg_cond_parse_raw_rs(
 
 /* ---- C-ABI Exports & Rust-internal Bridge Helpers ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(index: *mut sift_abi::HostRel, out: *mut c_void) {
     pg_call(|| {
         let mut s = format!(" {}", preagg_index_granularity_rs(index.cast()));
@@ -416,7 +415,6 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(index: *mut sift_abi::HostRel, 
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(spec: *const c_void) -> u64 {
     unsafe { (*spec.cast::<CPreaggIndexSpec>()).att_bloom }
 }

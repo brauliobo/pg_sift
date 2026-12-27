@@ -576,7 +576,6 @@ pub unsafe fn sift_tbl_option_names_array(names: *const *const c_char, n: c_int)
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_option_names_array` (called by `table_f2_aux_pg.c`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f2_option_names_array() -> usize {
     // SAFETY: `sift_tbl_f2_option_names` has `SIFT_TBL_F2_OPTIONS` static C string entries.
     unsafe {
@@ -588,7 +587,6 @@ pub extern "C" fn sift_tbl_f2_option_names_array() -> usize {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f1_option_names` (called by `f1_pg_eng.c`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_option_names() -> usize {
     let mut names = [ptr::null::<c_char>(); SIFT_TBLOPT_N];
     for (i, slot) in names.iter_mut().enumerate() {

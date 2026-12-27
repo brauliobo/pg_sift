@@ -160,7 +160,6 @@ fn f2_option_check_rs(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
     rel: *mut HostRel,
     name: *const c_char,
@@ -213,7 +212,6 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
 ///
 /// # Safety
 /// `name` and `setting` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_option_default(
     name: *const c_char,
     setting: *mut *const c_char,
@@ -331,7 +329,6 @@ fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftE
 ///
 /// # Safety
 /// `name` and `setting` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_option_default(
     name: *const c_char,
     setting: *mut *const c_char,

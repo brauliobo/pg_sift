@@ -694,7 +694,6 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn maint_vacuum_log(info: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {

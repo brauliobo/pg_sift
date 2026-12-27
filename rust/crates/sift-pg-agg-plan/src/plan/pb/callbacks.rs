@@ -1,5 +1,4 @@
 use super::*;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_forget_cx(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -11,7 +10,6 @@ pub unsafe extern "C" fn sift_rs_ap_forget_cx(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_forget_arms(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -20,7 +18,6 @@ pub unsafe extern "C" fn sift_rs_ap_forget_arms(err: *mut SiftErrBuf) -> SiftSta
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_assign_notice(v: bool, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -29,7 +26,6 @@ pub unsafe extern "C" fn sift_rs_ap_assign_notice(v: bool, err: *mut SiftErrBuf)
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -38,7 +34,6 @@ pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_normal_reset(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -50,7 +45,6 @@ pub unsafe extern "C" fn sift_rs_ap_normal_reset(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_mark_cte(
     q: *mut c_void,
     c: *mut c_void,
@@ -60,7 +54,6 @@ pub unsafe extern "C" fn sift_rs_ap_mark_cte(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || cte::mark_cte_cb(q, c, r, w)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_scope_rw(
     op: u32,
     a: u64,
@@ -71,21 +64,18 @@ pub unsafe extern "C" fn sift_rs_ap_scope_rw(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || range_win::scope_rw_ext_cb_rs(op, a, b, c, out)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || refuse_why::explain_why_rs(fcinfo)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_refusal_slugs(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || refuse_why::refusal_slugs_rs(fcinfo)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -102,7 +92,6 @@ pub unsafe extern "C" fn sift_rs_ap_agg_price(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_may_union(
     a: *const c_void,
     b: *const c_void,
@@ -117,7 +106,6 @@ pub unsafe extern "C" fn sift_rs_ap_may_union(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_star_fit(
     x: *const c_void,
     d: *const c_void,
@@ -135,7 +123,6 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_query(
     parse: *mut c_void,
     query_string: *const c_char,
@@ -155,7 +142,6 @@ pub unsafe extern "C" fn sift_rs_ap_plan_query(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     parse: *mut c_void,
     query_string: *const c_char,
@@ -181,7 +167,6 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     parse: *mut c_void,
     query_string: *const c_char,
@@ -219,7 +204,6 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
     parse: *mut c_void,
     query_string: *const c_char,
@@ -246,7 +230,6 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     parse: *mut c_void,
     query_string: *const c_char,
@@ -274,7 +257,6 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     parse: *mut c_void,
     query_string: *const c_char,
@@ -310,3 +292,30 @@ fn planner_params(
         explain_state: ptr::null_mut(),
     }
 }
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl0C([*const core::ffi::c_void; 18]);
+unsafe impl Sync for SiftFnTbl0C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_0_callbacks: SiftFnTbl0C = SiftFnTbl0C([
+    sift_rs_ap_forget_cx as *const core::ffi::c_void,
+    sift_rs_ap_forget_arms as *const core::ffi::c_void,
+    sift_rs_ap_assign_notice as *const core::ffi::c_void,
+    sift_rs_ap_assign_count as *const core::ffi::c_void,
+    sift_rs_ap_normal_reset as *const core::ffi::c_void,
+    sift_rs_ap_mark_cte as *const core::ffi::c_void,
+    sift_rs_ap_scope_rw as *const core::ffi::c_void,
+    sift_rs_ap_agg_explain_why as *const core::ffi::c_void,
+    sift_rs_ap_agg_refusal_slugs as *const core::ffi::c_void,
+    sift_rs_ap_agg_price as *const core::ffi::c_void,
+    sift_rs_ap_may_union as *const core::ffi::c_void,
+    sift_rs_ap_star_fit as *const core::ffi::c_void,
+    sift_rs_ap_plan_query as *const core::ffi::c_void,
+    sift_rs_ap_plan_plain_in as *const core::ffi::c_void,
+    sift_rs_ap_plan_cte_alternative as *const core::ffi::c_void,
+    sift_rs_ap_plan_dimension_alternative as *const core::ffi::c_void,
+    sift_rs_ap_plan_lateral_share_alternative as *const core::ffi::c_void,
+    sift_rs_ap_plan_union_buckets_alternative as *const core::ffi::c_void,
+]);

@@ -74,9 +74,12 @@ unsafe extern "C" {
         out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_mcxt_switch"]
     pub fn sift_cpg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
+    #[link_name = "sift_pg_mcxt_current"]
     pub fn sift_cpg_mcxt_current() -> *mut HostMemCtx;
     pub fn sift_cpg_mcxt_mem_alloc(cx: *mut HostMemCtx) -> usize;
+    #[link_name = "MemoryContextMemAllocated"]
     pub fn sift_cpg_mcxt_mem_alloc_rec(cx: *mut HostMemCtx, recurse: bool) -> usize;
     pub fn sift_cpg_mem_assert(
         tag: *const c_char,
@@ -117,6 +120,7 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_pfree_if"]
     pub fn sift_cpg_pfree(p: *mut c_void);
     pub fn sift_cpg_strinfo_init(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_strinfo_enlarge(
@@ -172,6 +176,7 @@ unsafe extern "C" {
         mode: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "UnlockPage"]
     pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
 
     pub fn sift_cpg_srf_init(
@@ -243,6 +248,7 @@ unsafe extern "C" {
         out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "relation_close"]
     pub fn sift_cpg_rel_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_table_open(
         oid: u32,
@@ -250,6 +256,7 @@ unsafe extern "C" {
         out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "table_close"]
     pub fn sift_cpg_table_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_index_open(
         oid: u32,
@@ -257,6 +264,7 @@ unsafe extern "C" {
         out: *mut *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "index_close"]
     pub fn sift_cpg_index_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_rel_must_exist(oid: u32, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_col_open_index(
@@ -281,6 +289,7 @@ unsafe extern "C" {
     pub fn sift_cpg_maint_unlock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_active_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_xact_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    #[link_name = "GetCurrentTimestamp"]
     pub fn sift_cpg_now_ts() -> i64;
     pub fn sift_cpg_cur_xid(out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_cur_cid(used: bool, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;

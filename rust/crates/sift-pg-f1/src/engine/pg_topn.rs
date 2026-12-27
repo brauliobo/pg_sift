@@ -95,7 +95,6 @@ unsafe fn gwalk_rows_impl(
     ))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_ord_sorted_by(
     _relid: u32,
     _is_t: bool,
@@ -105,7 +104,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_sorted_by(
     false
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_int {
     if is_t {
         return 0;
@@ -129,7 +127,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     att
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     spec: *const c_void,
@@ -158,7 +155,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -174,7 +170,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, sel: f64) -> f64 {
     let spec = unsafe { &*spec_p };
     if spec.is_table
@@ -332,7 +327,6 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
     estate: *mut sift_abi::PgExecutorState,
     spec_p: *const CSiftAggTopNSpec,

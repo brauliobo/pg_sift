@@ -92,7 +92,7 @@ for key in sorted(set(allow) - seen):
 
 used = set()
 used_slugs = set()
-reporters = ['src/agg/**/*.c', 'src/col/f2/agg/**/*.c', 'src/col/f2/derived/*.c', 'src/host_pg/**/*.c']
+reporters = ['src/agg/**/*.c', 'src/col/f2/agg/**/*.c', 'src/col/f2/derived/*.c', 'postgres/**/*.c']
 for path in [p for pattern in reporters for p in glob.glob(pattern, recursive=True)]:
     used.update(re.findall(r'\bagg_(?:refuse|refused|refuse_note|report)\w*\(\s*(?:"[^"]*",\s*)?(?:AGG_REFUSE_)?([A-Z_]+)', read(path)))
     used.update(re.findall(r'\bAGG_REFUSE_([A-Z_]+)', read(path)))

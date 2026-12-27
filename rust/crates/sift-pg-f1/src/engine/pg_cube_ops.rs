@@ -573,7 +573,6 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
     out.cast()
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
     unsafe {
@@ -586,7 +585,6 @@ pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     relid: u32,
     is_table: bool,
@@ -640,7 +638,6 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const CSiftAggSpec) -> f64 {
     let s = unsafe { &*spec };
     unsafe { sift_rs_f1_pa_answered(s.relid, s.is_table, spec.cast(), ptr::null_mut()) }

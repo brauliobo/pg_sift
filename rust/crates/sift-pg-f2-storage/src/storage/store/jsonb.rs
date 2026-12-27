@@ -620,7 +620,6 @@ pub(crate) unsafe fn sift_f2_jsonb_path_leaf(relid: u32, att: c_int, path: *cons
 
 /// # Safety
 /// `path` must be a valid PG `List` of `String`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_member_leaf(
     relid: u32,
     att: c_int,
@@ -634,7 +633,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_member_leaf(
 
 /// # Safety
 /// `path` must be a valid PG `List` of `String`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
     relid: u32,
     is_table: bool,
@@ -666,7 +664,6 @@ pub unsafe fn sift_f2_path_granule_exact(
 
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(
     rel: *mut sift_abi::HostRel,
     _is_table: bool,
@@ -693,7 +690,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(
 
 /// # Safety
 /// `rel` and `paths` must be valid PG pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -704,7 +700,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
 
 /// # Safety
 /// `rel` and `paths` must be valid PG pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -718,7 +713,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
 
 /// # Safety
 /// `rel` and `paths` must be valid PG pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -750,7 +744,6 @@ pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att
 
 /// # Safety
 /// `SiftJsonbOps.key_leaf`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
     relid: u32,
     _is_table: bool,

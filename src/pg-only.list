@@ -159,7 +159,6 @@ core/shm/epoch_hold.bounds.def
 core/shm/grant.bounds.def
 core/store/delta.bounds.def
 core/store/ops.h
-host_pg/
 table/
 col/f2/preagg/v2_compact.h
 core/f1/tomb/tomb.h

@@ -113,7 +113,6 @@ unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_new(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -181,12 +180,10 @@ pub unsafe extern "C" fn sift_pin_win_new(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_items(w: *const c_void) -> u32 {
     unsafe { (*w.cast::<PinWin>()).jobs.len() as u32 }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_refused(w: *const c_void) -> u32 {
     unsafe { (*w.cast::<PinWin>()).refused }
 }
@@ -195,7 +192,6 @@ pub unsafe extern "C" fn sift_pin_win_rows(w: *const c_void) -> u64 {
     unsafe { (*w.cast::<PinWin>()).rows }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_slot(w: *const c_void, item: u32) -> *const c_void {
     let wr = unsafe { &*w.cast::<PinWin>() };
     (&raw const wr.slots[(item % wr.nslots) as usize]).cast()
@@ -209,7 +205,6 @@ pub unsafe extern "C" fn sift_pin_slot_job(sl: *const c_void) -> u32 {
     unsafe { (*sl.cast::<CPinSlot>()).job }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -453,7 +448,6 @@ pub unsafe extern "C" fn sift_pin_win_take(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_table_preds(
     w: *mut PinWin,
     schema: *const c_void,
@@ -480,7 +474,6 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_take_table(
     w: *mut PinWin,
     rel: *mut HostRel,
@@ -599,3 +592,19 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
 pub unsafe extern "C" fn sift_pin_win_release(_w: *mut PinWin, _item: u32) {}
 
 pub use super::pin_slot::*;
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftFnTbl7C([*const core::ffi::c_void; 7]);
+unsafe impl Sync for SiftFnTbl7C {}
+
+#[unsafe(no_mangle)]
+pub static sift_fn_tbl_7_pin_win: SiftFnTbl7C = SiftFnTbl7C([
+    sift_pin_win_new as *const core::ffi::c_void,
+    sift_pin_win_items as *const core::ffi::c_void,
+    sift_pin_win_refused as *const core::ffi::c_void,
+    sift_pin_win_slot as *const core::ffi::c_void,
+    sift_pin_memo_new as *const core::ffi::c_void,
+    sift_pin_win_table_preds as *const core::ffi::c_void,
+    sift_pin_win_take_table as *const core::ffi::c_void,
+]);

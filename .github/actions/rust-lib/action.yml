@@ -43,7 +43,7 @@ runs:
       shell: bash
       env:
         FLAVOR: ${{ inputs.cache }}
-        SOURCES: ${{ hashFiles('rust/**', 'src/host_pg/pg_sys_layout.inc', 'src/areas.mk', 'scripts/build/rust.sh', 'scripts/build/rust.mk', 'scripts/ci/build.sh') }}
+        SOURCES: ${{ hashFiles('rust/**', 'postgres/pg_sys_layout.inc', 'src/areas.mk', 'scripts/build/rust.sh', 'scripts/build/rust.mk', 'scripts/ci/build.sh') }}
       run: |
         prefix="sift-rs-$FLAVOR-$RUNNER_OS-$RUNNER_ARCH-"
         echo "prefix=$prefix" >>"$GITHUB_OUTPUT"

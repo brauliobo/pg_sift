@@ -448,7 +448,6 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
 ///
 /// # Safety
 /// `state` and `n_out` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_cols(
     state: *const c_void,
     n_out: *mut c_int,
