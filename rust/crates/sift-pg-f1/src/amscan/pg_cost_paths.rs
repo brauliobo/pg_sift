@@ -1,16 +1,17 @@
 //! Planner cost extraction, ordered/address path generation, and rel-info hooks
 //! for Format 1 AM scan.
 
+use crate::abi::pg_req::{ParallelWorker, RootOptions};
 use crate::leaf::pg;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
 
 use crate::col::scope::make::sift_rs_scope_journal_managed;
@@ -18,8 +19,8 @@ use crate::common::check_host_st;
 use crate::host::sift_rs_col_is_scope_journal;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, call3, index_close, index_open, list_free, list_len, list_nth_ptr,
-    mcxt_switch, opt_str, palloc_cur,
+    ACCESS_SHARE_LOCK, index_close, index_open, list_free, list_len, list_nth_ptr, mcxt_switch,
+    opt_str, palloc_cur,
 };
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
@@ -97,10 +98,10 @@ pub(super) unsafe fn cost_env() -> CostEnv {
 
 pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, SiftError> {
     let rk = unsafe { opt_str(rel, 0) };
-    let mut rc = SiftF1APgReq::sub(1).i(1, 0).i(2, 6).p(0, rel);
+    let mut rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.cast());
     // SAFETY: reads `sift_col_options_connect(rel)` via `f1_pg_parallel_build.c`.
-    unsafe { f1a2_try(0, &mut rc)? };
-    let conn = rc.p[1].cast::<c_char>();
+    unsafe { rc.try_call()? };
+    let conn = rc.p1.cast::<c_char>();
     // SAFETY: `rk` and `conn` are valid NUL-terminated strings or null.
     Ok(unsafe { sift_rs_col_is_scope_journal(rk, conn) })
 }
@@ -409,13 +410,13 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let _ = unsafe { index_close(irel.cast(), ACCESS_SHARE_LOCK) };
     };
 
-    let mut rcr = SiftF1APgReq::sub(2).p(0, irel);
+    let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.cast());
     let cr_check = (|| -> Result<bool, SiftError> {
         if unsafe { is_scope_journal_rel(irel)? } || unsafe { scope_journal_managed(indexoid)? } {
             return Ok(true);
         }
-        unsafe { call3(5, &mut rcr)? };
-        Ok(rcr.b[4])
+        unsafe { rcr.try_call()? };
+        Ok(rcr.b4)
     })();
     match cr_check {
         Err(e) => {
@@ -478,9 +479,9 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     pair = nm.to_bytes() == b"sift_ordered_pair_scan";
                 }
             }
-            let first_ptr = rcr.p[7].cast::<c_int>();
+            let first_ptr = rcr.p7.cast::<c_int>();
             let leaf = unsafe { *first_ptr.add(1) };
-            let pagg = rcr.p[4].cast::<SiftCPaggSpecC>();
+            let pagg = rcr.p4.cast::<SiftCPaggSpecC>();
             o.is_ordered = true;
             o.ordered_whole = pair
                 || (leaf >= 0
@@ -502,10 +503,10 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let nk = rii.9 as usize;
         let first_copy =
             unsafe { palloc_cur((nk + 1) * size_of::<c_int>(), false)? }.cast::<c_int>();
-        // SAFETY: `rcr.p[7]` holds `cr->first` with `nk + 1` entries.
-        unsafe { ptr::copy_nonoverlapping(rcr.p[7].cast::<c_int>(), first_copy, nk + 1) };
+        // SAFETY: `rcr.p7` holds `cr->first` with `nk + 1` entries.
+        unsafe { ptr::copy_nonoverlapping(rcr.p7.cast::<c_int>(), first_copy, nk + 1) };
         o.first = first_copy;
-        o.nleaves = rcr.i32s[5];
+        o.nleaves = rcr.i32s_5;
         let (ls0, z0, _, _) = leaf_cache_entry(irel, ptr::null())?;
         o.ls = ls0;
         o.z = z0.cast();

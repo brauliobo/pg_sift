@@ -1,19 +1,18 @@
 //! Format 1 update supersede & held-tombstone buffer (`src/col/f1/supersede.c` cutover).
 
+use crate::abi::pg_req::{RootOpen, RootPage, RootWriteBuffer};
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::SiftF1APgReq;
 use crate::conn::SIFT_TOMB_KEPT;
 use crate::root::am::{batch_hook_impl, stmt_cid_impl};
-use crate::root::pg_callbacks::{
-    NO_LOCK, ROW_EXCLUSIVE_LOCK, call3, call3_infallible, rel_meta_info, test_flag, xid_op,
-};
+use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, rel_meta_info, test_flag, xid_op};
 use crate::root::tomblog::col_log_appender_impl;
 use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
@@ -117,24 +116,24 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     let idx_oid = slot.index;
     let rn = slot.relnumber;
     let drained = core::mem::take(&mut slot.ents);
-    let mut r_op = SiftF1APgReq::sub(4).u(0, idx_oid).i(2, ROW_EXCLUSIVE_LOCK);
-    unsafe { call3(8, &mut r_op)? };
-    let idx = r_op.p[0];
+    let mut r_op = pg_leaf!(RootOpen; i32s_0: 4, u32s_0: idx_oid, i32s_2: ROW_EXCLUSIVE_LOCK);
+    unsafe { r_op.try_call()? };
+    let idx = r_op.p0;
     if idx.is_null() {
         return Ok(());
     }
     let res = (|| -> Result<(), SiftError> {
         let meta = unsafe { rel_meta_info(idx.cast())? };
         if meta.relnum == rn {
-            let mut r_fl = SiftF1APgReq::sub(5)
-                .ptrs((idx, drained.as_ptr().cast_mut()))
-                .i(2, drained.len() as c_int);
-            unsafe { call3(15, &mut r_fl)? };
+            let mut r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut().cast(), i32s_2: drained.len() as c_int);
+            unsafe { r_fl.try_call()? };
         }
         Ok(())
     })();
-    let mut r_cl = SiftF1APgReq::sub(5).p(0, idx).i(2, NO_LOCK);
-    unsafe { call3_infallible(8, &mut r_cl) };
+    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: idx, i32s_2: NO_LOCK);
+    unsafe {
+        let _ = r_cl.try_call();
+    };
     res
 }
 
@@ -212,13 +211,9 @@ fn journal_hold(
 ) -> Result<(), SiftError> {
     let mut rec = SiftTombC::default();
     let val = unsafe { *values.add((attno - 1) as usize) } as u64;
-    let mut r_cr = SiftF1APgReq::sub(1)
-        .ptrs((index, &raw mut rec))
-        .u(0, keytype)
-        .u(1, u32::from(SIFT_TOMB_KEPT))
-        .u64v(0, val);
-    unsafe { call3(20, &mut r_cr)? };
-    if r_cr.b[0] {
+    let mut r_cr = pg_leaf!(RootPage; i32s_0: 1, p0: index.cast(), p1: (&raw mut rec).cast(), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val);
+    unsafe { r_cr.try_call()? };
+    if r_cr.b0 {
         tomb_hold_impl(index, &rec)?;
     }
     Ok(())
@@ -229,12 +224,9 @@ pub(crate) unsafe fn is_speculative_impl(
     blk: u32,
     off: u16,
 ) -> Result<bool, SiftError> {
-    let mut r = SiftF1APgReq::sub(0)
-        .p(0, heap)
-        .u(0, blk)
-        .u(1, u32::from(off));
-    unsafe { call3(20, &mut r)? };
-    Ok(r.b[0])
+    let mut r = pg_leaf!(RootPage; i32s_0: 0, p0: heap.cast(), u32s_0: blk, u32s_1: u32::from(off));
+    unsafe { r.try_call()? };
+    Ok(r.b0)
 }
 
 #[allow(clippy::too_many_arguments)]

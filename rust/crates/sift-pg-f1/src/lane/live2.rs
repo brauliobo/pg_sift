@@ -8,6 +8,8 @@ use crate::lane::live::{
     live2_changed_pages_rs, live2_copy_into_edit, live2_dirty_start, live2_write_run_rs,
     payload_page, payload_pages,
 };
+use crate::store::host::StoreLock;
+use sift_pg_base::pg_leaf;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
@@ -173,13 +175,13 @@ pub unsafe extern "C" fn sift_live2_write(
             };
             let np = payload_pages(total_bytes);
             *npages = np;
-            let mut ra = SiftF1PgArgs::sub(5).p(0, wt).n(2, np);
-            crate::try_status!(pg_op(5, &mut ra, eb));
-            *first = ra.n[1];
+            let mut ra = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: np);
+            crate::try_status!(ra.call(eb));
+            *first = ra.n1;
             let mut em = LiveEmit {
                 wt,
                 generation,
-                first: ra.n[1],
+                first: ra.n1,
                 next: 0,
                 used: 0,
                 page: vec![0u8; SIFT_BLCKSZ],
@@ -192,17 +194,15 @@ pub unsafe extern "C" fn sift_live2_write(
             crate::try_status!(
                 em.emit_zeros(h.reg_off - size_of::<SiftLive2HeaderDataC>() as u64, eb)
             );
-            let mut rwa = SiftF1PgArgs::sub(15).p(0, regions);
-            crate::try_status!(pg_op(5, &mut rwa, eb));
+            let mut rwa = pg_leaf!(StoreLock; n0: 15, p0: regions);
+            crate::try_status!(rwa.call(eb));
             let mut rref = CSiftLive2RegionRef {
                 after: u32::MAX,
                 end: 0,
             };
             if refs > 0 {
-                let mut rda = SiftF1PgArgs::sub(16)
-                    .ptrs((regions, ptr::from_mut(&mut rref)))
-                    .u(0, size_of::<CSiftLive2RegionRef>() as u64);
-                crate::try_status!(pg_op(5, &mut rda, eb));
+                let mut rda = pg_leaf!(StoreLock; n0: 16, p0: regions, p1: ptr::from_mut(&mut rref).cast(), u0: size_of::<CSiftLive2RegionRef>() as u64);
+                crate::try_status!(rda.call(eb));
                 refs -= 1;
             }
             let mut end = 0u64;
@@ -215,10 +215,8 @@ pub unsafe extern "C" fn sift_live2_write(
                         end = rref.end;
                         rref.after = u32::MAX;
                         if refs > 0 {
-                            let mut rda = SiftF1PgArgs::sub(16)
-                                .ptrs((regions, ptr::from_mut(&mut rref)))
-                                .u(0, size_of::<CSiftLive2RegionRef>() as u64);
-                            crate::try_status!(pg_op(5, &mut rda, eb));
+                            let mut rda = pg_leaf!(StoreLock; n0: 16, p0: regions, p1: ptr::from_mut(&mut rref).cast(), u0: size_of::<CSiftLive2RegionRef>() as u64);
+                            crate::try_status!(rda.call(eb));
                             refs -= 1;
                         }
                     }
@@ -229,16 +227,14 @@ pub unsafe extern "C" fn sift_live2_write(
                 crate::try_status!(em.emit(ob, eb));
             }
             sift_spool_close(regions);
-            rwa.p[0] = rows;
-            crate::try_status!(pg_op(5, &mut rwa, eb));
+            rwa.p0 = rows;
+            crate::try_status!(rwa.call(eb));
             let mut buf = vec![0u8; SIFT_PAGE_PAYLOAD];
             let mut left = rowbytes;
             while left > 0 {
                 let n = (left as usize).min(SIFT_PAGE_PAYLOAD);
-                let mut rda = SiftF1PgArgs::sub(16)
-                    .ptrs((rows, buf.as_mut_ptr()))
-                    .u(0, n as u64);
-                crate::try_status!(pg_op(5, &mut rda, eb));
+                let mut rda = pg_leaf!(StoreLock; n0: 16, p0: rows, p1: buf.as_mut_ptr().cast(), u0: n as u64);
+                crate::try_status!(rda.call(eb));
                 crate::try_status!(em.emit(&buf[..n], eb));
                 left -= n as u64;
             }

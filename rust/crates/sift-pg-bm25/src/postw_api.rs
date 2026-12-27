@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -13,7 +14,7 @@ use crate::host::{
 use crate::host_ops::io_ops::{
     pg_blob_max, seg_spool_pool, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
 };
-use crate::host_ops::{call_op, call_op_ok};
+
 use crate::pos_api::{
     CSiftKeyRead, CSiftKeySpool, keyspool_add_status, keyspool_encode_list_status,
     keyspool_group_status, keyspool_read_status,
@@ -94,16 +95,9 @@ unsafe extern "C" fn pw_sw_write_spool(
         let sp = (*w).sp.cast::<TermSpoolHost>();
         let s = (*sp).slot[slot as usize];
         let st = if as32 {
-            call_op(
-                22,
-                0,
-                |x| {
-                    x.p[0] = (*w).sw;
-                    x.p[1] = s;
-                },
-                e,
-            )
-            .0
+            pg_leaf!(crate::host_ops::Bm25Spool; i0: 0, p0: (*w).sw, p1: s)
+                .with_status(e)
+                .0
         } else {
             seg_sw_write_spool((*w).sw, s, e)
         };
@@ -225,7 +219,7 @@ unsafe extern "C" fn pw_ks_add(
 }
 
 unsafe extern "C" fn pw_ks_gate(_c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { call_op(22, 1, |_| {}, e).0 }
+    unsafe { pg_leaf!(crate::host_ops::Bm25Spool; i0: 1).call(e) }
 }
 
 unsafe extern "C" fn pw_ks_read_begin(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
@@ -291,16 +285,8 @@ unsafe fn pw_raw_io(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            22,
-            sub,
-            |x| {
-                x.p[0] = (*w).rawfile;
-                x.p[1] = d.cast_mut().cast();
-                x.u[0] = n as u64;
-            },
-            e,
-        )
+        pg_leaf!(crate::host_ops::Bm25Spool; i0: sub, p0: (*w).rawfile, p1: d.cast_mut().cast(), u0: n as u64)
+        .with_status(e)
         .0
     }
 }
@@ -314,11 +300,12 @@ unsafe extern "C" fn pw_raw_reset_write(
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
         if (*w).rawfile.is_null() {
-            let (st, res) = call_op(22, 2, |x| x.p[0] = (*w).mcxt, e);
+            let (st, res) =
+                pg_leaf!(crate::host_ops::Bm25Spool; i0: 2, p0: (*w).mcxt).with_status(e);
             if st != SiftStatus::Ok {
                 return st;
             }
-            (*w).rawfile = res.p[1];
+            (*w).rawfile = res.p1;
         }
         pw_raw_io(w, 3, d, n, e)
     }
@@ -351,7 +338,7 @@ unsafe extern "C" fn pw_raw_close(c: *mut c_void) {
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
         if !(*w).rawfile.is_null() {
-            let _ = call_op_ok(22, 5, |x| x.p[0] = (*w).rawfile);
+            let _ = pg_leaf!(crate::host_ops::Bm25Spool; i0: 5, p0: (*w).rawfile).run();
             (*w).rawfile = ptr::null_mut();
         }
     }
@@ -370,16 +357,8 @@ unsafe extern "C" fn pw_on_header(
             return SiftStatus::Ok;
         };
         *handled = true;
-        call_op(
-            22,
-            6,
-            |x| {
-                x.p[0] = cb as *mut c_void;
-                x.p[1] = (*w).hdr_arg;
-                x.p[2] = info.cast();
-            },
-            e,
-        )
+        pg_leaf!(crate::host_ops::Bm25Spool; i0: 6, p0: cb as *mut c_void, p1: (*w).hdr_arg, p2: info.cast())
+        .with_status(e)
         .0
     }
 }
@@ -397,19 +376,10 @@ unsafe extern "C" fn pw_read_pos_src(
             *got = 0;
             return SiftStatus::Ok;
         };
-        let (st, res) = call_op(
-            22,
-            7,
-            |x| {
-                x.p[0] = cb as *mut c_void;
-                x.p[1] = (*w).pos_arg;
-                x.p[2] = dst.cast();
-                x.u[0] = cap as u64;
-            },
-            e,
-        );
+        let (st, res) = pg_leaf!(crate::host_ops::Bm25Spool; i0: 7, p0: cb as *mut c_void, p1: (*w).pos_arg, p2: dst.cast(), u0: cap as u64)
+        .with_status(e);
         if st == SiftStatus::Ok {
-            *got = res.u[1] as usize;
+            *got = res.u1 as usize;
         }
         st
     }

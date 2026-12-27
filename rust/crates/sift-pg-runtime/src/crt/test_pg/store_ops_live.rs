@@ -4,6 +4,9 @@ use super::store_ops::prelude::*;
 use super::store_ops::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_EDIT_HEAD, SIFT_WRITE_SHARED, truncate_tail_rs,
 };
+use crate::crt::test_pg::TestRelation;
+use crate::f1::store::host::StoreLock;
+use sift_pg_base::pg_leaf;
 
 fn open_shared_writer(idx: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> CtResult<*mut c_void> {
     crate::f1::store::host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err).inspect_err(|_| {
@@ -45,18 +48,18 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
     let wt = open_shared_writer(idx.cast(), err)?;
     let mut h = SiftLive2HeaderDataC::default();
     if is_v2 {
-        let mut s1 = SiftCoreTestArgs::default().counts(&[24]);
-        ct_op(2, &mut s1, err)?;
-        let mut s2 = SiftCoreTestArgs::default().counts(&[24]);
-        ct_op(2, &mut s2, err)?;
+        let mut s1 = pg_leaf!(TestRelation; n0: 24);
+        crate::crt::test_pg::checked(unsafe { s1.call(err) })?;
+        let mut s2 = pg_leaf!(TestRelation; n0: 24);
+        crate::crt::test_pg::checked(unsafe { s2.call(err) })?;
         unsafe {
             sift_live2_write(
                 wt,
                 l.generation,
                 nsb,
                 4200,
-                s1.p[0],
-                s2.p[0],
+                s1.p0,
+                s2.p0,
                 false,
                 &mut l.first,
                 &mut l.npages,
@@ -65,10 +68,10 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
     } else {
         unsafe { sift_live_write(wt, l.generation, nsb, l.nbits, &mut l.first, &mut l.npages) };
     }
-    let mut fa = SiftF1PgArgs::default();
-    fa.n[0] = 9;
-    fa.p[0] = wt;
-    let _ = pg_op(5, &mut fa, err);
+    let mut fa = StoreLock::default();
+    fa.n0 = 9;
+    fa.p0 = wt;
+    let _ = unsafe { fa.call(err) };
     if is_v2 {
         unsafe {
             sift_live_copy(
@@ -219,26 +222,26 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         return Err(st);
     }
     h[0..8].copy_from_slice(&g.to_ne_bytes());
-    let wt = open_shared_writer(idx.cast(), err)?;
-    let mut sa = SiftCoreTestArgs::default()
-        .counts(&[10, 0, n, extralen])
-        .pointers((
-            wt,
-            h.as_mut_ptr(),
-            ext.as_ptr().cast_mut(),
-            extra.as_ptr().cast_mut(),
-        ));
-    let r = ct_op(2, &mut sa, err);
+    let wt = match crate::f1::store::host::wt_open_op(idx.cast(), SIFT_WRITE_SHARED as u32, err) {
+        Ok(v) => v,
+        Err(st) => {
+            maint_unlock(idx.cast(), false);
+            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+    };
+    let mut sa = pg_leaf!(TestRelation; n3: extralen, n2: n, n1: 0, n0: 10, p3: extra.as_ptr().cast_mut().cast(), p2: ext.as_ptr().cast_mut().cast(), p1: h.as_mut_ptr().cast(), p0: wt);
+    let r = crate::crt::test_pg::checked(unsafe { sa.call(err) });
     if let Err(st) = r {
         maint_unlock(idx.cast(), false);
         let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
         return Err(st);
     }
-    let hdr_blk = sa.n[1];
-    let mut fa = SiftF1PgArgs::default();
-    fa.n[0] = 9;
-    fa.p[0] = wt;
-    let _ = pg_op(5, &mut fa, err);
+    let hdr_blk = sa.n1;
+    let mut fa = StoreLock::default();
+    fa.n0 = 9;
+    fa.p0 = wt;
+    let _ = unsafe { fa.call(err) };
     let mut buf = INVALID_BUFFER;
     let mut _p = ptr::null_mut();
     let mut cond = false;

@@ -5,6 +5,9 @@ use super::f1_store::{
     SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
     maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
 };
+use crate::crt::test_pg::TestRelation;
+use crate::f1::store::host::{InspectRuntime, StoreCallback, StoreLock};
+use sift_pg_base::pg_leaf;
 
 pub(super) unsafe extern "C" fn add_seg_cb(
     _m: *mut c_void,
@@ -72,10 +75,10 @@ pub(crate) fn seg_write_rs(
         maint_unlock(index, false);
         return Err(st);
     }
-    let mut fa = SiftF1PgArgs::default();
-    fa.n[0] = 9;
-    fa.p[0] = wt;
-    let st = pg_op(5, &mut fa, err);
+    let mut fa = StoreLock::default();
+    fa.n0 = 9;
+    fa.p0 = wt;
+    let st = unsafe { fa.call(err) };
     if !st.is_ok() {
         maint_unlock(index, false);
         return Err(st);
@@ -397,11 +400,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             res_row(fc.cast(), &vals, &[false; 3], err).map(Some)
         }
         21 => {
-            let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, fc_oid(fc.cast(), 0, err)?])
-                .signed(&[PG_ACCESS_SHARE_LOCK]);
-            ct_op(2, &mut oa, err)?;
-            let rel = oa.p[0];
+            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK);
+            crate::crt::test_pg::checked(unsafe { oa.call(err) })?;
+            let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast(), err)?;
             let mut nblks = 0u32;
             let _ = rel_nblocks(rel.cast(), &mut nblks, err);
@@ -443,11 +444,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                         mg = ptr::read_unaligned(d.add(8).cast::<u32>());
                         vr = ptr::read_unaligned(d.add(12).cast::<u16>());
                     }
-                    let mut qa = SiftF1PgArgs::default();
-                    qa.n[0] = 21;
-                    qa.p[0] = p.cast();
-                    pg_query(7, &mut qa);
-                    ok = qa.b[1];
+                    let mut qa = InspectRuntime::default();
+                    qa.n0 = 21;
+                    qa.p0 = p.cast();
+                    unsafe { qa.read() };
+                    ok = qa.b1;
                     unsafe { UnlockReleaseBuffer(db) };
                 }
             }
@@ -467,11 +468,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         22 => {
-            let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, fc_oid(fc.cast(), 0, err)?])
-                .signed(&[PG_ACCESS_EXCLUSIVE_LOCK]);
-            ct_op(2, &mut oa, err)?;
-            let rel = oa.p[0];
+            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK);
+            crate::crt::test_pg::checked(unsafe { oa.call(err) })?;
+            let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast(), err)?;
             let mut fl = false;
             if dh != INVALID_BLOCK_NUMBER {
@@ -480,11 +479,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 if lane_read_locked_rs(rel.cast(), dh, PG_BUF_EXCL as i32, &mut db, &mut p, err)
                     .is_ok()
                 {
-                    let mut qa = SiftF1PgArgs::default();
-                    qa.n[0] = 21;
-                    qa.p[0] = p.cast();
-                    pg_query(7, &mut qa);
-                    if qa.b[0] {
+                    let mut qa = InspectRuntime::default();
+                    qa.n0 = 21;
+                    qa.p0 = p.cast();
+                    unsafe { qa.read() };
+                    if qa.b0 {
                         let mut xs = CSiftXlog::default();
                         let mut wp = ptr::null_mut();
                         if xlog_start(rel.cast(), &mut xs, err).is_ok()
@@ -569,12 +568,12 @@ pub unsafe extern "C" fn sift_maint_relocate_test(rel: *mut sift_abi::HostRel, r
                 relocate_page: ptr::null(),
                 recut,
             };
-            let mut a = SiftF1PgArgs::default();
-            a.n[0] = 13;
-            a.n[1] = 0;
-            a.p[0] = rel.cast();
-            a.p[1] = ptr::from_mut(&mut mv).cast();
-            let st = pg_op(12, &mut a, eb);
+            let mut a = StoreCallback::default();
+            a.n0 = 13;
+            a.n1 = 0;
+            a.p0 = rel.cast();
+            a.p1 = ptr::from_mut(&mut mv).cast();
+            let st = a.call(eb);
             let _ = (&mut done, &mut written, &mut hdr, f1s_run_move_step_rs);
             sift_store_space_exclusive(rel, false);
             moved = mv.written > 0;

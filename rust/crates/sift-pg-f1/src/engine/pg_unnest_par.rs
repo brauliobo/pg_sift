@@ -1,14 +1,15 @@
 //! Public Format 1 unnest entrypoints (`sift_f1_unnest_run`, `sift_f1_unnest_run_arms`)
 //! and `sift_f1_unnest_par_ops` vtable callbacks.
 
+use crate::abi::pg_req::{ParallelJson, RootMemory};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::ws::SiftF1RangeC;
 
 use crate::engine::pg_unnest::{UnRun, new_unrun_zeroed};
@@ -16,7 +17,7 @@ use crate::engine::unnest_exec::{
     sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
-use crate::root::pg_callbacks::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
 
 struct F1UnPar {
     u: UnRun,
@@ -89,19 +90,13 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                     msg: "a parallel unnest reads a sift_col index".into(),
                 });
             }
-            let mut rcx = SiftF1APgReq::sub(0)
-                .p(0, cur_mcxt())
-                .p(1, c"sift f1 unnest parallel scan".as_ptr().cast_mut())
-                .b(1, true);
-            call3(10, &mut rcx)?;
-            let cx: *mut HostMemCtx = rcx.p[2].cast();
+            let mut rcx = pg_leaf!(RootMemory; i32s_0: 0, p0: cur_mcxt().cast(), p1: c"sift f1 unnest parallel scan".as_ptr().cast_mut().cast(), b1: true);
+            rcx.try_call()?;
+            let cx: *mut HostMemCtx = rcx.p2.cast();
             let old = mcxt_switch(cx);
             let res = (|| -> Result<*mut F1UnPar, SiftError> {
-                let mut rmc = SiftF1APgReq::sub(0)
-                    .p(0, cx)
-                    .p(1, c"sift f1 unnest parallel morsel".as_ptr().cast_mut())
-                    .b(1, true);
-                call3(10, &mut rmc)?;
+                let mut rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: cx.cast(), p1: c"sift f1 unnest parallel morsel".as_ptr().cast_mut().cast(), b1: true);
+                rmc.try_call()?;
                 let mut p = Box::new(F1UnPar {
                     u: new_unrun_zeroed(),
                     heap,
@@ -109,7 +104,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                     snap,
                     view: ptr::null(),
                     cx,
-                    morsel_cx: rmc.p[2].cast(),
+                    morsel_cx: rmc.p2.cast(),
                 });
                 unnest_open_impl(
                     &mut p.u,
@@ -204,10 +199,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
 
 impl F1UnPar {
     unsafe fn plan(&self, out: *mut c_void) -> Result<(), SiftError> {
-        let mut r = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 9)
-            .ptrs((self.heap, self.index, self.snap, self.cx, out));
-        unsafe { f1a2_try(3, &mut r) }
+        let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: self.heap.cast(), p1: self.index.cast(), p2: self.snap, p3: self.cx.cast(), p4: out);
+        unsafe { r.try_call() }
     }
 }

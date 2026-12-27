@@ -1,17 +1,12 @@
-//! Rust parallel BM25 IPC orchestration replacing `src/host_pg/bm25_host_par.c`.
-//!
-//! Uses only flat SpinLock / ConditionVariable / DSA / SiftAtomicBound leaf
-//! primitives via `sift_bm25_host_op(50, ...)`, keeping all shared-state layout,
-//! slot state transitions, and CV sleep loops in Rust.
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{call_op, call_op_ok, host_try_out};
+use super::host_try_out;
 use crate::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
 use crate::rank_abi::CSiftParHit;
 
@@ -82,33 +77,28 @@ struct Bm25ParLayout {
 
 #[inline]
 unsafe fn par_layout(sh: *mut c_void) -> Bm25ParLayout {
-    let c = unsafe { call_op_ok(50, 0, |c| c.p[0] = sh) };
+    let c = unsafe { pg_leaf!(crate::host_ops::Bm25Parallel; i0: 0, p0: sh).run() };
     Bm25ParLayout {
-        slot_off: c.u[0] as usize,
-        slot_size: c.u[1] as usize,
-        filter_bm_off: c.u[2] as usize,
-        nattached_off: c.u[3] as usize,
-        units_off: c.u[4] as usize,
-        bind_off: c.u[5] as usize,
-        next: c.p[0],
-        theta: c.p[1],
-        filter_state: c.p[2],
-        filter_cv: c.p[3],
-        mutex: c.p[4],
-        stream_cv: c.p[5],
-        units_state: c.p[6],
-        units_cv: c.p[7],
+        slot_off: c.u0 as usize,
+        slot_size: c.u1 as usize,
+        filter_bm_off: c.u2 as usize,
+        nattached_off: c.u3 as usize,
+        units_off: c.u4 as usize,
+        bind_off: c.u5 as usize,
+        next: c.p0,
+        theta: c.p1,
+        filter_state: c.p2,
+        filter_cv: c.p3,
+        mutex: c.p4,
+        stream_cv: c.p5,
+        units_state: c.p6,
+        units_cv: c.p7,
     }
 }
 
 #[inline]
 unsafe fn spin_op(lock: *mut c_void, sub: i64) {
-    let _ = unsafe {
-        call_op_ok(50, 1, |c| {
-            c.p[0] = lock;
-            c.i[1] = sub;
-        })
-    };
+    let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Parallel; i0: 1, p0: lock, i1: sub).run() };
 }
 
 #[inline]
@@ -118,21 +108,13 @@ unsafe fn dsa_alloc_try(
     err: *mut SiftErrBuf,
 ) -> Result<(u64, *mut c_void), SiftStatus> {
     let (st, c) = unsafe {
-        call_op(
-            50,
-            2,
-            |c| {
-                c.p[0] = area;
-                c.i[1] = 0;
-                c.u[0] = bytes as u64;
-            },
-            err,
-        )
+        pg_leaf!(crate::host_ops::Bm25Parallel; i0: 2, p0: area, i1: 0, u0: bytes as u64)
+            .with_status(err)
     };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok((c.u[1], c.p[1]))
+    Ok((c.u1, c.p1))
 }
 
 #[inline]
@@ -140,25 +122,14 @@ unsafe fn dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void {
     if dp == 0 {
         return ptr::null_mut();
     }
-    unsafe {
-        call_op_ok(50, 2, |c| {
-            c.p[0] = area;
-            c.i[1] = 1;
-            c.u[0] = dp;
-        })
-    }
-    .p[1]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Parallel; i0: 2, p0: area, i1: 1, u0: dp).run() }.p1
 }
 
 #[inline]
 unsafe fn dsa_free(area: *mut c_void, dp: u64) {
     if dp != 0 {
         let _ = unsafe {
-            call_op_ok(50, 2, |c| {
-                c.p[0] = area;
-                c.i[1] = 2;
-                c.u[0] = dp;
-            })
+            pg_leaf!(crate::host_ops::Bm25Parallel; i0: 2, p0: area, i1: 2, u0: dp).run()
         };
     }
 }
@@ -207,11 +178,8 @@ pub(crate) unsafe fn par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32, mo
         (*head).nsb = nsb;
         (*head).morsel = morsel;
         (*lay.next.cast::<AtomicU64>()).store(0, Ordering::Relaxed);
-        let _ = call_op_ok(50, 3, |c| {
-            c.p[0] = lay.theta;
-            c.i[1] = 0;
-            c.f[0] = f64::NEG_INFINITY;
-        });
+        let _ = pg_leaf!(crate::host_ops::Bm25Parallel; i0: 3, p0: lay.theta, i1: 0, f0: f64::NEG_INFINITY)
+        .run();
         (*lay.filter_state.cast::<AtomicU32>()).store(SIFT_PAR_FILTER_NONE, Ordering::Relaxed);
         spin_op(lay.filter_cv, 3);
         *par_filter_bm_ptr(sh, &lay) = 0;
@@ -344,23 +312,15 @@ pub(crate) unsafe fn par_atomic_ptr(sh: *mut c_void, which: c_int) -> *const c_v
 
 pub(crate) unsafe fn par_theta_load(sh: *const c_void) -> f32 {
     let lay = unsafe { par_layout(sh.cast_mut()) };
-    let c = unsafe {
-        call_op_ok(50, 3, |c| {
-            c.p[0] = lay.theta;
-            c.i[1] = 1;
-        })
-    };
-    c.f[0] as f32
+    let c = unsafe { pg_leaf!(crate::host_ops::Bm25Parallel; i0: 3, p0: lay.theta, i1: 1).run() };
+    c.f0 as f32
 }
 
 pub(crate) unsafe fn par_theta_raise(sh: *mut c_void, theta: f32) {
     let lay = unsafe { par_layout(sh) };
     let _ = unsafe {
-        call_op_ok(50, 3, |c| {
-            c.p[0] = lay.theta;
-            c.i[1] = 2;
-            c.f[0] = f64::from(theta);
-        })
+        pg_leaf!(crate::host_ops::Bm25Parallel; i0: 3, p0: lay.theta, i1: 2, f0: f64::from(theta))
+            .run()
     };
 }
 

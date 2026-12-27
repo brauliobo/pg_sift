@@ -1,7 +1,9 @@
 //! Split companion module for `f1_shims.rs`.
 
+use crate::store::host::InspectRuntime;
 use crate::store::shims::prelude::*;
 use crate::store::shims::sift_f1c_rel_nblocks_try;
+use sift_pg_base::pg_leaf;
 
 pub(crate) unsafe fn sift_f1s_free_stats_try(
     rel: *mut sift_abi::HostRel,
@@ -70,9 +72,9 @@ pub(crate) fn sift_f1s_standby_streams() -> bool {
 pub(crate) use crate::store::shims::prelude::cut_say_skipped_rs as sift_f1s_say_skipped;
 
 pub(crate) fn sift_f1s_skip_level(elevel: i32) -> i32 {
-    let mut a = SiftF1PgArgs::sub(5).i(0, i64::from(elevel));
-    pg_query(7, &mut a);
-    a.i[0] as i32
+    let mut a = pg_leaf!(InspectRuntime; n0: 5, i0: i64::from(elevel));
+    unsafe { a.read() };
+    a.i0 as i32
 }
 
 pub(crate) use crate::store::shims::prelude::f1s_note_shrink_rs as sift_f1s_note_shrink_try;
@@ -98,8 +100,8 @@ pub(crate) unsafe fn sift_f1s_recycle_try(
 }
 
 pub(crate) fn sift_f1s_space_test_point(phase: i32) {
-    let mut a = SiftF1PgArgs::sub(6).i(0, i64::from(phase));
-    pg_query(7, &mut a);
+    let mut a = pg_leaf!(InspectRuntime; n0: 6, i0: i64::from(phase));
+    unsafe { a.read() };
 }
 
 pub(crate) use crate::store::shims::prelude::f1s_run_move_step_rs as sift_f1s_run_move_step_try;

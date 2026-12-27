@@ -1,9 +1,11 @@
 //! Format 1 relation ops & options initialization (`src/col/f1/rel_ops.c` cutover).
 
+use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootPredicate, RootStats};
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
@@ -12,12 +14,12 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
-use crate::abi::pg_req::SiftF1APgReq;
+
 use crate::bm25::SiftSegEntry;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, call3, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error,
-    pg_notice, pg_option_err, rel_meta_info,
+    ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error, pg_notice,
+    pg_option_err, rel_meta_info,
 };
 use crate::root::relation_access::{
     relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs,
@@ -92,12 +94,9 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     let mut out = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut req = SiftF1APgReq::sub(0)
-                .ptrs((index, r, defs))
-                .i(3, n)
-                .i(4, max);
-            call3(13, &mut req)?;
-            out = req.i32s[2];
+            let mut req = pg_leaf!(RootColumn; i32s_0: 0, p0: index.cast(), p1: r, p2: defs.cast(), i32s_3: n, i32s_4: max);
+            req.try_call()?;
+            out = req.i32s_2;
             Ok(())
         });
     }
@@ -223,10 +222,10 @@ unsafe fn f1_init_rel_impl(
         let col_name = unsafe { CStr::from_ptr(*names.add(i)) }
             .to_str()
             .unwrap_or("");
-        let mut r_at = SiftF1APgReq::sub(i32::from(attno)).p(0, index);
-        unsafe { call3(4, &mut r_at)? };
-        let typid = r_at.u32s[0];
-        let det_coll = r_at.b[1];
+        let mut r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.cast());
+        unsafe { r_at.try_call()? };
+        let typid = r_at.u32s_0;
+        let det_coll = r_at.b1;
         let ok_type = matches!(
             typid,
             INT2OID
@@ -240,9 +239,9 @@ unsafe fn f1_init_rel_impl(
                 | UUIDOID
         );
         if !ok_type {
-            let mut r_tp = SiftF1APgReq::sub(0).u(0, typid);
-            unsafe { call3(2, &mut r_tp)? };
-            let tname = unsafe { CStr::from_ptr(r_tp.p[1].cast()) }
+            let mut r_tp = pg_leaf!(RootFormat; i32s_0: 0, u32s_0: typid);
+            unsafe { r_tp.try_call()? };
+            let tname = unsafe { CStr::from_ptr(r_tp.p1.cast()) }
                 .to_str()
                 .unwrap_or("");
             let msg = cstr_of(&format!(
@@ -356,15 +355,15 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
     let mut ok = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = SiftF1APgReq::sub(1).p(0, index);
-            call3(7, &mut r)?;
+            let mut r = pg_leaf!(RootStats; i32s_0: 1, p0: index.cast());
+            r.try_call()?;
             if !hash.is_null() {
-                *hash = r.u32s[0];
+                *hash = r.u32s_0;
             }
             if !flags.is_null() {
-                *flags = r.u32s[1];
+                *flags = r.u32s_1;
             }
-            ok = r.b[0] && (r.u32s[1] & SIFT_COL_META_FLAG) != 0;
+            ok = r.b0 && (r.u32s_1 & SIFT_COL_META_FLAG) != 0;
             Ok(())
         });
     }
@@ -387,16 +386,12 @@ unsafe fn f1_rekey_layout_impl(
             }
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                let mut r_sl = SiftF1APgReq::sub(5).ptrs((
-                    unsafe { (*seg).schema }.cast_mut(),
-                    schema.cast_mut(),
-                    index,
-                ));
-                let sl_res = unsafe { call3(0, &mut r_sl) };
+                let mut r_sl = pg_leaf!(RootPredicate; i32s_0: 5, p0: unsafe { (*seg).schema }.cast_mut().cast(), p1: schema.cast_mut().cast(), p2: index.cast());
+                let sl_res = unsafe { r_sl.try_call() };
                 let close_r = unsafe { cseg_close_impl(seg) };
                 sl_res?;
                 close_r?;
-                same = r_sl.b[0];
+                same = r_sl.b0;
             }
         }
         Ok(same)
@@ -408,8 +403,8 @@ unsafe fn f1_rekey_layout_impl(
         return Ok(false);
     }
     let hash = unsafe { (*schema).hash };
-    let mut r_rk = SiftF1APgReq::sub(2).p(0, index).u(0, hash);
-    unsafe { call3(7, &mut r_rk)? };
+    let mut r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index.cast(), u32s_0: hash);
+    unsafe { r_rk.try_call()? };
     Ok(true)
 }
 

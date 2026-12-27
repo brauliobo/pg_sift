@@ -17,8 +17,8 @@ pub(super) mod prelude {
         close_rel, maint_lock, maint_unlock, open_index, write_test_segment_rs,
     };
     pub(crate) use crate::crt::test_pg::{
-        CtResult, SiftCoreTestArgs, ct_err, ct_op, fc_array_raw, fc_i32, fc_i64, fc_oid, fc_text,
-        srf_init, srf_put, text_datum, tuple_row,
+        CtResult, ct_err, fc_array_raw, fc_i32, fc_i64, fc_oid, fc_text, srf_init, srf_put,
+        text_datum, tuple_row,
     };
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::f1::core::dirpart::{sift_dir_part_inherit, sift_dir_part_replace};
@@ -35,8 +35,7 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
     pub(crate) use crate::f1::store::host::{
         FIRST_DATA_BLKNO, MarkBufferDirty, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
-        PG_ROW_EXCLUSIVE_LOCK, ReleaseBuffer, SiftF1PgArgs, UnlockReleaseBuffer, pg_op,
-        read_buf_op, rel_name_string,
+        PG_ROW_EXCLUSIVE_LOCK, ReleaseBuffer, UnlockReleaseBuffer, read_buf_op, rel_name_string,
     };
     pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
     pub(crate) use crate::f1::store::store_ops::{

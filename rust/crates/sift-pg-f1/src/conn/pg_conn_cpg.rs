@@ -1,17 +1,22 @@
 //! `cn_op` dispatcher for Format 1 connection driver (`conn_driver.rs`).
 
+use crate::abi::pg_req::{
+    ParallelBuild, RootArgument, RootDescriptor, RootDirectory, RootFormat, RootOptions,
+    RootPredicate,
+};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, SiftF1APgReq, f1a2_try};
+use crate::abi::pg_req::ERRCODE_FEATURE_NOT_SUPPORTED;
 
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_choices_par::col_final_name_impl;
@@ -30,9 +35,9 @@ use crate::conn::pg_conn_ops::{
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::root::am::flush_held_impl;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cstr_of, cur_mcxt, dir_read_snap,
-    index_close, index_open, list_len, list_nth_ptr, palloc_cur, pg_error, pg_notice, pstrdup,
-    rel_meta_info, table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, cur_mcxt, dir_read_snap, index_close, index_open,
+    list_len, list_nth_ptr, palloc_cur, pg_error, pg_notice, pstrdup, rel_meta_info, table_close,
+    table_open,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::table::col::api::SiftColDef;
@@ -141,24 +146,18 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 scan: ptr::null_mut(),
                 dependents: false,
             };
-            let mut rb = SiftF1APgReq::sub(0)
-                .i(1, 2)
-                .i(2, 0)
-                .p(0, ptr::from_mut(&mut scan))
-                .u(0, child)
-                .b(0, false);
-            unsafe { f1a2_try(1, &mut rb)? };
+            let mut rb = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan).cast(), u32s_0: child, b0: false);
+            unsafe { rb.try_call()? };
             let mut stale = Vec::new();
             let scan_res = (|| -> Result<(), SiftError> {
                 while let Some(e) = unsafe { scan.next_edge()? } {
                     if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel) {
-                        let mut rci = SiftF1APgReq::sub(0).i(1, 3).i(2, 4).u(0, e.rel).b(1, true);
-                        unsafe { f1a2_try(1, &mut rci)? };
-                        if rci.b[0] {
-                            let mut rsj =
-                                SiftF1APgReq::sub(0).i(1, 3).i(2, 4).u(0, e.rel).b(2, true);
-                            unsafe { f1a2_try(1, &mut rsj)? };
-                            if !rsj.b[0] {
+                        let mut rci = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b1: true);
+                        unsafe { rci.try_call()? };
+                        if rci.b0 {
+                            let mut rsj = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b2: true);
+                            unsafe { rsj.try_call()? };
+                            if !rsj.b0 {
                                 stale.push(e.rel);
                             }
                         }
@@ -166,11 +165,12 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 }
                 Ok(())
             })();
-            scan.end();
+            let mut re = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan).cast());
+            let _ = unsafe { re.try_call() };
             scan_res?;
             for old in stale {
-                let mut ru = SiftF1APgReq::sub(0).i(1, 2).i(2, 4).u(0, child).u(1, old);
-                unsafe { f1a2_try(1, &mut ru)? };
+                let mut ru = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old);
+                unsafe { ru.try_call()? };
             }
         }
         4 => {
@@ -183,9 +183,9 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         6 => {
             let index = c.p[0];
             let im = unsafe { rel_meta_info(index.cast())? };
-            let mut ran = SiftF1APgReq::sub(10).u(0, im.indrelid).p(0, c.p[1]);
-            unsafe { call3(2, &mut ran)? };
-            let col = unsafe { conn_index_column_impl(index.cast(), ran.i32s[2] as i16)? };
+            let mut ran = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: im.indrelid, p0: c.p[1]);
+            unsafe { ran.try_call()? };
+            let col = unsafe { conn_index_column_impl(index.cast(), ran.i32s_2 as i16)? };
             c.i[0] = i64::from(col);
             if col != 0 {
                 let fk = unsafe { CStr::from_ptr(c.p[1].cast()) }
@@ -199,27 +199,27 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let (heap, index) = (c.p[0], c.p[1]);
             let s = unsafe { &*c.p[2].cast::<SiftConnSpecC>() };
             let hm = unsafe { rel_meta_info(heap.cast())? };
-            let mut raf = SiftF1APgReq::sub(10).u(0, hm.oid).p(0, s.fk);
-            unsafe { call3(2, &mut raf)? };
-            let fk_col = unsafe { conn_index_column_impl(index.cast(), raf.i32s[2] as i16)? };
+            let mut raf = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hm.oid, p0: s.fk.cast());
+            unsafe { raf.try_call()? };
+            let fk_col = unsafe { conn_index_column_impl(index.cast(), raf.i32s_2 as i16)? };
             let ok_fk = i64::from(fk_col) == c.i[0];
             let ok_rel = ok_fk
                 && unsafe {
                     conn_relation_oid_impl(hm.oid, s.parent_schema, s.parent_table, NO_LOCK, false)?
                 } == c.u[0] as u32;
             let ok = if ok_rel {
-                let mut rap = SiftF1APgReq::sub(10).u(0, c.u[0] as u32).p(0, s.parent_key);
-                unsafe { call3(2, &mut rap)? };
-                i64::from(rap.i32s[2]) == c.i[1]
+                let mut rap = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: c.u[0] as u32, p0: s.parent_key.cast());
+                unsafe { rap.try_call()? };
+                i64::from(rap.i32s_2) == c.i[1]
             } else {
                 false
             };
             c.b[0] = ok;
             if ok {
-                let mut rd = SiftF1APgReq::sub(4).p(0, index);
-                unsafe { call3(5, &mut rd)? };
-                let cols_ptr = rd.p[1].cast::<SiftColDef>();
-                let ncols = rd.i32s[3] as usize;
+                let mut rd = pg_leaf!(RootOptions; i32s_0: 4, p0: index);
+                unsafe { rd.try_call()? };
+                let cols_ptr = rd.p1.cast::<SiftColDef>();
+                let ncols = rd.i32s_3 as usize;
                 let fk_s = unsafe { CStr::from_ptr(s.fk) }.to_str().unwrap_or("");
                 let flag_s = format!("{fk_s}#found");
                 c.i[2] = -1;
@@ -268,16 +268,12 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let cr = unsafe { conn_rel_info(ptr::null_mut())? };
             let enable = im.is_col_index
                 && hm.is_heap_am
-                && if ob.is_empty() {
-                    cr.b[2]
-                } else {
-                    ob == b"auto"
-                };
+                && if ob.is_empty() { cr.b2 } else { ob == b"auto" };
             c.b[0] = enable;
             if enable {
-                let mut rfks = SiftF1APgReq::sub(0).i(1, 3).i(2, 5).p(0, heap);
-                unsafe { f1a2_try(1, &mut rfks)? };
-                let fks = rfks.p[1];
+                let mut rfks = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: heap);
+                unsafe { rfks.try_call()? };
+                let fks = rfks.p1;
                 let n = unsafe { list_len(fks) };
                 let arr = if n > 0 {
                     let a = unsafe { palloc_cur(n as usize * size_of::<*mut c_void>(), false)? }
@@ -295,22 +291,18 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         9 => {
             let (heap, index, fk) = (c.p[0], c.p[1], c.p[2]);
-            let mut rfk = SiftF1APgReq::sub(1).i(1, 1).p(0, fk);
-            unsafe { f1a2_try(1, &mut rfk)? };
-            if !rfk.b[0] {
+            let mut rfk = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 1, p0: fk);
+            unsafe { rfk.try_call()? };
+            if !rfk.b0 {
                 return Err(SiftError::Invariant {
-                    msg: format!("sift_col: no pg_constraint row for {}", rfk.u32s[0]),
+                    msg: format!("sift_col: no pg_constraint row for {}", rfk.u32s_0),
                 });
             }
-            c.p[3] = rfk.p[1];
-            let valid = rfk.b[1];
-            let (confrelid, nkeys, fkatt, key) = (
-                rfk.u32s[1],
-                rfk.i32s[3],
-                rfk.i32s[4] as i16,
-                rfk.i32s[5] as i16,
-            );
-            let conkey = rfk.p[2].cast::<i16>();
+            c.p[3] = rfk.p1;
+            let valid = rfk.b1;
+            let (confrelid, nkeys, fkatt, key) =
+                (rfk.u32s_1, rfk.i32s_3, rfk.i32s_4 as i16, rfk.i32s_5 as i16);
+            let conkey = rfk.p2.cast::<i16>();
             c.i[0] = i64::from(fkatt);
             let hm = unsafe { rel_meta_info(heap.cast())? };
             let mut why: *const c_char = ptr::null();
@@ -340,12 +332,13 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                     }
                     if why.is_null() {
                         say = true;
-                        let mut rht = SiftF1APgReq::sub(i32::from(fkatt)).p(0, heap);
-                        unsafe { call3(4, &mut rht)? };
-                        let mut rpt = SiftF1APgReq::sub(i32::from(key)).p(0, parent);
-                        unsafe { call3(4, &mut rpt)? };
-                        let mut rfm = SiftF1APgReq::sub(0).i(1, 1).i(2, 4).p(0, index);
-                        unsafe { f1a2_try(1, &mut rfm)? };
+                        let mut rht = pg_leaf!(RootDescriptor; i32s_0: i32::from(fkatt), p0: heap);
+                        unsafe { rht.try_call()? };
+                        let mut rpt = pg_leaf!(RootDescriptor; i32s_0: i32::from(key), p0: parent);
+                        unsafe { rpt.try_call()? };
+                        let mut rfm =
+                            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index);
+                        unsafe { rfm.try_call()? };
                         let mut srv = 0u32;
                         let mut eb2 = SiftErrBuf::zeroed();
                         if nkeys != 1 {
@@ -354,9 +347,9 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                             why = c"its column is not in the index".as_ptr();
                         } else if !valid {
                             why = c"it is not validated".as_ptr();
-                        } else if !sift_conn_integer_type(rht.u32s[0]) {
+                        } else if !sift_conn_integer_type(rht.u32s_0) {
                             why = c"its column is not an int2, int4 or int8".as_ptr();
-                        } else if !sift_conn_integer_type(rpt.u32s[0]) {
+                        } else if !sift_conn_integer_type(rpt.u32s_0) {
                             why = c"the referenced column is not an int2, int4 or int8".as_ptr();
                         } else {
                             check_host_st(
@@ -364,7 +357,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                                     sift_rs_conn_serving_index(
                                         parent,
                                         key,
-                                        rfm.u32s[0] as u16,
+                                        rfm.u32s_0 as u16,
                                         &mut srv,
                                         &mut eb2,
                                     )
@@ -459,11 +452,8 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         12 => {
             let dup = unsafe { pstrdup(c.p[1].cast())? };
-            let mut r = SiftF1APgReq::sub(16)
-                .p(0, c.p[0])
-                .p(2, c"connect".as_ptr().cast_mut())
-                .p(3, dup);
-            unsafe { call3(2, &mut r)? };
+            let mut r = pg_leaf!(RootFormat; i32s_0: 16, p0: c.p[0], p2: c"connect".as_ptr().cast_mut().cast(), p3: dup.cast());
+            unsafe { r.try_call()? };
         }
         13 => {
             let (heap, index) = (c.p[0], c.p[1]);
@@ -473,7 +463,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let _ = unsafe { journal_lineage(index.cast())? };
             let cr = unsafe { conn_rel_info(index.cast())? };
             c.b[0] = !ch.is_empty();
-            c.b[1] = (c.i[0] as i16) == 0 || cr.i32s[3] != 0;
+            c.b[1] = (c.i[0] as i16) == 0 || cr.i32s_3 != 0;
         }
         14 => {
             let (heap, index) = (c.p[0], c.p[1]);
@@ -484,15 +474,15 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 unsafe { sift_rs_col_drain_writers(hm.oid, SHARE_LOCK, &mut eb2) },
                 &eb2,
             )?;
-            let mut rlk = SiftF1APgReq::sub(1).i(1, 2).i(2, 0).u(0, hm.oid);
-            unsafe { f1a2_try(1, &mut rlk)? };
+            let mut rlk = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 0, u32s_0: hm.oid);
+            unsafe { rlk.try_call()? };
             let trim = if c.b[0] {
                 let rsn = unsafe { pg::scan_register_snapshot(false) }?;
-                let mut rsi = SiftF1APgReq::sub(1).i(1, 2).i(2, 5).p(0, rsn);
-                let res_i = unsafe { f1a2_try(1, &mut rsi) };
+                let mut rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: rsn);
+                let res_i = unsafe { rsi.try_call() };
                 let _ = unsafe { pg::scan_unregister_snapshot(rsn) }.unwrap_or_default();
                 res_i?;
-                rsi.u32s[0]
+                rsi.u32s_0
             } else {
                 0
             };
@@ -509,9 +499,9 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             unsafe { sift_errctx_push(&mut ctx, im.oid) };
             let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, c_int, u64), SiftError> {
                 flush_held_impl()?;
-                let mut rsnap = SiftF1APgReq::sub(0).p(0, index);
-                unsafe { call3(6, &mut rsnap)? };
-                Ok((rsnap.p[1], rsnap.p[2].cast(), rsnap.i32s[2], rsnap.u64s[1]))
+                let mut rsnap = pg_leaf!(RootDirectory; i32s_0: 0, p0: index);
+                unsafe { rsnap.try_call()? };
+                Ok((rsnap.p1, rsnap.p2.cast(), rsnap.i32s_2, rsnap.u64s_1))
             })();
             unsafe { sift_errctx_pop(&mut ctx) };
             let (snap, segs, nsegs, inserted) = r?;
@@ -526,8 +516,8 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             }
         }
         17 => {
-            let mut r = SiftF1APgReq::sub(0).p(0, c.p[0]).b(5, true);
-            unsafe { call3(11, &mut r)? };
+            let mut r = pg_leaf!(RootArgument; i32s_0: 0, p0: c.p[0], b5: true);
+            unsafe { r.try_call()? };
         }
         18 => {
             let (snap, segs, nsegs, _, _, _, _, _, _) =
@@ -538,22 +528,12 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             c.p[2] = unsafe { cur_mcxt() }.cast();
         }
         19 => {
-            let mut r = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .i(2, 1)
-                .p(0, c.p[0])
-                .i(3, c.i[0] as i32)
-                .i64v(0, c.i[1])
-                .i64v(1, c.i[2]);
-            unsafe { f1a2_try(1, &mut r)? };
+            let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: c.p[0], i32s_3: c.i[0] as i32, i64s_0: c.i[1], i64s_1: c.i[2]);
+            unsafe { r.try_call()? };
         }
         20 => {
-            let mut r = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .i(2, 2)
-                .p(0, c.p[0])
-                .u(0, c.u[0] as u32);
-            unsafe { f1a2_try(1, &mut r)? };
+            let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 2, p0: c.p[0], u32s_0: c.u[0] as u32);
+            unsafe { r.try_call()? };
         }
         21 => {
             let index = c.p[0];
@@ -564,22 +544,24 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 return Ok(());
             }
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let mut rx = SiftF1APgReq::sub(1).i(1, 2).i(2, 4).p(0, c.p[1]);
-                unsafe { f1a2_try(1, &mut rx)? };
-                let follows = rx.b[0] && ((rx.u32s[1].wrapping_sub(xmin)) as i32) > 0;
-                c.u[1] = if !rx.b[0] || follows { e.ndocs } else { 0 };
+                let mut rx = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 4, p0: c.p[1]);
+                unsafe { rx.try_call()? };
+                let follows = rx.b0 && ((rx.u32s_1.wrapping_sub(xmin)) as i32) > 0;
+                c.u[1] = if !rx.b0 || follows { e.ndocs } else { 0 };
             } else {
-                let mut rwb = SiftF1APgReq::sub(10).p(1, c.p[1]);
-                unsafe { call3_infallible(0, &mut rwb) };
-                if rwb.b[0] {
-                    let mut rcr = SiftF1APgReq::sub(2).p(0, index);
-                    unsafe { call3(5, &mut rcr)? };
+                let mut rwb = pg_leaf!(RootPredicate; i32s_0: 10, p1: c.p[1]);
+                unsafe {
+                    let _ = rwb.try_call();
+                };
+                if rwb.b0 {
+                    let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index);
+                    unsafe { rcr.try_call()? };
                     let mut ins = 0u64;
                     unsafe {
                         sift_rs_cwbuf_inserted_since(
                             index.cast(),
                             c.p[1].cast(),
-                            rcr.p[3].cast(),
+                            rcr.p3.cast(),
                             xmin,
                             &mut ins,
                         )

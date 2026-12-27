@@ -1,24 +1,26 @@
 //! Format 1 per-relation leaf statistics & zone cache (`src/col/f1/rel_cache.c` cutover).
 
+use crate::abi::pg_req::{RootCallbacks, RootDirectory, RootLimit, RootOptions};
 use crate::common::host_out;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
-use crate::abi::pg_req::SiftF1APgReq;
+
 use crate::bm25::SiftSegEntry;
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::root::am::{am_leaf_plan, sift_col_format_minor};
 use crate::root::pg_callbacks::{
-    call3, call3_infallible, dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete,
-    rel_exists, rel_meta_info, snap_version,
+    dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete, rel_exists, rel_meta_info,
+    snap_version,
 };
 use crate::root::relation_access::{
     rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs,
@@ -117,10 +119,10 @@ pub(super) unsafe fn rc_index_info(
     index: *mut HostRel,
 ) -> Result<(u32, u32, c_int, u32), SiftError> {
     let meta = unsafe { rel_meta_info(index)? };
-    let mut r_df = SiftF1APgReq::sub(3).p(0, index);
-    unsafe { call3(5, &mut r_df)? };
+    let mut r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index.cast());
+    unsafe { r_df.try_call()? };
     let ph = unsafe { relops_pagg_hash_rs(index)? };
-    Ok((meta.oid, meta.relnum, r_df.i32s[2], ph))
+    Ok((meta.oid, meta.relnum, r_df.i32s_2, ph))
 }
 
 pub(super) fn leaf_victim_key(st: &RelCacheState) -> Option<u32> {
@@ -160,8 +162,10 @@ pub(super) fn rc_leaf_evict_one_impl() -> bool {
 }
 
 pub(super) fn rc_leaf_evict_all_impl() {
-    let mut r = SiftF1APgReq::sub(1);
-    unsafe { call3_infallible(12, &mut r) };
+    let mut r = pg_leaf!(RootLimit; i32s_0: 1);
+    unsafe {
+        let _ = r.try_call();
+    };
     while rc_leaf_evict_one_impl() {}
 }
 
@@ -226,8 +230,8 @@ pub(super) unsafe fn rc_fold_begin_ctx(
     init_limit: c_int,
 ) -> Result<RcFoldCtx, SiftError> {
     let cx = unsafe { mcxt_create(ptr::null_mut(), c"sift_col leaf statistics", true)? };
-    let mut r_rel = SiftF1APgReq::sub(2).ptrs((index, cx)).b(0, true);
-    if let Err(e) = unsafe { call3(5, &mut r_rel) } {
+    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast(), p1: cx.cast(), b0: true);
+    if let Err(e) = unsafe { r_rel.try_call() } {
         unsafe { mcxt_delete(cx) };
         return Err(e);
     }
@@ -238,10 +242,10 @@ pub(super) unsafe fn rc_fold_begin_ctx(
     };
     Ok(RcFoldCtx {
         cx,
-        stale: r_rel.b[4],
-        ncols: r_rel.i32s[5],
-        schema: r_rel.p[3].cast(),
-        spec: r_rel.p[4].cast(),
+        stale: r_rel.b4,
+        ncols: r_rel.i32s_5,
+        schema: r_rel.p3.cast(),
+        spec: r_rel.p4.cast(),
         census_limit: lim,
     })
 }
@@ -414,27 +418,27 @@ pub(crate) fn leaf_cache_entry(
 
     unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
     let (own, sdir, dirver, segs0, n0, segs1, n1) = if snap.is_null() {
-        let mut r_f = SiftF1APgReq::sub(2).p(0, index);
-        unsafe { call3(6, &mut r_f)? };
+        let mut r_f = pg_leaf!(RootDirectory; i32s_0: 2, p0: index.cast());
+        unsafe { r_f.try_call()? };
         (
-            r_f.p[1],
-            r_f.p[3],
-            r_f.u32s[0],
-            r_f.p[2].cast::<SiftSegEntry>() as *const SiftSegEntry,
-            r_f.i32s[2],
-            r_f.p[4].cast::<SiftSegEntry>() as *const SiftSegEntry,
-            r_f.i32s[4],
+            r_f.p1,
+            r_f.p3,
+            r_f.u32s_0,
+            r_f.p2.cast::<SiftSegEntry>() as *const SiftSegEntry,
+            r_f.i32s_2,
+            r_f.p4.cast::<SiftSegEntry>() as *const SiftSegEntry,
+            r_f.i32s_4,
         )
     } else {
-        let mut r_sp = SiftF1APgReq::sub(5).p(0, snap.cast_mut());
-        unsafe { call3(6, &mut r_sp)? };
+        let mut r_sp = pg_leaf!(RootDirectory; i32s_0: 5, p0: snap.cast_mut());
+        unsafe { r_sp.try_call()? };
         let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
         (
             ptr::null_mut(),
             sd,
-            r_sp.u32s[0],
-            r_sp.p[2].cast::<SiftSegEntry>() as *const SiftSegEntry,
-            r_sp.i32s[2],
+            r_sp.u32s_0,
+            r_sp.p2.cast::<SiftSegEntry>() as *const SiftSegEntry,
+            r_sp.i32s_2,
             s1,
             c1,
         )
@@ -455,8 +459,8 @@ pub(crate) fn leaf_cache_entry(
         }
 
         if !with_cache_state(|st| st.registered) {
-            let mut r_rg = SiftF1APgReq::sub(0);
-            unsafe { call3(9, &mut r_rg)? };
+            let mut r_rg = pg_leaf!(RootCallbacks; i32s_0: 0);
+            unsafe { r_rg.try_call()? };
             with_cache_state(|st| st.registered = true);
         }
 

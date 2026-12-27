@@ -1,10 +1,8 @@
-//! Shared `SiftF1APgReq` request struct and `SIFT_HOST_TRY`-guarded PG C-API leaf
+//! Format 1 build and root host operations.
 
 use core::ffi::c_void;
-use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 
 pub use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -32,84 +30,52 @@ pub const F1A_TAG_PARAM: i32 = 11;
 pub const F1A_FIRST_LOW_INVALID_ATTNO: i32 = -7;
 pub(crate) const F1A_ANYELEMENTOID: u32 = 2283;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftF1APgReq {
-    pub p: [*mut c_void; 12],
-    pub u64s: [u64; 6],
-    pub i64s: [i64; 4],
-    pub f64s: [f64; 4],
-    pub u32s: [u32; 6],
-    pub i32s: [i32; 6],
-    pub b: [bool; 6],
-}
+sift_pg_base::pg_leaf!(ParallelWorker, sift_parallel_pg_worker, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in i32s_1: i32, out p0: *mut c_void, out b0: bool, out p2: *mut c_void, out p1: *mut c_void, out i32s_2: i32, out u64s_0: u64, out u64s_1: u64, in b1: bool, out p3: *mut c_void, out p4: *mut c_void, out p5: *mut c_void, out i32s_3: i32, out p6: *mut c_void, out p7: *mut c_void, out f64s_0: f64, out f64s_1: f64, out u32s_0: u32, out u64s_2: u64, out u64s_3: u64, out u64s_4: u64, out u64s_5: u64, out u32s_1: u32, out u32s_2: u32, out u32s_3: u32, out i32s_4: i32, in b2: bool, out b3: bool, out i32s_5: i32);
 
-impl Default for SiftF1APgReq {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 12],
-            u64s: [0; 6],
-            i64s: [0; 4],
-            f64s: [0.0; 4],
-            u32s: [0; 6],
-            i32s: [0; 6],
-            b: [false; 6],
-        }
-    }
-}
+sift_pg_base::pg_leaf!(ParallelBuild, sift_parallel_pg_build, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in i32s_1: i32, in p0: *mut c_void, out b0: bool, out u64s_0: u64, in i32s_2: i32, out b1: bool, out u64s_1: u64, out i32s_3: i32, out i32s_4: i32, out p1: *mut c_void, out b2: bool, out i32s_5: i32, out u32s_0: u32, out u32s_1: u32, out p2: *mut c_void, in i64s_0: i64, in i64s_1: i64, in p3: *mut c_void);
 
-impl SiftF1APgReq {
-    #[inline]
-    pub fn sub(s: i32) -> Self {
-        let mut r = Self::default();
-        r.i32s[0] = s;
-        r
-    }
-    sift_pg_base::frame_pointers!();
-    #[inline]
-    pub fn u64v(mut self, idx: usize, v: u64) -> Self {
-        self.u64s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn i64v(mut self, idx: usize, v: i64) -> Self {
-        self.i64s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn f64v(mut self, idx: usize, v: f64) -> Self {
-        self.f64s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn u(mut self, idx: usize, v: u32) -> Self {
-        self.u32s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn i(mut self, idx: usize, v: i32) -> Self {
-        self.i32s[idx] = v;
-        self
-    }
-    #[inline]
-    pub fn b(mut self, idx: usize, v: bool) -> Self {
-        self.b[idx] = v;
-        self
-    }
-}
+sift_pg_base::pg_leaf!(ParallelPlanner, sift_parallel_pg_planner, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in i32s_1: i32, out u32s_0: u32, out b0: bool, out i32s_2: i32, in p0: *mut c_void, out p1: *mut c_void, out u32s_1: u32, in u32s_2: u32, out p2: *mut c_void, out u64s_0: u64, out p3: *mut c_void, out u64s_1: u64, out f64s_0: f64, out f64s_1: f64, out i32s_3: i32, out f64s_2: f64, out f64s_3: f64, out b1: bool, out b4: bool, out b2: bool, out b3: bool, in p4: *mut c_void, in i32s_4: i32, out p5: *mut c_void, in i64s_0: i64);
 
-unsafe extern "C" {
-    pub(crate) fn sift_f1a2_op(op: u32, r: *mut SiftF1APgReq, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_f1a3_op(op: u32, r: *mut SiftF1APgReq, err: *mut SiftErrBuf) -> SiftStatus;
-}
+sift_pg_base::pg_leaf!(ParallelJson, sift_parallel_pg_json, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in i32s_1: i32, out u64s_0: u64, in p0: *mut c_void, out i32s_2: i32, out b0: bool, out u64s_1: u64, out p1: *mut c_void, out p2: *mut c_void, out u32s_0: u32, out p3: *mut c_void, out p4: *mut c_void, out b1: bool, out b2: bool, out b3: bool, out i32s_3: i32, out u32s_1: u32, in i64s_0: i64, out p5: *mut c_void, in b4: bool, in p6: *mut c_void);
 
-#[inline]
-pub unsafe fn f1a2_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| unsafe { sift_f1a2_op(op, r, eb) })
-}
+sift_pg_base::pg_leaf!(RootPredicate, sift_root_pg_predicate, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out b0: bool, in u32s_0: u32, in u32s_1: u32, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in i32s_2: i32);
 
-#[inline]
-pub(crate) unsafe fn f1a3_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| unsafe { sift_f1a3_op(op, r, eb) })
-}
+sift_pg_base::pg_leaf!(RootRelation, sift_root_pg_relation, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, out u32s_0: u32, out u32s_1: u32, out u32s_2: u32, out u32s_3: u32, out u32s_4: u32, out u32s_5: u32, out i32s_1: i32, out i32s_2: i32, out i32s_3: i32, out p1: *mut c_void, out p3: *mut c_void, out p4: *mut c_void, out p5: *mut c_void, out p6: *mut c_void, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out b4: bool, out b5: bool, out u64s_0: u64);
+
+sift_pg_base::pg_leaf!(RootFormat, sift_root_pg_format, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p1: *mut c_void, in u32s_0: u32, out i32s_2: i32, in b0: bool, in p0: *mut c_void, in p2: *mut c_void, out u32s_1: u32, in u32s_2: u32, in p3: *mut c_void);
+
+sift_pg_base::pg_leaf!(RootCatalog, sift_root_pg_catalog, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in b0: bool, in u32s_0: u32, in b3: bool, out b1: bool, out i32s_2: i32, out b2: bool, out f64s_0: f64);
+
+sift_pg_base::pg_leaf!(RootDescriptor, sift_root_pg_descriptor, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out b0: bool, out b1: bool, out i32s_2: i32, out u32s_0: u32, out u32s_1: u32, out i32s_3: i32, out b3: bool, out p1: *mut c_void, in b2: bool);
+
+sift_pg_base::pg_leaf!(RootOptions, sift_root_pg_options, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out i32s_2: i32, out i32s_3: i32, out u32s_0: u32, out u32s_1: u32, out u32s_2: u32, out u32s_3: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out p3: *mut c_void, out p4: *mut c_void, out p5: *mut c_void, out p6: *mut c_void, out p7: *mut c_void, out p8: *mut c_void, out p9: *mut c_void, out p10: *mut c_void, out p11: *mut c_void, out i32s_4: i32, out i32s_5: i32, out b4: bool, out b5: bool);
+
+sift_pg_base::pg_leaf!(RootDirectory, sift_root_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, in b0: bool, in b1: bool, out u32s_0: u32, out p1: *mut c_void, out p2: *mut c_void, out p5: *mut c_void, out i32s_2: i32, out i32s_3: i32, out u32s_1: u32, out u32s_2: u32, out u64s_0: u64, out u64s_1: u64, out p3: *mut c_void, out p4: *mut c_void, out i32s_4: i32);
+
+sift_pg_base::pg_leaf!(RootStats, sift_root_pg_stats, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out i64s_0: i64, in p0: *mut c_void, out b0: bool, out u32s_0: u32, out u32s_1: u32, in b1: bool, out p1: *mut c_void, out i32s_2: i32, out u64s_0: u64);
+
+sift_pg_base::pg_leaf!(RootOpen, sift_root_pg_open, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p0: *mut c_void, in u32s_0: u32, in b0: bool, in i32s_2: i32, in b1: bool);
+
+sift_pg_base::pg_leaf!(RootCallbacks, sift_root_pg_callbacks, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, in u64s_0: u64, in u32s_0: u32);
+
+sift_pg_base::pg_leaf!(RootMemory, sift_root_pg_memory, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p2: *mut c_void, in b1: bool, in p0: *mut c_void, in p1: *mut c_void, in b0: bool, in u64s_0: u64, out i64s_0: i64);
+
+sift_pg_base::pg_leaf!(RootArgument, sift_root_pg_argument, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out b0: bool, out u32s_0: u32, in b1: bool, out i64s_0: i64, in b2: bool, out f64s_0: f64, in b3: bool, out b4: bool, in b5: bool, out p1: *mut c_void, in p2: *mut c_void, in i32s_2: i32, in p3: *mut c_void);
+
+sift_pg_base::pg_leaf!(RootLimit, sift_root_pg_limit, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out i64s_1: i64, in i64s_0: i64, in p0: *mut c_void, in b0: bool, in i32s_2: i32, in p1: *mut c_void, in p2: *mut c_void, out u32s_0: u32);
+
+sift_pg_base::pg_leaf!(RootColumn, sift_root_pg_column, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p1: *mut c_void, out i32s_2: i32, out p0: *mut c_void, out p2: *mut c_void, in i32s_3: i32, in i32s_4: i32, out p4: *mut c_void, in p3: *mut c_void, out u32s_0: u32, out u64s_0: u64, out u64s_1: u64);
+
+sift_pg_base::pg_leaf!(RootCommand, sift_root_pg_command, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out u32s_0: u32, out b0: bool);
+
+sift_pg_base::pg_leaf!(RootWriteBuffer, sift_root_pg_write_buffer, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out b0: bool, out u32s_0: u32, in p0: *mut c_void, in i32s_2: i32, in p1: *mut c_void, out b1: bool, in p2: *mut c_void, in p3: *mut c_void, out p4: *mut c_void, in p5: *mut c_void, out b2: bool);
+
+sift_pg_base::pg_leaf!(RootQuery, sift_root_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out p3: *mut c_void, out p4: *mut c_void, out b0: bool, out b1: bool, out u32s_0: u32, out i32s_2: i32);
+
+sift_pg_base::pg_leaf!(RootCache, sift_root_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out u64s_0: u64, out b0: bool, out u32s_0: u32, out u32s_1: u32, out u32s_2: u32, out u32s_3: u32, out u32s_4: u32, in b1: bool, in i32s_2: i32, out i32s_3: i32, out i32s_4: i32, out i32s_5: i32, out b2: bool, out p3: *mut c_void, in p4: *mut c_void);
+
+sift_pg_base::pg_leaf!(RootOwner, sift_root_pg_owner, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out p1: *mut c_void, out i64s_0: i64, out b0: bool, in b1: bool, in u64s_0: u64, out p2: *mut c_void, out p3: *mut c_void, out p4: *mut c_void, in i32s_2: i32, in i64s_1: i64);
+
+sift_pg_base::pg_leaf!(RootVerify, sift_root_pg_verify, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p2: *mut c_void, in p0: *mut c_void, out p1: *mut c_void, out b0: bool, out p3: *mut c_void, out p4: *mut c_void, out p5: *mut c_void, out p6: *mut c_void, in i32s_2: i32, in u64s_0: u64, in i64s_0: i64, in i64s_1: i64, in i64s_2: i64);
+
+sift_pg_base::pg_leaf!(RootPage, sift_root_pg_page, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p0: *mut c_void, out u32s_0: u32, out u32s_1: u32, out b0: bool, in b4: bool, out i32s_2: i32, out u64s_0: u64, in u64s_1: u64, out b1: bool, in b2: bool, out p1: *mut c_void, in b3: bool, in p2: *mut c_void, out p3: *mut c_void, out p4: *mut c_void, in i32s_3: i32, out u32s_2: u32, out u32s_3: u32);

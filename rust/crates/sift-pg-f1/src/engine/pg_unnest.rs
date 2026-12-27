@@ -1,19 +1,19 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest state, column mapping,
 //! and trampolines (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try,
-};
+use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED};
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 pub(super) use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::abi::ws::{SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC, SiftF1ScanC, SiftSrcUnitC};
@@ -263,22 +263,22 @@ pub(super) fn un_heap_att(u: &mut UnRun, att: i16) {
 }
 
 pub(super) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, u.estate);
-    unsafe { f1a2_try(2, &mut res_es)? };
-    let old = unsafe { mcxt_switch(res_es.p[1].cast()) };
-    let mut rpe = SiftF1APgReq::sub(0).i(1, 2).i(2, 3).ptrs((e, u.estate));
-    let st = unsafe { f1a2_try(2, &mut rpe) };
+    let mut res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate);
+    unsafe { res_es.try_call()? };
+    let old = unsafe { mcxt_switch(res_es.p1.cast()) };
+    let mut rpe = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: e, p1: u.estate);
+    let st = unsafe { rpe.try_call() };
     unsafe { mcxt_switch(old) };
     st?;
-    let mut rpv = SiftF1APgReq::sub(1).i(1, 2).i(2, 0).p(0, e);
-    unsafe { f1a2_try(3, &mut rpv)? };
-    let n = unsafe { list_len(rpv.p[1]) };
+    let mut rpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e);
+    unsafe { rpv.try_call()? };
+    let n = unsafe { list_len(rpv.p1) };
     for i in 0..n {
-        let v = unsafe { list_nth_ptr(rpv.p[1], i) };
+        let v = unsafe { list_nth_ptr(rpv.p1, i) };
         let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
         un_heap_att(u, vi.8 as i16);
     }
-    Ok(rpe.p[2])
+    Ok(rpe.p2)
 }
 
 pub(super) unsafe fn un_col_index_impl(
@@ -428,9 +428,9 @@ pub(super) unsafe extern "C" fn un_bq_col_tramp(
 }
 
 pub(crate) unsafe fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool {
-    let mut r = SiftF1APgReq::sub(1).i(1, 1).i(2, 14).p(0, rd.cast_mut());
-    let _ = unsafe { f1a2_try(2, &mut r) };
-    r.b[0]
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
+    let _ = unsafe { r.try_call() };
+    r.b0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -445,15 +445,8 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     let u = unsafe { &mut *u_p.cast::<UnRun>() };
     unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
     if !u.eev.is_null() {
-        let mut re = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 6)
-            .ptrs((u.eev, ev))
-            .u(0, n)
-            .p(2, ptr::null_mut::<c_void>())
-            .p(3, keep)
-            .b(1, true);
-        unsafe { f1a2_try(3, &mut re)? };
+        let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev.cast(), u32s_0: n, p2: ptr::null_mut(), p3: keep.cast(), b1: true);
+        unsafe { re.try_call()? };
     } else {
         for i in 0..n as usize {
             unsafe { *keep.add(i >> 6) |= 1u64 << (i & 63) };
@@ -462,12 +455,8 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     for e in 0..nel as usize {
         unsafe { (*ev.add(e)).len = n as u16 };
     }
-    let mut rem = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .i(2, 5)
-        .ptrs((ptr::addr_of_mut!(u.em), ev, keep, acc.cast_mut()))
-        .u(0, n);
-    unsafe { f1a2_try(3, &mut rem) }
+    let mut rem = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: ptr::addr_of_mut!(u.em).cast(), p1: ev.cast(), p2: keep.cast(), p3: acc.cast_mut().cast(), u32s_0: n);
+    unsafe { rem.try_call() }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
@@ -479,17 +468,12 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1).i(1, 1).i(2, 12).ptrs((
-        rd.cast_mut(),
-        src,
-        unit.cast_mut(),
-        pred.cast_mut(),
-    ));
-    let res = unsafe { f1a2_try(2, &mut r) };
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 12, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut().cast(), p3: pred.cast_mut());
+    let res = unsafe { r.try_call() };
     if res.is_ok() {
         unsafe {
-            *rows = r.u64s[0];
-            *ok = r.b[0];
+            *rows = r.u64s_0;
+            *ok = r.b0;
         }
     }
     status_from_res(res, eb)

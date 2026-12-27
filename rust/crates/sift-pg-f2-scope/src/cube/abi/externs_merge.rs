@@ -411,7 +411,7 @@ pub unsafe fn sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC
 
 #[inline]
 pub unsafe fn sift_f2a_par_plan_spin_init(plan: *mut SiftScopeParMergePlanC) {
-    unsafe { sift_cf2_rt_spin_op(0, (&raw mut (*plan).pool_lock).cast()) };
+    unsafe { sift_cf2_rt_spin_init((&raw mut (*plan).pool_lock).cast()) };
 }
 
 #[inline]
@@ -421,7 +421,7 @@ pub unsafe fn sift_f2a_par_plan_slot_acquire(plan: *mut SiftScopeParMergePlanC) 
         if pl.pool_nslots == 0 {
             return -1;
         }
-        sift_cf2_rt_spin_op(1, (&raw mut pl.pool_lock).cast());
+        sift_cf2_rt_spin_acquire((&raw mut pl.pool_lock).cast());
         let slot = if pl.pool_free_n > 0 {
             pl.pool_free_n -= 1;
             pl.pool_free[pl.pool_free_n as usize] as i32
@@ -432,7 +432,7 @@ pub unsafe fn sift_f2a_par_plan_slot_acquire(plan: *mut SiftScopeParMergePlanC) 
         } else {
             -1
         };
-        sift_cf2_rt_spin_op(2, (&raw mut pl.pool_lock).cast());
+        sift_cf2_rt_spin_release((&raw mut pl.pool_lock).cast());
         slot
     }
 }
@@ -444,10 +444,10 @@ pub unsafe fn sift_f2a_par_plan_slot_release(plan: *mut SiftScopeParMergePlanC, 
         if slot < 0 || (slot as u32) >= pl.pool_nslots {
             return;
         }
-        sift_cf2_rt_spin_op(1, (&raw mut pl.pool_lock).cast());
+        sift_cf2_rt_spin_acquire((&raw mut pl.pool_lock).cast());
         pl.pool_free[pl.pool_free_n as usize] = slot as u32;
         pl.pool_free_n += 1;
-        sift_cf2_rt_spin_op(2, (&raw mut pl.pool_lock).cast());
+        sift_cf2_rt_spin_release((&raw mut pl.pool_lock).cast());
     }
 }
 

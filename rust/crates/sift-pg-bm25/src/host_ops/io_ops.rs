@@ -1,12 +1,12 @@
-//! Portable Rust wrappers over `pg_try` and `sift_bm25_host_op` for spool, LZ4,
-//! cursor/walk callbacks, and knobs/phase visits.
+//! Spool I/O, compression, and resource limits.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use super::{call_op_ok, host_try_out, host_try_void};
+use super::{host_try_out, host_try_void};
 use crate::runs::CSiftSpoolRef;
 use crate::seg_abi::CSiftSpoolPool;
 use crate::{SiftCur, SiftSegEntry, SiftTermInfo};
@@ -140,12 +140,12 @@ pub(crate) unsafe fn runs_spool_export(
 
 #[inline]
 pub(crate) unsafe fn pg_lz4_supported() -> bool {
-    unsafe { call_op_ok(21, 0, |_| {}) }.b[0]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Lz4; i0: 0).run() }.b0
 }
 
 #[inline]
 pub(crate) unsafe fn pg_lz4_bound(n: c_int) -> c_int {
-    unsafe { call_op_ok(21, 1, |c| c.i[1] = i64::from(n)) }.i[1] as c_int
+    unsafe { pg_leaf!(crate::host_ops::Bm25Lz4; i0: 1, i1: i64::from(n)).run() }.i1 as c_int
 }
 
 #[inline]
@@ -156,14 +156,10 @@ pub(crate) unsafe fn pg_lz4_compress(
     dst_cap: c_int,
 ) -> c_int {
     unsafe {
-        call_op_ok(21, 2, |c| {
-            c.p[0] = src.cast_mut().cast();
-            c.p[1] = dst.cast();
-            c.i[1] = i64::from(src_len);
-            c.i[2] = i64::from(dst_cap);
-        })
+        pg_leaf!(crate::host_ops::Bm25Lz4; i0: 2, p0: src.cast_mut().cast(), p1: dst.cast(), i1: i64::from(src_len), i2: i64::from(dst_cap))
+        .run()
     }
-    .i[3] as c_int
+    .i3 as c_int
 }
 
 #[inline]
@@ -174,14 +170,10 @@ pub(crate) unsafe fn pg_lz4_decompress(
     raw_len: c_int,
 ) -> c_int {
     unsafe {
-        call_op_ok(21, 3, |c| {
-            c.p[0] = src.cast_mut().cast();
-            c.p[1] = dst.cast();
-            c.i[1] = i64::from(comp_len);
-            c.i[2] = i64::from(raw_len);
-        })
+        pg_leaf!(crate::host_ops::Bm25Lz4; i0: 3, p0: src.cast_mut().cast(), p1: dst.cast(), i1: i64::from(comp_len), i2: i64::from(raw_len))
+        .run()
     }
-    .i[3] as c_int
+    .i3 as c_int
 }
 
 /* ---- Cursor, pos, walk callbacks (direct under pg_try) ---- */
@@ -306,67 +298,57 @@ pub(crate) unsafe fn pos_sr_read_try(
 
 #[inline]
 pub(crate) unsafe fn pg_dict_max(fmt64: bool) -> u64 {
-    unsafe { call_op_ok(23, 0, |c| c.b[0] = fmt64) }.u[0]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0, b0: fmt64).run() }.u0
 }
 
 #[inline]
 pub(crate) unsafe fn pg_blob_max(fmt64: bool) -> u64 {
-    unsafe { call_op_ok(23, 0, |c| c.b[0] = fmt64) }.u[1]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0, b0: fmt64).run() }.u1
 }
 
 #[inline]
 pub(crate) unsafe fn pg_inv_run_docs_limit() -> u32 {
-    unsafe { call_op_ok(23, 0, |_| {}) }.u[2] as u32
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0).run() }.u2 as u32
 }
 
 #[inline]
 pub(crate) unsafe fn seg_maint_budget() -> usize {
-    unsafe { call_op_ok(23, 0, |_| {}) }.u[5] as usize
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0).run() }.u5 as usize
 }
 
 #[inline]
 pub(crate) unsafe fn pg_inv_pool_max() -> u32 {
-    unsafe { call_op_ok(23, 1, |_| {}) }.i[1] as u32
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.i1 as u32
 }
 
 #[inline]
 pub(crate) unsafe fn pg_seg_postings_knob() -> c_int {
-    unsafe { call_op_ok(23, 1, |_| {}) }.i[2] as c_int
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.i2 as c_int
 }
 
 #[inline]
 pub(crate) unsafe fn seg_test_segfmt() -> c_int {
-    unsafe { call_op_ok(23, 1, |_| {}) }.i[3] as c_int
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.i3 as c_int
 }
 
 #[inline]
 pub(crate) unsafe fn pg_block_tf_check_on() -> bool {
-    unsafe { call_op_ok(23, 1, |_| {}) }.b[0]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.b0
 }
 
 #[inline]
 pub(crate) unsafe fn seg_bump_dead_windows() {
-    let _ = unsafe { call_op_ok(23, 2, |c| c.i[1] = 2) };
+    let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 2).run() };
 }
 
 #[inline]
 pub(crate) unsafe fn seg_note_docdir_read(bytes: usize) {
-    let _ = unsafe {
-        call_op_ok(23, 2, |c| {
-            c.i[1] = 3;
-            c.u[0] = bytes as u64;
-        })
-    };
+    let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 3, u0: bytes as u64).run() };
 }
 
 #[inline]
 pub(crate) unsafe fn host_phase_visit(idx: u64) {
-    let _ = unsafe {
-        call_op_ok(23, 2, |c| {
-            c.i[1] = 4;
-            c.u[0] = idx;
-        })
-    };
+    let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 4, u0: idx).run() };
 }
 
 #[inline]

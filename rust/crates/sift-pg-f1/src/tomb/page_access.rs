@@ -1,5 +1,6 @@
 //! Split companion module for `core_f1_tomb_ops.rs`.
 
+use crate::store::host::{InspectRuntime, StoreTomb};
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::read_tomb_head;
 use crate::tomb::ops::{
@@ -9,6 +10,7 @@ use crate::tomb::ops::{
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
 
 pub unsafe fn tomb_table_count(
     rel: *mut sift_abi::HostRel,
@@ -65,8 +67,8 @@ pub unsafe extern "C" fn sift_tomb_init(
             size_of::<CHotLink>() as u32,
         );
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::sub(3).p(0, t);
-            pg_op(10, &mut a, eb)
+            let mut a = pg_leaf!(StoreTomb; n0: 3, p0: t.cast());
+            a.call(eb)
         });
     }
 }
@@ -405,9 +407,9 @@ pub unsafe extern "C" fn sift_tomb_edit(
 
 #[inline]
 pub(crate) fn size_of_page_edit() -> usize {
-    let mut a = SiftF1PgArgs::sub(24);
-    pg_query(7, &mut a);
-    a.u[0] as usize
+    let mut a = pg_leaf!(InspectRuntime; n0: 24);
+    unsafe { a.read() };
+    a.u0 as usize
 }
 
 #[unsafe(no_mangle)]

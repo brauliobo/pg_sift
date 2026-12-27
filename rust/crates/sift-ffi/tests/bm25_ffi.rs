@@ -120,24 +120,14 @@ pub unsafe extern "C" fn sift_host_ts_stem(
     SiftStatus::Ok
 }
 
-#[repr(C)]
-struct Bm25HostCall {
-    p: [*mut c_void; 8],
-    i: [i64; 8],
-    u: [u64; 8],
-    f: [f64; 4],
-    b: [bool; 4],
-}
-
 #[unsafe(no_mangle)]
-unsafe extern "C" fn sift_bm25_host_op(
-    op: i32,
-    call: &mut Bm25HostCall,
+unsafe extern "C" fn sift_bm25_pg_float(
+    value: f64,
+    output: *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    assert_eq!(op, 11);
-    let buf = call.p[0].cast::<c_char>();
-    let s = format!("{}", call.f[0] as f32);
+    let buf = output.cast::<c_char>();
+    let s = format!("{}", value as f32);
     let bytes = s.as_bytes();
     let take = bytes.len().min(31);
     // SAFETY: `buf` has 32 writable bytes.

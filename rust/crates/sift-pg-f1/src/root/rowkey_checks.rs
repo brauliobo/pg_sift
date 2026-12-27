@@ -1,17 +1,21 @@
 //! Rust orchestration for Format 1 rowkey column validation, point_tid option
 //! updates, and dead-key scanning (split out of `tombstone_vacuum.rs`).
 
+use crate::abi::pg_req::{
+    RootArgument, RootCache, RootDescriptor, RootFormat, RootOpen, RootOptions, RootPage,
+    RootPredicate, RootWriteBuffer,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
 
-use crate::abi::pg_req::SiftF1APgReq;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, call3,
-    call3_infallible, cstr_of, list_free, list_len, list_nth_oid, mcxt_create, mcxt_delete,
-    mcxt_reset, opt_str, pg_error, pg_notice, rel_meta_info, xid_is_current,
+    ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, cstr_of,
+    list_free, list_len, list_nth_oid, mcxt_create, mcxt_delete, mcxt_reset, opt_str, pg_error,
+    pg_notice, rel_meta_info, xid_is_current,
 };
 use crate::root::rowkey::{
     dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl,
@@ -34,9 +38,9 @@ pub(crate) unsafe fn rk_check_column_rs(
 ) -> Result<(), SiftError> {
     let hmeta = unsafe { rel_meta_info(heap)? };
     let imeta = unsafe { rel_meta_info(index)? };
-    let mut r_an = SiftF1APgReq::sub(10).u(0, hmeta.oid).p(0, name.cast_mut());
-    unsafe { call3(2, &mut r_an)? };
-    let att = r_an.i32s[2] as i16;
+    let mut r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut().cast());
+    unsafe { r_an.try_call()? };
+    let att = r_an.i32s_2 as i16;
     let nm_s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
     let hnm_s = unsafe { CStr::from_ptr(hmeta.name) }.to_str().unwrap_or("");
     let inm_s = unsafe { CStr::from_ptr(imeta.name) }.to_str().unwrap_or("");
@@ -82,9 +86,9 @@ pub(crate) unsafe fn rk_check_column_rs(
         }
         if unsafe { row_key_unique_impl(heap, att)? } == INVALID_OID {
             if build {
-                let mut r_ref = SiftF1APgReq::sub(5).p(0, index);
-                unsafe { call3(2, &mut r_ref)? };
-                let iref = unsafe { CStr::from_ptr(r_ref.p[1].cast()) }
+                let mut r_ref = pg_leaf!(RootFormat; i32s_0: 5, p0: index.cast());
+                unsafe { r_ref.try_call()? };
+                let iref = unsafe { CStr::from_ptr(r_ref.p1.cast()) }
                     .to_str()
                     .unwrap_or("");
                 unsafe {
@@ -124,9 +128,10 @@ pub(crate) unsafe fn rk_add_point_tid_rs(
     rk: *const c_char,
 ) -> Result<(), SiftError> {
     let tid = unsafe { opt_str(index, 1) };
-    let mut r_has = SiftF1APgReq::sub(2).ptrs((tid.cast_mut(), rk.cast_mut()));
-    unsafe { call3(0, &mut r_has)? };
-    if r_has.b[0] {
+    let mut r_has =
+        pg_leaf!(RootPredicate; i32s_0: 2, p0: tid.cast_mut().cast(), p1: rk.cast_mut().cast());
+    unsafe { r_has.try_call()? };
+    if r_has.b0 {
         return Ok(());
     }
     let tid_s = unsafe { CStr::from_ptr(tid) }.to_str().unwrap_or("");
@@ -139,11 +144,8 @@ pub(crate) unsafe fn rk_add_point_tid_rs(
         format!("{tid_s}, {rk_s}")
     };
     let cnext = cstr_of(&next);
-    let mut r_set = SiftF1APgReq::sub(16)
-        .p(0, index)
-        .p(2, c"point_tid_columns".as_ptr().cast_mut())
-        .p(3, cnext.as_ptr().cast_mut());
-    unsafe { call3(2, &mut r_set) }
+    let mut r_set = pg_leaf!(RootFormat; i32s_0: 16, p0: index.cast(), p2: c"point_tid_columns".as_ptr().cast_mut().cast(), p3: cnext.as_ptr().cast_mut().cast());
+    unsafe { r_set.try_call() }
 }
 
 pub(crate) struct DeadKeysReq {
@@ -170,9 +172,9 @@ unsafe fn other_tracker_rs(
 ) -> Result<bool, SiftError> {
     let imeta = unsafe { rel_meta_info(index)? };
     let hmeta = unsafe { rel_meta_info(heap)? };
-    let mut r_il = SiftF1APgReq::sub(7).p(0, heap);
-    unsafe { call3(2, &mut r_il)? };
-    let oids = r_il.p[1];
+    let mut r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.cast());
+    unsafe { r_il.try_call()? };
+    let oids = r_il.p1;
     let n = unsafe { list_len(oids) };
     let mut found = false;
     for i in 0..n {
@@ -180,12 +182,12 @@ unsafe fn other_tracker_rs(
         if oid == imeta.oid {
             continue;
         }
-        let mut r_po = SiftF1APgReq::sub(4).u(0, oid);
-        if let Err(e) = unsafe { call3(2, &mut r_po) } {
+        let mut r_po = pg_leaf!(RootFormat; i32s_0: 4, u32s_0: oid);
+        if let Err(e) = unsafe { r_po.try_call() } {
             unsafe { list_free(oids) };
             return Err(e);
         }
-        let other = r_po.p[1];
+        let other = r_po.p1;
         let ometa = unsafe { rel_meta_info(other.cast()) };
         let same = match ometa {
             Ok(om)
@@ -194,14 +196,19 @@ unsafe fn other_tracker_rs(
                     && super::rowkey::row_key_on_impl(other.cast()) =>
             {
                 let rk = unsafe { opt_str(other.cast(), 0) };
-                let mut r_an = SiftF1APgReq::sub(10).u(0, hmeta.oid).p(0, rk.cast_mut());
-                unsafe { call3_infallible(2, &mut r_an) };
-                r_an.i32s[2] == i32::from(hatt)
+                let mut r_an =
+                    pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: rk.cast_mut().cast());
+                unsafe {
+                    let _ = r_an.try_call();
+                };
+                r_an.i32s_2 == i32::from(hatt)
             }
             _ => false,
         };
-        let mut r_pc = SiftF1APgReq::sub(17).p(0, other);
-        unsafe { call3_infallible(2, &mut r_pc) };
+        let mut r_pc = pg_leaf!(RootFormat; i32s_0: 17, p0: other);
+        unsafe {
+            let _ = r_pc.try_call();
+        };
         if same {
             found = true;
             break;
@@ -213,15 +220,15 @@ unsafe fn other_tracker_rs(
 
 pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftError> {
     let dk = unsafe { &*(arg.cast::<DeadKeysReq>()) };
-    let mut r_cr = SiftF1APgReq::sub(2).p(0, dk.index);
-    unsafe { call3(5, &mut r_cr)? };
-    let rk_att = r_cr.i32s[2];
+    let mut r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: dk.index.cast());
+    unsafe { r_cr.try_call()? };
+    let rk_att = r_cr.i32s_2;
     let imeta = unsafe { rel_meta_info(dk.index)? };
     let hatt = unsafe { *imeta.indkey.add((rk_att - 1) as usize) };
     let oatt = unsafe { row_key_attno_impl(dk.index, dk.old_rel.cast())? };
-    let mut r_fl = SiftF1APgReq::sub(4).p(0, dk.index);
-    unsafe { call3(15, &mut r_fl)? };
-    let journal = r_fl.b[2];
+    let mut r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 4, p0: dk.index.cast());
+    unsafe { r_fl.try_call()? };
+    let journal = r_fl.b2;
     let write = dk.tombstone || journal;
     let uoid = if write {
         unsafe { row_key_unique_impl(dk.heap, hatt)? }
@@ -232,11 +239,12 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
     if !unsafe { row_key_notnull_impl(dk.heap, hatt)? } || (write && uoid == INVALID_OID) {
         let log = col_log_impl(dk.index, true)?;
         if !log.is_null() {
-            let mut r_l = SiftF1APgReq::sub(2).p(0, log);
-            unsafe { call3(17, &mut r_l)? };
-            if r_l.u32s[4] != 0 {
-                let mut r_sc = SiftF1APgReq::sub(3).ptrs((dk.index, log)).b(1, true);
-                unsafe { call3(17, &mut r_sc)? };
+            let mut r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log);
+            unsafe { r_l.try_call()? };
+            if r_l.u32s_4 != 0 {
+                let mut r_sc =
+                    pg_leaf!(RootCache; i32s_0: 3, p0: dk.index.cast(), p1: log, b1: true);
+                unsafe { r_sc.try_call()? };
             }
         }
         return Ok(());
@@ -254,64 +262,55 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             log = col_log_impl(dk.index, true)?;
         }
         if journal {
-            let mut r_oa = SiftF1APgReq::sub(i32::from(oatt)).p(0, dk.old_rel);
-            unsafe { call3(4, &mut r_oa)? };
-            let typid = r_oa.u32s[0];
-            let mut r_sl = SiftF1APgReq::sub(8).p(0, dk.old_rel).b(0, true);
-            unsafe { call3(20, &mut r_sl)? };
-            let old_slot = r_sl.p[1];
+            let mut r_oa = pg_leaf!(RootDescriptor; i32s_0: i32::from(oatt), p0: dk.old_rel);
+            unsafe { r_oa.try_call()? };
+            let typid = r_oa.u32s_0;
+            let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true);
+            unsafe { r_sl.try_call()? };
+            let old_slot = r_sl.p1;
             let mut recs = Vec::<SiftTombC>::with_capacity(DEAD_KEYS_CHUNK);
             let jres = (|| -> Result<(), SiftError> {
-                let mut r_rs = SiftF1APgReq::sub(3).p(0, dk.old_rows).b(1, true);
-                unsafe { call3(11, &mut r_rs)? };
+                let mut r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true);
+                unsafe { r_rs.try_call()? };
                 loop {
-                    let mut r_gt = SiftF1APgReq::sub(3).ptrs((dk.old_rows, old_slot));
-                    unsafe { call3(11, &mut r_gt)? };
-                    if !r_gt.b[0] {
+                    let mut r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot);
+                    unsafe { r_gt.try_call()? };
+                    if !r_gt.b0 {
                         break;
                     }
-                    let mut r_ga = SiftF1APgReq::sub(10).p(0, old_slot).i(2, i32::from(oatt));
-                    unsafe { call3(20, &mut r_ga)? };
-                    if !r_ga.b[0] {
+                    let mut r_ga =
+                        pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
+                    unsafe { r_ga.try_call()? };
+                    if !r_ga.b0 {
                         let mut rec = SiftTombC::default();
-                        let mut r_cr2 = SiftF1APgReq::sub(1)
-                            .ptrs((dk.index, &raw mut rec))
-                            .u(0, typid)
-                            .u(1, 0)
-                            .u64v(0, r_ga.u64s[0]);
-                        unsafe { call3(20, &mut r_cr2)? };
-                        if r_cr2.b[0] {
+                        let mut r_cr2 = pg_leaf!(RootPage; i32s_0: 1, p0: dk.index.cast(), p1: (&raw mut rec).cast(), u32s_0: typid, u32s_1: 0, u64s_0: r_ga.u64s_0);
+                        unsafe { r_cr2.try_call()? };
+                        if r_cr2.b0 {
                             recs.push(rec);
                             if recs.len() == DEAD_KEYS_CHUNK {
-                                let mut r_am = SiftF1APgReq::sub(7)
-                                    .i(2, 10)
-                                    .i(3, recs.len() as i32)
-                                    .ptrs((dk.index, log, recs.as_ptr().cast_mut()));
-                                unsafe { call3(17, &mut r_am)? };
+                                let mut r_am = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 10, i32s_3: recs.len() as i32, p0: dk.index.cast(), p1: log, p2: recs.as_ptr().cast_mut().cast());
+                                unsafe { r_am.try_call()? };
                                 recs.clear();
                             }
                         }
                     }
                 }
                 if !recs.is_empty() {
-                    let mut r_am = SiftF1APgReq::sub(7).i(2, 10).i(3, recs.len() as i32).ptrs((
-                        dk.index,
-                        log,
-                        recs.as_ptr().cast_mut(),
-                    ));
-                    unsafe { call3(17, &mut r_am)? };
+                    let mut r_am = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 10, i32s_3: recs.len() as i32, p0: dk.index.cast(), p1: log, p2: recs.as_ptr().cast_mut().cast());
+                    unsafe { r_am.try_call()? };
                 }
                 Ok(())
             })();
-            let mut r_ds = SiftF1APgReq::sub(7).p(0, old_slot).b(1, true);
-            unsafe { call3_infallible(20, &mut r_ds) };
+            let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: old_slot, b1: true);
+            unsafe {
+                let _ = r_ds.try_call();
+            };
             jres?;
         }
-        let mut r_db = SiftF1APgReq::sub(8)
-            .i(2, 4)
-            .ptrs((dk.index, log, dk.old_rel));
-        unsafe { call3(17, &mut r_db)? };
-        dead = r_db.p[3];
+        let mut r_db =
+            pg_leaf!(RootCache; i32s_0: 8, i32s_2: 4, p0: dk.index.cast(), p1: log, p2: dk.old_rel);
+        unsafe { r_db.try_call()? };
+        dead = r_db.p3;
     }
 
     let hmeta = unsafe { rel_meta_info(dk.heap)? };
@@ -331,8 +330,8 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             for &kk in sl {
                 unsafe { add_dead_key(log, dead, kk)? };
             }
-            let mut r_de = SiftF1APgReq::sub(8).i(2, 5).p(0, dead);
-            unsafe { call3(17, &mut r_de)? };
+            let mut r_de = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead);
+            unsafe { r_de.try_call()? };
             return Ok(());
         }
     }
@@ -344,40 +343,40 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
 
     let (uidx, intype, coll0, eq) = unsafe { open_unique_index(uoid)? };
 
-    let mut r_drt = SiftF1APgReq::sub(3);
-    unsafe { call3(20, &mut r_drt)? };
-    let dirty_snap = r_drt.p[1];
+    let mut r_drt = pg_leaf!(RootPage; i32s_0: 3);
+    unsafe { r_drt.try_call()? };
+    let dirty_snap = r_drt.p1;
     let mut snap = ptr::null_mut();
     if dead.is_null() {
-        let mut r_sn = SiftF1APgReq::sub(3).u(0, dk.cid).b(0, true);
-        unsafe { call3(20, &mut r_sn)? };
-        snap = r_sn.p[1];
+        let mut r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: dk.cid, b0: true);
+        unsafe { r_sn.try_call()? };
+        snap = r_sn.p1;
     }
 
     let (scan, _) = unsafe { begin_unique_scan(dk.heap, uidx, snap)? };
     let fetch = if !dead.is_null() {
-        let mut r_fb = SiftF1APgReq::sub(8).p(0, dk.heap);
-        unsafe { call3(20, &mut r_fb)? };
-        r_fb.p[1]
+        let mut r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap.cast());
+        unsafe { r_fb.try_call()? };
+        r_fb.p1
     } else {
         ptr::null_mut()
     };
-    let mut r_so = SiftF1APgReq::sub(8).p(0, dk.old_rel).b(0, true);
-    unsafe { call3(20, &mut r_so)? };
-    let old_slot = r_so.p[1];
-    let mut r_ss = SiftF1APgReq::sub(8).p(0, dk.heap).b(1, true);
-    unsafe { call3(20, &mut r_ss)? };
-    let seen_slot = r_ss.p[1];
+    let mut r_so = pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true);
+    unsafe { r_so.try_call()? };
+    let old_slot = r_so.p1;
+    let mut r_ss = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap.cast(), b1: true);
+    unsafe { r_ss.try_call()? };
+    let seen_slot = r_ss.p1;
     let chunk_cxt = unsafe { mcxt_create(ptr::null_mut(), c"sift dead keys", false)? };
 
     let loop_res = (|| -> Result<(), SiftError> {
-        let mut r_rs = SiftF1APgReq::sub(3).p(0, dk.old_rows).b(1, true);
-        unsafe { call3(11, &mut r_rs)? };
+        let mut r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true);
+        unsafe { r_rs.try_call()? };
         let mut more = true;
         let seen_typid = if dead.is_null() {
-            let mut r_ha = SiftF1APgReq::sub(i32::from(hatt)).p(0, dk.heap);
-            unsafe { call3(4, &mut r_ha)? };
-            r_ha.u32s[0]
+            let mut r_ha = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: dk.heap.cast());
+            unsafe { r_ha.try_call()? };
+            r_ha.u32s_0
         } else {
             INVALID_OID
         };
@@ -385,88 +384,68 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             let mut arr_st = ptr::null_mut();
             let mut nkeys = 0usize;
             while nkeys < DEAD_KEYS_CHUNK {
-                let mut r_gt = SiftF1APgReq::sub(3).ptrs((dk.old_rows, old_slot));
-                unsafe { call3(11, &mut r_gt)? };
-                more = r_gt.b[0];
+                let mut r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot);
+                unsafe { r_gt.try_call()? };
+                more = r_gt.b0;
                 if !more {
                     break;
                 }
                 if !dead.is_null() {
-                    let mut r_nr = SiftF1APgReq::sub(8)
-                        .i(2, 5)
-                        .i(3, i32::from(oatt))
-                        .ptrs((dead, old_slot))
-                        .b(1, true);
-                    unsafe { call3(17, &mut r_nr)? };
+                    let mut r_nr = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, i32s_3: i32::from(oatt), p0: dead, p1: old_slot, b1: true);
+                    unsafe { r_nr.try_call()? };
                 }
-                let mut r_ga = SiftF1APgReq::sub(10).p(0, old_slot).i(2, i32::from(oatt));
-                unsafe { call3(20, &mut r_ga)? };
-                if r_ga.b[0] {
+                let mut r_ga =
+                    pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
+                unsafe { r_ga.try_call()? };
+                if r_ga.b0 {
                     continue;
                 }
-                let mut r_ac = SiftF1APgReq::sub(8)
-                    .ptrs((arr_st, chunk_cxt))
-                    .u(0, intype)
-                    .u64v(0, r_ga.u64s[0])
-                    .b(2, true);
-                unsafe { call3(20, &mut r_ac)? };
-                arr_st = r_ac.p[1];
+                let mut r_ac = pg_leaf!(RootPage; i32s_0: 8, p0: arr_st, p1: chunk_cxt.cast(), u32s_0: intype, u64s_0: r_ga.u64s_0, b2: true);
+                unsafe { r_ac.try_call()? };
+                arr_st = r_ac.p1;
                 nkeys += 1;
             }
             if nkeys > 0 {
-                let mut r_ma = SiftF1APgReq::sub(10).ptrs((arr_st, chunk_cxt)).b(1, true);
-                unsafe { call3(20, &mut r_ma)? };
-                let mut r_sc = SiftF1APgReq::sub(5)
-                    .p(0, scan)
-                    .i(2, SK_SEARCHARRAY as i32)
-                    .i(3, 1)
-                    .u(0, intype)
-                    .u(1, coll0)
-                    .u(2, eq)
-                    .u64v(0, r_ma.u64s[0]);
-                unsafe { call3(20, &mut r_sc)? };
+                let mut r_ma =
+                    pg_leaf!(RootPage; i32s_0: 10, p0: arr_st, p1: chunk_cxt.cast(), b1: true);
+                unsafe { r_ma.try_call()? };
+                let mut r_sc = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: SK_SEARCHARRAY as i32, i32s_3: 1, u32s_0: intype, u32s_1: coll0, u32s_2: eq, u64s_0: r_ma.u64s_0);
+                unsafe { r_sc.try_call()? };
                 if dead.is_null() {
                     loop {
-                        let mut r_ns = SiftF1APgReq::sub(1).ptrs((scan, seen_slot)).b(3, true);
-                        unsafe { call3(20, &mut r_ns)? };
-                        if !r_ns.b[0] {
+                        let mut r_ns =
+                            pg_leaf!(RootPage; i32s_0: 1, p0: scan, p1: seen_slot, b3: true);
+                        unsafe { r_ns.try_call()? };
+                        if !r_ns.b0 {
                             break;
                         }
-                        let mut r_hd = SiftF1APgReq::sub(11).p(0, seen_slot);
-                        unsafe { call3(20, &mut r_hd)? };
-                        if r_hd.b[0]
-                            && r_hd.u32s[3] == dk.cid
-                            && unsafe { xid_is_current(r_hd.u32s[2]) }
+                        let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: seen_slot);
+                        unsafe { r_hd.try_call()? };
+                        if r_hd.b0
+                            && r_hd.u32s_3 == dk.cid
+                            && unsafe { xid_is_current(r_hd.u32s_2) }
                         {
-                            let mut r_ga =
-                                SiftF1APgReq::sub(10).p(0, seen_slot).i(2, i32::from(hatt));
-                            unsafe { call3(20, &mut r_ga)? };
+                            let mut r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: seen_slot, i32s_2: i32::from(hatt));
+                            unsafe { r_ga.try_call()? };
                             let mut rec = SiftTombC::default();
-                            let mut r_cr2 = SiftF1APgReq::sub(1)
-                                .ptrs((dk.index, &raw mut rec))
-                                .u(0, seen_typid)
-                                .u(1, u32::from(SIFT_TOMB_KEY_WITNESS))
-                                .u64v(0, r_ga.u64s[0]);
-                            unsafe { call3(20, &mut r_cr2)? };
-                            if r_cr2.b[0] {
+                            let mut r_cr2 = pg_leaf!(RootPage; i32s_0: 1, p0: dk.index.cast(), p1: (&raw mut rec).cast(), u32s_0: seen_typid, u32s_1: u32::from(SIFT_TOMB_KEY_WITNESS), u64s_0: r_ga.u64s_0);
+                            unsafe { r_cr2.try_call()? };
+                            if r_cr2.b0 {
                                 tomb_hold_impl(dk.index, &rec)?;
                             }
                         }
                     }
                 } else {
                     loop {
-                        let mut r_nt = SiftF1APgReq::sub(6).p(0, scan);
-                        unsafe { call3(20, &mut r_nt)? };
-                        if !r_nt.b[0] {
+                        let mut r_nt = pg_leaf!(RootPage; i32s_0: 6, p0: scan);
+                        unsafe { r_nt.try_call()? };
+                        if !r_nt.b0 {
                             break;
                         }
-                        let (tblk, toff) = (r_nt.u32s[0], r_nt.u32s[1] as u16);
-                        let mut r_ft = SiftF1APgReq::sub(9)
-                            .ptrs((fetch, dirty_snap, seen_slot))
-                            .u(0, tblk)
-                            .u(1, u32::from(toff));
-                        unsafe { call3(20, &mut r_ft)? };
-                        if r_ft.b[0] {
+                        let (tblk, toff) = (r_nt.u32s_0, r_nt.u32s_1 as u16);
+                        let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p1: dirty_snap, p2: seen_slot, u32s_0: tblk, u32s_1: u32::from(toff));
+                        unsafe { r_ft.try_call()? };
+                        if r_ft.b0 {
                             continue;
                         }
                         let kk = tid_to_key(tblk, toff);
@@ -485,39 +464,36 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             dead_share_reset_impl();
         }
         if !dead.is_null() {
-            let mut r_de = SiftF1APgReq::sub(8).i(2, 5).p(0, dead);
-            unsafe { call3(17, &mut r_de)? };
+            let mut r_de = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead);
+            unsafe { r_de.try_call()? };
         }
         Ok(())
     })();
     unsafe { mcxt_delete(chunk_cxt) };
-    let mut r_d1 = SiftF1APgReq::sub(7).p(0, seen_slot).b(1, true);
-    unsafe { call3_infallible(20, &mut r_d1) };
-    let mut r_d2 = SiftF1APgReq::sub(7).p(0, old_slot).b(1, true);
-    unsafe { call3_infallible(20, &mut r_d2) };
+    let release = |mut page: RootPage| unsafe {
+        let _ = page.try_call();
+    };
+    for slot in [seen_slot, old_slot] {
+        release(pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true));
+    }
     if !fetch.is_null() {
-        let mut r_fe = SiftF1APgReq::sub(7).p(0, fetch).b(0, true);
-        unsafe { call3_infallible(20, &mut r_fe) };
+        release(pg_leaf!(RootPage; i32s_0: 7, p0: fetch, b0: true));
     }
-    let mut r_es = SiftF1APgReq::sub(7).p(0, scan);
-    unsafe { call3_infallible(20, &mut r_es) };
+    release(pg_leaf!(RootPage; i32s_0: 7, p0: scan));
     if !snap.is_null() {
-        let mut r_un = SiftF1APgReq::sub(3).p(0, snap).b(1, true);
-        unsafe { call3_infallible(20, &mut r_un) };
+        release(pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true));
     }
-    let mut r_cl = SiftF1APgReq::sub(6).p(0, uidx).i(2, NO_LOCK);
-    unsafe { call3_infallible(8, &mut r_cl) };
+    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: uidx, i32s_2: NO_LOCK);
+    unsafe {
+        let _ = r_cl.try_call();
+    };
     loop_res
 }
 
 unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
     if !unsafe { own_tomb_entry(log, kk) } {
-        let mut r_da = SiftF1APgReq::sub(8)
-            .i(2, 5)
-            .p(0, dead)
-            .u64v(0, kk)
-            .b(0, true);
-        unsafe { call3(17, &mut r_da)? };
+        let mut r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true);
+        unsafe { r_da.try_call()? };
     }
     Ok(())
 }
@@ -525,18 +501,16 @@ unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(
 pub(super) unsafe fn open_unique_index(
     uoid: u32,
 ) -> Result<(*mut c_void, u32, u32, u32), SiftError> {
-    let mut r_op = SiftF1APgReq::sub(3).u(0, uoid).i(2, ACCESS_SHARE_LOCK);
-    unsafe { call3(8, &mut r_op)? };
-    let uidx = r_op.p[0];
+    let mut r_op = pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK);
+    unsafe { r_op.try_call()? };
+    let uidx = r_op.p0;
     let umeta = unsafe { rel_meta_info(uidx.cast())? };
     let intype = umeta.opcintype0;
     let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
-    let mut r_opc = SiftF1APgReq::sub(13)
-        .u(0, opf0)
-        .u(2, intype)
-        .i(2, BTEQUAL_STRAT);
-    unsafe { call3(2, &mut r_opc)? };
-    let eq = r_opc.u32s[1];
+    let mut r_opc =
+        pg_leaf!(RootFormat; i32s_0: 13, u32s_0: opf0, u32s_2: intype, i32s_2: BTEQUAL_STRAT);
+    unsafe { r_opc.try_call()? };
+    let eq = r_opc.u32s_1;
     Ok((uidx, intype, coll0, eq))
 }
 
@@ -545,7 +519,7 @@ pub(super) unsafe fn begin_unique_scan(
     uidx: *mut c_void,
     snap: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut r_bs = SiftF1APgReq::sub(4).ptrs((heap, uidx, snap)).i(2, 1);
-    unsafe { call3(20, &mut r_bs)? };
-    Ok((r_bs.p[3], r_bs.p[4]))
+    let mut r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap.cast(), p1: uidx, p2: snap, i32s_2: 1);
+    unsafe { r_bs.try_call()? };
+    Ok((r_bs.p3, r_bs.p4))
 }

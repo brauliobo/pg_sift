@@ -19,8 +19,10 @@ use crate::c_host::{
     sift_host_buffile_write, sift_host_free, sift_host_mem_budget_bytes, sift_host_realloc,
 };
 use crate::sys::runtime::arena::{
-    StackFmt, sift_util_buffile_op, sift_util_current_mcxt, sift_util_raise,
-    sift_util_spool_arena_data_off, sift_util_spool_arena_next_off, sift_util_spool_spin_op,
+    StackFmt, sift_util_buffile_create, sift_util_buffile_delete, sift_util_buffile_export,
+    sift_util_buffile_open, sift_util_current_mcxt, sift_util_raise,
+    sift_util_spool_arena_data_off, sift_util_spool_arena_next_off, sift_util_spool_spin_acquire,
+    sift_util_spool_spin_init, sift_util_spool_spin_release,
 };
 
 const SPOOL_SHARES: usize = 32;
@@ -98,7 +100,7 @@ unsafe fn arena_release(arena: *mut c_void, first: usize) {
             last = nxt;
             n += 1;
         }
-        sift_util_spool_spin_op(arena, 1);
+        sift_util_spool_spin_acquire(arena);
         let tail = arena_tail(arena);
         *arena_block_next_ptr(arena, last) = tail.free;
         tail.free = first;
@@ -106,14 +108,14 @@ unsafe fn arena_release(arena: *mut c_void, first: usize) {
             0u64.wrapping_sub(n.wrapping_mul(SPOOL_BLOCK_BYTES as u64)),
             Ordering::SeqCst,
         );
-        sift_util_spool_spin_op(arena, 2);
+        sift_util_spool_spin_release(arena);
     }
 }
 
 unsafe fn arena_take(arena: *mut c_void) -> usize {
     // SAFETY: acquires arena spinlock, pops free list or bumps `next`, releases spinlock.
     unsafe {
-        sift_util_spool_spin_op(arena, 1);
+        sift_util_spool_spin_acquire(arena);
         let tail = arena_tail(arena);
         let mut block = tail.free;
         if block != 0 {
@@ -126,7 +128,7 @@ unsafe fn arena_take(arena: *mut c_void) -> usize {
             tail.live
                 .fetch_add(SPOOL_BLOCK_BYTES as u64, Ordering::SeqCst);
         }
-        sift_util_spool_spin_op(arena, 2);
+        sift_util_spool_spin_release(arena);
         block
     }
 }
@@ -292,7 +294,7 @@ pub extern "C" fn sift_spool_arena_size(budget: usize) -> usize {
 pub unsafe extern "C" fn sift_spool_arena_init(arena: *mut c_void, budget: usize) {
     // SAFETY: initializes spinlock and tail metadata in `arena`.
     unsafe {
-        sift_util_spool_spin_op(arena, 0);
+        sift_util_spool_spin_init(arena);
         let tail = arena_tail(arena);
         tail.next = 0;
         tail.free = 0;
@@ -462,7 +464,7 @@ pub unsafe extern "C" fn sift_spool_open(
         if sref.mem < sref.len {
             let mut eb = SiftErrBuf::zeroed();
             let mut f: *mut HostBufFile = ptr::null_mut();
-            let st = sift_util_buffile_op(1, fs, ptr::null_mut(), name, &mut f, &mut eb);
+            let st = sift_util_buffile_open(fs, name, &mut f, &mut eb);
             if !st.is_ok() {
                 raise_pair(st, &eb);
             }
@@ -481,14 +483,7 @@ pub unsafe fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
         let sref = (*sp_t).sref;
         if !(*sp_t).file.is_null() {
             let mut eb = SiftErrBuf::zeroed();
-            let st = sift_util_buffile_op(
-                2,
-                (*sp_t).file.cast(),
-                ptr::null_mut(),
-                ptr::null(),
-                ptr::null_mut(),
-                &mut eb,
-            );
+            let st = sift_util_buffile_export((*sp_t).file, &mut eb);
             if !st.is_ok() {
                 raise_pair(st, &eb);
             }
@@ -512,7 +507,7 @@ pub unsafe extern "C" fn sift_spool_delete(
     unsafe {
         if sref.mem < sref.len {
             let mut eb = SiftErrBuf::zeroed();
-            let st = sift_util_buffile_op(3, fs, ptr::null_mut(), name, ptr::null_mut(), &mut eb);
+            let st = sift_util_buffile_delete(fs, name, &mut eb);
             if !st.is_ok() {
                 raise_pair(st, &eb);
             }
@@ -597,7 +592,7 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
         if sp.file.is_null() {
             let mut f: *mut HostBufFile = ptr::null_mut();
             // SAFETY: switches to `sp.mcxt` and creates temp/fileset BufFile under `UTIL_TRY`.
-            let st = unsafe { sift_util_buffile_op(0, sp.mcxt, sp.fs, sp.name, &mut f, &mut eb) };
+            let st = unsafe { sift_util_buffile_create(sp.mcxt, sp.fs, sp.name, &mut f, &mut eb) };
             if !st.is_ok() {
                 // SAFETY: zero live `Drop` locals.
                 unsafe { raise_pair(st, &eb) };

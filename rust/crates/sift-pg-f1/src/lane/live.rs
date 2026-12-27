@@ -19,9 +19,9 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReleaseBuffer, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        SiftF1PgArgs, UnlockReleaseBuffer, buf_page_info, check_page_rs, page_init_img,
-        page_set_used, pg_op, raise_ereport, raise_seg_corrupt, read_buf_op, sift_spool_close,
-        sift_spool_len, xlog_abort, xlog_finish, xlog_register, xlog_start,
+        UnlockReleaseBuffer, buf_page_info, check_page_rs, page_init_img, page_set_used,
+        raise_ereport, raise_seg_corrupt, read_buf_op, sift_spool_close, sift_spool_len,
+        xlog_abort, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::store::store_ops::{CSiftDirChange, CSiftDirSnapshot, dir_update_rs};
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -33,6 +33,8 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
 use self::prelude::*;
+use crate::store::host::StoreLock;
+use sift_pg_base::pg_leaf;
 
 pub use crate::lane::live2::{
     sift_live_clear, sift_live_copy, sift_live_dirty, sift_live2_clear, sift_live2_dirty,
@@ -484,13 +486,10 @@ pub(crate) struct LiveEmit {
 impl LiveEmit {
     pub(crate) fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         page_set_used(self.page.as_mut_ptr(), self.used as u32);
-        let mut a = SiftF1PgArgs::sub(8)
-            .p(0, self.wt)
-            .n(1, self.first + self.next)
-            .p(1, self.page.as_mut_ptr());
+        let mut a = pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: self.first + self.next, p1: self.page.as_mut_ptr().cast());
         self.next += 1;
         self.used = 0;
-        pg_op(5, &mut a, err)
+        unsafe { a.call(err) }
     }
 
     pub(crate) fn emit(&mut self, mut data: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
@@ -737,9 +736,9 @@ pub unsafe extern "C" fn sift_live_write(
     let mut fst = INVALID_BLOCK_NUMBER;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut ra = SiftF1PgArgs::sub(5).p(0, wt).n(2, np);
-            crate::try_status!(pg_op(5, &mut ra, eb));
-            fst = ra.n[1];
+            let mut ra = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: np);
+            crate::try_status!(ra.call(eb));
+            fst = ra.n1;
             *first = fst;
             let mut page = vec![0u8; SIFT_BLCKSZ];
             for i in 0..np {
@@ -753,11 +752,9 @@ pub unsafe extern "C" fn sift_live_write(
                     &mut used,
                 );
                 page_set_used(page.as_mut_ptr(), used);
-                let mut pa = SiftF1PgArgs::sub(8)
-                    .p(0, wt)
-                    .n(1, fst + i)
-                    .p(1, page.as_mut_ptr());
-                crate::try_status!(pg_op(5, &mut pa, eb));
+                let mut pa =
+                    pg_leaf!(StoreLock; n0: 8, p0: wt, n1: fst + i, p1: page.as_mut_ptr().cast());
+                crate::try_status!(pa.call(eb));
             }
             SiftStatus::Ok
         });

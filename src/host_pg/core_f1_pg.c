@@ -2,7 +2,7 @@
  * host_pg/core_f1_pg.c - Irreducible PostgreSQL C-API leaf primitives, static
  * vtables, and planner hook glue for Format 1 subsystems backed by Rust
  * (`sift-ffi::r3_f1_ct_ffi`). Every throwing PG call invoked from Rust runs
- * inside `sift_f1_pg_op()` under `SIFT_HOST_TRY` (zero longjmp across Rust).
+ * under `SIFT_HOST_TRY` (zero longjmp across Rust).
  */
 #include "postgres.h"
 #include "storage/lock.h"
@@ -62,15 +62,6 @@
 
 #define EDIT_FRAGS 11
 
-typedef struct SiftF1PgArgs
-{
-	void	   *p[6];
-	uint64		u[6];
-	int64		i[4];
-	uint32		n[4];
-	bool		b[4];
-} SiftF1PgArgs;
-
 typedef struct HotLink
 {
 	uint64		succ;
@@ -95,8 +86,6 @@ extern PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS);
 extern const SiftColJournalOps sift_f1_journal_ops;
 
 void		sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size headlen);
-void		sift_f1_pg_query(uint32 op, SiftF1PgArgs *a);
-SiftStatus	sift_f1_pg_op(uint32 op, SiftF1PgArgs *a, SiftErrBuf *err);
 
 #ifdef SIFT_TESTING
 int64_t		sift_r3_f1_limit_get(const char *name, int64_t def);
@@ -243,220 +232,218 @@ sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData 
 
 /* ---- Non-throwing flat PG macro/global/inline leaf queries ---- */
 
-void
-sift_f1_pg_query(uint32 op, SiftF1PgArgs *a)
+SIFT_PG_ACCESSOR(sift_inspect_pg_relation, (void *arg_p0, void *arg_p1, uint64 arg_u0, uint32 *arg_n0, uint32 *arg_n1, uint32 *arg_n2, uint32 *arg_n3, bool *arg_b0, bool *arg_b1, bool *arg_b2, bool *arg_b3, int64 *arg_i0, int64 *arg_i1))
 {
-	if (op == 1)
-	{
-		Relation	rel = (Relation) a->p[0];
+	Relation	rel = (Relation) arg_p0;
 
-		if (a->p[1] != NULL && a->u[0] > 0)
-			strlcpy((char *) a->p[1], RelationGetRelationName(rel), (size_t) a->u[0]);
-		a->n[0] = RelationGetRelid(rel);
-		a->n[1] = rel->rd_locator.relNumber;
-		a->n[2] = rel->rd_locator.spcOid;
-		a->n[3] = rel->rd_locator.dbOid;
-		a->b[0] = rel->rd_rel->relkind == RELKIND_INDEX;
-		a->b[1] = rel->rd_createSubid != InvalidSubTransactionId || rel->rd_firstRelfilelocatorSubid != InvalidSubTransactionId;
-		a->b[2] = rel->rd_rel->relkind == RELKIND_PARTITIONED_INDEX;
-		a->b[3] = rel->rd_rel->relam == sift_catalog()->am;
-		a->i[0] = (rel->rd_index != NULL) ? (int64) rel->rd_index->indrelid : (int64) InvalidOid;
-		a->i[1] = (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1 : 0) |
-			(rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisready ? 2 : 0);
+	if (arg_p1 != NULL && arg_u0 > 0)
+		strlcpy((char *) arg_p1, RelationGetRelationName(rel), (size_t) arg_u0);
+	(*arg_n0) = RelationGetRelid(rel);
+	(*arg_n1) = rel->rd_locator.relNumber;
+	(*arg_n2) = rel->rd_locator.spcOid;
+	(*arg_n3) = rel->rd_locator.dbOid;
+	(*arg_b0) = rel->rd_rel->relkind == RELKIND_INDEX;
+	(*arg_b1) = rel->rd_createSubid != InvalidSubTransactionId || rel->rd_firstRelfilelocatorSubid != InvalidSubTransactionId;
+	(*arg_b2) = rel->rd_rel->relkind == RELKIND_PARTITIONED_INDEX;
+	(*arg_b3) = rel->rd_rel->relam == sift_catalog()->am;
+	(*arg_i0) = (rel->rd_index != NULL) ? (int64) rel->rd_index->indrelid : (int64) InvalidOid;
+	(*arg_i1) = (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1 : 0) |
+		(rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisready ? 2 : 0);
+}
+SIFT_PG_ACCESSOR(sift_inspect_pg_page, (int64 arg_i0, void **arg_p0, uint32 *arg_n0, uint32 *arg_n1, bool *arg_b0, bool *arg_b1))
+{
+	Page		p = BufferGetPage((Buffer) arg_i0);
+
+	(*arg_p0) = p;
+	(*arg_n0) = BufferGetBlockNumber((Buffer) arg_i0);
+	(*arg_n1) = PageIsNew(p) ? 0 : SiftPageGetUsed(p);
+	(*arg_b0) = sift_page_layout_ok(p);
+	(*arg_b1) = PageIsNew(p);
+}
+SIFT_PG_ACCESSOR(sift_inspect_pg_limits, (uint64 *arg_u0, int64 *arg_i0, int64 *arg_i1, int64 *arg_i2, int64 *arg_i3, uint32 *arg_n0, uint32 *arg_n1, uint32 *arg_n2, bool *arg_b0, bool *arg_b1, bool *arg_b2, bool *arg_b3))
+{
+	(*arg_u0) = (uint64) work_mem;
+	(*arg_i0) = sift_limit_or(max_segments, (*arg_i0));
+	(*arg_i1) = (int64) sift_maintenance_naptime * 1000;
+	(*arg_i2) = (int64) sift_col_unit_rows;
+	(*arg_i3) = (int64) sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS);
+	(*arg_n0) = (uint32) sift_format_version;
+	(*arg_n1) = (uint32) MyProcNumber;
+	(*arg_n2) = SIFT_SB_PAGES;
+	(*arg_b0) = sift_async_maintenance;
+	(*arg_b1) = IsUnderPostmaster && !IsParallelWorker() && !RecoveryInProgress();
+	(*arg_b2) = MyBackendType == B_BG_WORKER;
+	(*arg_b3) = IsParallelWorker();
+}
+SIFT_PG_ACCESSOR(sift_inspect_pg_page_init, (bool arg_b0, void *arg_p0, uint32 arg_n0, uint64 arg_u0))
+{
+	if (arg_b0)
+		sift_page_init((Page) arg_p0, (SiftPageType) arg_n0, arg_u0);
+	else
+		SiftPageSetUsed((Page) arg_p0, arg_n0);
+}
+SIFT_PG_ACCESSOR(sift_inspect_pg_cache, (uint32 arg_n0))
+{
+	sift_cache_register(arg_n0 == 0 ? &dc_cache_kind : &dm_cache_kind);
+}
+SIFT_PG_ACCESSOR(sift_inspect_pg_snapshot, (void *arg_p0, bool arg_b0, uint32 *arg_n0, int64 *arg_i0))
+{
+	Snapshot	s = (Snapshot) arg_p0;
+
+	if (arg_b0)
+		s->xmax = (TransactionId) (*arg_n0);
+	else
+	{
+		(*arg_i0) = (int64) s->snapshot_type;
+		(*arg_n0) = s->curcid;
 	}
-	else if (op == 2)
+}
+SIFT_PG_ACCESSOR(sift_inspect_pg_runtime, (uint32 arg_n0, void **arg_p0, void **arg_p1, int64 *arg_i0, bool *arg_b0, uint32 *arg_n1, uint64 *arg_u0, uint64 *arg_u1, int64 *arg_i1, bool *arg_b1, bool *arg_b2, void **arg_p2, uint32 *arg_n2, uint32 *arg_n3))
+{
+	if (arg_n0 == 0)
+		HOLD_INTERRUPTS();
+	else if (arg_n0 == 1)
+		RESUME_INTERRUPTS();
+	else if (arg_n0 == 2)
+		pg_read_barrier();
+	else if (arg_n0 == 3)
+		(*arg_p0) = CurrentMemoryContext;
+	else if (arg_n0 == 4)
+		(*arg_p0) = MemoryContextSwitchTo((MemoryContext) (*arg_p1));
+	else if (arg_n0 == 5)
 	{
-		Page		p = BufferGetPage((Buffer) a->i[0]);
+		int			elevel = (int) (*arg_i0);
+		ListCell   *lc;
 
-		a->p[0] = p;
-		a->n[0] = BufferGetBlockNumber((Buffer) a->i[0]);
-		a->n[1] = PageIsNew(p) ? 0 : SiftPageGetUsed(p);
-		a->b[0] = sift_page_layout_ok(p);
-		a->b[1] = PageIsNew(p);
+		if (elevel == DEBUG2 && AmAutoVacuumWorkerProcess() && Log_autovacuum_min_duration >= 0)
+			elevel = LOG;
+		else if (elevel == DEBUG2 && ActivePortal != NULL)
+			foreach(lc, ActivePortal->stmts)
+			{
+				PlannedStmt *ps = lfirst(lc);
+
+				if (IsA(ps, PlannedStmt) && ps->utilityStmt != NULL && IsA(ps->utilityStmt, VacuumStmt))
+					foreach_node(DefElem, opt, ((VacuumStmt *) ps->utilityStmt)->options)
+						if (strcmp(opt->defname, "verbose") == 0 && defGetBoolean(opt))
+							elevel = INFO;
+			}
+		(*arg_i0) = elevel;
 	}
-	else if (op == 3)
+	else if (arg_n0 == 6)
+		SIFT_SPACE_TEST_POINT((int) (*arg_i0));
+	else if (arg_n0 == 7)
 	{
-		a->u[0] = (uint64) work_mem;
-		a->i[0] = sift_limit_or(max_segments, a->i[0]);
-		a->i[1] = (int64) sift_maintenance_naptime * 1000;
-		a->i[2] = (int64) sift_col_unit_rows;
-		a->i[3] = (int64) sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS);
-		a->n[0] = (uint32) sift_format_version;
-		a->n[1] = (uint32) MyProcNumber;
-		a->n[2] = SIFT_SB_PAGES;
-		a->b[0] = sift_async_maintenance;
-		a->b[1] = IsUnderPostmaster && !IsParallelWorker() && !RecoveryInProgress();
-		a->b[2] = MyBackendType == B_BG_WORKER;
-		a->b[3] = IsParallelWorker();
+		LOCKTAG		tag;
+		Relation	r = (Relation) (*arg_p0);
+
+		SET_LOCKTAG_RELATION(tag, r->rd_lockInfo.lockRelId.dbId, r->rd_lockInfo.lockRelId.relId);
+		(*arg_b0) = !RecoveryInProgress() && sift_inspect_lock_busy(&tag, ShareUpdateExclusiveLock);
 	}
-	else if (op == 4)
+	else if (arg_n0 == 8)
 	{
-		if (a->b[0])
-			sift_page_init((Page) a->p[0], (SiftPageType) a->n[0], a->u[0]);
-		else
-			SiftPageSetUsed((Page) a->p[0], a->n[0]);
+		static const SiftResourceId ph[] = {
+			sift_resource_id(col_journal_prune, journal_summary_visits, count),
+			sift_resource_id(col_journal_prune, journal_begin_visits, count),
+			sift_resource_id(col_journal_prune, journal_pages_visits, count),
+			sift_resource_id(col_journal_dir, journal_dir_sync_visits, count),
+			sift_resource_id(col_journal_prune, journal_next_visits, count),
+			sift_resource_id(col_journal_dir, tomb_journal_dir_append_visits, count),
+			sift_resource_id(col_journal_dir, rewrite_dir_push_visits, count),
+			sift_resource_id(col_journal_dir, tomb_collect_dir_extents_visits, count),
+			sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count)
+		};
+
+		if ((*arg_n1) < lengthof(ph))
+			sift_phase_visit(ph[(*arg_n1)]);
 	}
-	else if (op == 5)
-		sift_cache_register(a->n[0] == 0 ? &dc_cache_kind : &dm_cache_kind);
-	else if (op == 6)
+	else if (arg_n0 == 9)
 	{
-		Snapshot	s = (Snapshot) a->p[0];
+		HotLink    *l = hash_search((HTAB *) (*arg_p0), &(*arg_u0), HASH_FIND, NULL);
 
-		if (a->b[0])
-			s->xmax = (TransactionId) a->n[0];
-		else
-		{
-			a->i[0] = (int64) s->snapshot_type;
-			a->n[0] = s->curcid;
-		}
+		(*arg_b0) = l != NULL;
+		if (l != NULL)
+			(*arg_u1) = l->pred;
 	}
-	else if (op == 7)
+	else if (arg_n0 == 10 && (*arg_p0) != NULL)
 	{
-		if (a->n[0] == 0)
-			HOLD_INTERRUPTS();
-		else if (a->n[0] == 1)
-			RESUME_INTERRUPTS();
-		else if (a->n[0] == 2)
-			pg_read_barrier();
-		else if (a->n[0] == 3)
-			a->p[0] = CurrentMemoryContext;
-		else if (a->n[0] == 4)
-			a->p[0] = MemoryContextSwitchTo((MemoryContext) a->p[1]);
-		else if (a->n[0] == 5)
-		{
-			int			elevel = (int) a->i[0];
-			ListCell   *lc;
-
-			if (elevel == DEBUG2 && AmAutoVacuumWorkerProcess() && Log_autovacuum_min_duration >= 0)
-				elevel = LOG;
-			else if (elevel == DEBUG2 && ActivePortal != NULL)
-				foreach(lc, ActivePortal->stmts)
-				{
-					PlannedStmt *ps = lfirst(lc);
-
-					if (IsA(ps, PlannedStmt) && ps->utilityStmt != NULL && IsA(ps->utilityStmt, VacuumStmt))
-						foreach_node(DefElem, opt, ((VacuumStmt *) ps->utilityStmt)->options)
-							if (strcmp(opt->defname, "verbose") == 0 && defGetBoolean(opt))
-								elevel = INFO;
-				}
-			a->i[0] = elevel;
-		}
-		else if (a->n[0] == 6)
-			SIFT_SPACE_TEST_POINT((int) a->i[0]);
-		else if (a->n[0] == 7)
-		{
-			LOCKTAG		tag;
-			Relation	r = (Relation) a->p[0];
-
-			SET_LOCKTAG_RELATION(tag, r->rd_lockInfo.lockRelId.dbId, r->rd_lockInfo.lockRelId.relId);
-			a->b[0] = !RecoveryInProgress() && sift_inspect_lock_busy(&tag, ShareUpdateExclusiveLock);
-		}
-		else if (a->n[0] == 8)
-		{
-			static const SiftResourceId ph[] = {
-				sift_resource_id(col_journal_prune, journal_summary_visits, count),
-				sift_resource_id(col_journal_prune, journal_begin_visits, count),
-				sift_resource_id(col_journal_prune, journal_pages_visits, count),
-				sift_resource_id(col_journal_dir, journal_dir_sync_visits, count),
-				sift_resource_id(col_journal_prune, journal_next_visits, count),
-				sift_resource_id(col_journal_dir, tomb_journal_dir_append_visits, count),
-				sift_resource_id(col_journal_dir, rewrite_dir_push_visits, count),
-				sift_resource_id(col_journal_dir, tomb_collect_dir_extents_visits, count),
-				sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count)
-			};
-
-			if (a->n[1] < lengthof(ph))
-				sift_phase_visit(ph[a->n[1]]);
-		}
-		else if (a->n[0] == 9)
-		{
-			HotLink    *l = hash_search((HTAB *) a->p[0], &a->u[0], HASH_FIND, NULL);
-
-			a->b[0] = l != NULL;
-			if (l != NULL)
-				a->u[1] = l->pred;
-		}
-		else if (a->n[0] == 10 && a->p[0] != NULL)
-		{
-			sift_mem_end(&((TombSyncBatchScope *) a->p[0])->mt);
-			pfree(a->p[0]);
-		}
-		else if (a->n[0] == 11)
-		{
-			((IndexBulkDeleteResult *) a->p[0])->num_index_tuples += a->i[0];
-			((IndexBulkDeleteResult *) a->p[0])->tuples_removed += a->i[1];
-		}
-		else if (a->n[0] == 12)
-		{
+		sift_mem_end(&((TombSyncBatchScope *) (*arg_p0))->mt);
+		pfree((*arg_p0));
+	}
+	else if (arg_n0 == 11)
+	{
+		((IndexBulkDeleteResult *) (*arg_p0))->num_index_tuples += (*arg_i0);
+		((IndexBulkDeleteResult *) (*arg_p0))->tuples_removed += (*arg_i1);
+	}
+	else if (arg_n0 == 12)
+	{
 #ifdef SIFT_TESTING
-			a->b[0] = sift_test_col_net;
-			a->b[1] = sift_test_space_error;
-			a->b[2] = !XLogRecPtrIsInvalid(XactLastRecEnd);
-			a->u[0] = XactLastRecEnd;
+		(*arg_b0) = sift_test_col_net;
+		(*arg_b1) = sift_test_space_error;
+		(*arg_b2) = !XLogRecPtrIsInvalid(XactLastRecEnd);
+		(*arg_u0) = XactLastRecEnd;
 #else
-			a->b[0] = true;
-			a->b[1] = false;
+		(*arg_b0) = true;
+		(*arg_b1) = false;
 #endif
-		}
-		else if (a->n[0] == 13)
-			a->b[0] = in_backoff((const SiftMetaPageData *) a->p[0]);
-		else if (a->n[0] == 14)
-			a->n[1] = SIFT_RING_SLOT(*(SiftRing *) a->p[0], SIFT_TOMB_MEMO);
-		else if (a->n[0] == 15)
-		{
-			SiftColSegment *seg = (SiftColSegment *) a->p[0];
-
-			a->p[1] = (void *) seg->schema;
-			a->p[2] = seg->cut;
-			a->n[1] = seg->nsb;
-			a->n[2] = (uint32) seg->ncut;
-			a->n[3] = (uint32) seg->schema->ncols;
-			a->i[0] = seg->hdr ? (int64) seg->hdr->nextents : 0;
-		}
-		else if (a->n[0] == 16)
-			a->n[1] = ((const SiftColSegment *) a->p[0])->sbdir[a->n[2]].nrows;
-		else if (a->n[0] == 17)
-		{
-			const SiftColDef *col = &((const SiftColSchema *) a->p[0])->cols[a->n[1]];
-
-			a->n[2] = col->store;
-			a->i[0] = sift_crun_key(col, a->i[1]);
-		}
-		else if (a->n[0] == 18)
-		{
-			const SiftColRel *rel = (const SiftColRel *) a->p[0];
-
-			a->p[1] = rel->f1->cut;
-			a->p[2] = rel->schema->cols;
-			a->i[0] = rel->f1->ncut;
-			a->i[1] = sizeof(SiftColDef);
-		}
-		else if (a->n[0] == 19)
-			a->p[1] = ((SiftTblRel *) a->p[0])->dir;
-		else if (a->n[0] == 20)
-			a->b[0] = sift_col_is_index((Relation) a->p[0]) && sift_col_key_cut(sift_col_rel((Relation) a->p[0]));
-		else if (a->n[0] == 21)
-		{
-			a->b[0] = sift_pjdir_is_v2((Page) a->p[0]);
-			a->b[1] = a->b[0] ? sift_pjdir_crc_ok((Page) a->p[0]) : true;
-			a->n[1] = sift_pjdir_cap(a->b[0]);
-		}
-		else if (a->n[0] == 22)
-			sift_pjdir_seal((Page) a->p[0]);
-		else if (a->n[0] == 23)
-		{
-			a->n[1] = sift_pjdir_init_bytes(a->b[0]);
-			a->n[2] = sift_pjdir_cap(a->b[0]);
-		}
-		else if (a->n[0] == 24)
-			a->u[0] = sizeof(SiftPageEdit);
-		else if (a->n[0] == 25)
-			a->b[0] = sift_srun_active((const SiftSortRunSet *) a->p[0]);
-		else if (a->n[0] == 26)
-			sift_stat_add((SiftStat) a->n[1], a->i[0]);
-		else if (a->n[0] == 27)
-			a->b[0] = sift_tbl_seg_unfrozen((const SiftSegEntry *) a->p[0]);
 	}
+	else if (arg_n0 == 13)
+		(*arg_b0) = in_backoff((const SiftMetaPageData *) (*arg_p0));
+	else if (arg_n0 == 14)
+		(*arg_n1) = SIFT_RING_SLOT(*(SiftRing *) (*arg_p0), SIFT_TOMB_MEMO);
+	else if (arg_n0 == 15)
+	{
+		SiftColSegment *seg = (SiftColSegment *) (*arg_p0);
+
+		(*arg_p1) = (void *) seg->schema;
+		(*arg_p2) = seg->cut;
+		(*arg_n1) = seg->nsb;
+		(*arg_n2) = (uint32) seg->ncut;
+		(*arg_n3) = (uint32) seg->schema->ncols;
+		(*arg_i0) = seg->hdr ? (int64) seg->hdr->nextents : 0;
+	}
+	else if (arg_n0 == 16)
+		(*arg_n1) = ((const SiftColSegment *) (*arg_p0))->sbdir[(*arg_n2)].nrows;
+	else if (arg_n0 == 17)
+	{
+		const SiftColDef *col = &((const SiftColSchema *) (*arg_p0))->cols[(*arg_n1)];
+
+		(*arg_n2) = col->store;
+		(*arg_i0) = sift_crun_key(col, (*arg_i1));
+	}
+	else if (arg_n0 == 18)
+	{
+		const SiftColRel *rel = (const SiftColRel *) (*arg_p0);
+
+		(*arg_p1) = rel->f1->cut;
+		(*arg_p2) = rel->schema->cols;
+		(*arg_i0) = rel->f1->ncut;
+		(*arg_i1) = sizeof(SiftColDef);
+	}
+	else if (arg_n0 == 19)
+		(*arg_p1) = ((SiftTblRel *) (*arg_p0))->dir;
+	else if (arg_n0 == 20)
+		(*arg_b0) = sift_col_is_index((Relation) (*arg_p0)) && sift_col_key_cut(sift_col_rel((Relation) (*arg_p0)));
+	else if (arg_n0 == 21)
+	{
+		(*arg_b0) = sift_pjdir_is_v2((Page) (*arg_p0));
+		(*arg_b1) = (*arg_b0) ? sift_pjdir_crc_ok((Page) (*arg_p0)) : true;
+		(*arg_n1) = sift_pjdir_cap((*arg_b0));
+	}
+	else if (arg_n0 == 22)
+		sift_pjdir_seal((Page) (*arg_p0));
+	else if (arg_n0 == 23)
+	{
+		(*arg_n1) = sift_pjdir_init_bytes((*arg_b0));
+		(*arg_n2) = sift_pjdir_cap((*arg_b0));
+	}
+	else if (arg_n0 == 24)
+		(*arg_u0) = sizeof(SiftPageEdit);
+	else if (arg_n0 == 25)
+		(*arg_b0) = sift_srun_active((const SiftSortRunSet *) (*arg_p0));
+	else if (arg_n0 == 26)
+		sift_stat_add((SiftStat) (*arg_n1), (*arg_i0));
+	else if (arg_n0 == 27)
+		(*arg_b0) = sift_tbl_seg_unfrozen((const SiftSegEntry *) (*arg_p0));
 }
 
 /* ---- Thin PG planner hooks & static vtables ---- */

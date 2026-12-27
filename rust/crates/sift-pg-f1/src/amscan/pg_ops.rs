@@ -1,21 +1,21 @@
 //! `SIFT_HOST_TRY`-guarded PG leaf adapters and public C AM-scan entrypoints for
 //! Format 1.
 
+use crate::abi::pg_req::{RootOptions, RootPage};
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::SiftF1APgReq;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, SiftOrdMergeC, key_to_tid_d};
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, mcxt_switch, palloc_cur, rel_meta_info,
-    table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, mcxt_switch, palloc_cur, rel_meta_info, table_close, table_open,
 };
 use crate::store::eng_tbl::sift_col_maint_tick;
 use crate::table::col::api::SiftColDef;
@@ -130,18 +130,18 @@ pub(super) unsafe fn col_rel_scan_info(
     ),
     SiftError,
 > {
-    let mut r = SiftF1APgReq::sub(4).p(0, index);
+    let mut r = pg_leaf!(RootOptions; i32s_0: 4, p0: index.cast());
     // SAFETY: calls `sift_col_rel` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
-    unsafe { call3(5, &mut r)? };
+    unsafe { r.try_call()? };
     Ok((
-        r.p[1].cast(),
-        r.p[2].cast(),
-        r.p[3].cast(),
-        r.p[4].cast(),
-        r.p[5].cast(),
-        r.i32s[2],
-        r.i32s[3],
-        r.b[0],
+        r.p1.cast(),
+        r.p2.cast(),
+        r.p3.cast(),
+        r.p4.cast(),
+        r.p5.cast(),
+        r.i32s_2,
+        r.i32s_3,
+        r.b0,
     ))
 }
 
@@ -299,12 +299,12 @@ pub(super) unsafe fn fetch_heap_tuple(
         if so.fetch.is_null() {
             let old = mcxt_switch(so.cxt);
             let res = (|| -> Result<(), SiftError> {
-                let mut rf = SiftF1APgReq::sub(8).p(0, so.heap);
-                call3(20, &mut rf)?;
-                so.fetch = rf.p[1];
-                let mut rs = SiftF1APgReq::sub(8).p(0, so.heap).b(1, true);
-                call3(20, &mut rs)?;
-                so.slot = rs.p[1];
+                let mut rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap.cast());
+                rf.try_call()?;
+                so.fetch = rf.p1;
+                let mut rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap.cast(), b1: true);
+                rs.try_call()?;
+                so.slot = rs.p1;
                 Ok(())
             })();
             mcxt_switch(old);
@@ -312,15 +312,10 @@ pub(super) unsafe fn fetch_heap_tuple(
         }
     }
     let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-    let mut req = SiftF1APgReq::sub(9)
-        .p(0, so.fetch)
-        .p(1, snap)
-        .p(2, so.slot)
-        .u(0, blk)
-        .u(1, u32::from(tid.ip_posid));
+    let mut req = pg_leaf!(RootPage; i32s_0: 9, p0: so.fetch, p1: snap, p2: so.slot, u32s_0: blk, u32s_1: u32::from(tid.ip_posid));
     // SAFETY: the fetch descriptor and slot belong to this open scan.
-    unsafe { call3(20, &mut req)? };
-    Ok(req.b[0])
+    unsafe { req.try_call()? };
+    Ok(req.b0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -347,26 +342,26 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
         let mut ok = true;
         if pair {
             let att0 = unsafe { *rm.indkey } as i32;
-            let mut rg = SiftF1APgReq::sub(10).p(0, unsafe { (*so).slot }).i(2, att0);
+            let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: att0);
             // SAFETY: reads `slot_getattr` under `SIFT_HOST_TRY`.
-            unsafe { call3(20, &mut rg)? };
-            if rg.b[0] || unsafe { int_key_pg(gtype, rg.u64s[0] as usize)? } != gcur {
+            unsafe { rg.try_call()? };
+            if rg.b0 || unsafe { int_key_pg(gtype, rg.u64s_0 as usize)? } != gcur {
                 ok = false;
             }
         }
         if ok {
             let att = unsafe { *rm.indkey.add(usize::from(pair)) } as i32;
-            let mut rg = SiftF1APgReq::sub(10).p(0, unsafe { (*so).slot }).i(2, att);
+            let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: att);
             // SAFETY: reads `slot_getattr` under `SIFT_HOST_TRY`.
-            unsafe { call3(20, &mut rg)? };
-            let isn = rg.b[0];
+            unsafe { rg.try_call()? };
+            let isn = rg.b0;
             // SAFETY: `isnull` and `key` are writable.
             unsafe {
                 *isnull = isn;
                 *key = if isn {
                     0
                 } else {
-                    int_key_pg(otype, rg.u64s[0] as usize)?
+                    int_key_pg(otype, rg.u64s_0 as usize)?
                 };
             }
         }
@@ -474,15 +469,15 @@ pub(crate) unsafe fn ord_sort_next_pg_try(
 }
 
 pub(crate) unsafe fn ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget: *mut c_void) {
-    let mut r2 = SiftF1APgReq::sub(7).p(0, sput).b(1, true);
-    let mut r3 = SiftF1APgReq::sub(7).p(0, sget).b(1, true);
+    let mut r2 = pg_leaf!(RootPage; i32s_0: 7, p0: sput, b1: true);
+    let mut r3 = pg_leaf!(RootPage; i32s_0: 7, p0: sget, b1: true);
     // SAFETY: releases tuplesort and both tuple table slots.
     unsafe {
         {
             let _ = pg::ord_sort_end(sort);
         };
-        call3_infallible(20, &mut r2);
-        call3_infallible(20, &mut r3);
+        let _ = r2.try_call();
+        let _ = r3.try_call();
     }
 }
 
@@ -620,13 +615,13 @@ pub(crate) unsafe fn fetch_end_pg(so: *mut ColScanOpaqueC) {
     // SAFETY: `so` is valid; drops slot and ends table fetch if present.
     unsafe {
         if !(*so).slot.is_null() {
-            let mut r = SiftF1APgReq::sub(7).p(0, (*so).slot).b(1, true);
-            call3_infallible(20, &mut r);
+            let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: (*so).slot, b1: true);
+            let _ = r.try_call();
             (*so).slot = ptr::null_mut();
         }
         if !(*so).fetch.is_null() {
-            let mut r = SiftF1APgReq::sub(7).p(0, (*so).fetch).b(0, true);
-            call3_infallible(20, &mut r);
+            let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: (*so).fetch, b0: true);
+            let _ = r.try_call();
             (*so).fetch = ptr::null_mut();
         }
     }

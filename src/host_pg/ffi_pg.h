@@ -112,6 +112,12 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 		SIFT_PG_END_TRY_QUIET();										\
 	} while (0)
 
+#define SIFT_PG_ACCESSOR(name, args) extern void name args; void name args
+#define SIFT_PG_LEAF(name, args) \
+	extern SiftStatus name args; \
+	SiftStatus name args { SiftStatus status; SIFT_HOST_TRY(err, status)
+#define SIFT_PG_END SIFT_HOST_CATCH(); return status; }
+
 /*
  * SIFT_RS_CALL(rel, expr_returning_status):
  * Standard C-side invocation wrapper for calling any sift_rs_* entrypoint.

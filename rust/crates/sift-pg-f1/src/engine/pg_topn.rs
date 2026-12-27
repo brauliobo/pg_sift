@@ -1,15 +1,16 @@
 //! Public Format 1 gorder/Top-N entrypoints and `f1_order_ops` vtable callbacks.
 
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootMemory, RootPage};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::key_to_tid_d;
 
 use crate::common::check_host_st;
@@ -26,8 +27,8 @@ use crate::engine::pg_gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, index_close, index_open, list_len,
-    list_nth_ptr, mcxt_delete, rel_meta_info, table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_len, list_nth_ptr, mcxt_delete,
+    rel_meta_info, table_close, table_open,
 };
 use crate::store_ops::sift_f1_att_leaf;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
@@ -66,13 +67,8 @@ unsafe fn gwalk_rows_impl(
         return Ok(-1.0);
     };
     let mut st: SiftSrcStatsC = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut rs = SiftF1APgReq::sub(1)
-        .i(1, 0)
-        .i(2, 2)
-        .p(0, index)
-        .p(3, ptr::from_mut(&mut st))
-        .b(0, false);
-    unsafe { f1a2_try(2, &mut rs)? };
+    let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index.cast(), p3: ptr::from_mut(&mut st).cast(), b0: false);
+    unsafe { rs.try_call()? };
     let group = st.gord_group[leaf as usize];
     let mut pinned = false;
     let nq = unsafe { list_len(indexqual) };
@@ -118,23 +114,15 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     unsafe {
         pg_result(ptr::null_mut(), || {
             att = super::cube_abi::with_f1_rel(relid, false, |rel| {
-                let mut rkl = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 4)
-                    .p(0, rel.rel)
-                    .b(0, false);
-                f1a2_try(2, &mut rkl)?;
-                let leaf = rkl.i32s[3];
+                let mut rkl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: rel.rel.cast(), b0: false);
+                rkl.try_call()?;
+                let leaf = rkl.i32s_3;
                 if leaf < 0 {
                     return Ok(0);
                 }
-                let mut rlay = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 1)
-                    .p(0, rel.rel)
-                    .b(0, false);
-                f1a2_try(2, &mut rlay)?;
-                let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
+                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel.cast(), b0: false);
+                rlay.try_call()?;
+                let lay = rlay.p3.cast::<SiftSrcLayoutC>();
                 Ok((*(*lay).leaf.add(leaf as usize)).attno)
             })?;
             Ok(())
@@ -178,8 +166,9 @@ pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
         pg_result(ptr::null_mut(), || {
             let k = &*(*keep).state.cast::<SiftF1GOrdKeepC>();
             if !k.reader.is_null() {
-                let mut rcl = SiftF1APgReq::sub(1).i(1, 0).i(2, 6).p(0, k.reader);
-                f1a2_try(2, &mut rcl)?;
+                let mut rcl =
+                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: k.reader);
+                rcl.try_call()?;
             }
             mcxt_delete(k.cx);
             Ok(())
@@ -232,8 +221,8 @@ struct TopNSrc {
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = SiftF1APgReq::sub(0).i(1, 4).i(2, 4).p(0, t).b(0, true);
-            f1a2_try(3, &mut r)
+            let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, b0: true);
+            r.try_call()
         });
     }
 }
@@ -269,12 +258,8 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
                         row.key[j] = rik;
                     }
                 }
-                let mut ro = SiftF1APgReq::sub(0)
-                    .i(1, 4)
-                    .i(2, 4)
-                    .ptrs((t, ptr::from_ref(&row).cast_mut()))
-                    .b(0, false);
-                f1a2_try(3, &mut ro)?;
+                let mut ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut().cast(), b0: false);
+                ro.try_call()?;
             }
             Ok(())
         });
@@ -315,23 +300,19 @@ unsafe extern "C" fn topn_fetch_tramp(
             }
             let td = key_to_tid_d(w.tid);
             let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
-            let mut rf = SiftF1APgReq::sub(9)
-                .ptrs((s.fetch, s.snapshot, s.slot))
-                .u(0, blk)
-                .u(1, u32::from(td.ip_posid));
-            call3(20, &mut rf)?;
-            if !rf.b[0] {
+            let mut rf = pg_leaf!(RootPage; i32s_0: 9, p0: s.fetch, p1: s.snapshot, p2: s.slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid));
+            rf.try_call()?;
+            if !rf.b0 {
                 out = false;
                 return Ok(());
             }
             s.fetched += 1;
             for i in 0..n {
-                let mut rg = SiftF1APgReq::sub(10)
-                    .p(0, s.slot)
-                    .i(2, i32::from(*attnos.add(i)));
-                call3(20, &mut rg)?;
-                *values.add(i) = rg.u64s[0];
-                *isnull.add(i) = rg.b[0];
+                let mut rg =
+                    pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(*attnos.add(i)));
+                rg.try_call()?;
+                *values.add(i) = rg.u64s_0;
+                *isnull.add(i) = rg.b0;
             }
             out = true;
             Ok(())
@@ -344,10 +325,10 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
             let s = Box::from_raw(src.cast::<TopNSrc>());
-            let mut rfe = SiftF1APgReq::sub(7).p(0, s.fetch).b(0, true);
-            let mut rsl = SiftF1APgReq::sub(7).p(0, s.slot).b(1, true);
-            call3_infallible(20, &mut rfe);
-            call3_infallible(20, &mut rsl);
+            let mut rfe = pg_leaf!(RootPage; i32s_0: 7, p0: s.fetch, b0: true);
+            let mut rsl = pg_leaf!(RootPage; i32s_0: 7, p0: s.slot, b1: true);
+            let _ = rfe.try_call();
+            let _ = rsl.try_call();
             table_close(s.heap, NO_LOCK)?;
             mcxt_delete(s.cx);
             Ok(())
@@ -385,15 +366,13 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             // Wait: in PG `EState`, `es_snapshot` is at offset 16 and `es_query_cxt` at offset 40,
             // OR we use `sift_cpg_active_snap` / `cur_mcxt`? Wait: better to read exact `estate->es_query_cxt`
             // and `estate->es_snapshot` via a 2-line op in `f1_pg_parallel_build.c` (we have 45 lines free in `f1_pg_parallel_build.c`!).
-            let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, estate);
-            f1a2_try(2, &mut res_es)?;
-            let qcx: *mut HostMemCtx = res_es.p[1].cast();
-            let snap = res_es.p[2];
-            let mut rmc = SiftF1APgReq::sub(0)
-                .ptrs((qcx, c"sift f1 topn".as_ptr().cast_mut()))
-                .b(1, true);
-            call3(10, &mut rmc)?;
-            let cx: *mut HostMemCtx = rmc.p[2].cast();
+            let mut res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: estate);
+            res_es.try_call()?;
+            let qcx: *mut HostMemCtx = res_es.p1.cast();
+            let snap = res_es.p2;
+            let mut rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: qcx.cast(), p1: c"sift f1 topn".as_ptr().cast_mut().cast(), b1: true);
+            rmc.try_call()?;
+            let cx: *mut HostMemCtx = rmc.p2.cast();
             let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
@@ -446,12 +425,12 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 s.typid[j] = spec.key[j].typid;
                 s.att[j] = *im.indkey.add((spec.key[j].attno - 1) as usize);
             }
-            let mut rft = SiftF1APgReq::sub(8).p(0, heap);
-            let mut rsl = SiftF1APgReq::sub(8).p(0, heap).b(1, true);
-            call3(20, &mut rft)?;
-            call3(20, &mut rsl)?;
-            s.fetch = rft.p[1];
-            s.slot = rsl.p[1];
+            let mut rft = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast());
+            let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+            rft.try_call()?;
+            rsl.try_call()?;
+            s.fetch = rft.p1;
+            s.slot = rsl.p1;
             index_close(index, NO_LOCK)?;
             let skipped = s.w.skipped;
             let raw = Box::into_raw(s);

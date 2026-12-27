@@ -1,10 +1,12 @@
 //! Rust-owned DSM runtime tables (`McTable`, `RecycledShm`, `OrphanHints`,
 //! `WideIoShm`) and `swept_clean` cache set migrated out of `core_f2_*_pg.c`.
 
+use crate::manifest::core_f2_leaf::Cf2Combine;
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use sift_pg_base::pg_leaf;
 use std::collections::HashSet;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -14,10 +16,11 @@ use super::core_f2_leaf::IsInParallelMode;
 #[cfg(feature = "testing")]
 use super::core_f2_leaf::sift_cf2_rt_proc_info;
 use super::core_f2_leaf::{
-    GetCurrentTimestamp, RecoveryInProgress, SiftCoreF2PgArgs, cf2_op, cf2_rel_flags,
-    sift_cache_commit, sift_cache_room, sift_cf2_rt_spin_op, sift_cf2_rt_swept_cache_register,
-    sift_cf2_rt_tranche_op, sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach,
-    sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
+    GetCurrentTimestamp, RecoveryInProgress, cf2_rel_flags, sift_cache_commit, sift_cache_room,
+    sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
+    sift_cf2_rt_swept_cache_register, sift_cf2_rt_tranche_new, sift_cf2_rt_tranche_register,
+    sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
+    sift_shm_is_exiting,
 };
 use super::mf_io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
 use crate::host::{sift_dsm_find, sift_dsm_try_warm};
@@ -89,7 +92,7 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         let base = align_cl(raw.cast::<u8>());
         ptr::write_bytes(base, 0, MC_TABLE_SIZE);
-        let tranche = sift_cf2_rt_tranche_op(false, 0, MC_NAME.as_ptr());
+        let tranche = sift_cf2_rt_tranche_new(MC_NAME.as_ptr());
         *base.cast::<core::ffi::c_int>() = tranche;
         crate::host::sift_comb_pool_init(base.add(MC_DYN_POOL_OFF).cast());
         sift_shm_dhash_ctrl_init(
@@ -123,7 +126,7 @@ fn mc_get(create: bool) -> *mut u8 {
     let base = align_cl(raw.cast::<u8>());
     unsafe {
         let tranche = *base.cast::<core::ffi::c_int>();
-        sift_cf2_rt_tranche_op(true, tranche, MC_NAME.as_ptr());
+        sift_cf2_rt_tranche_register(tranche, MC_NAME.as_ptr());
     }
     MC_TABLE.store(base, Ordering::Relaxed);
     base
@@ -249,7 +252,7 @@ pub(crate) unsafe fn combine_submit_try(
     unsafe {
         *out_ver = 0;
         let base = mc_get(true);
-        let loc = *cf2_rel_flags(rel).p[1].cast::<CRelFileLocator>();
+        let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
         let mut qpin = [0u64; 2];
         let mut pinned = false;
         MC_QDIR_LOC.with(|cell| {
@@ -291,17 +294,16 @@ pub(crate) unsafe fn combine_submit_try(
             req.delta = *d;
             let q_val = qpin[1] as *mut u8;
             let q_ptr = align_cl(q_val).cast::<c_void>();
-            let mut a = SiftCoreF2PgArgs::default()
-                .with_b([true])
-                .ptrs((
-                    (&raw const arena).cast_mut(),
-                    q_ptr,
-                    (&raw const ops).cast_mut(),
-                    &raw mut cctx,
-                    &raw mut req,
-                ))
-                .with_u([SIFT_MC_SLOT_SIZE as u64]);
-            let st = cf2_op(48, &mut a, err);
+            let mut a = Cf2Combine {
+                b0: true,
+                p4: (&raw mut req).cast(),
+                p3: (&raw mut cctx).cast(),
+                p2: (&raw const ops).cast_mut().cast(),
+                p1: q_ptr,
+                p0: (&raw const arena).cast_mut().cast(),
+                u0: SIFT_MC_SLOT_SIZE as u64,
+            };
+            let st = a.call(err);
             MC_QDIR_LOC.with(|cell| {
                 let mut q = cell.borrow_mut();
                 crate::host::sift_shm_dhash_unpin(q.as_mut_ptr().cast(), qpin.as_mut_ptr().cast());
@@ -311,16 +313,10 @@ pub(crate) unsafe fn combine_submit_try(
             }
             return st;
         }
-        let mut a = SiftCoreF2PgArgs::default().with_b([false]).ptrs((
-            base.add(MC_MC_OFF),
-            (&raw const loc).cast_mut(),
-            d.cast_mut(),
-            (publish as usize) as *mut c_void,
-            ctx,
-        ));
-        let st = cf2_op(48, &mut a, err);
+        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut c_void, p2: d.cast_mut().cast(), p1: (&raw const loc).cast_mut().cast(), p0: base.add(MC_MC_OFF).cast());
+        let st = a.call(err);
         if st == SiftStatus::Ok {
-            *out_ver = a.u[0];
+            *out_ver = a.u0;
         }
         st
     }
@@ -352,7 +348,7 @@ static RECYCLED_TRIED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         ptr::write_bytes(raw.cast::<u8>(), 0, core::mem::size_of::<RecycledShm>());
-        sift_cf2_rt_spin_op(0, raw);
+        sift_cf2_rt_spin_init(raw);
     }
 }
 
@@ -377,8 +373,8 @@ pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: 
         return false;
     }
     unsafe {
-        let loc = *cf2_rel_flags(rel).p[1].cast::<CRelFileLocator>();
-        sift_cf2_rt_spin_op(1, r.cast());
+        let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
+        sift_cf2_rt_spin_acquire(r.cast());
         let rr = &mut *r;
         let mut seen = false;
         for entry in &rr.seen {
@@ -400,7 +396,7 @@ pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: 
                 stamp,
             };
         }
-        sift_cf2_rt_spin_op(2, r.cast());
+        sift_cf2_rt_spin_release(r.cast());
         seen
     }
 }

@@ -2,9 +2,11 @@
 //! `part_lock`, `phases`, `catalog_write`, `ring`, `wal_conflict`), replacing
 //! `src/host_pg/core_test_root_pg.c`.
 
+use crate::crt::test_pg::{TestRelation, TestRoot};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
@@ -17,10 +19,9 @@ use crate::crt::test_harnesses::{
 use crate::crt::test_pg::f1_store::close_rel;
 use crate::crt::test_pg::gucs::{CRASH_POINT_NAMES, crash_point_armed};
 use crate::crt::test_pg::{
-    CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_arg, fc_array_raw, fc_bool, fc_fxid,
-    fc_i32, fc_i64, fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row,
-    sift_core_test_guc_var, sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put,
-    text_datum,
+    CtResult, ct_err, ct_err_code, fc_arg, fc_array_raw, fc_bool, fc_fxid, fc_i32, fc_i64,
+    fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_core_test_guc_var,
+    sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put, text_datum,
 };
 use crate::f1::store::host::{PG_ACCESS_SHARE_LOCK, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
 use crate::f1::store::store_ops::sift_wal_flush_inserted;
@@ -177,15 +178,15 @@ fn filter_block_has(f: *const c_void, key: u64) -> bool {
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         77 => {
-            let mut a = SiftCoreTestArgs::default().counts(&[0]);
-            ct_op(6, &mut a, err)?;
-            Ok(Some(u64::from(a.n[1])))
+            let mut a = pg_leaf!(TestRoot; n0: 0);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            Ok(Some(u64::from(a.n1)))
         }
         78 => {
             let n = fc_i32(fc.cast(), 0, err)?;
             for _ in 0..n {
-                let mut a = SiftCoreTestArgs::default().counts(&[1, 4]);
-                ct_op(6, &mut a, err)?;
+                let mut a = pg_leaf!(TestRoot; n1: 4, n0: 1);
+                crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             }
             Ok(Some(n as u64))
         }
@@ -195,58 +196,55 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(u64::from(on)))
         }
         80 => {
-            let mut qa = SiftCoreTestArgs::default().counts(&[0]);
-            ct_op(6, &mut qa, err)?;
-            let limit = qa.u[3];
-            let mut ca = SiftCoreTestArgs::default().counts(&[1, 0]);
-            ct_op(6, &mut ca, err)?;
-            if !ca.b[0] {
+            let mut qa = pg_leaf!(TestRoot; n0: 0);
+            crate::crt::test_pg::checked(unsafe { qa.call(err) })?;
+            let limit = qa.u3;
+            let mut ca = pg_leaf!(TestRoot; n1: 0, n0: 1);
+            crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
+            if !ca.b0 {
                 return Ok(Some(0));
             }
-            ct_op(6, &mut qa, err)?;
-            let used = qa.u[2];
+            crate::crt::test_pg::checked(unsafe { qa.call(err) })?;
+            let used = qa.u2;
             if used >= limit {
                 return Ok(Some(0));
             }
-            ca.n[1] = 1;
-            ca.u[0] = 1;
-            ct_op(6, &mut ca, err)?;
-            if !ca.b[0] {
+            ca.n1 = 1;
+            ca.u0 = 1;
+            crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
+            if !ca.b0 {
                 return Ok(Some(0));
             }
-            ct_op(6, &mut qa, err)?;
-            let mut exact = qa.u[2] == used + 1;
-            ca.n[1] = 2;
-            ca.u[0] = limit - used;
-            ct_op(6, &mut ca, err)?;
-            if ca.b[0] {
-                ca.n[1] = 3;
-                ca.u[0] = limit - used;
-                ct_op(6, &mut ca, err)?;
+            crate::crt::test_pg::checked(unsafe { qa.call(err) })?;
+            let mut exact = qa.u2 == used + 1;
+            ca.n1 = 2;
+            ca.u0 = limit - used;
+            crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
+            if ca.b0 {
+                ca.n1 = 3;
+                ca.u0 = limit - used;
+                crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
                 exact = false;
             }
-            ca.n[1] = 0;
-            ct_op(6, &mut ca, err)?;
-            let c2 = ca.b[0];
-            ct_op(6, &mut qa, err)?;
-            Ok(Some(u64::from(c2 && exact && qa.u[2] == used)))
+            ca.n1 = 0;
+            crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
+            let c2 = ca.b0;
+            crate::crt::test_pg::checked(unsafe { qa.call(err) })?;
+            Ok(Some(u64::from(c2 && exact && qa.u2 == used)))
         }
         81 => {
-            let mut a = SiftCoreTestArgs::default().counts(&[0]);
-            ct_op(6, &mut a, err)?;
-            make_i64_array(&[a.u[0] as i64, a.u[1] as i64, a.u[2] as i64], err).map(Some)
+            let mut a = pg_leaf!(TestRoot; n0: 0);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            make_i64_array(&[a.u0 as i64, a.u1 as i64, a.u2 as i64], err).map(Some)
         }
         82 => {
             let (tids, ntid) = fc_array_raw(fc.cast(), 0, err)?;
             let (lossy, nlossy) = fc_array_raw(fc.cast(), 1, err)?;
             let maxbytes = fc_i64(fc.cast(), 2, err)?;
             let (probes, nprobe) = fc_array_raw(fc.cast(), 3, err)?;
-            let mut a = SiftCoreTestArgs::default()
-                .counts(&[2])
-                .pointers((tids.cast_mut(), lossy.cast_mut()))
-                .signed(&[ntid as i64, nlossy as i64, maxbytes]);
-            ct_op(6, &mut a, err)?;
-            let f = a.p[2];
+            let mut a = pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut().cast(), p0: tids.cast_mut().cast(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            let f = a.p2;
             let mut has = Vec::with_capacity(nprobe);
             let mut mismatches = 0i64;
             for i in 0..nprobe {
@@ -273,15 +271,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         83 => {
-            let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, fc_oid(fc.cast(), 0, err)?])
-                .signed(&[PG_ACCESS_SHARE_LOCK]);
-            ct_op(2, &mut oa, err)?;
-            let rel = oa.p[0];
-            let mut ma = SiftCoreTestArgs::default().counts(&[3]).pointers((rel,));
-            ct_op(6, &mut ma, err)?;
+            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK);
+            crate::crt::test_pg::checked(unsafe { oa.call(err) })?;
+            let rel = oa.p0;
+            let mut ma = pg_leaf!(TestRoot; n0: 3, p0: rel);
+            crate::crt::test_pg::checked(unsafe { ma.call(err) })?;
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-            Ok(Some(ma.i[0] as u64))
+            Ok(Some(ma.i0 as u64))
         }
         84 => {
             let name = fc_text(fc.cast(), 0, err)?;
@@ -298,28 +294,26 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             ))
         }
         85..=89 => {
-            let mut a = SiftCoreTestArgs::default()
-                .counts(&[4, id - 85, fc_oid(fc.cast(), 0, err)?])
-                .signed(&[i64::from(fc_i32(fc.cast(), 1, err)?)]);
+            let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: id - 85, n0: 4, i0: i64::from(fc_i32(fc.cast(), 1, err)?));
             if id == 86 {
-                a.b[0] = fc_bool(fc.cast(), 2, err)?;
+                a.b0 = fc_bool(fc.cast(), 2, err)?;
             }
             if id == 88 || id == 89 {
-                a.i[1] = i64::from(fc_i32(fc.cast(), 2, err)?);
+                a.i1 = i64::from(fc_i32(fc.cast(), 2, err)?);
             }
-            ct_op(6, &mut a, err)?;
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             Ok(Some(if id == 85 {
-                a.i[0] as u64
+                a.i0 as u64
             } else if id == 86 {
-                u64::from(a.b[0])
+                u64::from(a.b0)
             } else {
                 0
             }))
         }
         90 => {
             let jb = fc_jsonb(fc.cast(), 0, err)?;
-            let mut a = SiftCoreTestArgs::default().counts(&[5]).pointers((fc, jb));
-            ct_op(6, &mut a, err)?;
+            let mut a = pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             Ok(None)
         }
         91 => {
@@ -352,10 +346,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     ));
                 }
             };
-            let mut a = SiftCoreTestArgs::default()
-                .flags(&[fc_bool(fc.cast(), 1, err)?])
-                .counts(&[6, k, fc_oid(fc.cast(), 2, err)?, fc_oid(fc.cast(), 3, err)?]);
-            ct_op(6, &mut a, err)?;
+            let mut a = pg_leaf!(TestRoot; b0: fc_bool(fc.cast(), 1, err)?, n3: fc_oid(fc.cast(), 3, err)?, n2: fc_oid(fc.cast(), 2, err)?, n1: k, n0: 6);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             Ok(Some(0))
         }
         92 => {
@@ -408,18 +400,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
         }
         95 => {
-            let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, fc_oid(fc.cast(), 0, err)?])
-                .signed(&[PG_ACCESS_SHARE_LOCK]);
-            ct_op(2, &mut oa, err)?;
-            let rel = oa.p[0];
-            let mut wa = SiftCoreTestArgs::default()
-                .counts(&[7, 0])
-                .pointers((rel,))
-                .unsigned(&[fc_fxid(fc.cast(), 1, err)?]);
-            ct_op(6, &mut wa, err)?;
+            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK);
+            crate::crt::test_pg::checked(unsafe { oa.call(err) })?;
+            let rel = oa.p0;
+            let mut wa = pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc.cast(), 1, err)?);
+            crate::crt::test_pg::checked(unsafe { wa.call(err) })?;
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-            Ok(Some(u64::from(wa.b[0])))
+            Ok(Some(u64::from(wa.b0)))
         }
         _ => Err(ct_err("unknown root test id", err)),
     }

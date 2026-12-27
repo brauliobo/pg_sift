@@ -1,19 +1,20 @@
 //! `ColBuild` lifecycle, batch/page flushing, heap/SB scanning, serial build,
 //! and `bld_op` driver.
 
+use crate::abi::pg_req::ParallelWorker;
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::sift_rs_scope_report;
@@ -692,11 +693,11 @@ pub(super) unsafe fn serial_build(
     } else {
         unsafe { (*plan).btree }
     };
-    let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
-    unsafe { f1a2_try(0, &mut rsz)? };
-    let acc = unsafe { palloc_cur(rsz.u64s[4] as usize, true)? };
-    let mut rsl = SiftF1APgReq::sub(0).i(1, 6).i(2, 3).p(0, acc);
-    unsafe { f1a2_try(0, &mut rsl)? };
+    let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
+    unsafe { rsz.try_call()? };
+    let acc = unsafe { palloc_cur(rsz.u64s_4 as usize, true)? };
+    let mut rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc.cast());
+    unsafe { rsl.try_call()? };
     let mut mt = SiftMemTrackerC::default();
     unsafe { pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))? };
 

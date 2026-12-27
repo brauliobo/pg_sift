@@ -2,19 +2,21 @@
 //! connection entrypoints, and `sift_f1_journal_ops` / `sift_f1_conn_ops` callbacks
 //! (`src/host_pg/f1_pg_parallel_build.c` op 1).
 
+use crate::abi::pg_req::{ParallelBuild, RootPredicate};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_col_api::ConnWhy;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
+
 use crate::amscan::pg_ops::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_build_ops::{pg_mem_assert_within, pg_mem_init_sub};
@@ -34,9 +36,7 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::execution_kernels::sift_host_mcxt_register_cb;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::host::{sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
-use crate::root::pg_callbacks::{
-    call3_infallible, cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op};
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tomblog::col_log_impl;
@@ -78,9 +78,9 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
     let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let inner = (|| -> Result<(), SiftError> {
-        let mut rsi = SiftF1APgReq::sub(1).i(1, 2).i(2, 5).p(0, snap);
-        unsafe { f1a2_try(1, &mut rsi)? };
-        let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s[0], rsi.b[0], rsi.b[1]);
+        let mut rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap);
+        unsafe { rsi.try_call()? };
+        let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s_0, rsi.b0, rsi.b1);
         let next_xid = unsafe { xid_op(3)? };
         unsafe {
             *why_out = SIFT_CONN_OK;
@@ -288,8 +288,8 @@ pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(
     _index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1).i(1, 2).i(2, 7).p(0, tags);
-    status_from_res(unsafe { f1a2_try(1, &mut r) }, err)
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: tags.cast());
+    status_from_res(unsafe { r.try_call() }, err)
 }
 
 pub(crate) unsafe fn sift_r3_conn_keymap_hashes(
@@ -316,9 +316,11 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
     is_wbuf_out: *mut bool,
     rows_out: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut rwb = SiftF1APgReq::sub(10).p(1, e.cast_mut());
-    unsafe { call3_infallible(0, &mut rwb) };
-    let is_wb = rwb.b[0];
+    let mut rwb = pg_leaf!(RootPredicate; i32s_0: 10, p1: e.cast_mut().cast());
+    unsafe {
+        let _ = rwb.try_call();
+    };
+    let is_wb = rwb.b0;
     let mut rows = 0u64;
     if is_wb {
         let mut pages = 0u64;
@@ -340,16 +342,12 @@ pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     horizon: u32,
     inserted_out: &mut u64,
 ) -> bool {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .i(2, 3)
-        .p(0, st.cast_mut())
-        .u(0, horizon);
-    if unsafe { f1a2_try(1, &mut r) }.is_err() {
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st.cast_mut().cast(), u32s_0: horizon);
+    if unsafe { r.try_call() }.is_err() {
         return false;
     }
-    *inserted_out = r.u64s[0];
-    r.b[0]
+    *inserted_out = r.u64s_0;
+    r.b0
 }
 
 pub(crate) unsafe fn sift_r3_conn_register_drop(
@@ -369,15 +367,8 @@ pub(crate) unsafe fn sift_r3_conn_scan_keys(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .i(2, 6)
-        .p(0, parent)
-        .i(3, i32::from(key))
-        .p(1, snap)
-        .p(2, cb as usize as *mut c_void)
-        .p(3, arg);
-    status_from_res(unsafe { f1a2_try(1, &mut r) }, err)
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: parent, i32s_3: i32::from(key), p1: snap, p2: cb as usize as *mut c_void, p3: arg);
+    status_from_res(unsafe { r.try_call() }, err)
 }
 
 /* ---- Public C connection entrypoints ---- */
@@ -656,11 +647,11 @@ pub unsafe extern "C" fn sift_f1_found_leaf(
     let mut out = ptr::null();
     unsafe {
         pg_result(index, || {
-            let mut ra = SiftF1APgReq::sub(0).i(1, 1).i(2, 5).i(3, attno);
-            f1a2_try(1, &mut ra)?;
-            let c = ra.i32s[3];
+            let mut ra = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 5, i32s_3: attno);
+            ra.try_call()?;
+            let c = ra.i32s_3;
             let cr = conn_rel_info(index)?;
-            if c < 0 || c >= cr.i32s[4] {
+            if c < 0 || c >= cr.i32s_4 {
                 let im = rel_meta_info(index)?;
                 return Err(SiftError::Invariant {
                     msg: format!(
@@ -669,7 +660,7 @@ pub unsafe extern "C" fn sift_f1_found_leaf(
                     ),
                 });
             }
-            let idx = *cr.p[1].cast::<c_int>().add(c as usize);
+            let idx = *cr.p1.cast::<c_int>().add(c as usize);
             out = (*lay).leaf.add(idx as usize);
             Ok(())
         });

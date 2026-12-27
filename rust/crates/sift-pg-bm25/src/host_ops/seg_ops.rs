@@ -2,11 +2,12 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use super::{call_op, host_try_out, host_try_void};
+use super::{host_try_out, host_try_void};
 use crate::seg_abi::{CItemPointerData, CSiftSegHeaderData, CSiftStreamReader};
 use crate::{SiftSegEntry, SiftTermInfo};
 
@@ -62,16 +63,8 @@ pub(crate) unsafe fn seg_corrupt_msg(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            30,
-            0,
-            |c| {
-                c.p[0] = index.cast();
-                c.u[0] = seg_gen;
-                c.p[1] = msg.cast_mut().cast();
-            },
-            err,
-        )
+        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 0, p0: index.cast(), u0: seg_gen, p1: msg.cast_mut().cast())
+        .with_status(err)
         .0
     }
 }
@@ -89,20 +82,8 @@ pub(crate) unsafe fn seg_corrupt_hdr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            30,
-            1,
-            |c| {
-                c.p[0] = index.cast();
-                c.u[0] = seg_gen;
-                c.u[1] = h_gen;
-                c.u[2] = ndocs;
-                c.u[3] = u64::from(sb_lo);
-                c.u[4] = u64::from(sb_hi);
-                c.f[0] = f64::from(avgdl_ref);
-            },
-            err,
-        )
+        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 1, p0: index.cast(), u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
+        .with_status(err)
         .0
     }
 }
@@ -115,16 +96,8 @@ pub(crate) unsafe fn seg_bad_format_err(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            30,
-            2,
-            |c| {
-                c.p[0] = index.cast();
-                c.u[0] = u64::from(fmt);
-                c.u[1] = u64::from(max_fmt);
-            },
-            err,
-        )
+        pg_leaf!(crate::host_ops::Bm25Corrupt; i0: 2, p0: index.cast(), u0: u64::from(fmt), u1: u64::from(max_fmt))
+        .with_status(err)
         .0
     }
 }

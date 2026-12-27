@@ -31,13 +31,12 @@ pub(crate) mod prelude {
         GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE,
         PG_ELEVEL_ERROR, PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress,
         SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA,
-        SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, SiftF1PgArgs,
-        UnlockPage, UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free,
-        check_interrupts, check_page_rs, cond_lock_page, current_mcxt, lock_page, page_set_used,
-        pg_op, pg_query, raise_ereport, read_buf_op, rel_info, rel_name_string, rel_nblocks,
-        sift_cseg_close, sift_cseg_live_rows, sift_cseg_preagg_bytes, sift_cseg_ver_range,
-        sift_maint_standby_info, sift_maint_unlock, sift_maintenance_busy, sift_tbl_seg_unfrozen,
-        switch_mcxt, unlock_page, visit_phase,
+        SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnlockPage,
+        UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free, check_interrupts,
+        check_page_rs, cond_lock_page, current_mcxt, lock_page, page_set_used, raise_ereport,
+        read_buf_op, rel_info, rel_name_string, rel_nblocks, sift_cseg_close, sift_cseg_live_rows,
+        sift_cseg_preagg_bytes, sift_cseg_ver_range, sift_maint_standby_info, sift_maint_unlock,
+        sift_maintenance_busy, sift_tbl_seg_unfrozen, switch_mcxt, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::inspect::{
         CF1DirSummary, sift_rs_f1_inspect_dir_summary, sift_rs_f1_inspect_progress_total,
@@ -60,11 +59,13 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_core::sys::root::format_ux::sift_fmt_bytes;
 }
 use self::prelude::*;
+use crate::store::host::{InspectLimits, InspectRuntime, StoreCallback, StoreLock};
 pub use crate::store::space_steps::f1s_run_move_step_rs;
 pub(crate) use crate::store::space_steps::{
     f1s_run_chain_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     space_step_cb_dispatch,
 };
+use sift_pg_base::pg_leaf;
 
 pub(crate) use crate::store::inspect_ops::{
     f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch,
@@ -349,12 +350,12 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             let hd = &mut *lane_head_ptr(raw_page);
             hd.next = sift_store_relocated_block(hd.next, map.cast());
             if (hd.flags & SIFT_WBUFPAGE_PJDIR) != 0 {
-                let mut qa = SiftF1PgArgs::sub(21).p(0, raw_page);
-                pg_query(7, &mut qa);
-                let v2 = qa.b[0];
-                let mut ga = SiftF1PgArgs::sub(23).b(0, v2);
-                pg_query(7, &mut ga);
-                let init_b = ga.n[1] as usize;
+                let mut qa = pg_leaf!(InspectRuntime; n0: 21, p0: raw_page.cast());
+                qa.read();
+                let v2 = qa.b0;
+                let mut ga = pg_leaf!(InspectRuntime; n0: 23, b0: v2);
+                ga.read();
+                let init_b = ga.n1 as usize;
                 let ents = raw_page
                     .add(SIFT_PAGE_DATA_OFFSET + init_b)
                     .cast::<CPairJournalPageSummaryV1>();
@@ -364,13 +365,13 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                     e.block = sift_store_relocated_block(e.block, map.cast());
                     e.next = sift_store_relocated_block(e.next, map.cast());
                 }
-                let mut sa = SiftF1PgArgs::sub(22).p(0, raw_page);
-                pg_query(7, &mut sa);
+                let mut sa = pg_leaf!(InspectRuntime; n0: 22, p0: raw_page.cast());
+                sa.read();
             }
         }
         if call_cb && !reloc_cb.is_null() {
-            let mut a = SiftF1PgArgs::sub(9).ptrs((reloc_cb.cast_mut(), raw_page, map.cast_mut()));
-            return pg_op(12, &mut a, err);
+            let mut a = pg_leaf!(StoreCallback; n0: 9, p0: reloc_cb.cast_mut(), p1: raw_page.cast(), p2: map.cast_mut());
+            return a.call(err);
         }
     }
     SiftStatus::Ok
@@ -527,9 +528,9 @@ pub(crate) fn cut_lock_try_rs(
     waited_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qa = SiftF1PgArgs::default();
-    pg_query(3, &mut qa);
-    let is_bgw = qa.b[2];
+    let mut qa = InspectLimits::default();
+    unsafe { qa.read() };
+    let is_bgw = qa.b2;
     let lt = unsafe { LockTimeout };
     let wait_ms = if is_bgw || nowait {
         0
@@ -540,9 +541,9 @@ pub(crate) fn cut_lock_try_rs(
     };
     let mut waited = 0i32;
     loop {
-        let mut la = SiftF1PgArgs::sub(2).p(0, rel).i(0, mode);
-        crate::try_status!(pg_op(5, &mut la, err));
-        if la.b[1] {
+        let mut la = pg_leaf!(StoreLock; n0: 2, p0: rel.cast(), i0: mode);
+        crate::try_status!(unsafe { la.call(err) });
+        if la.b1 {
             *got_out = true;
             return SiftStatus::Ok;
         }
@@ -555,8 +556,8 @@ pub(crate) fn cut_lock_try_rs(
             return SiftStatus::Ok;
         }
         crate::try_status!(check_interrupts(err));
-        let mut wa = SiftF1PgArgs::sub(4).i(0, i64::from(CUT_LOCK_NAP_MS));
-        crate::try_status!(pg_op(5, &mut wa, err));
+        let mut wa = pg_leaf!(StoreLock; n0: 4, i0: i64::from(CUT_LOCK_NAP_MS));
+        crate::try_status!(unsafe { wa.call(err) });
         waited += CUT_LOCK_NAP_MS;
     }
 }

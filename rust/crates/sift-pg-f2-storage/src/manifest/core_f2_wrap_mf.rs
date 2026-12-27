@@ -2,8 +2,16 @@
 
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
+use crate::manifest::core_f2_leaf::{
+    Cf2Alloc, Cf2Allocset, Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2ManifestWrite, Cf2MetaCopy,
+    Cf2MetaRead, Cf2MetaVersion, Cf2Own, Cf2PartLock, Cf2PartMatch, Cf2PlanCache, Cf2PreferredPage,
+    Cf2Publish, Cf2SplitLock, Cf2StreamLength, Cf2TailView, Cf2TestPoint, Cf2Transaction,
+    Cf2VisitBlock, Cf2VisitPart, PeekAppendCount, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
+    PeekSwitchContext, PeekUsage,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartitionEntry};
@@ -40,11 +48,12 @@ pub(crate) unsafe fn sift_mf_pg_part_lock_try(
     part_id: u64,
     excl: bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default()
-        .p(0, rel)
-        .with_u([part_id])
-        .with_b([excl]);
-    unsafe { cf2_op_res(37, &mut a) }
+    let mut a = Cf2PartLock {
+        p0: rel.cast(),
+        u0: part_id,
+        b0: excl,
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_part_lock_release(rel: *mut HostRel, part_id: u64, excl: bool) {
@@ -74,8 +83,11 @@ pub(crate) unsafe fn sift_mf_pg_split_lock_try(
     rel: *mut HostRel,
     excl: bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().p(0, rel).with_b([excl]);
-    unsafe { cf2_op_res(36, &mut a) }
+    let mut a = Cf2SplitLock {
+        p0: rel.cast(),
+        b0: excl,
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut HostRel, excl: bool) {
@@ -89,20 +101,21 @@ pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut HostRel, excl: bool) {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
-    let mut a = SiftCoreF2PgArgs::default();
+    let mut a = PeekUsage::default();
     unsafe {
-        cf2_q(7, &mut a);
-        *out_pages = a.u[0];
-        *out_wal = a.u[1];
+        a.read();
+        *out_pages = a.u0;
+        *out_wal = a.u1;
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: *mut HostRel, parts: *const u64, n: c_int) {
     for i in 0..n.max(0) as usize {
-        let mut a = SiftCoreF2PgArgs::default()
-            .p(0, rel)
-            .with_n([unsafe { *parts.add(i) } as u32]);
-        unsafe { cf2_q(8, &mut a) };
+        let mut a = PeekAppendCount {
+            p0: rel.cast(),
+            n0: unsafe { *parts.add(i) } as u32,
+        };
+        unsafe { a.read() };
     }
 }
 #[inline]
@@ -115,12 +128,12 @@ pub(crate) unsafe fn sift_mf_pg_take_preferred_page_try(
     out_blk: &mut u32,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().p(0, rel);
-    let st = unsafe { cf2_op_res(40, &mut a) };
+    let mut a = pg_leaf!(Cf2PreferredPage; p0: rel.cast());
+    let st = unsafe { a.try_call() };
     {
-        *out_ok = st.is_ok() && a.b[0];
+        *out_ok = st.is_ok() && a.b0;
         if *out_ok {
-            *out_blk = a.n[0];
+            *out_blk = a.n0;
         }
     }
     st
@@ -131,13 +144,13 @@ pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     blk: u32,
     out_len: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().p(0, rel).with_n([blk]);
-    let st = unsafe { cf2_op_res(15, &mut a) };
-    *out_len = if st.is_ok() { a.n[1] } else { 0 };
+    let mut a = pg_leaf!(Cf2StreamLength; p0: rel.cast(), n0: blk);
+    let st = unsafe { a.try_call() };
+    *out_len = if st.is_ok() { a.n1 } else { 0 };
     st
 }
 unsafe fn mf_stream_file_op(
-    cf2_code: u32,
+    write: impl FnOnce(*mut c_void, *mut c_void, u64, u32, *mut SiftErrBuf) -> SiftStatus,
     op: c_int,
     handle: *mut *mut c_void,
     buf: *mut c_void,
@@ -153,11 +166,7 @@ unsafe fn mf_stream_file_op(
             }
             return SiftStatus::Ok;
         }
-        let mut a = SiftCoreF2PgArgs::default()
-            .with_n([op as u32])
-            .ptrs((handle, buf))
-            .with_u([len as u64]);
-        cf2_op(cf2_code, &mut a, err)
+        write(handle.cast(), buf, len as u64, op as u32, err)
     }
 }
 
@@ -170,7 +179,17 @@ pub(crate) unsafe fn sift_mf_pg_spool_op_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let st = mf_stream_file_op(41, op, sp, buf, len, sift_spool_close, err);
+        let st = mf_stream_file_op(
+            |p0, p1, u0, n0, err| {
+                crate::manifest::core_f2_leaf::Cf2Spool { p0, p1, u0, n0 }.call(err)
+            },
+            op,
+            sp,
+            buf,
+            len,
+            sift_spool_close,
+            err,
+        );
         if st == SiftStatus::Ok && op == 2 && !out_len.is_null() {
             *out_len = sift_spool_len(*sp);
         }
@@ -184,7 +203,19 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { mf_stream_file_op(42, op, handle, buf.cast(), len, BufFileClose, err) }
+    unsafe {
+        mf_stream_file_op(
+            |p0, p1, u0, n0, err| {
+                crate::manifest::core_f2_leaf::Cf2File { p0, p1, u0, n0 }.call(err)
+            },
+            op,
+            handle,
+            buf.cast(),
+            len,
+            BufFileClose,
+            err,
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
@@ -192,16 +223,16 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
     out_old: *mut *mut HostMemCtx,
     out_cx: *mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().p(0, name.cast_mut());
-    let st = unsafe { cf2_op_res(38, &mut a) };
+    let mut a = pg_leaf!(Cf2Allocset; p0: name.cast_mut().cast());
+    let st = unsafe { a.try_call() };
     unsafe {
         *out_old = if st.is_ok() {
-            a.p[1].cast()
+            a.p1.cast()
         } else {
             ptr::null_mut()
         };
         *out_cx = if st.is_ok() {
-            a.p[2].cast()
+            a.p2.cast()
         } else {
             ptr::null_mut()
         };
@@ -225,9 +256,9 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMe
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut a = SiftCoreF2PgArgs::default().p(0, cx);
-    unsafe { cf2_q(1, &mut a) };
-    a.p[1].cast()
+    let mut a = pg_leaf!(PeekSwitchContext; p0: cx.cast());
+    unsafe { a.read() };
+    a.p1.cast()
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_rs_own_try(
@@ -235,9 +266,9 @@ pub(crate) unsafe fn sift_mf_pg_rs_own_try(
     drop_fn: unsafe extern "C" fn(*mut c_void),
     out_owned: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().ptrs((ptr_val, (drop_fn as usize) as *mut c_void));
-    let st = unsafe { cf2_op_res(43, &mut a) };
-    unsafe { *out_owned = if st.is_ok() { a.p[2] } else { ptr::null_mut() } };
+    let mut a = pg_leaf!(Cf2Own; p1: (drop_fn as usize) as *mut c_void, p0: ptr_val);
+    let st = unsafe { a.try_call() };
+    unsafe { *out_owned = if st.is_ok() { a.p2 } else { ptr::null_mut() } };
     st
 }
 #[inline]
@@ -250,8 +281,12 @@ pub(crate) unsafe fn sift_mf_pg_publish_lock_try(
     excl: bool,
     out: *mut CSiftManifestPublish,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().ptrs((rel, out)).with_b([excl]);
-    unsafe { cf2_op_res(44, &mut a) }
+    let mut a = Cf2Publish {
+        p1: out.cast(),
+        p0: rel.cast(),
+        b0: excl,
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_col_meta_read_inline_try(
@@ -260,8 +295,13 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_read_inline_try(
     out_inl: *mut *mut SiftPartitionEntry,
     out_ninl: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().ptrs((rel, out_meta, out_inl, out_ninl));
-    unsafe { cf2_op_res(17, &mut a) }
+    let mut a = Cf2MetaRead {
+        p3: out_ninl.cast(),
+        p2: out_inl.cast(),
+        p1: out_meta.cast(),
+        p0: rel.cast(),
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_col_meta_copy_inline_try(
@@ -269,10 +309,12 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_copy_inline_try(
     out_inl: *mut *mut SiftPartitionEntry,
     out_ninl: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default()
-        .with_i([i64::from(buf)])
-        .ptrs((out_inl, out_ninl));
-    unsafe { cf2_op_res(18, &mut a) }
+    let mut a = Cf2MetaCopy {
+        i0: i64::from(buf),
+        p1: out_ninl.cast(),
+        p0: out_inl.cast(),
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_col_meta_set_inline(
@@ -287,10 +329,10 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_recheck_ver_try(
     rel: *mut HostRel,
     out_ver: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().p(0, rel);
-    unsafe { cf2_op_res(19, &mut a) }?;
+    let mut a = pg_leaf!(Cf2MetaVersion; p0: rel.cast());
+    unsafe { a.try_call() }?;
 
-    *out_ver = a.u[0];
+    *out_ver = a.u0;
 
     Ok(())
 }
@@ -304,8 +346,8 @@ pub(crate) unsafe fn sift_mf_pg_struct_epoch_leave(rel: *mut HostRel) {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_bump_meta_locks() {
-    let mut a = SiftCoreF2PgArgs::default().with_n([5]);
-    unsafe { cf2_q(5, &mut a) };
+    let mut a = pg_leaf!(PeekRuntime; n0: 5);
+    unsafe { a.read() };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_holdoff() -> u32 {
@@ -318,24 +360,24 @@ pub(crate) unsafe fn sift_mf_pg_xlog_catch_release_buf(holdoff: u32, buf: i32) {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_rel_unshared(rel: *mut HostRel) -> bool {
-    (unsafe { cf2_rel_flags(rel).n[0] } & 32) != 0
+    (unsafe { cf2_rel_flags(rel).n0 } & 32) != 0
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_waits_own_xid(rel: *mut HostRel, nrel: c_int) -> bool {
     unsafe {
         nrel > 0
             && !sift_mf_pg_rel_unshared(rel)
-            && (cf2_env_flags().n[0] & 2) == 0
+            && (cf2_env_flags().n0 & 2) == 0
             && !IsInParallelMode()
             && GetTopFullTransactionIdIfAny() != 0
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default();
-    unsafe { cf2_op_res(45, &mut a) }?;
+    let mut a = Cf2Transaction::default();
+    unsafe { a.try_call() }?;
 
-    *out_xid = a.u[0];
+    *out_xid = a.u0;
 
     Ok(())
 }
@@ -345,25 +387,30 @@ pub(crate) unsafe fn sift_mf_pg_max_standby_delay() -> c_int {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_limit(which: c_int, def: i64) -> i64 {
-    let mut a = SiftCoreF2PgArgs::default().with_i([i64::from(which)]);
-    a.i[2] = def;
-    unsafe { cf2_q(9, &mut a) };
-    a.i[1]
+    let mut a = pg_leaf!(PeekLimit; i0: i64::from(which));
+    a.i2 = def;
+    unsafe { a.read() };
+    a.i1
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_phase_visit(which: c_int) {
-    let mut a = SiftCoreF2PgArgs::default().with_n([1, which as u32]);
-    unsafe { cf2_q(0, &mut a) };
+    let mut a = PeekPhase {
+        n1: which as u32,
+        n0: 1,
+    };
+    unsafe { a.read() };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_gate_try(which: c_int) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().with_n([(which + 1) as u32]);
-    unsafe { cf2_op_res(26, &mut a) }
+    let mut a = Cf2Gate {
+        n0: (which + 1) as u32,
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_test_fault_try(which: c_int) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().with_n([which as u32]);
-    unsafe { cf2_op_res(56, &mut a) }
+    let mut a = Cf2TestPoint { n0: which as u32 };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_test_postwal_fault() -> Result<(), SiftError> {
@@ -371,8 +418,8 @@ pub(crate) unsafe fn sift_mf_pg_test_postwal_fault() -> Result<(), SiftError> {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_log_scope_guarded(guarded: bool) {
-    let mut a = SiftCoreF2PgArgs::default().with_b([guarded]);
-    unsafe { cf2_q(12, &mut a) };
+    let mut a = PeekPhaseLog { b0: guarded };
+    unsafe { a.read() };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(
@@ -450,12 +497,10 @@ pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(
     out_gen: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftCoreF2PgArgs::default()
-        .ptrs((rel, (grow as usize) as *mut c_void))
-        .with_n([n]);
-    let st = unsafe { cf2_op(46, &mut a, err) };
+    let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut c_void, p0: rel.cast(), n0: n);
+    let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_gen = a.u[0] };
+        unsafe { *out_gen = a.u0 };
     }
     st
 }
@@ -466,10 +511,12 @@ pub(crate) unsafe fn sift_mf_pg_write_image_try(
     img: *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftCoreF2PgArgs::default()
-        .ptrs((rel, img.cast_mut()))
-        .with_n([blk]);
-    unsafe { cf2_op(47, &mut a, err) }
+    let mut a = Cf2ManifestWrite {
+        p1: img.cast_mut().cast(),
+        p0: rel.cast(),
+        n0: blk,
+    };
+    unsafe { a.call(err) }
 }
 unsafe extern "C" fn mf_copy_page_cb(
     img: *mut c_char,
@@ -532,16 +579,11 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
 ) -> SiftStatus {
     unsafe {
         let vr = &mut *v;
-        let run_cd_op =
-            |mcxt_p: *mut c_void, indexed: bool| -> Result<SiftCoreF2PgArgs, SiftStatus> {
-                let mut a = SiftCoreF2PgArgs::default()
-                    .ptrs((rel, v, mcxt_p))
-                    .with_n([part_id])
-                    .with_u([snap_ver])
-                    .with_b([indexed]);
-                let st = cf2_op(49, &mut a, err);
-                if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
-            };
+        let run_cd_op = |mcxt_p: *mut c_void, indexed: bool| -> Result<Cf2TailView, SiftStatus> {
+            let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v.cast(), p0: rel.cast(), n0: part_id, u0: snap_ver, b0: indexed);
+            let st = a.call(err);
+            if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
+        };
         if inputs_mode && vr.has_col_delta {
             if inputs == 0 {
                 return SiftStatus::Ok;
@@ -559,8 +601,8 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
                 Ok(a) => a,
                 Err(st) => return st,
             };
-            let dir_blks = a.p[3].cast::<u32>();
-            let why = a.p[4].cast::<c_char>();
+            let dir_blks = a.p3.cast::<u32>();
+            let why = a.p4.cast::<c_char>();
             if !why.is_null() {
                 return res_to_status(
                     super::mf_rt_tail::cddir_handle_error_inner(
@@ -587,19 +629,16 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     out_plan: *mut *const c_void,
     out_matched: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs {
-        b: [check_match, false, false, false],
-        ..SiftCoreF2PgArgs::default()
-    };
-    a.p[0] = rel.cast();
-    a.p[1] = m.cast_mut().cast();
-    a.p[2] = mcxt.cast();
-    let st = unsafe { cf2_op_res(50, &mut a) };
+    let mut a = pg_leaf!(Cf2PlanCache; b1: false, b0: check_match);
+    a.p0 = rel.cast();
+    a.p1 = m.cast_mut().cast();
+    a.p2 = mcxt.cast();
+    let st = unsafe { a.try_call() };
     unsafe {
-        let hit = st.is_ok() && a.b[1];
+        let hit = st.is_ok() && a.b1;
         *out_matched = hit;
         if hit {
-            *out_plan = a.p[3];
+            *out_plan = a.p3;
         }
     }
     st
@@ -649,13 +688,13 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
     out_copy: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftCoreF2PgArgs::default().p(0, mcxt).with_u([608]);
-    let st = unsafe { cf2_op(1, &mut a, err) };
+    let mut a = pg_leaf!(Cf2Alloc; p0: mcxt.cast(), u0: 608);
+    let st = unsafe { a.call(err) };
     if st != SiftStatus::Ok {
         return st;
     }
     unsafe {
-        let dst = a.p[1].cast::<u8>();
+        let dst = a.p1.cast::<u8>();
         ptr::copy_nonoverlapping(src.cast::<u8>(), dst, 608);
         *dst.add(104).cast::<*mut CSiftPartTailView>() = tails;
         *out_copy = dst.cast();
@@ -670,10 +709,10 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
     arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().ptrs((rel, e.cast_mut(), cb.cast_mut(), arg));
-    unsafe { cf2_op_res(52, &mut a) }?;
+    let mut a = pg_leaf!(Cf2ManifestMatch; p3: arg, p2: cb.cast_mut(), p1: e.cast_mut().cast(), p0: rel.cast());
+    unsafe { a.try_call() }?;
 
-    *out = a.b[0];
+    *out = a.b0;
 
     Ok(())
 }
@@ -684,10 +723,10 @@ pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(
     arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().ptrs((e.cast_mut(), cb.cast_mut(), arg));
-    unsafe { cf2_op_res(53, &mut a) }?;
+    let mut a = pg_leaf!(Cf2PartMatch; p2: arg, p1: cb.cast_mut(), p0: e.cast_mut().cast());
+    unsafe { a.try_call() }?;
 
-    *out = a.b[0];
+    *out = a.b0;
 
     Ok(())
 }
@@ -702,10 +741,14 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftCoreF2PgArgs::default()
-        .ptrs((rel, e.cast_mut(), tv.cast_mut(), cb.cast_mut(), arg))
-        .with_u([ver]);
-    unsafe { cf2_op_bool(54, a, out, err) }
+    let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut().cast(), p1: e.cast_mut().cast(), p0: rel.cast(), u0: ver);
+    unsafe {
+        let status = a.call(err);
+        if status.is_ok() {
+            *out = a.b0;
+        }
+        status
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_owner_visit_cb_try(
@@ -713,10 +756,12 @@ pub(crate) unsafe fn sift_mf_pg_owner_visit_cb_try(
     arg: *mut c_void,
     blk: u32,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreF2PgArgs::default()
-        .ptrs((cb.cast_mut(), arg))
-        .with_n([blk]);
-    unsafe { cf2_op_res(55, &mut a) }
+    let mut a = Cf2VisitBlock {
+        p1: arg,
+        p0: cb.cast_mut(),
+        n0: blk,
+    };
+    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_combine_available() -> bool {

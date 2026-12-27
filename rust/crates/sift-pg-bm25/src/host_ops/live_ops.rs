@@ -9,11 +9,12 @@ use crate::bm25_host::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use super::{call_op_ok, host_try_out, host_try_void};
+use super::{host_try_out, host_try_void};
 use crate::bmw128::SiftLive2BoundEntryC;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
 use crate::seg_abi::{
@@ -643,22 +644,24 @@ pub(crate) unsafe fn pg_segcache_get_sr(
 
 #[inline]
 pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
-    unsafe { call_op_ok(35, 7, |c| c.p[0] = rel.cast()) }.p[1].cast()
+    unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7, p0: rel.cast()).run() }
+        .p1
+        .cast()
 }
 
 #[inline]
 pub(crate) unsafe fn pg_cache_limit_bytes() -> usize {
-    unsafe { call_op_ok(35, 7, |_| {}) }.u[0] as usize
+    unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7).run() }.u0 as usize
 }
 
 #[inline]
 pub(crate) unsafe fn pg_cache_tick() -> u64 {
-    unsafe { call_op_ok(35, 7, |_| {}) }.u[1]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7).run() }.u1
 }
 
 #[inline]
 pub(crate) unsafe fn pg_cache_stress() -> bool {
-    unsafe { call_op_ok(35, 7, |_| {}) }.b[0]
+    unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7).run() }.b0
 }
 
 #[inline]
@@ -688,14 +691,8 @@ pub(crate) unsafe fn pg_cache_register(
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
 ) {
     let _ = unsafe {
-        call_op_ok(35, 10, |c| {
-            c.i[1] = i64::from(slot);
-            c.p[0] = name.cast_mut().cast();
-            c.p[1] = oldest as *mut c_void;
-            c.p[2] = evict_one as *mut c_void;
-            c.p[3] = evict_all as *mut c_void;
-            c.p[4] = bytes as *mut c_void;
-        })
+        pg_leaf!(crate::host_ops::Bm25Cache; i0: 10, i1: i64::from(slot), p0: name.cast_mut().cast(), p1: oldest as *mut c_void, p2: evict_one as *mut c_void, p3: evict_all as *mut c_void, p4: bytes as *mut c_void)
+        .run()
     };
 }
 
@@ -704,14 +701,14 @@ pub(crate) unsafe fn pg_dir_segs(
     snap: *const c_void,
     nsegs_out: &mut c_int,
 ) -> *const SiftSegEntry {
-    let c = unsafe { call_op_ok(36, 0, |c| c.p[0] = snap.cast_mut()) };
-    *nsegs_out = c.i[1] as c_int;
-    c.p[1].cast()
+    let c = unsafe { pg_leaf!(crate::host_ops::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
+    *nsegs_out = c.i1 as c_int;
+    c.p1.cast()
 }
 
 #[inline]
 pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
-    unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) }.u[0] as u32
+    unsafe { pg_leaf!(crate::host_ops::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0 as u32
 }
 
 #[cfg(feature = "host-pg")]
@@ -773,10 +770,6 @@ pub(crate) unsafe fn pg_budget_check_label(
 #[inline]
 pub(crate) unsafe fn pg_bulkdelete_stats_add(stats: *mut c_void, kept: i64, removed: i64) {
     let _ = unsafe {
-        call_op_ok(36, 5, |c| {
-            c.p[0] = stats;
-            c.i[1] = kept;
-            c.i[2] = removed;
-        })
+        pg_leaf!(crate::host_ops::Bm25Directory; i0: 5, p0: stats, i1: kept, i2: removed).run()
     };
 }

@@ -93,15 +93,6 @@
 #include "table/f2/lock/ffi.h"
 #include "table/ffi.h"
 
-typedef struct SiftCoreTestArgs
-{
-	void	   *p[6];
-	uint64		u[6];
-	int64		i[4];
-	uint32		n[4];
-	bool		b[4];
-} SiftCoreTestArgs;
-
 extern SiftStatus sift_rs_core_test_dispatch(uint32 id, void *fcinfo, uint64 *res_out, bool *is_null_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_core_test_worker(uint32 which, void *p0, void *p1, SiftErrBuf *err);
 extern SiftStatus sift_rs_core_test_am_build(void *heap, void *index, void *info, void **res_out, SiftErrBuf *err);
@@ -113,7 +104,6 @@ extern void sift_rs_core_test_guc_assign(uint32 which, int newval, const void *e
 extern int64 sift_rs_parse_rss_anon_kb(const uint8 *buf, size_t len);
 
 
-extern void sift_core_test_pg_op_a(uint32 op, SiftCoreTestArgs *a);
 
 static void ct_dsm_noop(SIFT_DSM_INIT_ARGS) {}
 static void ct_dsm_layout(SIFT_DSM_INIT_ARGS) { sift_rs_core_test_cb(0, ptr, NULL, 0, 0); }
@@ -153,504 +143,484 @@ ct_build_cb(Relation index pg_attribute_unused(), ItemPointer tid pg_attribute_u
 
 /* ---- Flat SIFT_HOST_TRY-guarded PG test leaf primitives ---- */
 
-static void
-ct_fc_rel_op(uint32 op, SiftCoreTestArgs *a)
-{
-	if (op == 1)
+SIFT_PG_LEAF(sift_test_pg_argument, (void *arg_p0, uint32 arg_n1, uint32 arg_n0, uint32 *arg_n2, bool *arg_b0, uint64 *arg_u0, void **arg_p1, int64 *arg_i0, int64 arg_i1, void **arg_p2, int64 *arg_i2, SiftErrBuf *err)) {
+	FunctionCallInfo fcinfo = (FunctionCallInfo) arg_p0;
+	FunctionCallInfo fc = fcinfo;
+	int			idx = (int) arg_n1;
+
+	if (arg_n0 == 0)
 	{
-		FunctionCallInfo fcinfo = (FunctionCallInfo) a->p[0];
-		FunctionCallInfo fc = fcinfo;
-		int			idx = (int) a->n[1];
-
-		if (a->n[0] == 0)
-		{
-			a->n[2] = PG_NARGS();
-			a->b[0] = idx < PG_NARGS() ? PG_ARGISNULL(idx) : true;
-			a->u[0] = (idx < PG_NARGS() && !a->b[0]) ? (uint64) PG_GETARG_DATUM(idx) : 0;
-		}
-		else if (a->n[0] == 1)
-			a->p[1] = text_to_cstring(PG_GETARG_TEXT_PP(idx));
-		else if (a->n[0] == 2)
-		{
-			ArrayType  *arr = PG_GETARG_ARRAYTYPE_P(idx);
-
-			a->p[1] = ARR_DATA_PTR(arr);
-			a->i[0] = ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr));
-		}
-		else if (a->n[0] == 3)
-		{
-			Datum	   *d = NULL;
-			bool	   *n = NULL;
-			int			cnt = 0;
-
-			deconstruct_array(PG_GETARG_ARRAYTYPE_P(idx), (Oid) a->n[2], (int) a->i[0], true, (char) a->i[1], &d, &n, &cnt);
-			a->p[1] = d;
-			a->p[2] = n;
-			a->i[2] = cnt;
-		}
-		else if (a->n[0] == 4)
-			a->p[1] = PG_GETARG_JSONB_P(idx);
-		else if (a->n[0] == 5)
-			a->u[0] = U64FromFullTransactionId(PG_GETARG_FULLTRANSACTIONID(idx));
-		else if (a->n[0] == 6)
-			a->u[0] = (uint64) CStringGetTextDatum((const char *) a->p[1]);
-		else if (a->n[0] == 7)
-			a->u[0] = (uint64) PointerGetDatum(cstring_to_text_with_len((const char *) a->p[1], (int) a->u[0]));
-		else if (a->n[0] == 8)
-			InitMaterializedSRF(fc, 0);
-		else if (a->n[0] == 9)
-		{
-			ReturnSetInfo *rsi = (ReturnSetInfo *) fc->resultinfo;
-
-			tuplestore_putvalues(rsi->setResult, rsi->setDesc, (Datum *) a->p[1], (bool *) a->p[2]);
-		}
-		else if (a->n[0] == 10)
-			a->u[0] = (uint64) sift_result_row(fc, (Datum *) a->p[1], (bool *) a->p[2]);
-		else if (a->n[0] == 11)
-		{
-			TupleDesc	td;
-
-			if (get_call_result_type(fc, NULL, &td) != TYPEFUNC_COMPOSITE)
-				elog(ERROR, "return type must be a row type");
-			a->u[0] = (uint64) HeapTupleGetDatum(heap_form_tuple(td, (Datum *) a->p[1], (bool *) a->p[2]));
-		}
-		else if (a->n[0] == 12)
-			a->u[0] = (uint64) PointerGetDatum(construct_array((Datum *) a->p[1], (int) a->i[0], (Oid) a->n[2], (int) a->i[1], true, (char) a->i[2]));
-		else if (a->n[0] == 13)
-			a->p[1] = ((ReturnSetInfo *) fc->resultinfo)->econtext->ecxt_per_query_memory;
+		(*arg_n2) = PG_NARGS();
+		(*arg_b0) = idx < PG_NARGS() ? PG_ARGISNULL(idx) : true;
+		(*arg_u0) = (idx < PG_NARGS() && !(*arg_b0)) ? (uint64) PG_GETARG_DATUM(idx) : 0;
 	}
-	else if (op == 2)
+	else if (arg_n0 == 1)
+		(*arg_p1) = text_to_cstring(PG_GETARG_TEXT_PP(idx));
+	else if (arg_n0 == 2)
 	{
-		if (a->n[0] == 0)
-		{
-			Oid			relid = sift_rel_must_exist((Oid) a->n[1]);
+		ArrayType  *arr = PG_GETARG_ARRAYTYPE_P(idx);
 
-			if (a->b[0])
-				sift_inspect_expect(relid, (const char *) a->p[1], NULL);
-			a->p[0] = relation_open(relid, (LOCKMODE) a->i[0]);
-			a->n[2] = ((Relation) a->p[0])->rd_rel->relkind;
-		}
-		else if (a->n[0] == 1)
-			relation_close((Relation) a->p[0], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 2)
-		{
-			Relation	rel = (Relation) a->p[0];
-
-			a->b[0] = strcmp(get_am_name(rel->rd_rel->relam), "sift_store_test") != 0 && sift_meta_is_f2(rel);
-		}
-		else if (a->n[0] == 3)
-		{
-			SMgrRelation smgr = RelationGetSmgr((Relation) a->p[0]);
-
-			a->i[0] = smgrexists(smgr, INIT_FORKNUM) ? (int64) smgrnblocks(smgr, INIT_FORKNUM) : -1;
-		}
-		else if (a->n[0] == 4)
-			a->p[1] = sift_sw_begin((SiftWriteTarget *) a->p[0], a->u[0]);
-		else if (a->n[0] == 5)
-			a->u[0] = sift_sw_tell((SiftStreamWriter *) a->p[0]);
-		else if (a->n[0] == 6)
-			sift_sw_align((SiftStreamWriter *) a->p[0], a->n[1]);
-		else if (a->n[0] == 7)
-			sift_sw_write((SiftStreamWriter *) a->p[0], a->p[1], (Size) a->u[0]);
-		else if (a->n[0] == 8)
-			a->p[1] = sift_sw_finish((SiftStreamWriter *) a->p[0], (int *) &a->i[0]);
-		else if (a->n[0] == 9)
-			a->n[1] = sift_wt_write_page((SiftWriteTarget *) a->p[0], (Page) a->p[1]);
-		else if (a->n[0] == 10)
-			a->n[1] = sift_wt_write_seghdr((SiftWriteTarget *) a->p[0], (SiftSegHeaderData *) a->p[1], (const SiftExtent *) a->p[2], a->n[2], a->p[3], a->n[3]);
-		else if (a->n[0] == 11)
-			sift_store_init_meta((SiftWriteTarget *) a->p[0], sift_index_options((Relation) a->p[1]), 0, "");
-		else if (a->n[0] == 12)
-			sift_sr_init((SiftStreamReader *) a->p[0], (Relation) a->p[1], (const SiftExtent *) a->p[2], (int) a->i[0], a->u[0]);
-		else if (a->n[0] == 13)
-			sift_sr_prefetch((SiftStreamReader *) a->p[0], a->u[0], a->u[1]);
-		else if (a->n[0] == 14)
-			a->p[2] = (void *) sift_sr_get((SiftStreamReader *) a->p[0], a->u[0], (Size) a->u[1], a->p[1]);
-		else if (a->n[0] == 15)
-			sift_sr_ahead((SiftStreamReader *) a->p[0], ct_ahead_next, a->p[1], a->u[0]);
-		else if (a->n[0] == 16)
-			sift_sr_release((SiftStreamReader *) a->p[0]);
-		else if (a->n[0] == 17)
-			a->i[0] = (int64) table_index_build_scan((Relation) a->p[0], (Relation) a->p[1], (IndexInfo *) a->p[2], true, false, ct_build_cb, a->p[3], NULL);
-		else if (a->n[0] == 18)
-			sift_check_relation(NULL, (Oid) a->n[1], false);
-		else if (a->n[0] == 19)
-			sift_store_verify((Relation) a->p[0]);
-		else if (a->n[0] == 20)
-			sift_maint_schedule_f1_retry((Relation) a->p[0], 0);
-		else if (a->n[0] == 21)
-		{
-			sift_meta_memo_inval((Relation) a->p[0]);
-			CacheInvalidateRelcache((Relation) a->p[0]);
-		}
-		else if (a->n[0] == 22)
-			sift_cache_discard_all();
-		else if (a->n[0] == 23)
-			a->b[0] = spool_roundtrip(a->i[0]);
-		else if (a->n[0] == 24)
-			a->p[0] = sift_spool_begin();
-		else if (a->n[0] == 25)
-			pg_usleep((long) a->i[0]);
-		else if (a->n[0] == 26)
-			a->u[0] = (uint64) (pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read);
-		else if (a->n[0] == 27)
-		{
-			a->i[0] = sift_maint_wait_max_us;
-			sift_maint_wait_max_us = 0;
-		}
-		else if (a->n[0] == 28)
-			((SiftStreamReader *) a->p[0])->cold = true;
+		(*arg_p1) = ARR_DATA_PTR(arr);
+		(*arg_i0) = ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr));
 	}
-}
-
-static void
-ct_maint_par_op(uint32 op, SiftCoreTestArgs *a)
-{
-	if (op == 3)
+	else if (arg_n0 == 3)
 	{
-		if (a->n[0] == 0)
-			sift_pacer_note_starved((int) a->i[0], MyDatabaseId, a->i[1]);
-		else if (a->n[0] == 1)
-			a->b[0] = sift_pacer_should_yield((int) a->i[0], InvalidOid, a->i[1]);
-		else if (a->n[0] == 2)
-			sift_pacer_test_note_foreground(a->i[0]);
-		else if (a->n[0] == 3)
-			sift_pacer_test_state(&a->u[0], &a->u[1]);
-		else if (a->n[0] == 4)
-			sift_pacer_snapshot((SiftPacerSnapshot *) a->p[0]);
-		else if (a->n[0] == 5)
-			sift_pacer_test_reset();
-		else if (a->n[0] == 6)
+		Datum	   *d = NULL;
+		bool	   *n = NULL;
+		int			cnt = 0;
+
+		deconstruct_array(PG_GETARG_ARRAYTYPE_P(idx), (Oid) (*arg_n2), (int) (*arg_i0), true, (char) arg_i1, &d, &n, &cnt);
+		(*arg_p1) = d;
+		(*arg_p2) = n;
+		(*arg_i2) = cnt;
+	}
+	else if (arg_n0 == 4)
+		(*arg_p1) = PG_GETARG_JSONB_P(idx);
+	else if (arg_n0 == 5)
+		(*arg_u0) = U64FromFullTransactionId(PG_GETARG_FULLTRANSACTIONID(idx));
+	else if (arg_n0 == 6)
+		(*arg_u0) = (uint64) CStringGetTextDatum((const char *) (*arg_p1));
+	else if (arg_n0 == 7)
+		(*arg_u0) = (uint64) PointerGetDatum(cstring_to_text_with_len((const char *) (*arg_p1), (int) (*arg_u0)));
+	else if (arg_n0 == 8)
+		InitMaterializedSRF(fc, 0);
+	else if (arg_n0 == 9)
+	{
+		ReturnSetInfo *rsi = (ReturnSetInfo *) fc->resultinfo;
+
+		tuplestore_putvalues(rsi->setResult, rsi->setDesc, (Datum *) (*arg_p1), (bool *) (*arg_p2));
+	}
+	else if (arg_n0 == 10)
+		(*arg_u0) = (uint64) sift_result_row(fc, (Datum *) (*arg_p1), (bool *) (*arg_p2));
+	else if (arg_n0 == 11)
+	{
+		TupleDesc	td;
+
+		if (get_call_result_type(fc, NULL, &td) != TYPEFUNC_COMPOSITE)
+			elog(ERROR, "return type must be a row type");
+		(*arg_u0) = (uint64) HeapTupleGetDatum(heap_form_tuple(td, (Datum *) (*arg_p1), (bool *) (*arg_p2)));
+	}
+	else if (arg_n0 == 12)
+		(*arg_u0) = (uint64) PointerGetDatum(construct_array((Datum *) (*arg_p1), (int) (*arg_i0), (Oid) (*arg_n2), (int) arg_i1, true, (char) (*arg_i2)));
+	else if (arg_n0 == 13)
+		(*arg_p1) = ((ReturnSetInfo *) fc->resultinfo)->econtext->ecxt_per_query_memory;
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_test_pg_relation, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0, void **arg_p1, void **arg_p0, int64 *arg_i0, uint32 *arg_n2, uint64 *arg_u0, void **arg_p2, void *arg_p3, uint32 arg_n3, uint64 arg_u1, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+	{
+		Oid			relid = sift_rel_must_exist((Oid) (*arg_n1));
+
+		if ((*arg_b0))
+			sift_inspect_expect(relid, (const char *) (*arg_p1), NULL);
+		(*arg_p0) = relation_open(relid, (LOCKMODE) (*arg_i0));
+		(*arg_n2) = ((Relation) (*arg_p0))->rd_rel->relkind;
+	}
+	else if (arg_n0 == 1)
+		relation_close((Relation) (*arg_p0), (LOCKMODE) (*arg_i0));
+	else if (arg_n0 == 2)
+	{
+		Relation	rel = (Relation) (*arg_p0);
+
+		(*arg_b0) = strcmp(get_am_name(rel->rd_rel->relam), "sift_store_test") != 0 && sift_meta_is_f2(rel);
+	}
+	else if (arg_n0 == 3)
+	{
+		SMgrRelation smgr = RelationGetSmgr((Relation) (*arg_p0));
+
+		(*arg_i0) = smgrexists(smgr, INIT_FORKNUM) ? (int64) smgrnblocks(smgr, INIT_FORKNUM) : -1;
+	}
+	else if (arg_n0 == 4)
+		(*arg_p1) = sift_sw_begin((SiftWriteTarget *) (*arg_p0), (*arg_u0));
+	else if (arg_n0 == 5)
+		(*arg_u0) = sift_sw_tell((SiftStreamWriter *) (*arg_p0));
+	else if (arg_n0 == 6)
+		sift_sw_align((SiftStreamWriter *) (*arg_p0), (*arg_n1));
+	else if (arg_n0 == 7)
+		sift_sw_write((SiftStreamWriter *) (*arg_p0), (*arg_p1), (Size) (*arg_u0));
+	else if (arg_n0 == 8)
+		(*arg_p1) = sift_sw_finish((SiftStreamWriter *) (*arg_p0), (int *) &(*arg_i0));
+	else if (arg_n0 == 9)
+		(*arg_n1) = sift_wt_write_page((SiftWriteTarget *) (*arg_p0), (Page) (*arg_p1));
+	else if (arg_n0 == 10)
+		(*arg_n1) = sift_wt_write_seghdr((SiftWriteTarget *) (*arg_p0), (SiftSegHeaderData *) (*arg_p1), (const SiftExtent *) (*arg_p2), (*arg_n2), arg_p3, arg_n3);
+	else if (arg_n0 == 11)
+		sift_store_init_meta((SiftWriteTarget *) (*arg_p0), sift_index_options((Relation) (*arg_p1)), 0, "");
+	else if (arg_n0 == 12)
+		sift_sr_init((SiftStreamReader *) (*arg_p0), (Relation) (*arg_p1), (const SiftExtent *) (*arg_p2), (int) (*arg_i0), (*arg_u0));
+	else if (arg_n0 == 13)
+		sift_sr_prefetch((SiftStreamReader *) (*arg_p0), (*arg_u0), arg_u1);
+	else if (arg_n0 == 14)
+		(*arg_p2) = (void *) sift_sr_get((SiftStreamReader *) (*arg_p0), (*arg_u0), (Size) arg_u1, (*arg_p1));
+	else if (arg_n0 == 15)
+		sift_sr_ahead((SiftStreamReader *) (*arg_p0), ct_ahead_next, (*arg_p1), (*arg_u0));
+	else if (arg_n0 == 16)
+		sift_sr_release((SiftStreamReader *) (*arg_p0));
+	else if (arg_n0 == 17)
+		(*arg_i0) = (int64) table_index_build_scan((Relation) (*arg_p0), (Relation) (*arg_p1), (IndexInfo *) (*arg_p2), true, false, ct_build_cb, arg_p3, NULL);
+	else if (arg_n0 == 18)
+		sift_check_relation(NULL, (Oid) (*arg_n1), false);
+	else if (arg_n0 == 19)
+		sift_store_verify((Relation) (*arg_p0));
+	else if (arg_n0 == 20)
+		sift_maint_schedule_f1_retry((Relation) (*arg_p0), 0);
+	else if (arg_n0 == 21)
+	{
+		sift_meta_memo_inval((Relation) (*arg_p0));
+		CacheInvalidateRelcache((Relation) (*arg_p0));
+	}
+	else if (arg_n0 == 22)
+		sift_cache_discard_all();
+	else if (arg_n0 == 23)
+		(*arg_b0) = spool_roundtrip((*arg_i0));
+	else if (arg_n0 == 24)
+		(*arg_p0) = sift_spool_begin();
+	else if (arg_n0 == 25)
+		pg_usleep((long) (*arg_i0));
+	else if (arg_n0 == 26)
+		(*arg_u0) = (uint64) (pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read);
+	else if (arg_n0 == 27)
+	{
+		(*arg_i0) = sift_maint_wait_max_us;
+		sift_maint_wait_max_us = 0;
+	}
+	else if (arg_n0 == 28)
+		((SiftStreamReader *) (*arg_p0))->cold = true;
+} SIFT_PG_END
+
+SIFT_PG_LEAF(sift_test_pg_maintenance, (uint32 arg_n0, int64 *arg_i0, int64 *arg_i1, bool *arg_b0, uint64 *arg_u0, uint64 *arg_u1, void **arg_p0, uint32 *arg_n1, uint32 *arg_n2, uint32 *arg_n3, void **arg_p1, bool *arg_b1, int64 *arg_i2, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		sift_pacer_note_starved((int) (*arg_i0), MyDatabaseId, (*arg_i1));
+	else if (arg_n0 == 1)
+		(*arg_b0) = sift_pacer_should_yield((int) (*arg_i0), InvalidOid, (*arg_i1));
+	else if (arg_n0 == 2)
+		sift_pacer_test_note_foreground((*arg_i0));
+	else if (arg_n0 == 3)
+		sift_pacer_test_state(&(*arg_u0), &(*arg_u1));
+	else if (arg_n0 == 4)
+		sift_pacer_snapshot((SiftPacerSnapshot *) (*arg_p0));
+	else if (arg_n0 == 5)
+		sift_pacer_test_reset();
+	else if (arg_n0 == 6)
+	{
+		(*arg_i0) = sift_pacer_wal_rate_kbps();
+		(*arg_i1) = (int64) sift_f2_step_budget();
+		(*arg_n1) = MyDatabaseId;
+		(*arg_n2) = (uint32) MyProcPid;
+		(*arg_n3) = (uint32) MyProcNumber;
+	}
+	else if (arg_n0 == 7)
+	{
+		if ((*arg_n1) == 0)
+			InvalidateCatalogSnapshot();
+		else if ((*arg_n1) == 1)
+			sift_test_phase_wait((int) (*arg_i0));
+		else if ((*arg_n1) == 2)
+			(*arg_b0) = ActiveSnapshotSet();
+	}
+	else if (arg_n0 == 8)
+	{
+		SiftMaintShmem *m = sift_maint_table();
+		SiftMaintHost h = sift_maint_server_host;
+
+		(*arg_p0) = m;
+		if (m != NULL && (*arg_n1) == 1)
+			(*arg_i0) = (int64) sift_maint_enqueue(m, &h, (const SiftMaintReq *) (*arg_p1));
+		else if (m != NULL && (*arg_n1) == 2)
+			(*arg_b0) = sift_maint_claim(m, &h, MyDatabaseId, (*arg_b0), (SiftMaintClaim *) (*arg_p1));
+		else if (m != NULL && (*arg_n1) == 3)
 		{
-			a->i[0] = sift_pacer_wal_rate_kbps();
-			a->i[1] = (int64) sift_f2_step_budget();
-			a->n[1] = MyDatabaseId;
-			a->n[2] = (uint32) MyProcPid;
-			a->n[3] = (uint32) MyProcNumber;
+			h.now = ct_delayed_now;
+			(*arg_b0) = sift_maint_complete(m, &h, (const SiftMaintClaim *) (*arg_p1), SIFT_MSTEP_FAILED);
 		}
-		else if (a->n[0] == 7)
+		else if ((*arg_n1) == 4)
+			sift_maint_wake_here();
+		else if ((*arg_n1) == 5)
+			(*arg_i0) = (int64) sift_maint_enqueue_here((const SiftMaintReq *) (*arg_p1));
+		else if (m != NULL && (*arg_n1) == 6)
+			(void) sift_maint_snapshot(m, &h, NULL, (SiftMaintStatus *) (*arg_p1));
+		else if ((*arg_n1) == 7)
+			(*arg_i0) = (int64) sift_maint_kind_of_name((const char *) (*arg_p1));
+		else if (m != NULL && (*arg_n1) == 8)
 		{
-			if (a->n[1] == 0)
-				InvalidateCatalogSnapshot();
-			else if (a->n[1] == 1)
-				sift_test_phase_wait((int) a->i[0]);
-			else if (a->n[1] == 2)
-				a->b[0] = ActiveSnapshotSet();
+			sift_shm_lock(&m->lock);
+			if ((*arg_b0))
+				m->test_watch = *(const SiftMaintTestWatch *) (*arg_p1);
+			*(SiftMaintTestWatch *) (*arg_p1) = m->test_watch;
+			(*arg_u0) = m->stats.coalesced;
+			sift_shm_unlock(&m->lock);
 		}
-		else if (a->n[0] == 8)
+		else if (m != NULL && (*arg_n1) == 9)
+			sift_maint_heat_note(m, (Oid) (*arg_n2));
+		else if (m != NULL && (*arg_n1) == 10)
 		{
-			SiftMaintShmem *m = sift_maint_table();
-			SiftMaintHost h = sift_maint_server_host;
-
-			a->p[0] = m;
-			if (m != NULL && a->n[1] == 1)
-				a->i[0] = (int64) sift_maint_enqueue(m, &h, (const SiftMaintReq *) a->p[1]);
-			else if (m != NULL && a->n[1] == 2)
-				a->b[0] = sift_maint_claim(m, &h, MyDatabaseId, a->b[0], (SiftMaintClaim *) a->p[1]);
-			else if (m != NULL && a->n[1] == 3)
-			{
-				h.now = ct_delayed_now;
-				a->b[0] = sift_maint_complete(m, &h, (const SiftMaintClaim *) a->p[1], SIFT_MSTEP_FAILED);
-			}
-			else if (a->n[1] == 4)
-				sift_maint_wake_here();
-			else if (a->n[1] == 5)
-				a->i[0] = (int64) sift_maint_enqueue_here((const SiftMaintReq *) a->p[1]);
-			else if (m != NULL && a->n[1] == 6)
-				(void) sift_maint_snapshot(m, &h, NULL, (SiftMaintStatus *) a->p[1]);
-			else if (a->n[1] == 7)
-				a->i[0] = (int64) sift_maint_kind_of_name((const char *) a->p[1]);
-			else if (m != NULL && a->n[1] == 8)
-			{
-				sift_shm_lock(&m->lock);
-				if (a->b[0])
-					m->test_watch = *(const SiftMaintTestWatch *) a->p[1];
-				*(SiftMaintTestWatch *) a->p[1] = m->test_watch;
-				a->u[0] = m->stats.coalesced;
-				sift_shm_unlock(&m->lock);
-			}
-			else if (m != NULL && a->n[1] == 9)
-				sift_maint_heat_note(m, (Oid) a->n[2]);
-			else if (m != NULL && a->n[1] == 10)
-			{
-				sift_maint_begin(m);
-				sift_maint_db_mark_rescan(m, MyDatabaseId);
-				sift_maint_end(m);
-			}
-			else if (m != NULL && a->n[1] == 11)
-			{
-				SiftMaintTicket tk = sift_maint_worker_reserve(m, &h, MyDatabaseId, SIFT_TIER_P0);
-
-				*(SiftMaintTicket *) a->p[1] = tk;
-				if (tk.worker >= 0)
-					(void) sift_maint_worker_started(m, tk, MyDatabaseId, MyProcPid, MyProcNumber);
-			}
-			else if (m != NULL && a->n[1] == 12)
-				sift_maint_worker_exit(m, (int) a->i[0], MyProcPid);
+			sift_maint_begin(m);
+			sift_maint_db_mark_rescan(m, MyDatabaseId);
+			sift_maint_end(m);
 		}
-		else if (a->n[0] == 9)
+		else if (m != NULL && (*arg_n1) == 11)
 		{
-			if (a->n[1] == 0)
-			{
-				a->b[0] = strlcpy(sift_dsm_test_build, (const char *) a->p[0], sizeof(sift_dsm_test_build)) < sizeof(sift_dsm_test_build);
-			}
-			else if (a->n[1] == 1)
-				a->p[0] = ShmemAllocNoError((Size) a->u[0]);
-			else if (a->n[1] == 2)
-			{
-				BackgroundWorker bw = {0};
-				BackgroundWorkerHandle *handle;
-				pid_t		pid = 0;
+			SiftMaintTicket tk = sift_maint_worker_reserve(m, &h, MyDatabaseId, SIFT_TIER_P0);
 
-				bw.bgw_flags = BGWORKER_SHMEM_ACCESS | (a->b[0] ? BGWORKER_BACKEND_DATABASE_CONNECTION : 0);
-				bw.bgw_start_time = BgWorkerStart_RecoveryFinished;
-				bw.bgw_restart_time = BGW_NEVER_RESTART;
-				bw.bgw_main_arg = ObjectIdGetDatum(MyDatabaseId);
-				bw.bgw_notify_pid = MyProcPid;
-				strlcpy(bw.bgw_library_name, "pg_sift", BGW_MAXLEN);
-				strlcpy(bw.bgw_function_name, "sift_test_maint_pg_worker_main", BGW_MAXLEN);
-				strlcpy(bw.bgw_name, "sift test slot holder", BGW_MAXLEN);
-				strlcpy(bw.bgw_type, bw.bgw_name, BGW_MAXLEN);
-				a->b[1] = RegisterDynamicBackgroundWorker(&bw, &handle) && WaitForBackgroundWorkerStartup(handle, &pid) == BGWH_STARTED;
-				a->i[0] = pid;
-			}
-			else if (a->n[1] == 3)
-			{
-				pqsignal(SIGTERM, die);
-				BackgroundWorkerUnblockSignals();
-				if (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION)
-					BackgroundWorkerInitializeConnectionByOid((Oid) a->u[0], InvalidOid, 0);
-				for (;;)
-				{
-					ResetLatch(MyLatch);
-					CHECK_FOR_INTERRUPTS();
-					(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_EXIT_ON_PM_DEATH, -1, PG_WAIT_EXTENSION);
-				}
-			}
-			else if (a->n[1] == 4)
-			{
-				(void) sift_maint_step_begin();
-				a->u[0] = pgWalUsage.wal_bytes;
-			}
-			else if (a->n[1] == 5)
-			{
-				if (a->b[0])
-					pgWalUsage.wal_bytes = a->u[0];
-				else
-					pgWalUsage.wal_bytes += a->u[0];
-				a->u[1] = pgWalUsage.wal_bytes;
-			}
-			else if (a->n[1] == 6)
-				sift_maint_written(a->u[0]);
-			else if (a->n[1] == 7)
-				a->b[0] = sift_maint_step_can_write_est(a->u[0], a->u[1], a->b[1]);
-			else if (a->n[1] == 8)
-				sift_maint_step_end();
-			else if (a->n[1] == 9)
-			{
-				LockRelationOid((Oid) a->n[2], AccessExclusiveLock);
-				a->u[0] = pgWalUsage.wal_bytes;
-			}
-			else if (a->n[1] == 10)
-			{
-				sift_worker_queue_tier((int) a->i[0]);
-				a->b[0] = sift_maint_step_spent((int) a->i[1]);
-				sift_worker_queue_leave();
-			}
-			else if (a->n[1] == 11)
-			{
-				SiftMaintClaim *cl = (SiftMaintClaim *) a->p[0];
+			*(SiftMaintTicket *) (*arg_p1) = tk;
+			if (tk.worker >= 0)
+				(void) sift_maint_worker_started(m, tk, MyDatabaseId, MyProcPid, MyProcNumber);
+		}
+		else if (m != NULL && (*arg_n1) == 12)
+			sift_maint_worker_exit(m, (int) (*arg_i0), MyProcPid);
+	}
+	else if (arg_n0 == 9)
+	{
+		if ((*arg_n1) == 0)
+		{
+			(*arg_b0) = strlcpy(sift_dsm_test_build, (const char *) (*arg_p0), sizeof(sift_dsm_test_build)) < sizeof(sift_dsm_test_build);
+		}
+		else if ((*arg_n1) == 1)
+			(*arg_p0) = ShmemAllocNoError((Size) (*arg_u0));
+		else if ((*arg_n1) == 2)
+		{
+			BackgroundWorker bw = {0};
+			BackgroundWorkerHandle *handle;
+			pid_t		pid = 0;
 
-				if (cl->kind == SIFT_MK_DERIVED_REFRESH)
-					a->i[0] = (int64) sift_derived_step(cl->rel);
-				else
-				{
-					Relation	r = sift_open_target(cl->rel, ShareUpdateExclusiveLock, ACL_MAINTAIN);
-
-					a->i[0] = (int64) sift_maint_relation_step(r, cl);
-					relation_close(r, NoLock);
-				}
-				a->u[0] = sift_maint_step_bytes();
-				a->u[1] = pgWalUsage.wal_bytes;
-			}
-			else if (a->n[1] == 12)
+			bw.bgw_flags = BGWORKER_SHMEM_ACCESS | ((*arg_b0) ? BGWORKER_BACKEND_DATABASE_CONNECTION : 0);
+			bw.bgw_start_time = BgWorkerStart_RecoveryFinished;
+			bw.bgw_restart_time = BGW_NEVER_RESTART;
+			bw.bgw_main_arg = ObjectIdGetDatum(MyDatabaseId);
+			bw.bgw_notify_pid = MyProcPid;
+			strlcpy(bw.bgw_library_name, "pg_sift", BGW_MAXLEN);
+			strlcpy(bw.bgw_function_name, "sift_test_maint_pg_worker_main", BGW_MAXLEN);
+			strlcpy(bw.bgw_name, "sift test slot holder", BGW_MAXLEN);
+			strlcpy(bw.bgw_type, bw.bgw_name, BGW_MAXLEN);
+			(*arg_b1) = RegisterDynamicBackgroundWorker(&bw, &handle) && WaitForBackgroundWorkerStartup(handle, &pid) == BGWH_STARTED;
+			(*arg_i0) = pid;
+		}
+		else if ((*arg_n1) == 3)
+		{
+			pqsignal(SIGTERM, die);
+			BackgroundWorkerUnblockSignals();
+			if (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION)
+				BackgroundWorkerInitializeConnectionByOid((Oid) (*arg_u0), InvalidOid, 0);
+			for (;;)
 			{
-				a->i[0] = sift_worker_test_hold((int) a->i[0]);
-				a->i[1] = sift_worker_legacy_active();
-				a->i[2] = sift_maint_active_workers();
+				ResetLatch(MyLatch);
+				CHECK_FOR_INTERRUPTS();
+				(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_EXIT_ON_PM_DEATH, -1, PG_WAIT_EXTENSION);
 			}
+		}
+		else if ((*arg_n1) == 4)
+		{
+			(void) sift_maint_step_begin();
+			(*arg_u0) = pgWalUsage.wal_bytes;
+		}
+		else if ((*arg_n1) == 5)
+		{
+			if ((*arg_b0))
+				pgWalUsage.wal_bytes = (*arg_u0);
+			else
+				pgWalUsage.wal_bytes += (*arg_u0);
+			(*arg_u1) = pgWalUsage.wal_bytes;
+		}
+		else if ((*arg_n1) == 6)
+			sift_maint_written((*arg_u0));
+		else if ((*arg_n1) == 7)
+			(*arg_b0) = sift_maint_step_can_write_est((*arg_u0), (*arg_u1), (*arg_b1));
+		else if ((*arg_n1) == 8)
+			sift_maint_step_end();
+		else if ((*arg_n1) == 9)
+		{
+			LockRelationOid((Oid) (*arg_n2), AccessExclusiveLock);
+			(*arg_u0) = pgWalUsage.wal_bytes;
+		}
+		else if ((*arg_n1) == 10)
+		{
+			sift_worker_queue_tier((int) (*arg_i0));
+			(*arg_b0) = sift_maint_step_spent((int) (*arg_i1));
+			sift_worker_queue_leave();
+		}
+		else if ((*arg_n1) == 11)
+		{
+			SiftMaintClaim *cl = (SiftMaintClaim *) (*arg_p0);
+
+			if (cl->kind == SIFT_MK_DERIVED_REFRESH)
+				(*arg_i0) = (int64) sift_derived_step(cl->rel);
+			else
+			{
+				Relation	r = sift_open_target(cl->rel, ShareUpdateExclusiveLock, ACL_MAINTAIN);
+
+				(*arg_i0) = (int64) sift_maint_relation_step(r, cl);
+				relation_close(r, NoLock);
+			}
+			(*arg_u0) = sift_maint_step_bytes();
+			(*arg_u1) = pgWalUsage.wal_bytes;
+		}
+		else if ((*arg_n1) == 12)
+		{
+			(*arg_i0) = sift_worker_test_hold((int) (*arg_i0));
+			(*arg_i1) = sift_worker_legacy_active();
+			(*arg_i2) = sift_maint_active_workers();
 		}
 	}
-	else if (op == 4)
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_test_pg_parallel, (uint32 arg_n0, void **arg_p0, int64 *arg_i0, uint64 *arg_u0, void **arg_p1, void **arg_p2, bool *arg_b0, uint32 arg_n1, uint32 *arg_n2, uint32 *arg_n3, bool *arg_b1, SiftErrBuf *err)) {
+	/* Parallel, Morsel, Barrier, DSM, and Lease leaves. */
+	if (arg_n0 == 0)
 	{
-		/* Parallel, Morsel, Barrier, DSM, and Lease leaves. */
-		if (a->n[0] == 0)
-		{
-			ParallelContext *pcxt;
+		ParallelContext *pcxt;
 
-			EnterParallelMode();
-			pcxt = CreateParallelContext("pg_sift", (const char *) a->p[0], (int) a->i[0]);
-			shm_toc_estimate_keys(&pcxt->estimator, 1);
-			shm_toc_estimate_chunk(&pcxt->estimator, (Size) a->u[0]);
-			InitializeParallelDSM(pcxt);
-			if (pcxt->seg == NULL)
-				elog(ERROR, "no shared memory for the parallel test");
-			a->p[1] = pcxt;
-			a->p[2] = shm_toc_allocate(pcxt->toc, (Size) a->u[0]);
-		}
-		else if (a->n[0] == 1)
-			shm_toc_insert(((ParallelContext *) a->p[0])->toc, a->u[0], a->p[1]);
-		else if (a->n[0] == 2)
-			a->p[1] = shm_toc_lookup((shm_toc *) a->p[0], a->u[0], false);
-		else if (a->n[0] == 3)
-		{
-			ParallelContext *pcxt = (ParallelContext *) a->p[0];
+		EnterParallelMode();
+		pcxt = CreateParallelContext("pg_sift", (const char *) (*arg_p0), (int) (*arg_i0));
+		shm_toc_estimate_keys(&pcxt->estimator, 1);
+		shm_toc_estimate_chunk(&pcxt->estimator, (Size) (*arg_u0));
+		InitializeParallelDSM(pcxt);
+		if (pcxt->seg == NULL)
+			elog(ERROR, "no shared memory for the parallel test");
+		(*arg_p1) = pcxt;
+		(*arg_p2) = shm_toc_allocate(pcxt->toc, (Size) (*arg_u0));
+	}
+	else if (arg_n0 == 1)
+		shm_toc_insert(((ParallelContext *) (*arg_p0))->toc, (*arg_u0), (*arg_p1));
+	else if (arg_n0 == 2)
+		(*arg_p1) = shm_toc_lookup((shm_toc *) (*arg_p0), (*arg_u0), false);
+	else if (arg_n0 == 3)
+	{
+		ParallelContext *pcxt = (ParallelContext *) (*arg_p0);
 
-			LaunchParallelWorkers(pcxt);
-			if (a->b[0])
-				WaitForParallelWorkersToAttach(pcxt);
-			a->i[0] = pcxt->nworkers_launched;
-		}
-		else if (a->n[0] == 4)
-			WaitForParallelWorkersToFinish((ParallelContext *) a->p[0]);
-		else if (a->n[0] == 5)
+		LaunchParallelWorkers(pcxt);
+		if ((*arg_b0))
+			WaitForParallelWorkersToAttach(pcxt);
+		(*arg_i0) = pcxt->nworkers_launched;
+	}
+	else if (arg_n0 == 4)
+		WaitForParallelWorkersToFinish((ParallelContext *) (*arg_p0));
+	else if (arg_n0 == 5)
+	{
+		DestroyParallelContext((ParallelContext *) (*arg_p0));
+		ExitParallelMode();
+	}
+	else if (arg_n0 == 6)
+	{
+		if (arg_n1 == 0)
+			(*arg_u0) = sift_morsel_size((*arg_n2));
+		else if (arg_n1 == 1)
+			sift_morsel_init((SiftMorselQueue *) (*arg_p0), (*arg_n2), (const uint32 *) (*arg_p1), (*arg_n3));
+		else if (arg_n1 == 2)
+			sift_morsel_init_weighted((SiftMorselQueue *) (*arg_p0), (*arg_n2), (const uint32 *) (*arg_p1), (const uint64 *) (*arg_p2), (*arg_n3));
+		else if (arg_n1 == 3)
+			(*arg_b0) = sift_morsel_claim((SiftMorselQueue *) (*arg_p0), (uint32) (ParallelWorkerNumber + 1), (SiftMorsel *) (*arg_p1));
+		else if (arg_n1 == 4)
+			(*arg_i0) = ParallelWorkerNumber;
+	}
+	else if (arg_n0 == 7)
+	{
+		if (arg_n1 == 0)
+			ConditionVariableInit((ConditionVariable *) (*arg_p0));
+		else if (arg_n1 == 1)
+			ConditionVariableBroadcast((ConditionVariable *) (*arg_p0));
+		else if (arg_n1 == 2)
 		{
-			DestroyParallelContext((ParallelContext *) a->p[0]);
-			ExitParallelMode();
+			ConditionVariablePrepareToSleep((ConditionVariable *) (*arg_p0));
+			while (pg_atomic_read_u32((pg_atomic_uint32 *) (*arg_p1)) == 0)
+				ConditionVariableSleep((ConditionVariable *) (*arg_p0), WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+			ConditionVariableCancelSleep();
 		}
-		else if (a->n[0] == 6)
+		else if (arg_n1 == 3)
 		{
-			if (a->n[1] == 0)
-				a->u[0] = sift_morsel_size(a->n[2]);
-			else if (a->n[1] == 1)
-				sift_morsel_init((SiftMorselQueue *) a->p[0], a->n[2], (const uint32 *) a->p[1], a->n[3]);
-			else if (a->n[1] == 2)
-				sift_morsel_init_weighted((SiftMorselQueue *) a->p[0], a->n[2], (const uint32 *) a->p[1], (const uint64 *) a->p[2], a->n[3]);
-			else if (a->n[1] == 3)
-				a->b[0] = sift_morsel_claim((SiftMorselQueue *) a->p[0], (uint32) (ParallelWorkerNumber + 1), (SiftMorsel *) a->p[1]);
-			else if (a->n[1] == 4)
-				a->i[0] = ParallelWorkerNumber;
+			QueryCancelPending = true;
+			InterruptPending = true;
+			SetLatch(MyLatch);
 		}
-		else if (a->n[0] == 7)
+		else if (arg_n1 == 4)
+			sift_par_barrier_init((SiftParBarrier *) (*arg_p0));
+		else if (arg_n1 == 5)
+			sift_par_barrier_join((SiftParMember *) (*arg_p0), (SiftParBarrier *) (*arg_p1), (ParallelContext *) (*arg_p2));
+		else if (arg_n1 == 6)
+			(*arg_b0) = sift_par_barrier_arrive((SiftParMember *) (*arg_p0), WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		else if (arg_n1 == 7)
+			sift_par_barrier_await((SiftParMember *) (*arg_p0), (*arg_n2), WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		else if (arg_n1 == 8)
+			sift_par_barrier_lead((SiftParMember *) (*arg_p0), WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		else if (arg_n1 == 9)
+			sift_par_barrier_finish((SiftParMember *) (*arg_p0));
+		else if (arg_n1 == 10)
+			sift_par_barrier_leave((SiftParMember *) (*arg_p0));
+	}
+	else if (arg_n0 == 8)
+	{
+		if (arg_n1 == 0)
+			(*arg_i0) = sift_par_pool_threads();
+		else if (arg_n1 == 1)
 		{
-			if (a->n[1] == 0)
-				ConditionVariableInit((ConditionVariable *) a->p[0]);
-			else if (a->n[1] == 1)
-				ConditionVariableBroadcast((ConditionVariable *) a->p[0]);
-			else if (a->n[1] == 2)
-			{
-				ConditionVariablePrepareToSleep((ConditionVariable *) a->p[0]);
-				while (pg_atomic_read_u32((pg_atomic_uint32 *) a->p[1]) == 0)
-					ConditionVariableSleep((ConditionVariable *) a->p[0], WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-				ConditionVariableCancelSleep();
-			}
-			else if (a->n[1] == 3)
-			{
-				QueryCancelPending = true;
-				InterruptPending = true;
-				SetLatch(MyLatch);
-			}
-			else if (a->n[1] == 4)
-				sift_par_barrier_init((SiftParBarrier *) a->p[0]);
-			else if (a->n[1] == 5)
-				sift_par_barrier_join((SiftParMember *) a->p[0], (SiftParBarrier *) a->p[1], (ParallelContext *) a->p[2]);
-			else if (a->n[1] == 6)
-				a->b[0] = sift_par_barrier_arrive((SiftParMember *) a->p[0], WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-			else if (a->n[1] == 7)
-				sift_par_barrier_await((SiftParMember *) a->p[0], a->n[2], WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-			else if (a->n[1] == 8)
-				sift_par_barrier_lead((SiftParMember *) a->p[0], WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-			else if (a->n[1] == 9)
-				sift_par_barrier_finish((SiftParMember *) a->p[0]);
-			else if (a->n[1] == 10)
-				sift_par_barrier_leave((SiftParMember *) a->p[0]);
-		}
-		else if (a->n[0] == 8)
-		{
-			if (a->n[1] == 0)
-				a->i[0] = sift_par_pool_threads();
-			else if (a->n[1] == 1)
-			{
-				const SiftParGroupSpec sp = {.nk = 1, .nsum = 1};
-				const SiftParGroupHooks hooks = {.fill = ct_par_fill, .emit = ct_par_emit, .overflow = ct_par_overflow, .arg = a->p[0]};
-				MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "par test run", ALLOCSET_SMALL_SIZES);
-				MemoryContext old = MemoryContextSwitchTo(cx);
-				int			w = (int) a->i[0];
-				uint32		rows = a->n[2];
-				SiftParArenas *ar = sift_par_arenas_create(cx, w, 1 << 20, (size_t) rows * 64 / w + (32 << 20), 64 << 20);
-				SiftErr		se = {0};
-				SiftParGroup *g = sift_par_group_create(ar, &sp, a->b[0], rows, &hooks, &se);
+			const SiftParGroupSpec sp = {.nk = 1, .nsum = 1};
+			const SiftParGroupHooks hooks = {.fill = ct_par_fill, .emit = ct_par_emit, .overflow = ct_par_overflow, .arg = (*arg_p0)};
+			MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "par test run", ALLOCSET_SMALL_SIZES);
+			MemoryContext old = MemoryContextSwitchTo(cx);
+			int			w = (int) (*arg_i0);
+			uint32		rows = (*arg_n2);
+			SiftParArenas *ar = sift_par_arenas_create(cx, w, 1 << 20, (size_t) rows * 64 / w + (32 << 20), 64 << 20);
+			SiftErr		se = {0};
+			SiftParGroup *g = sift_par_group_create(ar, &sp, (*arg_b0), rows, &hooks, &se);
 
-				if (g == NULL)
-					sift_err_rethrow(NULL, &se);
-				PG_TRY();
-				{
-					if (!sift_par_run(&(SiftParCfg) {.nthreads = w, .items = rows}, &sift_par_group_ops, g, ar, NULL))
-						elog(ERROR, "sift._test_par_group: the run overflowed");	/* check-errors: allow */
-				}
-				PG_FINALLY();
-				{
-					MemoryContextSwitchTo(old);
-					MemoryContextDelete(cx);
-				}
-				PG_END_TRY();
-			}
-		}
-		else if (a->n[0] == 9)
-		{
-			if (a->n[1] == 0)
-				a->p[0] = (void *) sift_dsm_deferred;
-			else if (a->n[1] == 1)
-				sift_dsm_test_register((const char *) a->p[0], (Size) a->i[0], ct_dsm_noop);
-			else if (a->n[1] == 2)
-				a->p[1] = sift_dsm_join((const char *) a->p[0], (Size) a->i[0], a->b[0] ? ct_dsm_layout : ct_dsm_noop);
-			else if (a->n[1] == 3)
+			if (g == NULL)
+				sift_err_rethrow(NULL, &se);
+			PG_TRY();
 			{
-				bool		failed = false;
-
-				a->b[0] = sift_dsm_attach((const char *) a->p[0], (Size) a->i[0], ct_dsm_noop, &failed, "the test tables", NULL, false) != NULL;
+				if (!sift_par_run(&(SiftParCfg) {.nthreads = w, .items = rows}, &sift_par_group_ops, g, ar, NULL))
+					elog(ERROR, "sift._test_par_group: the run overflowed");	/* check-errors: allow */
 			}
-			else if (a->n[1] == 4)
-				a->i[0] = (int64) sift_dsm_test_magic(a->n[2]);
-			else if (a->n[1] == 5)
+			PG_FINALLY();
 			{
-				const char *nm = NULL;
-				const char *bd = NULL;
-				uint64		sz = 0;
-				dsm_handle	h = DSM_HANDLE_INVALID;
-				uint32		us = 0;
-
-				a->b[1] = sift_dsm_entry((int) a->i[0], a->b[0], &nm, &bd, &sz, &h, &us);
-				a->p[0] = (void *) nm;
-				a->p[1] = (void *) bd;
-				a->u[0] = sz;
-				a->n[2] = (uint32) h;
-				a->n[3] = us;
+				MemoryContextSwitchTo(old);
+				MemoryContextDelete(cx);
 			}
-			else if (a->n[1] == 6)
-			{
-				dsm_segment *seg = dsm_attach((dsm_handle) a->u[0]);
-
-				if (seg != NULL)
-					dsm_detach(seg);
-				a->b[0] = seg != NULL;
-			}
-			else if (a->n[1] == 7)
-				a->p[0] = sift_shm_registry();
-			else if (a->n[1] == 8)
-				sift_shm_register_before_exit(ct_exit_lease, Int32GetDatum((int32) a->i[0]));
+			PG_END_TRY();
 		}
 	}
-}
+	else if (arg_n0 == 9)
+	{
+		if (arg_n1 == 0)
+			(*arg_p0) = (void *) sift_dsm_deferred;
+		else if (arg_n1 == 1)
+			sift_dsm_test_register((const char *) (*arg_p0), (Size) (*arg_i0), ct_dsm_noop);
+		else if (arg_n1 == 2)
+			(*arg_p1) = sift_dsm_join((const char *) (*arg_p0), (Size) (*arg_i0), (*arg_b0) ? ct_dsm_layout : ct_dsm_noop);
+		else if (arg_n1 == 3)
+		{
+			bool		failed = false;
+
+			(*arg_b0) = sift_dsm_attach((const char *) (*arg_p0), (Size) (*arg_i0), ct_dsm_noop, &failed, "the test tables", NULL, false) != NULL;
+		}
+		else if (arg_n1 == 4)
+			(*arg_i0) = (int64) sift_dsm_test_magic((*arg_n2));
+		else if (arg_n1 == 5)
+		{
+			const char *nm = NULL;
+			const char *bd = NULL;
+			uint64		sz = 0;
+			dsm_handle	h = DSM_HANDLE_INVALID;
+			uint32		us = 0;
+
+			(*arg_b1) = sift_dsm_entry((int) (*arg_i0), (*arg_b0), &nm, &bd, &sz, &h, &us);
+			(*arg_p0) = (void *) nm;
+			(*arg_p1) = (void *) bd;
+			(*arg_u0) = sz;
+			(*arg_n2) = (uint32) h;
+			(*arg_n3) = us;
+		}
+		else if (arg_n1 == 6)
+		{
+			dsm_segment *seg = dsm_attach((dsm_handle) (*arg_u0));
+
+			if (seg != NULL)
+				dsm_detach(seg);
+			(*arg_b0) = seg != NULL;
+		}
+		else if (arg_n1 == 7)
+			(*arg_p0) = sift_shm_registry();
+		else if (arg_n1 == 8)
+			sift_shm_register_before_exit(ct_exit_lease, Int32GetDatum((int32) (*arg_i0)));
+	}
+} SIFT_PG_END
 
 
-void
-sift_core_test_pg_op_a(uint32 op, SiftCoreTestArgs *a)
-{
-	if (op <= 2)
-		ct_fc_rel_op(op, a);
-	else
-		ct_maint_par_op(op, a);
-}
 
 #endif /* SIFT_TESTING */

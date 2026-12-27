@@ -1,23 +1,25 @@
 //! Format 1 zone clustering & key_cut advice (`src/col/f1/cluster.c` cutover).
 
+use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOpen, RootOptions};
 use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
-use crate::abi::pg_req::SiftF1APgReq;
+
 use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
 use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, call3, call3_infallible, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete,
-    mcxt_switch, rel_meta_info,
+    ACCESS_SHARE_LOCK, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, mcxt_switch,
+    rel_meta_info,
 };
 use crate::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::seg::SiftColSegmentC;
@@ -81,12 +83,12 @@ fn leaf_rows_per_value_impl(index: *mut HostRel, attno: i16, rows: f64) -> Resul
     if att == 0 {
         return Ok(0.0);
     }
-    let mut r = SiftF1APgReq::sub(i32::from(att)).u(0, meta.indrelid);
-    unsafe { call3(3, &mut r)? };
-    if !r.b[1] {
+    let mut r = pg_leaf!(RootCatalog; i32s_0: i32::from(att), u32s_0: meta.indrelid);
+    unsafe { r.try_call()? };
+    if !r.b1 {
         return Ok(0.0);
     }
-    let mut nd = r.f64s[0];
+    let mut nd = r.f64s_0;
     if nd < 0.0 {
         nd = -nd * rows;
     }
@@ -164,9 +166,9 @@ unsafe fn col_f1_clustering_impl(
     if !(0.0..=1.0).contains(&width) {
         return Err(invalid_err("width_pct must be between 0 and 100"));
     }
-    let mut r_rel = SiftF1APgReq::sub(2).p(0, index);
-    unsafe { call3(5, &mut r_rel)? };
-    let sc_ptr: *const SiftColSchema = r_rel.p[3].cast();
+    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
+    unsafe { r_rel.try_call()? };
+    let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
     let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
         unsafe { dir_read_snap(index, 1, false, false)? };
 
@@ -196,17 +198,8 @@ unsafe fn col_f1_clustering_impl(
             } else {
                 SiftLeafClustC::default()
             };
-            let mut r_em = SiftF1APgReq::sub(2)
-                .ptrs((
-                    rsi,
-                    index,
-                    (def as *const SiftColDef).cast_mut(),
-                    (&raw const lc).cast_mut(),
-                ))
-                .i(2, c as c_int)
-                .i64v(0, units)
-                .b(0, scored);
-            unsafe { call3(11, &mut r_em)? };
+            let mut r_em = pg_leaf!(RootArgument; i32s_0: 2, p0: rsi, p1: index.cast(), p2: (def as *const SiftColDef).cast_mut().cast(), p3: (&raw const lc).cast_mut().cast(), i32s_2: c as c_int, i64s_0: units, b0: scored);
+            unsafe { r_em.try_call()? };
         }
         Ok(())
     })();
@@ -228,23 +221,24 @@ unsafe fn col_f1_clustering_impl(
 pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r_arg = SiftF1APgReq::sub(0).p(0, fcinfo).b(0, true).b(2, true);
-            call3(11, &mut r_arg)?;
-            let idxoid = r_arg.u32s[0];
-            let width_pct = r_arg.f64s[0];
-            let mut r_op = SiftF1APgReq::sub(0).u(0, idxoid);
-            call3(8, &mut r_op)?;
-            let index = r_op.p[0];
+            let mut r_arg =
+                pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.cast(), b0: true, b2: true);
+            r_arg.try_call()?;
+            let idxoid = r_arg.u32s_0;
+            let width_pct = r_arg.f64s_0;
+            let mut r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: idxoid);
+            r_op.try_call()?;
+            let index = r_op.p0;
             let res = (|| -> Result<(), SiftError> {
                 if !(0.0..=1.0).contains(&(width_pct / 100.0)) {
                     return Err(invalid_err("width_pct must be between 0 and 100"));
                 }
-                let mut r_srf = SiftF1APgReq::sub(0).p(0, fcinfo).b(5, true);
-                call3(11, &mut r_srf)?;
-                col_f1_clustering_impl(index.cast(), r_srf.p[1], cur_mcxt(), width_pct)
+                let mut r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.cast(), b5: true);
+                r_srf.try_call()?;
+                col_f1_clustering_impl(index.cast(), r_srf.p1, cur_mcxt(), width_pct)
             })();
-            let mut r_cl = SiftF1APgReq::sub(6).p(0, index).i(2, ACCESS_SHARE_LOCK);
-            call3_infallible(8, &mut r_cl);
+            let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: index, i32s_2: ACCESS_SHARE_LOCK);
+            let _ = r_cl.try_call();
             res
         });
     }
@@ -255,11 +249,11 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     if !sift_cluster_advice.load(Ordering::Relaxed) {
         return Ok(ptr::null_mut());
     }
-    let mut r_opt = SiftF1APgReq::sub(0).p(0, index);
-    unsafe { call3(5, &mut r_opt)? };
-    let mut r_rel0 = SiftF1APgReq::sub(2).p(0, index);
-    unsafe { call3(5, &mut r_rel0)? };
-    if !r_opt.b[1] || r_rel0.b[5] {
+    let mut r_opt = pg_leaf!(RootOptions; i32s_0: 0, p0: index.cast());
+    unsafe { r_opt.try_call()? };
+    let mut r_rel0 = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
+    unsafe { r_rel0.try_call()? };
+    if !r_opt.b1 || r_rel0.b5 {
         return Ok(ptr::null_mut());
     }
     let cx = unsafe { mcxt_create(ptr::null_mut(), c"sift_col key_cut report", false)? };
@@ -269,10 +263,10 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     let mut key_attno: i16 = 0;
 
     let body_res: Result<(), SiftError> = (|| {
-        let mut r_rel = SiftF1APgReq::sub(2).ptrs((index, cx)).b(0, true);
-        unsafe { call3(5, &mut r_rel)? };
-        let sc_ptr: *const SiftColSchema = r_rel.p[3].cast();
-        let pagg = unsafe { &*(r_rel.p[4].cast::<SiftCPaggSpecC>()) };
+        let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast(), p1: cx.cast(), b0: true);
+        unsafe { r_rel.try_call()? };
+        let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
+        let pagg = unsafe { &*(r_rel.p4.cast::<SiftCPaggSpecC>()) };
         let (sp, entries_ptr, nentries, _, _, _, _, _, _) =
             unsafe { dir_read_snap(index, 1, false, false)? };
         snap = sp;
@@ -342,16 +336,15 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     }
     unsafe { mcxt_switch(old_cx) };
     let out_name = if body_res.is_ok() && key_attno > 0 {
-        let mut r_at = SiftF1APgReq::sub(i32::from(key_attno))
-            .p(0, index)
-            .b(2, true);
-        let ar = unsafe { call3(4, &mut r_at) };
+        let mut r_at =
+            pg_leaf!(RootDescriptor; i32s_0: i32::from(key_attno), p0: index.cast(), b2: true);
+        let ar = unsafe { r_at.try_call() };
         if !snap.is_null() {
             unsafe { crate::execution_kernels::sift_dir_free(snap) };
         }
         unsafe { mcxt_delete(cx) };
         ar?;
-        r_at.p[1].cast()
+        r_at.p1.cast()
     } else {
         if !snap.is_null() {
             unsafe { crate::execution_kernels::sift_dir_free(snap) };

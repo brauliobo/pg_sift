@@ -1,16 +1,18 @@
 //! Ordered/address path generation, rel-info planner hooks, and public C planner
 //! entrypoints for Format 1 AM scan.
 
+use crate::abi::pg_req::{RootCatalog, RootFormat, RootOptions};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::pg_rs_call;
 use crate::amscan::cost_ranges::sift_rs_col_amcostestimate;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::pg_cost_paths::{
@@ -22,8 +24,7 @@ use crate::common::check_host_st;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::sift_col_list_has;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, index_close, index_open, list_len, list_nth_ptr, opt_str,
-    pstrdup,
+    ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_len, list_nth_ptr, opt_str, pstrdup,
 };
 use crate::root::rel_cache::leaf_cache_entry;
 
@@ -38,19 +39,19 @@ use crate::abi::pg_req::{
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 
 unsafe fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
-    let mut r = SiftF1APgReq::sub(attno).u(0, relid).b(3, true);
+    let mut r = pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true);
     // SAFETY: probes PG `ATTNUM` syscache via `f1_pg_root_hooks.c` op 3.
-    unsafe { call3(3, &mut r)? };
-    Ok(r.b[1] && r.b[2])
+    unsafe { r.try_call()? };
+    Ok(r.b1 && r.b2)
 }
 
 unsafe fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
     let irel = unsafe { index_open(indexoid, ACCESS_SHARE_LOCK)? };
     let res = (|| -> Result<bool, SiftError> {
         let (ls, _, _, _) = leaf_cache_entry(irel, ptr::null())?;
-        let mut rcr = SiftF1APgReq::sub(2).p(0, irel);
-        unsafe { call3(5, &mut rcr)? };
-        let first = rcr.p[7].cast::<c_int>();
+        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.cast());
+        unsafe { rcr.try_call()? };
+        let first = rcr.p7.cast::<c_int>();
         let f1 = unsafe { *first.add(1) };
         let f2 = unsafe { *first.add(2) };
         let ok = if !ls.is_null() && f1 >= 0 && f2 >= 0 {
@@ -469,12 +470,10 @@ unsafe fn point_lookup_qual(
             return Ok(false);
         }
     }
-    let mut ran = SiftF1APgReq::sub(1)
-        .u(0, heapid)
-        .i(2, i32::from(varattno))
-        .b(0, true);
-    unsafe { call3(2, &mut ran)? };
-    let colname = ran.p[1].cast::<c_char>();
+    let mut ran =
+        pg_leaf!(RootFormat; i32s_0: 1, u32s_0: heapid, i32s_2: i32::from(varattno), b0: true);
+    unsafe { ran.try_call()? };
+    let colname = ran.p1.cast::<c_char>();
     if colname.is_null() {
         return Ok(false);
     }
@@ -487,12 +486,12 @@ unsafe fn point_lookup_qual(
             {
                 return Ok(false);
             }
-            let mut rst = SiftF1APgReq::sub(i32::from(varattno)).u(0, heapid);
-            unsafe { call3(3, &mut rst)? };
-            if !rst.b[1] {
+            let mut rst = pg_leaf!(RootCatalog; i32s_0: i32::from(varattno), u32s_0: heapid);
+            unsafe { rst.try_call()? };
+            if !rst.b1 {
                 return Ok(false);
             }
-            let distinct = rst.f64s[0];
+            let distinct = rst.f64s_0;
             let per_key = if distinct < 0.0 {
                 1.0 / -distinct
             } else {

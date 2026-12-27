@@ -1,10 +1,10 @@
 //! Helper sinks and pre-aggregate helpers for Format 1 cube orchestration (`RollupState`,
 //! `KtabState`, `DictCountState`, `ZoneTests`, distinct merges, and PG reader leaf bindings).
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::ws::SiftF1RelC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -215,16 +215,11 @@ pub(crate) fn with_f1_rel<T>(
         rel: ptr::null_mut(),
         heap: ptr::null_mut(),
     };
-    let request = |rel: &mut SiftF1RelC, open: bool| {
-        SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .p(0, ptr::from_mut(rel))
-            .b(0, open)
-    };
-    // SAFETY: fills `rel`.
-    unsafe { f1a2_try(2, &mut request(&mut rel, true).u(0, relid).b(1, is_table))? };
+    let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel).cast(), b0: true, u32s_0: relid, b1: is_table);
+    host_try(|err| unsafe { request.call(err) })?;
     let res = body(&rel);
     // SAFETY: closes what was opened above.
-    let _ = unsafe { f1a2_try(2, &mut request(&mut rel, false)) };
+    request.b0 = false;
+    let _ = host_try(|err| unsafe { request.call(err) });
     res
 }

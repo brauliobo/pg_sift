@@ -67,17 +67,6 @@
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"
 
-typedef struct SiftF1APgReq
-{
-	void	   *p[12];
-	uint64		u64[6];
-	int64		i64[4];
-	double		f64[4];
-	uint32		u32[6];
-	int32		i32[6];
-	bool		b[6];
-} SiftF1APgReq;
-
 #define CF_TRY(err, ...) \
 	do { \
 		SiftStatus _cf_st = SIFT_STATUS_OK; \

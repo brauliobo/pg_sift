@@ -1,15 +1,16 @@
 //! Format 1 calendar keys and tests.
 
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
 
@@ -168,12 +169,8 @@ unsafe fn cal_key_open_impl(
             return Ok(ptr::null_mut());
         }
         let mut it: SiftAggPgItemC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut ri = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).ptrs((
-            spec_p.cast_mut(),
-            d.cast_mut(),
-            ptr::from_mut(&mut it),
-        ));
-        unsafe { f1a2_try(3, &mut ri)? };
+        let mut ri = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast_mut().cast(), p1: d.cast_mut().cast(), p2: ptr::from_mut(&mut it).cast());
+        unsafe { ri.try_call()? };
         let lp = if it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR {
             unsafe { sift_f1_att_leaf(lay, it.col[0].attno) }
         } else {
@@ -182,23 +179,16 @@ unsafe fn cal_key_open_impl(
         if lp.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut rg = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .i(2, 1)
-            .p(0, it.expr.cast_mut());
-        unsafe { f1a2_try(3, &mut rg)? };
-        cells = rg.i32s[3];
+        let mut rg =
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.cast_mut());
+        unsafe { rg.try_call()? };
+        cells = rg.i32s_3;
         if cells == 0 {
             return Ok(ptr::null_mut());
         }
-        let mut rx = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .i(2, 2)
-            .ptrs((cx, spec_p.cast_mut(), d.cast_mut(), ptr::from_mut(&mut it)))
-            .u(0, it.col[0].typid)
-            .i(3, it.col[0].scale);
-        unsafe { f1a2_try(3, &mut rx)? };
-        x = rx.p[4];
+        let mut rx = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 2, p0: cx.cast(), p1: spec_p.cast_mut().cast(), p2: d.cast_mut().cast(), p3: ptr::from_mut(&mut it).cast(), u32s_0: it.col[0].typid, i32s_3: it.col[0].scale);
+        unsafe { rx.try_call()? };
+        x = rx.p4;
         lp
     };
     if !leaf_int(l) || cells == 0 {
@@ -212,21 +202,14 @@ unsafe fn cal_key_open_impl(
         unsafe {
             (*k).x = x;
             if !bin.is_null() {
-                let mut rdb = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 7)
-                    .ptrs((bin.cast_mut(), (*k).bin.as_mut_ptr()))
-                    .b(0, true);
-                f1a2_try(3, &mut rdb)?;
+                let mut rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut().cast(), p1: (*k).bin.as_mut_ptr().cast(), b0: true);
+                rdb.try_call()?;
             }
             (*k).typid = (*l).typid;
             (*k).cells = cells;
             (*k).in_buf = in_buf;
-            let mut rvo = SiftF1APgReq::sub(1)
-                .i(1, 1)
-                .i(2, 7)
-                .ptrs((ptr::addr_of_mut!((*k).out), cx));
-            f1a2_try(3, &mut rvo)?;
+            let mut rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!((*k).out).cast(), p1: cx.cast());
+            rvo.try_call()?;
             *leaf_out = (*l).id;
         }
         Ok(k)
@@ -288,29 +271,11 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
     let in_v = calendar_input(k.in_buf.cast(), k.valid.as_mut_ptr(), n as u16);
     let inp: [*const SiftVecC; 1] = [&in_v];
     if !k.x.is_null() {
-        let mut rd = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .i(2, 6)
-            .ptrs((
-                k.x,
-                inp.as_ptr().cast_mut(),
-                ptr::from_ref(&bs).cast_mut(),
-                ptr::addr_of_mut!(k.out),
-            ))
-            .b(0, true);
-        unsafe { f1a2_try(3, &mut rd)? };
+        let mut rd = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: k.x, p1: inp.as_ptr().cast_mut().cast(), p2: ptr::from_ref(&bs).cast_mut().cast(), p3: ptr::addr_of_mut!(k.out).cast(), b0: true);
+        unsafe { rd.try_call()? };
     } else {
-        let mut rdb = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .i(2, 7)
-            .ptrs((
-                k.bin.as_mut_ptr(),
-                ptr::from_ref(&bs).cast_mut(),
-                ptr::from_ref(&in_v).cast_mut(),
-                k.out.data,
-            ))
-            .b(1, true);
-        unsafe { f1a2_try(3, &mut rdb)? };
+        let mut rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: k.bin.as_mut_ptr().cast(), p1: ptr::from_ref(&bs).cast_mut().cast(), p2: ptr::from_ref(&in_v).cast_mut().cast(), p3: k.out.data, b1: true);
+        unsafe { rdb.try_call()? };
         k.out.valid = k.valid;
         k.out.vec = SiftVecC {
             data: k.out.data,
@@ -342,15 +307,11 @@ unsafe fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, 
     let mut valid = u64::from(!isnull);
     let in_v = calendar_input(ptr::from_ref(&v).cast_mut().cast(), &mut valid, 1);
     let inp: [*const SiftVecC; 1] = [&in_v];
-    let mut re = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 6)
-        .ptrs((t.x, inp.as_ptr().cast_mut(), ptr::from_ref(&bs).cast_mut()))
-        .b(0, false);
-    unsafe { f1a2_try(3, &mut re)? };
-    let mut rb = SiftF1APgReq::sub(1).i(1, 1).i(2, 8).p(0, t.x);
-    unsafe { f1a2_try(3, &mut rb)? };
-    Ok(rb.b[0])
+    let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.x, p1: inp.as_ptr().cast_mut().cast(), p2: ptr::from_ref(&bs).cast_mut().cast(), b0: false);
+    unsafe { re.try_call()? };
+    let mut rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.x);
+    unsafe { rb.try_call()? };
+    Ok(rb.b0)
 }
 
 unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
@@ -412,14 +373,9 @@ unsafe extern "C" fn ph_varstr_cmp(
     bl: c_int,
     coll: u32,
 ) -> c_int {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 6)
-        .ptrs((a.cast_mut(), b.cast_mut()))
-        .i(2, al)
-        .i(3, bl)
-        .u(0, coll);
-    let _ = unsafe { f1a2_try(2, &mut r) };
-    r.i32s[2]
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: a.cast_mut().cast(), p1: b.cast_mut().cast(), i32s_2: al, i32s_3: bl, u32s_0: coll);
+    let _ = unsafe { r.try_call() };
+    r.i32s_2
 }
 
 static PRED_CBS: PredHostCbs = PredHostCbs {

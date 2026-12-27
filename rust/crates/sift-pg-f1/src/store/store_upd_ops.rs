@@ -1,5 +1,6 @@
 //! Split companion module for `core_f1_store_ops.rs`.
 
+use crate::store::host::{InspectLimits, InspectRuntime, StoreCallback, StoreGate, StoreLock};
 use crate::store::store_ops::prelude::*;
 use crate::store::store_ops::{
     CSiftDirChange, CSiftDirParts, SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ,
@@ -9,6 +10,7 @@ use crate::store::store_ops::{
     SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, dir_is_chained,
     dir_ptr, dir_used, inval_mapping_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr,
 };
+use sift_pg_base::pg_leaf;
 
 fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
     let u32_at = |o: usize| u32::from_ne_bytes(m[o..o + 4].try_into().unwrap_or([0; 4]));
@@ -34,31 +36,31 @@ pub fn store_update_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-    let mut ba = SiftF1PgArgs::sub(2);
-    pg_query(7, &mut ba);
+    let mut ba = pg_leaf!(InspectRuntime; n0: 2);
+    unsafe { ba.read() };
     let peek_chained = unsafe { dir_is_chained(dir_ptr(pin_p)) };
     unsafe { crate::store::host::ReleaseBuffer(pin) };
 
     let sp_excl = space_exclusive.load(Ordering::Relaxed);
     let pending = publish && !chg.immediate && !sp_excl && (chg.nrelease > 0 || peek_chained);
-    let mut qa = SiftF1PgArgs::default();
-    pg_query(3, &mut qa);
+    let mut qa = InspectLimits::default();
+    unsafe { qa.read() };
     let in_vac = unsafe { crate::store::freelist::sift_in_vacuum() };
     let top_fxid = unsafe { crate::store::host::GetTopFullTransactionIdIfAny() };
-    let in_par = unsafe { crate::store::host::IsInParallelMode() } || qa.b[3];
+    let in_par = unsafe { crate::store::host::IsInParallelMode() } || qa.b3;
     let xid_ok = !in_vac && (top_fxid != 0 || !in_par);
     let mut safexid = 0u64;
     if pending && xid_ok {
-        let mut xa = SiftF1PgArgs::sub(14);
-        crate::try_status!(pg_op(5, &mut xa, err));
-        safexid = xa.u[0];
+        let mut xa = pg_leaf!(StoreLock; n0: 14);
+        crate::try_status!(unsafe { xa.call(err) });
+        safexid = xa.u0;
     }
-    let mut ga = SiftF1PgArgs::sub(1).b(0, pending);
-    crate::try_status!(pg_op(16, &mut ga, err));
+    let mut ga = pg_leaf!(StoreGate; n0: 1, b0: pending);
+    crate::try_status!(unsafe { ga.call(err) });
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::sub(4);
-        crate::try_status!(pg_op(16, &mut da, err));
+        let mut da = pg_leaf!(StoreGate; n0: 4);
+        crate::try_status!(unsafe { da.call(err) });
     }
     let mut mb = INVALID_BUFFER;
     let mut db = INVALID_BUFFER;
@@ -72,8 +74,8 @@ pub fn store_update_rs(
     }
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::sub(5).b(0, false);
-        let st = pg_op(16, &mut da, err);
+        let mut da = pg_leaf!(StoreGate; n0: 5, b0: false);
+        let st = unsafe { da.call(err) };
         if !st.is_ok() {
             if publish {
                 unsafe { UnlockReleaseBuffer(db) };
@@ -265,12 +267,11 @@ pub fn store_update_rs(
             }
         }
         if chg.fn_cb.is_some() {
-            let mut ma = SiftF1PgArgs::sub(11)
-                .ptrs((ptr::from_mut(&mut parts), ptr::from_ref(chg).cast_mut()));
-            ma.p[2] = unsafe { meta_ptr(mp) }.cast();
-            ma.p[3] = edir.cast();
-            ma.p[4] = xp.cast();
-            let st = pg_op(12, &mut ma, err);
+            let mut ma = pg_leaf!(StoreCallback; n0: 11, p0: ptr::from_mut(&mut parts).cast(), p1: ptr::from_ref(chg).cast_mut().cast());
+            ma.p2 = unsafe { meta_ptr(mp) }.cast();
+            ma.p3 = edir.cast();
+            ma.p4 = xp.cast();
+            let st = unsafe { ma.call(err) };
             if !st.is_ok() {
                 let _ = xlog_abort(&mut xs, err);
                 cleanup_scratch(&mut parts, edir, eold, erel, &echain);
@@ -593,8 +594,8 @@ pub fn store_update_rs(
     unsafe { apply_free(meta_ptr(mp).cast(), fp.cast(), &plan) };
     let hold_inval = publish && sp_excl && chg.nrelease > 0;
     if hold_inval {
-        let mut ha = SiftF1PgArgs::sub(0);
-        pg_query(7, &mut ha);
+        let mut ha = pg_leaf!(InspectRuntime; n0: 0);
+        unsafe { ha.read() };
     }
     let st = xlog_finish(&mut xs, err);
     if publish {
@@ -602,8 +603,8 @@ pub fn store_update_rs(
     }
     if !st.is_ok() {
         if hold_inval {
-            let mut ra = SiftF1PgArgs::sub(1);
-            pg_query(7, &mut ra);
+            let mut ra = pg_leaf!(InspectRuntime; n0: 1);
+            unsafe { ra.read() };
         }
         if plan.flbuf != INVALID_BUFFER {
             unsafe { UnlockReleaseBuffer(plan.flbuf) };
@@ -616,8 +617,8 @@ pub fn store_update_rs(
     }
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::sub(5).b(0, true);
-        let _ = pg_op(16, &mut da, err);
+        let mut da = pg_leaf!(StoreGate; n0: 5, b0: true);
+        let _ = unsafe { da.call(err) };
     }
     if !published.is_null() {
         // `SiftWriteTarget.nspare` at 752, `ntaken` at 768.
@@ -635,13 +636,13 @@ pub fn store_update_rs(
     unsafe { UnlockReleaseBuffer(mb) };
     if hold_inval {
         let _ = inval_mapping_rs(index, err);
-        let mut ra = SiftF1PgArgs::sub(1);
-        pg_query(7, &mut ra);
+        let mut ra = pg_leaf!(InspectRuntime; n0: 1);
+        unsafe { ra.read() };
     }
     #[cfg(feature = "testing")]
     {
-        let mut da = SiftF1PgArgs::sub(7).b(0, publish);
-        crate::try_status!(pg_op(16, &mut da, err));
+        let mut da = pg_leaf!(StoreGate; n0: 7, b0: publish);
+        crate::try_status!(unsafe { da.call(err) });
     }
     SiftStatus::Ok
 }

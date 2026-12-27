@@ -18,8 +18,8 @@ pub(super) mod prelude {
     pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
     pub(crate) use crate::crt::pg_rs_call;
     pub(crate) use crate::crt::test_pg::{
-        CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_bool, fc_i32, fc_i64, fc_oid,
-        pg_f1_check_int, res_row, sift_core_test_guc_var, sift_mix64, srf_init, srf_put, tuple_row,
+        CtResult, ct_err, ct_err_code, fc_bool, fc_i32, fc_i64, fc_oid, pg_f1_check_int, res_row,
+        sift_core_test_guc_var, sift_mix64, srf_init, srf_put, tuple_row,
     };
     pub(crate) use crate::crt::verify::{sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans};
     pub(crate) use crate::f1::consts::{
@@ -30,9 +30,9 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
         PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA,
-        SIFT_PT_SEGHEADER, SiftF1PgArgs, UnlockReleaseBuffer, bms_free, check_page_rs, lock_page,
-        page_init_img, page_set_used, pg_op, pg_query, raise_damage_index, read_buf_op,
-        rel_name_string, rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
+        SIFT_PT_SEGHEADER, UnlockReleaseBuffer, bms_free, check_page_rs, lock_page, page_init_img,
+        page_set_used, raise_damage_index, read_buf_op, rel_name_string, rel_nblocks, unlock_page,
+        xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::shims::sift_f1s_imm_extents_try;
     pub(crate) use crate::f1::store::space_ops_ext::{CSpaceMove, f1s_run_move_step_rs};
@@ -51,6 +51,8 @@ pub(crate) use super::f1_store_ops::{
 pub(super) use crate::abi::consts::{
     ERRCODE_WRONG_OBJECT_TYPE, RELKIND_INDEX, RELKIND_RELATION, SIFT_MAINT_LOCK_BLKNO,
 };
+use crate::crt::test_pg::TestRelation;
+use sift_pg_base::pg_leaf;
 
 pub(super) const MAX_RANDOM_PIECE: usize = 3 * SIFT_PAGE_PAYLOAD;
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
@@ -97,18 +99,15 @@ fn open_checked(
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let cw = want.map(|s| CString::new(s).unwrap_or_default());
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[0, relid])
-        .signed(&[mode])
-        .flags(&[true]);
-    a.p[1] = cw
+    let mut a = pg_leaf!(TestRelation; n1: relid, n0: 0, i0: mode, b0: true);
+    a.p1 = cw
         .as_ref()
         .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-    ct_op(2, &mut a, err)?;
-    let ok = a.n[2] == RELKIND_INDEX || (allow_table && a.n[2] == RELKIND_RELATION);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    let ok = a.n2 == RELKIND_INDEX || (allow_table && a.n2 == RELKIND_RELATION);
     if !ok {
-        let name = rel_name_string(a.p[0].cast());
-        let _ = close_rel(a.p[0].cast(), mode, err);
+        let name = rel_name_string(a.p0.cast());
+        let _ = close_rel(a.p0.cast(), mode, err);
         let msg = if allow_table {
             format!("\"{name}\" is not an index or a table")
         } else {
@@ -116,7 +115,7 @@ fn open_checked(
         };
         return Err(ct_err_code(ERRCODE_WRONG_OBJECT_TYPE, &msg, None, err));
     }
-    Ok(a.p[0])
+    Ok(a.p0)
 }
 
 pub(crate) fn open_index(
@@ -137,11 +136,8 @@ pub(crate) fn close_rel(
     mode: i64,
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[1])
-        .pointers((rel,))
-        .signed(&[mode]);
-    ct_op(2, &mut a, err)
+    let mut a = pg_leaf!(TestRelation; n0: 1, p0: rel.cast(), i0: mode);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
 #[unsafe(no_mangle)]
@@ -177,10 +173,8 @@ pub unsafe extern "C" fn sift_test_open_index_am(
 pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {
     while ms > 0 {
         pg_f1_check_int(err)?;
-        let mut a = SiftCoreTestArgs::default()
-            .counts(&[25])
-            .signed(&[i64::from(ms.min(10)) * 1000]);
-        ct_op(2, &mut a, err)?;
+        let mut a = pg_leaf!(TestRelation; n0: 25, i0: i64::from(ms.min(10)) * 1000);
+        crate::crt::test_pg::checked(unsafe { a.call(err) })?;
         ms -= 10;
     }
     Ok(())
@@ -238,31 +232,26 @@ pub(crate) fn write_test_segment_rs(
     entry: &mut CSiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[4])
-        .pointers((wt,))
-        .unsigned(&[generation]);
-    ct_op(2, &mut a, err)?;
-    let sw = a.p[1];
+    let mut a = pg_leaf!(TestRelation; n0: 4, p0: wt, u0: generation);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    let sw = a.p1;
     let mut buf = vec![0u8; (piece as usize).max(MAX_RANDOM_PIECE)];
     let mut rng = seed;
     let mut k = 0u64;
     while k < payload {
         let len = next_piece(&mut rng, piece, payload - k);
         if align != 0 {
-            let mut ta = SiftCoreTestArgs::default().counts(&[5]).pointers((sw,));
-            ct_op(2, &mut ta, err)?;
-            let want = aligned_pos(ta.u[0], align);
-            let mut aa = SiftCoreTestArgs::default()
-                .counts(&[6, align])
-                .pointers((sw,));
-            ct_op(2, &mut aa, err)?;
-            ct_op(2, &mut ta, err)?;
-            if ta.u[0] != want {
+            let mut ta = pg_leaf!(TestRelation; n0: 5, p0: sw);
+            crate::crt::test_pg::checked(unsafe { ta.call(err) })?;
+            let want = aligned_pos(ta.u0, align);
+            let mut aa = pg_leaf!(TestRelation; n1: align, n0: 6, p0: sw);
+            crate::crt::test_pg::checked(unsafe { aa.call(err) })?;
+            crate::crt::test_pg::checked(unsafe { ta.call(err) })?;
+            if ta.u0 != want {
                 return Err(ct_err(
                     &format!(
                         "alignment to {align} put the stream at {}, expected {want}",
-                        ta.u[0]
+                        ta.u0
                     ),
                     err,
                 ));
@@ -271,20 +260,18 @@ pub(crate) fn write_test_segment_rs(
         if seed != 0 {
             fill_pattern(seed, k, &mut buf[..len as usize]);
         }
-        let mut wa = SiftCoreTestArgs::default()
-            .counts(&[7])
-            .pointers((sw, buf.as_mut_ptr()))
-            .unsigned(&[u64::from(len)]);
-        ct_op(2, &mut wa, err)?;
+        let mut wa =
+            pg_leaf!(TestRelation; n0: 7, p1: buf.as_mut_ptr().cast(), p0: sw, u0: u64::from(len));
+        crate::crt::test_pg::checked(unsafe { wa.call(err) })?;
         k += u64::from(len);
     }
-    let mut fa = SiftCoreTestArgs::default().counts(&[8]).pointers((sw,));
-    ct_op(2, &mut fa, err)?;
-    let ext = fa.p[1].cast::<CSiftExtent>();
-    let n = fa.i[0].max(0) as usize;
-    let mut ta = SiftCoreTestArgs::default().counts(&[5]).pointers((sw,));
-    ct_op(2, &mut ta, err)?;
-    let total_bytes = ta.u[0];
+    let mut fa = pg_leaf!(TestRelation; n0: 8, p0: sw);
+    crate::crt::test_pg::checked(unsafe { fa.call(err) })?;
+    let ext = fa.p1.cast::<CSiftExtent>();
+    let n = fa.i0.max(0) as usize;
+    let mut ta = pg_leaf!(TestRelation; n0: 5, p0: sw);
+    crate::crt::test_pg::checked(unsafe { ta.call(err) })?;
+    let total_bytes = ta.u0;
     let mut page = vec![0u8; SIFT_BLCKSZ];
     page_init_img(page.as_mut_ptr(), SIFT_PT_SEGHEADER, generation);
     unsafe {
@@ -305,14 +292,12 @@ pub(crate) fn write_test_segment_rs(
         page.as_mut_ptr(),
         (132 + n * size_of::<CSiftExtent>()) as u32,
     );
-    let mut pa = SiftCoreTestArgs::default()
-        .counts(&[9])
-        .pointers((wt, page.as_mut_ptr()));
-    ct_op(2, &mut pa, err)?;
+    let mut pa = pg_leaf!(TestRelation; n0: 9, p1: page.as_mut_ptr().cast(), p0: wt);
+    crate::crt::test_pg::checked(unsafe { pa.call(err) })?;
     *entry = CSiftSegEntry {
         generation,
         kind: SiftSegKind::Immutable as u8,
-        header_blk: pa.n[1],
+        header_blk: pa.n1,
         bytes: total_bytes,
         ndocs: payload,
         ..CSiftSegEntry::default()
@@ -400,28 +385,19 @@ pub(crate) fn read_segment_rs(
 ) -> CtResult<u64> {
     let mut sr_buf = [0u8; 256];
     let sr = sr_buf.as_mut_ptr().cast::<c_void>();
-    let mut ia = SiftCoreTestArgs::default()
-        .counts(&[12])
-        .pointers((sr, index, seg.extents.as_ptr().cast_mut()))
-        .signed(&[seg.extents.len() as i64])
-        .unsigned(&[seg.generation]);
-    ct_op(2, &mut ia, err)?;
+    let mut ia = pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut().cast(), p1: index.cast(), p0: sr, i0: seg.extents.len() as i64, u0: seg.generation);
+    crate::crt::test_pg::checked(unsafe { ia.call(err) })?;
 
     let sr_get =
         |off: u64, len: usize, scratch: *mut u8, eb: *mut SiftErrBuf| -> CtResult<*const u8> {
-            let mut ga = SiftCoreTestArgs::default()
-                .counts(&[14])
-                .pointers((sr, scratch))
-                .unsigned(&[off, len as u64]);
-            ct_op(2, &mut ga, eb)?;
-            Ok(ga.p[2].cast())
+            let mut ga =
+                pg_leaf!(TestRelation; n0: 14, p1: scratch.cast(), p0: sr, u1: len as u64, u0: off);
+            crate::crt::test_pg::checked(unsafe { ga.call(eb) })?;
+            Ok(ga.p2.cast())
         };
     let sr_prefetch = |eb: *mut SiftErrBuf| -> CtResult<()> {
-        let mut pa = SiftCoreTestArgs::default()
-            .counts(&[13])
-            .pointers((sr,))
-            .unsigned(&[0, seg.size]);
-        ct_op(2, &mut pa, eb)
+        let mut pa = pg_leaf!(TestRelation; n0: 13, p0: sr, u1: seg.size, u0: 0);
+        crate::crt::test_pg::checked(unsafe { pa.call(eb) })
     };
 
     let res: CtResult<u64> = (|| match mode {
@@ -429,16 +405,16 @@ pub(crate) fn read_segment_rs(
             if seg.size < 32 {
                 return Err(ct_err("segment too small", err));
             }
-            let mut ba = SiftCoreTestArgs::default().counts(&[26]);
-            ct_op(2, &mut ba, err)?;
-            let start = ba.u[0];
+            let mut ba = pg_leaf!(TestRelation; n0: 26);
+            crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
+            let start = ba.u0;
             let mut scr = [0u8; 16];
             for i in 0..1000 {
                 let off = if i % 2 != 0 { seg.size - 16 } else { 0 };
                 let _ = sr_get(off, 16, scr.as_mut_ptr(), err)?;
             }
-            ct_op(2, &mut ba, err)?;
-            Ok(ba.u[0] - start)
+            crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
+            Ok(ba.u0 - start)
         }
         0 => {
             let max = (seg.piece as usize).max(MAX_RANDOM_PIECE);
@@ -543,13 +519,10 @@ pub(crate) fn read_segment_rs(
             for i in 0..AHEAD_PIECES {
                 ap.len[i] = next_piece(&mut rng, 0, seg.size - ap.off[i]);
             }
-            let mut aa = SiftCoreTestArgs::default()
-                .counts(&[15])
-                .pointers((sr, ptr::from_mut(&mut ap)))
-                .unsigned(&[seg.size]);
-            ct_op(2, &mut aa, err)?;
-            let mut ca = SiftCoreTestArgs::default().counts(&[28]).pointers((sr,));
-            ct_op(2, &mut ca, err)?;
+            let mut aa = pg_leaf!(TestRelation; n0: 15, p1: ptr::from_mut(&mut ap).cast(), p0: sr, u0: seg.size);
+            crate::crt::test_pg::checked(unsafe { aa.call(err) })?;
+            let mut ca = pg_leaf!(TestRelation; n0: 28, p0: sr);
+            crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
             let mut total = 0u64;
             for i in 0..AHEAD_PIECES {
                 let len = ap.len[i] as usize;
@@ -590,7 +563,7 @@ pub(crate) fn read_segment_rs(
             Ok(if sum == 0x1_2345_6789 { 0 } else { seg.size })
         }
     })();
-    let mut ra = SiftCoreTestArgs::default().counts(&[16]).pointers((sr,));
-    let _ = ct_op(2, &mut ra, err);
+    let mut ra = pg_leaf!(TestRelation; n0: 16, p0: sr);
+    let _ = crate::crt::test_pg::checked(unsafe { ra.call(err) });
     res
 }

@@ -13,66 +13,35 @@ pub mod root;
 pub mod store_ops;
 pub mod store_ops_live;
 
+use crate::f1::store::host::StoreInterrupts;
 use core::ffi::{CStr, c_char, c_void};
+use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub(crate) use crate::f1::store::host::make_sqlstate;
-use crate::f1::store::host::{PG_ELEVEL_ERROR, SiftF1PgArgs, pg_op as f1_pg_op, raise_ereport};
+use crate::f1::store::host::{PG_ELEVEL_ERROR, raise_ereport};
 
 pub(crate) type CtResult<T> = Result<T, SiftStatus>;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct SiftCoreTestArgs {
-    pub p: [*mut c_void; 6],
-    pub u: [u64; 6],
-    pub i: [i64; 4],
-    pub n: [u32; 4],
-    pub b: [bool; 4],
-}
+sift_pg_base::pg_leaf!(TestArgument, sift_test_pg_argument, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in n1: u32, in n0: u32, out n2: u32, out b0: bool, out u0: u64, out p1: *mut c_void, out i0: i64, in i1: i64, out p2: *mut c_void, out i2: i64);
 
-impl SiftCoreTestArgs {
-    fn pointers(mut self, values: impl sift_pg_base::frame::FramePointers) -> Self {
-        values.write(&mut self.p);
-        self
-    }
-    fn counts(mut self, values: &[u32]) -> Self {
-        self.n[..values.len()].copy_from_slice(values);
-        self
-    }
-    fn signed(mut self, values: &[i64]) -> Self {
-        self.i[..values.len()].copy_from_slice(values);
-        self
-    }
-    fn unsigned(mut self, values: &[u64]) -> Self {
-        self.u[..values.len()].copy_from_slice(values);
-        self
-    }
-    fn flags(mut self, values: &[bool]) -> Self {
-        self.b[..values.len()].copy_from_slice(values);
-        self
-    }
-}
+sift_pg_base::pg_leaf!(TestRelation, sift_test_pg_relation, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out n1: u32, out b0: bool, out p1: *mut c_void, out p0: *mut c_void, out i0: i64, out n2: u32, out u0: u64, out p2: *mut c_void, in p3: *mut c_void, in n3: u32, in u1: u64);
+
+sift_pg_base::pg_leaf!(TestMaintenance, sift_test_pg_maintenance, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out i0: i64, out i1: i64, out b0: bool, out u0: u64, out u1: u64, out p0: *mut c_void, out n1: u32, out n2: u32, out n3: u32, out p1: *mut c_void, out b1: bool, out i2: i64);
+
+sift_pg_base::pg_leaf!(TestParallel, sift_test_pg_parallel, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out p0: *mut c_void, out i0: i64, out u0: u64, out p1: *mut c_void, out p2: *mut c_void, out b0: bool, in n1: u32, out n2: u32, out n3: u32, out b1: bool);
+
+sift_pg_base::pg_leaf!(TestMemory, sift_test_pg_memory, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, in n1: u32, in p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out p3: *mut c_void, out b0: bool, out u0: u64, out b1: bool, out p4: *mut c_void, in n2: u32, out u1: u64, out u2: u64, out u3: u64, out i0: i64, in i1: i64, in i2: i64, in n3: u32);
+
+sift_pg_base::pg_leaf!(TestRoot, sift_test_pg_root, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out n1: u32, out b0: bool, out i0: i64, in i1: i64, in p1: *mut c_void, in p0: *mut c_void, out p2: *mut c_void, in i2: i64, in n2: u32, in n3: u32);
 
 unsafe extern "C" {
-    pub(crate) fn sift_core_test_pg_op(
-        op: u32,
-        a: *mut SiftCoreTestArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_core_test_guc_var(id: u32) -> *mut c_void;
     pub(crate) static mut sift_ring_test_start: u32;
     pub(crate) static mut sift_lease_block0_x_locks: [u64; 4];
-}
-
-#[inline]
-pub(crate) fn ct_op(op: u32, a: &mut SiftCoreTestArgs, err: *mut SiftErrBuf) -> CtResult<()> {
-    // SAFETY: `sift_core_test_pg_op` wraps all throwing PG calls inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_core_test_pg_op(op, a, err) };
-    if st.is_ok() { Ok(()) } else { Err(st) }
 }
 
 pub(crate) fn ct_err(msg: &str, err: *mut SiftErrBuf) -> SiftStatus {
@@ -93,11 +62,9 @@ pub(crate) fn fc_arg(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(u64, bool, u32)> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[0, idx]);
-    ct_op(1, &mut a, err)?;
-    Ok((a.u[0], a.b[0], a.n[2]))
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 0);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok((a.u0, a.b0, a.n2))
 }
 
 pub(crate) fn fc_i32(
@@ -137,11 +104,9 @@ pub(crate) fn fc_fxid(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[5, idx]);
-    ct_op(1, &mut a, err)?;
-    Ok(a.u[0])
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 5);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.u0)
 }
 
 pub(crate) fn fc_text(
@@ -149,12 +114,10 @@ pub(crate) fn fc_text(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<String> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[1, idx]);
-    ct_op(1, &mut a, err)?;
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 1);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     // SAFETY: PG `text_to_cstring` returns a valid NUL-terminated palloc'd C string.
-    let s = unsafe { CStr::from_ptr(a.p[1].cast::<c_char>()) }
+    let s = unsafe { CStr::from_ptr(a.p1.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned();
     Ok(s)
@@ -165,11 +128,9 @@ pub(crate) fn fc_array_raw(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[2, idx]);
-    ct_op(1, &mut a, err)?;
-    Ok((a.p[1].cast(), a.i[0].max(0) as usize))
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 2);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok((a.p1.cast(), a.i0.max(0) as usize))
 }
 
 pub(crate) fn fc_jsonb(
@@ -177,11 +138,9 @@ pub(crate) fn fc_jsonb(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[4, idx]);
-    ct_op(1, &mut a, err)?;
-    Ok(a.p[1])
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n1: idx, n0: 4);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.p1)
 }
 
 pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -193,16 +152,15 @@ pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
             .collect::<Vec<u8>>(),
     )
     .unwrap_or_default();
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[6])
-        .pointers((core::ptr::null_mut::<c_void>(), c.as_ptr().cast_mut()));
-    ct_op(1, &mut a, err)?;
-    Ok(a.u[0])
+    let mut a =
+        pg_leaf!(TestArgument; n0: 6, p1: c.as_ptr().cast_mut().cast(), p0: core::ptr::null_mut());
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.u0)
 }
 
 pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default().pointers((fcinfo,)).counts(&[8]);
-    ct_op(1, &mut a, err)
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n0: 8);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
 pub(crate) fn srf_put(
@@ -211,10 +169,8 @@ pub(crate) fn srf_put(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()))
-        .counts(&[9]);
-    ct_op(1, &mut a, err)
+    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut().cast(), p1: vals.as_ptr().cast_mut().cast(), p0: fcinfo.cast(), n0: 9);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })
 }
 
 pub(crate) fn res_row(
@@ -223,11 +179,9 @@ pub(crate) fn res_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()))
-        .counts(&[10]);
-    ct_op(1, &mut a, err)?;
-    Ok(a.u[0])
+    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut().cast(), p1: vals.as_ptr().cast_mut().cast(), p0: fcinfo.cast(), n0: 10);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.u0)
 }
 
 pub(crate) fn tuple_row(
@@ -236,11 +190,9 @@ pub(crate) fn tuple_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()))
-        .counts(&[11]);
-    ct_op(1, &mut a, err)?;
-    Ok(a.u[0])
+    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut().cast(), p1: vals.as_ptr().cast_mut().cast(), p0: fcinfo.cast(), n0: 11);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.u0)
 }
 
 pub(crate) fn make_array(
@@ -250,12 +202,9 @@ pub(crate) fn make_array(
     typalign: u8,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[12, 0, elem_oid])
-        .pointers((core::ptr::null_mut::<c_void>(), elems.as_ptr().cast_mut()))
-        .signed(&[elems.len() as i64, typlen, i64::from(typalign)]);
-    ct_op(1, &mut a, err)?;
-    Ok(a.u[0])
+    let mut a = pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut().cast(), p0: core::ptr::null_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.u0)
 }
 
 pub(crate) fn make_i64_array(elems: &[i64], err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -272,11 +221,9 @@ pub(crate) fn srf_per_query_mcxt(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[13]);
-    ct_op(1, &mut a, err)?;
-    Ok(a.p[1])
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n0: 13);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    Ok(a.p1)
 }
 
 pub(crate) fn deconstruct_i32_arr(
@@ -284,17 +231,14 @@ pub(crate) fn deconstruct_i32_arr(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[3, idx, INT4OID])
-        .signed(&[4, i64::from(b'i')]);
-    ct_op(1, &mut a, err)?;
-    let n = a.i[2].max(0) as usize;
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n2: INT4OID, n1: idx, n0: 3, i1: i64::from(b'i'), i0: 4);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     // SAFETY: PG `deconstruct_array` allocated `n` Datum + bool entries.
     unsafe {
-        let dp = a.p[1].cast::<u64>();
-        let np = a.p[2].cast::<bool>();
+        let dp = a.p1.cast::<u64>();
+        let np = a.p2.cast::<bool>();
         for i in 0..n {
             out.push(if *np.add(i) {
                 None
@@ -311,17 +255,14 @@ pub(crate) fn deconstruct_i64_arr(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
-    let mut a = SiftCoreTestArgs::default()
-        .pointers((fcinfo,))
-        .counts(&[3, idx, INT8OID])
-        .signed(&[8, i64::from(b'd')]);
-    ct_op(1, &mut a, err)?;
-    let n = a.i[2].max(0) as usize;
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo.cast(), n2: INT8OID, n1: idx, n0: 3, i1: i64::from(b'd'), i0: 8);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     // SAFETY: PG `deconstruct_array` allocated `n` Datum + bool entries.
     unsafe {
-        let dp = a.p[1].cast::<u64>();
-        let np = a.p[2].cast::<bool>();
+        let dp = a.p1.cast::<u64>();
+        let np = a.p2.cast::<bool>();
         for i in 0..n {
             out.push(if *np.add(i) {
                 None
@@ -342,8 +283,8 @@ pub(crate) fn sift_mix64(mut x: u64) -> u64 {
 }
 
 pub(crate) fn pg_f1_check_int(err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftF1PgArgs::default();
-    let st = f1_pg_op(1, &mut a, err);
+    let mut a = StoreInterrupts::default();
+    let st = unsafe { a.call(err) };
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
 
@@ -490,4 +431,8 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_assign(
     extra: *const c_void,
 ) {
     unsafe { gucs::guc_assign_cb(which, extra) };
+}
+
+pub(crate) fn checked(status: SiftStatus) -> CtResult<()> {
+    if status.is_ok() { Ok(()) } else { Err(status) }
 }

@@ -1,23 +1,24 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 source document/JSON/text/TID helpers and
 //! `f1_jsonb_ops` vtable callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC};
 
 use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::{SVEC_F64, SVEC_I64, SVEC_STRVIEW};
-use crate::root::pg_callbacks::{call3, list_len, mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::{list_len, mcxt_switch, palloc_cur};
 use crate::root::scan_sample_exports::{
     sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag,
 };
@@ -88,21 +89,13 @@ unsafe fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftE
     let blk = (tag >> 16) as u32;
     let off = (tag & 0xFFFF) as u32;
     if !s.index_fetch.is_null() {
-        let mut r = SiftF1APgReq::sub(9)
-            .ptrs((s.index_fetch, s.snap, s.fslot))
-            .u(0, blk)
-            .u(1, off);
-        unsafe { call3(20, &mut r)? };
-        Ok(r.b[0])
+        let mut r = pg_leaf!(RootPage; i32s_0: 9, p0: s.index_fetch, p1: s.snap, p2: s.fslot, u32s_0: blk, u32s_1: off);
+        unsafe { r.try_call()? };
+        Ok(r.b0)
     } else {
-        let mut r = SiftF1APgReq::sub(0)
-            .i(1, 1)
-            .i(2, 7)
-            .ptrs((s.rels.heap, s.snap, s.fslot))
-            .u(0, blk)
-            .u(1, off);
-        unsafe { f1a2_try(3, &mut r)? };
-        Ok(r.b[0])
+        let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 7, p0: s.rels.heap.cast(), p1: s.snap, p2: s.fslot, u32s_0: blk, u32s_1: off);
+        unsafe { r.try_call()? };
+        Ok(r.b0)
     }
 }
 
@@ -126,17 +119,9 @@ unsafe fn src_fetch_via_base(
     vals: *mut usize,
     nulls: *mut bool,
 ) -> Result<bool, SiftError> {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 1)
-        .i(2, 5)
-        .p(0, ptr::addr_of_mut!(s.base))
-        .u64v(0, tag)
-        .p(1, atts.cast_mut())
-        .i(3, n)
-        .p(2, vals)
-        .p(3, nulls);
-    unsafe { f1a2_try(3, &mut r)? };
-    Ok(r.b[3])
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: ptr::addr_of_mut!(s.base).cast(), u64s_0: tag, p1: atts.cast_mut().cast(), i32s_3: n, p2: vals.cast(), p3: nulls.cast());
+    unsafe { r.try_call()? };
+    Ok(r.b3)
 }
 
 pub(super) unsafe fn src_fetch_doc_impl(
@@ -167,50 +152,38 @@ pub(super) unsafe fn src_fetch_doc_impl(
     }
     let idx = (att - 1) as usize;
     if unsafe { (*s.doc_expr.add(idx)).is_null() } {
-        let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, s.doc_estate);
-        unsafe { f1a2_try(2, &mut res_es)? };
-        let old = unsafe { mcxt_switch(res_es.p[1].cast()) };
+        let mut res_es =
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate);
+        unsafe { res_es.try_call()? };
+        let old = unsafe { mcxt_switch(res_es.p1.cast()) };
         let expr = unsafe { sift_f1_att_expr(s.lay, att) };
-        let mut rpe = SiftF1APgReq::sub(0)
-            .i(1, 2)
-            .i(2, 3)
-            .ptrs((expr, s.doc_estate));
-        let r = unsafe { f1a2_try(2, &mut rpe) };
+        let mut rpe =
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: expr, p1: s.doc_estate);
+        let r = unsafe { rpe.try_call() };
         unsafe { mcxt_switch(old) };
         r?;
-        unsafe { *s.doc_expr.add(idx) = rpe.p[2] };
+        unsafe { *s.doc_expr.add(idx) = rpe.p2 };
     }
-    let mut rec = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).p(0, s.fslot);
-    // Get per-tuple expr context from existing doc_estate? Wait: `doc_estate` already exists,
-    // use `CreateStandaloneExprContext` or read `GetPerTupleExprContext(s->doc_estate)`!
-    // Even simpler: in `f1_pg_parallel_build.c` op 2, k=0, m=2, `i32[2] == 5` returns `es->es_query_cxt`, `es->es_snapshot`,
-    // and we can also return `GetPerTupleExprContext(es)` in `r->p[3]` (1 line in `f1_pg_parallel_build.c`)!
-    let _ = &mut rec;
-    let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, s.doc_estate);
-    unsafe { f1a2_try(2, &mut res_es)? };
-    let ec = res_es.p[3];
+    let mut res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate);
+    unsafe { res_es.try_call()? };
+    let ec = res_es.p3;
 
     {
         {
             let _ = unsafe { pg::reset_expr_context(ec) };
         }
     };
-    let mut rev = SiftF1APgReq::sub(0)
-        .i(1, 2)
-        .i(2, 4)
-        .p(0, unsafe { *s.doc_expr.add(idx) })
-        .p(1, ec)
-        .p(2, s.fslot);
-    unsafe { f1a2_try(2, &mut rev)? };
-    *doc = rev.u64s[0] as usize;
-    *isnull = rev.b[0];
+    let mut rev = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: unsafe { *s.doc_expr.add(idx) }, p1: ec, p2: s.fslot);
+    unsafe { rev.try_call()? };
+    *doc = rev.u64s_0 as usize;
+    *isnull = rev.b0;
     Ok(true)
 }
 
 unsafe fn doc_type(doc: usize, path: *mut c_void) -> Result<u8, SiftError> {
-    let mut r = SiftF1APgReq::sub(0).i(1, 0).u64v(0, doc as u64).p(0, path);
-    unsafe { f1a2_try(3, &mut r)? };
-    Ok(r.i32s[2] as u8)
+    let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: path);
+    unsafe { r.try_call()? };
+    Ok(r.i32s_2 as u8)
 }
 
 unsafe fn fetch_types(
@@ -283,16 +256,10 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
             let nw = nwords(s.unit.nrow);
             let mut given = vec![0u64; nw + 8];
             ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
-            let mut rft = SiftF1APgReq::sub(1)
-                .i(1, 1)
-                .i(2, 16)
-                .ptrs((s.rd.cast_mut(), s.src, ptr::addr_of_mut!(s.unit)))
-                .i(3, l.id)
-                .u(0, types)
-                .p(3, bits);
-            f1a2_try(2, &mut rft)?;
-            if rft.b[1] {
-                out = rft.b[0];
+            let mut rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit).cast(), i32s_3: l.id, u32s_0: types, p3: bits.cast());
+            rft.try_call()?;
+            if rft.b1 {
+                out = rft.b0;
                 return Ok(());
             }
             ptr::copy_nonoverlapping(given.as_ptr(), bits, nw);
@@ -328,18 +295,12 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
             let mut bits = vec![0u64; nw + 8];
             for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
                 ptr::copy_nonoverlapping(s.bits, bits.as_mut_ptr(), nw);
-                let mut rft = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 16)
-                    .ptrs((s.rd.cast_mut(), s.src, ptr::addr_of_mut!(s.unit)))
-                    .i(3, jl.id)
-                    .u(0, mask)
-                    .p(3, bits.as_mut_ptr());
-                f1a2_try(2, &mut rft)?;
-                if !rft.b[0] && rft.b[1] {
+                let mut rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit).cast(), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr().cast());
+                rft.try_call()?;
+                if !rft.b0 && rft.b1 {
                     continue;
                 }
-                if !rft.b[1] {
+                if !rft.b1 {
                     let sbits = s.bits;
                     heap_types(s, jl, sbits, jtag)?;
                     return Ok(());
@@ -388,11 +349,11 @@ unsafe fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), Si
             for d in 0..nd {
                 let i = s.doc_col[d] as usize;
                 if !nulls[d] {
-                    let mut rdt = SiftF1APgReq::sub(0).i(1, 1).i(2, 1).u64v(0, vals[d] as u64);
-                    unsafe { f1a2_try(3, &mut rdt)? };
+                    let mut rdt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 1, u64s_0: vals[d] as u64);
+                    unsafe { rdt.try_call()? };
                     unsafe {
                         *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
-                        *s.data[i].cast::<usize>().add(r) = rdt.u64s[1] as usize;
+                        *s.data[i].cast::<usize>().add(r) = rdt.u64s_1 as usize;
                     }
                 }
             }
@@ -421,21 +382,14 @@ unsafe fn exception_member(
         return Ok(ptr::null());
     }
     if unsafe { list_len(l.path) } == 1 {
-        let mut rm = SiftF1APgReq::sub(0)
-            .i(1, 1)
-            .i(2, 2)
-            .u64v(0, doc as u64)
-            .p(0, l.path);
-        unsafe { f1a2_try(3, &mut rm)? };
-        return Ok(rm.p[1]);
+        let mut rm =
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path);
+        unsafe { rm.try_call()? };
+        return Ok(rm.p1);
     }
-    let mut rp = SiftF1APgReq::sub(0)
-        .i(1, 1)
-        .i(2, 3)
-        .u64v(0, doc as u64)
-        .ptrs((l.path, s.batch_cx));
-    unsafe { f1a2_try(3, &mut rp)? };
-    Ok(if rp.b[0] { rp.p[2] } else { ptr::null() })
+    let mut rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 3, u64s_0: doc as u64, p0: l.path, p1: s.batch_cx.cast());
+    unsafe { rp.try_call()? };
+    Ok(if rp.b0 { rp.p2 } else { ptr::null() })
 }
 
 #[inline]
@@ -479,18 +433,9 @@ unsafe fn put_exception(
         tlen: 0,
         value: 0,
     };
-    let mut rr = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 21)
-        .u(0, typid)
-        .u(1, mlen)
-        .p(1, m.cast_mut())
-        .p(2, s.batch_cx)
-        .p(3, ptr::from_mut(&mut v))
-        .b(0, false)
-        .b(1, col.jsonb_cast);
-    unsafe { f1a2_try(2, &mut rr)? };
-    let x = rr.i32s[3];
+    let mut rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx.cast(), p3: ptr::from_mut(&mut v).cast(), b0: false, b1: col.jsonb_cast);
+    unsafe { rr.try_call()? };
+    let x = rr.i32s_3;
     let raises = x == JSON_EXTRACT_RAISES as c_int;
     unsafe { *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63) };
     s.has_raises |= raises;
@@ -586,16 +531,8 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
                 let m = exception_member(s, c, tag)?;
                 if !m.is_null() {
                     let mlen = varlena_size(m);
-                    let mut rr = SiftF1APgReq::sub(1)
-                        .i(1, 1)
-                        .i(2, 21)
-                        .u(0, exception_type(s, c))
-                        .u(1, mlen)
-                        .p(1, m.cast_mut())
-                        .p(2, s.batch_cx)
-                        .b(0, true)
-                        .b(1, s.r#in.col[c].jsonb_cast);
-                    f1a2_try(2, &mut rr)?;
+                    let mut rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: exception_type(s, c), u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx.cast(), b0: true, b1: s.r#in.col[c].jsonb_cast);
+                    rr.try_call()?;
                 }
             }
             Err(SiftError::Invariant {
@@ -759,17 +696,7 @@ pub(super) unsafe fn row_tids(
         bi_lo: 0,
         ip_posid: 0,
     }; SIFT_VEC_LEN];
-    let mut rt = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 15)
-        .ptrs((
-            s.rd.cast_mut(),
-            s.src,
-            ptr::addr_of_mut!(s.unit),
-            rows.cast_mut(),
-        ))
-        .i(3, n as i32)
-        .p(4, tids.as_mut_ptr());
-    unsafe { f1a2_try(2, &mut rt)? };
+    let mut rt = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 15, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit).cast(), p3: rows.cast_mut().cast(), i32s_3: n as i32, p4: tids.as_mut_ptr().cast());
+    unsafe { rt.try_call()? };
     Ok(tids)
 }

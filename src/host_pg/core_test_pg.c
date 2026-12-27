@@ -92,15 +92,6 @@ uint32_t	sift_ring_test_start;
 uint64_t	sift_backend_visits[SIFT_RESOURCE_COUNT];
 uint64		sift_lease_block0_x_locks[SIFT_B0_SITES];
 
-typedef struct SiftCoreTestArgs
-{
-	void	   *p[6];
-	uint64		u[6];
-	int64		i[4];
-	uint32		n[4];
-	bool		b[4];
-} SiftCoreTestArgs;
-
 extern SiftStatus sift_rs_core_test_dispatch(uint32 id, void *fcinfo, uint64 *res_out, bool *is_null_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_core_test_worker(uint32 which, void *p0, void *p1, SiftErrBuf *err);
 extern SiftStatus sift_rs_core_test_am_build(void *heap, void *index, void *info, void **res_out, SiftErrBuf *err);
@@ -111,7 +102,6 @@ extern bool sift_rs_core_test_guc_check(char **newval, void **extra);
 extern void sift_rs_core_test_guc_assign(uint32 which, int newval, const void *extra);
 extern int64 sift_rs_parse_rss_anon_kb(const uint8 *buf, size_t len);
 
-SiftStatus	sift_core_test_pg_op(uint32 op, SiftCoreTestArgs *a, SiftErrBuf *err);
 void	   *sift_core_test_guc_var(uint32 id);
 
 static void *volatile leak_sink;
@@ -166,7 +156,6 @@ sift_core_test_guc_var(uint32 id)
 	return id < lengthof(vars) ? vars[id] : NULL;
 }
 
-extern void sift_core_test_pg_op_a(uint32 op, SiftCoreTestArgs *a);
 
 /* ---- Irreducible C callbacks & Linux signal-handler RSS sampler ---- */
 
@@ -221,422 +210,404 @@ ct_set_in_vacuum(bool on)
 	LWLockRelease(ProcArrayLock);
 }
 
-static void
-ct_mem_root_op(uint32 op, SiftCoreTestArgs *a)
+static bool
+ct_try_alloc(SiftMemTracker *t, Size bytes)
 {
-	if (op == 5)
+	volatile bool ok = false;
+
+	SIFT_PG_TRY_QUIET();
 	{
-		/* Leak, RSS, Memtrack, and GUC registration leaves. */
-		if (a->n[0] == 0)
-			on_proc_exit(a->n[1] == 0 ? ct_exit_leak : ct_exit_marks, 0);
-		else if (a->n[0] == 1)
-		{
-			MemoryContext p = (MemoryContext) (a->p[0] ? a->p[0] : TopMemoryContext);
+		char	   *nx = sift_mem_alloc(t, t->root_cx, bytes);
 
-			a->p[1] = p ? p->firstchild : NULL;
-			a->p[2] = p ? p->nextchild : NULL;
-			a->p[3] = p ? (void *) p->name : NULL;
-			a->b[0] = p == MessageContext;
-			a->u[0] = p ? (uint64) MemoryContextMemAllocated(p, a->b[1]) : 0;
-			a->p[4] = p ? MemoryContextGetParent(p) : NULL;
+		memset(nx, 1, bytes);
+		ok = true;
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		if (geterrcode() != ERRCODE_PROGRAM_LIMIT_EXCEEDED)
+			PG_RE_THROW();
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return ok;
+}
+
+SIFT_PG_LEAF(sift_test_pg_memory, (uint32 arg_n0, uint32 arg_n1, void *arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, bool *arg_b0, uint64 *arg_u0, bool *arg_b1, void **arg_p4, uint32 arg_n2, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, int64 *arg_i0, int64 arg_i1, int64 arg_i2, uint32 arg_n3, SiftErrBuf *err)) {
+	/* Leak, RSS, Memtrack, and GUC registration leaves. */
+	if (arg_n0 == 0)
+		on_proc_exit(arg_n1 == 0 ? ct_exit_leak : ct_exit_marks, 0);
+	else if (arg_n0 == 1)
+	{
+		MemoryContext p = (MemoryContext) (arg_p0 ? arg_p0 : TopMemoryContext);
+
+		(*arg_p1) = p ? p->firstchild : NULL;
+		(*arg_p2) = p ? p->nextchild : NULL;
+		(*arg_p3) = p ? (void *) p->name : NULL;
+		(*arg_b0) = p == MessageContext;
+		(*arg_u0) = p ? (uint64) MemoryContextMemAllocated(p, (*arg_b1)) : 0;
+		(*arg_p4) = p ? MemoryContextGetParent(p) : NULL;
+	}
+	else if (arg_n0 == 2)
+	{
+		Oid			relid = (Oid) arg_n2;
+
+		if (arg_n1 == 1)
+		{
+			Relation	r = relation_open(relid, AccessShareLock);
+
+			(void) ReadBuffer(r, 0);
+			relation_close(r, NoLock);
 		}
-		else if (a->n[0] == 2)
+		else if (arg_n1 == 2)
+			(void) RelationIdGetRelation(relid);
+		else if (arg_n1 == 3)
 		{
-			Oid			relid = (Oid) a->n[2];
+			TupleDesc	td = CreateTemplateTupleDesc(1);
 
-			if (a->n[1] == 1)
-			{
-				Relation	r = relation_open(relid, AccessShareLock);
-
-				(void) ReadBuffer(r, 0);
-				relation_close(r, NoLock);
-			}
-			else if (a->n[1] == 2)
-				(void) RelationIdGetRelation(relid);
-			else if (a->n[1] == 3)
-			{
-				TupleDesc	td = CreateTemplateTupleDesc(1);
-
-				TupleDescInitEntry(td, 1, "leaked", INT4OID, -1, 0);
-				sift_tupdesc_finalize(td);
-				td->tdrefcount = 1;
-				PinTupleDesc(td);
-			}
-			else if (a->n[1] == 4)
-				(void) RegisterSnapshot(GetLatestSnapshot());
-			else if (a->n[1] == 5)
-			{
-				Relation	r = relation_open(relid, AccessShareLock);
-
-				UnlockPage(r, 0, ExclusiveLock);
-				relation_close(r, AccessShareLock);
-			}
-			else if (a->n[1] == 6)
-				(void) BufFileCreateTemp(false);
-			else if (a->n[1] == 7)
-				(void) dsm_create(4096, 0);
-			else if (a->n[1] == 8)
-				sift_dsm_test_leak_user();
-			else if (a->n[1] == 9)
-				(void) AllocSetContextCreate(TopMemoryContext, "sift leaked", ALLOCSET_SMALL_SIZES);
-			else if (a->n[1] == 10)
-			{
-				leak_sink = MemoryContextAlloc(TopMemoryContext, 100);
-				leak_sink = NULL;
-			}
-			else if (a->n[1] == 11)
-			{
-				for (int i = 0; i < 256; i++)
-					leak_sink = malloc(1000 + i);
-				leak_sink = NULL;
-			}
+			TupleDescInitEntry(td, 1, "leaked", INT4OID, -1, 0);
+			sift_tupdesc_finalize(td);
+			td->tdrefcount = 1;
+			PinTupleDesc(td);
 		}
-		else if (a->n[0] == 3)
+		else if (arg_n1 == 4)
+			(void) RegisterSnapshot(GetLatestSnapshot());
+		else if (arg_n1 == 5)
 		{
+			Relation	r = relation_open(relid, AccessShareLock);
+
+			UnlockPage(r, 0, ExclusiveLock);
+			relation_close(r, AccessShareLock);
+		}
+		else if (arg_n1 == 6)
+			(void) BufFileCreateTemp(false);
+		else if (arg_n1 == 7)
+			(void) dsm_create(4096, 0);
+		else if (arg_n1 == 8)
+			sift_dsm_test_leak_user();
+		else if (arg_n1 == 9)
+			(void) AllocSetContextCreate(TopMemoryContext, "sift leaked", ALLOCSET_SMALL_SIZES);
+		else if (arg_n1 == 10)
+		{
+			leak_sink = MemoryContextAlloc(TopMemoryContext, 100);
+			leak_sink = NULL;
+		}
+		else if (arg_n1 == 11)
+		{
+			for (int i = 0; i < 256; i++)
+				leak_sink = malloc(1000 + i);
+			leak_sink = NULL;
+		}
+	}
+	else if (arg_n0 == 3)
+	{
 #ifdef __GLIBC__
-			struct mallinfo2 mi;
+		struct mallinfo2 mi;
 
-			if (a->b[0])
-				malloc_trim(0);
-			mi = mallinfo2();
-			a->u[0] = mi.arena;
-			a->u[1] = mi.uordblks;
-			a->u[2] = mi.fordblks;
-			a->u[3] = mi.hblkhd;
-			a->b[1] = true;
+		if ((*arg_b0))
+			malloc_trim(0);
+		mi = mallinfo2();
+		(*arg_u0) = mi.arena;
+		(*arg_u1) = mi.uordblks;
+		(*arg_u2) = mi.fordblks;
+		(*arg_u3) = mi.hblkhd;
+		(*arg_b1) = true;
 #else
-			a->b[1] = false;
+		(*arg_b1) = false;
 #endif
-		}
-		else if (a->n[0] == 4)
-		{
+	}
+	else if (arg_n0 == 4)
+	{
 #ifdef PR_SET_THP_DISABLE
-			if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) != 0)
-				elog(ERROR, "could not disable transparent huge pages: %m");
+		if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) != 0)
+			elog(ERROR, "could not disable transparent huge pages: %m");
 #endif
-		}
-		else if (a->n[0] == 5)
-		{
+	}
+	else if (arg_n0 == 5)
+	{
 #ifdef __linux__
-			if (!a->b[0])
-			{
-				struct sigevent ev = {0};
-				struct sigaction sa = {0};
-				struct itimerspec its = {{0, 100000}, {0, 100000}};
-
-				if (rss_running)
-					elog(ERROR, "the memory peak is already measured");
-				if (rss_fd < 0 && (rss_fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC)) < 0)
-					elog(ERROR, "could not open /proc/self/status: %m");
-				rss_peak_kb = rss_anon_kb();
-				sa.sa_handler = rss_handler;
-				sa.sa_flags = SA_RESTART;
-				sigemptyset(&sa.sa_mask);
-				if (sigaction(SIGRTMIN, &sa, NULL) != 0)
-					elog(ERROR, "could not install the sampling handler: %m");
-				ev.sigev_notify = SIGEV_SIGNAL;
-				ev.sigev_signo = SIGRTMIN;
-				if (timer_create(CLOCK_MONOTONIC, &ev, &rss_timer) != 0 || timer_settime(rss_timer, 0, &its, NULL) != 0)
-					elog(ERROR, "could not start the sampling timer: %m");
-				rss_running = true;
-				a->i[0] = rss_peak_kb;
-			}
-			else if (!rss_running)
-				a->i[0] = 0;
-			else
-			{
-				int64		kb;
-
-				timer_delete(rss_timer);
-				rss_running = false;
-				kb = rss_anon_kb();
-				if (kb > rss_peak_kb)
-					rss_peak_kb = kb;
-				a->i[0] = rss_peak_kb;
-			}
-#else
-			elog(ERROR, "the memory peak is measured on Linux only");
-#endif
-		}
-		else if (a->n[0] == 6)
+		if (!(*arg_b0))
 		{
-			/* Memtrack / admission / RSS probe leaves. */
-			if (a->n[1] == 0)
-				sift_mem_init((SiftMemTracker *) a->p[0], (const char *) a->p[1], CurrentMemoryContext, true, (SiftBudgetClass) a->n[2], (int) a->i[0], (int) a->i[1]);
-			else if (a->n[1] == 1)
-				a->p[1] = sift_mem_alloc((SiftMemTracker *) a->p[0], ((SiftMemTracker *) a->p[0])->root_cx, (Size) a->u[0]);
-			else if (a->n[1] == 2)
-			{
-				volatile bool ok = false;
-				SiftMemTracker *t = (SiftMemTracker *) a->p[0];
+			struct sigevent ev = {0};
+			struct sigaction sa = {0};
+			struct itimerspec its = {{0, 100000}, {0, 100000}};
 
-				SIFT_PG_TRY_QUIET();
-				{
-					char	   *nx = sift_mem_alloc(t, t->root_cx, (Size) a->u[0]);
-
-					memset(nx, 1, (Size) a->u[0]);
-					ok = true;
-				}
-				SIFT_PG_CATCH_QUIET();
-				{
-					if (geterrcode() != ERRCODE_PROGRAM_LIMIT_EXCEEDED)
-						PG_RE_THROW();
-					FlushErrorState();
-				}
-				SIFT_PG_END_TRY_QUIET();
-				a->b[0] = ok;
-			}
-			else if (a->n[1] == 3)
-				a->b[0] = sift_mem_would_exceed((SiftMemTracker *) a->p[0], (Size) a->u[0]);
-			else if (a->n[1] == 4)
-			{
-				SiftParMemBudget *sh = (SiftParMemBudget *) a->p[0];
-
-				a->b[0] = sift_par_budget_init(sh, a->u[0], a->u[1]);
-				a->u[2] = a->b[0] ? sift_par_budget_worker_limit(sh, 4, SIFT_PAR_BUDGET_MIN_SLICE) : 0;
-				a->u[3] = pg_atomic_read_u64(&sh->reserved_bytes);
-			}
-			else if (a->n[1] == 6)
-			{
-				MemoryContextCallback *cb = MemoryContextAlloc(TopTransactionContext, sizeof(*cb));
-
-				cb->func = ct_serial_rel;
-				cb->arg = a->p[0];
-				MemoryContextRegisterResetCallback((MemoryContext) a->p[0], cb);
-			}
-			else if (a->n[1] == 7)
-				(void) sift_maint_worker_rss_check(sift_maint_table(), (SiftRssReleaseReport *) a->p[0]);
+			if (rss_running)
+				elog(ERROR, "the memory peak is already measured");
+			if (rss_fd < 0 && (rss_fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC)) < 0)
+				elog(ERROR, "could not open /proc/self/status: %m");
+			rss_peak_kb = rss_anon_kb();
+			sa.sa_handler = rss_handler;
+			sa.sa_flags = SA_RESTART;
+			sigemptyset(&sa.sa_mask);
+			if (sigaction(SIGRTMIN, &sa, NULL) != 0)
+				elog(ERROR, "could not install the sampling handler: %m");
+			ev.sigev_notify = SIGEV_SIGNAL;
+			ev.sigev_signo = SIGRTMIN;
+			if (timer_create(CLOCK_MONOTONIC, &ev, &rss_timer) != 0 || timer_settime(rss_timer, 0, &its, NULL) != 0)
+				elog(ERROR, "could not start the sampling timer: %m");
+			rss_running = true;
+			(*arg_i0) = rss_peak_kb;
 		}
-		else if (a->n[0] == 7)
-		{
-			/* Register custom test GUC from Rust table. */
-			const char *name = (const char *) a->p[0];
-			const char *desc = (const char *) a->p[1];
-			void	   *var = sift_core_test_guc_var(a->n[2]);
-
-			if (a->n[1] == 0)
-				DefineCustomBoolVariable(name, desc, NULL, (bool *) var, a->b[0], PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-			else if (a->n[1] == 1)
-				DefineCustomIntVariable(name, desc, NULL, (int *) var, (int) a->i[0], (int) a->i[1], (int) a->i[2], PGC_USERSET,
-										GUC_NOT_IN_SAMPLE | (int) a->n[3], NULL,
-										a->u[0] == 1 ? ct_crash_dir_assign : (a->u[0] == 2 ? ct_crash_clear_assign : NULL), NULL);
-			else if (a->n[1] == 2)
-			{
-				double		boot;
-				double		lo;
-				double		hi;
-
-				memcpy(&boot, &a->u[0], 8);
-				memcpy(&lo, &a->u[1], 8);
-				memcpy(&hi, &a->u[2], 8);
-				DefineCustomRealVariable(name, desc, NULL, (double *) var, boot, lo, hi, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-			}
-			else if (a->n[1] == 3)
-				DefineCustomStringVariable(name, desc, NULL, (char **) var, "", PGC_USERSET, GUC_NOT_IN_SAMPLE, ct_cp_check, ct_cp_assign, NULL);
-		}
-	}
-	else if (op == 6)
-	{
-		/* Root tests: cache, filter, phase, part_lock, restrict, wal_conflict, errctx, extlock. */
-		if (a->n[0] == 0)
-		{
-			a->u[0] = (uint64) sift_cache_total_bytes();
-			a->u[1] = (uint64) sift_shm_backend_cache_reserved();
-			a->u[2] = (uint64) sift_shm_server_memory_used();
-			a->u[3] = (uint64) sift_shm_server_memory_limit();
-			a->n[1] = SIFT_CACHE_MAX_KINDS;
-		}
-		else if (a->n[0] == 1)
-		{
-			if (a->n[1] == 0)
-				a->b[0] = sift_cache_commit();
-			else if (a->n[1] == 1)
-				a->b[0] = sift_cache_room((Size) a->u[0]);
-			else if (a->n[1] == 2)
-				a->b[0] = sift_shm_mem_admit((Size) a->u[0]);
-			else if (a->n[1] == 3)
-				sift_shm_mem_release((Size) a->u[0]);
-			else if (a->n[1] == 4)
-				sift_cache_register(&ct_dummy_kind);
-		}
-		else if (a->n[0] == 2)
-		{
-			TIDBitmap  *tbm = tbm_create(64 * 1024 * 1024, NULL);
-			int			ntid = (int) a->i[0];
-			int			nlossy = (int) a->i[1];
-			int64	   *blks = (int64 *) a->p[1];
-
-			if (ntid > 0)
-				tbm_add_tuples(tbm, (ItemPointer) a->p[0], ntid, false);
-			for (int i = 0; i < nlossy; i++)
-				tbm_add_page(tbm, (BlockNumber) blks[i]);
-			a->p[2] = sift_filter_build(tbm, (Size) a->i[2], CurrentMemoryContext);
-			tbm_free(tbm);
-		}
-		else if (a->n[0] == 3)
-			a->i[0] = (int64) sift_meta_peek_format((Relation) a->p[0]).major * (sift_meta_peek_format((Relation) a->p[0]).status == SIFT_FMT_EMPTY ? 0 : 1);
-		else if (a->n[0] == 4)
-		{
-			RelFileLocator loc = {.spcOid = 1, .dbOid = 2, .relNumber = (RelFileNumber) a->n[2]};
-
-			if (a->n[1] == 0)
-				a->i[0] = (int64) sift_part_lock_stripe(&loc, (int32) a->i[0]);
-			else if (a->n[1] == 1)
-				a->b[0] = sift_part_lock_conditional(&loc, (int32) a->i[0], a->b[0] ? LW_EXCLUSIVE : LW_SHARED);
-			else if (a->n[1] == 2)
-				sift_part_unlock(&loc, (int32) a->i[0]);
-			else if (a->n[1] == 3)
-				sift_part_lock_pair(&loc, (int32) a->i[0], (int32) a->i[1]);
-			else if (a->n[1] == 4)
-				sift_part_unlock_pair(&loc, (int32) a->i[0], (int32) a->i[1]);
-		}
-		else if (a->n[0] == 5)
-		{
-			/* `sift._test_phases` (uses X-macro `SIFT_BOUND_INPUTS` and `sift_resources[]`). */
-			ReturnSetInfo *rsi = (ReturnSetInfo *) ((FunctionCallInfo) a->p[0])->resultinfo;
-			Jsonb	   *inputs = (Jsonb *) a->p[1];
-			SiftPhaseInputs in = sift_phase_inputs();
-
-			if (!JB_ROOT_IS_OBJECT(inputs))
-				ereport(ERROR, (errmsg("expected an object of phase inputs")));
-#define X(name) do { \
-	JsonbValue _v; \
-	if (getKeyJsonValueFromContainer(&inputs->root, #name, strlen(#name), &_v)) { \
-		char *_s; char *_e; uint64 _n; \
-		if (_v.type != jbvNumeric) ereport(ERROR, (errmsg("expected an unsigned integer for %s", #name))); \
-		_s = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(_v.val.numeric))); \
-		errno = 0; _n = strtoull(_s, &_e, 10); \
-		if (*_s == '-' || *_e || errno) ereport(ERROR, (errmsg("expected an unsigned integer for %s", #name))); \
-		in.name = sift_bound_value(_n); \
-	} \
-} while (0);
-			SIFT_BOUND_INPUTS(X)
-#undef X
-			InitMaterializedSRF((FunctionCallInfo) a->p[0], 0);
-			for (int i = 0; i < SIFT_RESOURCE_COUNT; i++)
-			{
-				SiftBoundValue bnd = sift_resource_bound(i, &in);
-				Datum		vals[10];
-				bool		nuls[10] = {false};
-				const SiftPhase *p = sift_resource_identity(i, vals, &vals[2]);
-				ExplainState *es = NewExplainState();
-
-				es->format = EXPLAIN_FORMAT_JSON;
-				ExplainBeginOutput(es);
-				ExplainOpenGroup("Sift Resource", NULL, true, es);
-				sift_explain_resource(es, i);
-				ExplainCloseGroup("Sift Resource", NULL, true, es);
-				ExplainEndOutput(es);
-				vals[6] = CStringGetTextDatum(p->test_id);
-				nuls[7] = !bnd.known;
-				if (bnd.known)
-					vals[7] = DirectFunctionCall3(numeric_in, CStringGetDatum(psprintf(UINT64_FORMAT, bnd.value)), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
-				vals[8] = DirectFunctionCall1(jsonb_in, CStringGetDatum(es->str->data));
-				nuls[9] = sift_resources[i].role != SIFT_ROLE_visit;
-				vals[9] = Int64GetDatum(sift_backend_visits[i]);
-				tuplestore_putvalues(rsi->setResult, rsi->setDesc, vals, nuls);
-			}
-		}
-		else if (a->n[0] == 6)
-		{
-			/* `sift._test_catalog_write` with PG_TRY restoring PROC_IN_VACUUM. */
-			Oid			oa = (Oid) a->n[2];
-			Oid			ob = (Oid) a->n[3];
-			int			k = (int) a->n[1];
-			ObjectAddress from;
-			ObjectAddress to;
-
-			ObjectAddressSet(from, RelationRelationId, oa);
-			ObjectAddressSet(to, RelationRelationId, ob);
-			if (a->b[0])
-				ct_set_in_vacuum(true);
-			PG_TRY();
-			{
-				if (k == 0)
-				{
-					Relation	pgc = table_open(RelationRelationId, RowExclusiveLock);
-					HeapTuple	tup = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(oa));
-
-					sift_cat_update(pgc, tup);
-					table_close(pgc, RowExclusiveLock);
-				}
-				else if (k == 1)
-					sift_cat_insert(NULL, NULL);
-				else if (k == 2)
-					sift_cat_delete(NULL, NULL);
-				else if (k == 3)
-					sift_depend(&from, &to, DEPENDENCY_NORMAL);
-				else if (k == 4)
-					sift_undepend(RelationRelationId, oa, DEPENDENCY_NORMAL, RelationRelationId, ob);
-				else if (k == 5)
-					(void) sift_create_trigger(NULL, oa, ob);
-				else
-					sift_drop_object(&from);
-			}
-			PG_FINALLY();
-			{
-				if (a->b[0])
-					ct_set_in_vacuum(false);
-			}
-			PG_END_TRY();
-		}
-		else if (a->n[0] == 7)
-		{
-			if (a->n[1] == 0)
-				a->b[0] = sift_wal_snapshot_conflict((Relation) a->p[0], InvalidBlockNumber, FullTransactionIdFromU64(a->u[0]));
-			else if (a->n[1] == 1)
-				sift_errctx_push((SiftErrCtx *) a->p[0], (Oid) a->n[2]);
-			else if (a->n[1] == 2)
-				sift_errctx_pop((SiftErrCtx *) a->p[0]);
-			else if (a->n[1] == 3)
-				ereport(LOG_SERVER_ONLY, (errhidestmt(true), errmsg_internal("sift test: a report under the error context of an index")));
-			else if (a->n[1] == 4)
-			{
-				CatalogCacheFlushCatalog(RelationRelationId);
-				CatalogCacheFlushCatalog(NamespaceRelationId);
-			}
-			else if (a->n[1] == 5)
-				sift_extension_lock((Relation) a->p[0]);
-			else if (a->n[1] == 6)
-				sift_extension_unlock((Relation) a->p[0]);
-			else if (a->n[1] == 7)
-				sift_extension_prepare((Relation) a->p[0]);
-			else if (a->n[1] == 8)
-				sift_extension_release((Relation) a->p[0]);
-			else if (a->n[1] == 9)
-				CacheRegisterRelcacheCallback(ct_burn_inval, (Datum) 0);
-			else if (a->n[1] == 10)
-			{
-				const char *m = (const char *) a->p[1];
-
-				if (a->n[2] == 0)
-					SIFT_DAMAGE_INDEX((Relation) a->p[0], errmsg("%s", m));
-				else if (a->n[2] == 1)
-					SIFT_DAMAGE_DATA((Relation) a->p[0], errmsg("%s", m));
-				else if (a->n[2] == 2)
-					SIFT_DAMAGE_OTHER_DATA(errmsg("%s", m));
-				else if (a->n[2] == 3)
-					SIFT_DAMAGE_OTHER_INDEX(errmsg("%s", m));
-			}
-		}
-	}
-}
-
-SiftStatus
-sift_core_test_pg_op(uint32 op, SiftCoreTestArgs *a, SiftErrBuf *err)
-{
-	SiftStatus	st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		if (op <= 4)
-			sift_core_test_pg_op_a(op, a);
+		else if (!rss_running)
+			(*arg_i0) = 0;
 		else
-			ct_mem_root_op(op, a);
+		{
+			int64		kb;
+
+			timer_delete(rss_timer);
+			rss_running = false;
+			kb = rss_anon_kb();
+			if (kb > rss_peak_kb)
+				rss_peak_kb = kb;
+			(*arg_i0) = rss_peak_kb;
+		}
+#else
+		elog(ERROR, "the memory peak is measured on Linux only");
+#endif
 	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+	else if (arg_n0 == 6)
+	{
+		/* Memtrack / admission / RSS probe leaves. */
+		if (arg_n1 == 0)
+			sift_mem_init((SiftMemTracker *) arg_p0, (const char *) (*arg_p1), CurrentMemoryContext, true, (SiftBudgetClass) arg_n2, (int) (*arg_i0), (int) arg_i1);
+		else if (arg_n1 == 1)
+			(*arg_p1) = sift_mem_alloc((SiftMemTracker *) arg_p0, ((SiftMemTracker *) arg_p0)->root_cx, (Size) (*arg_u0));
+		else if (arg_n1 == 2)
+			*arg_b0 = ct_try_alloc(arg_p0, (Size) *arg_u0);
+		else if (arg_n1 == 3)
+			(*arg_b0) = sift_mem_would_exceed((SiftMemTracker *) arg_p0, (Size) (*arg_u0));
+		else if (arg_n1 == 4)
+		{
+			SiftParMemBudget *sh = (SiftParMemBudget *) arg_p0;
+
+			(*arg_b0) = sift_par_budget_init(sh, (*arg_u0), (*arg_u1));
+			(*arg_u2) = (*arg_b0) ? sift_par_budget_worker_limit(sh, 4, SIFT_PAR_BUDGET_MIN_SLICE) : 0;
+			(*arg_u3) = pg_atomic_read_u64(&sh->reserved_bytes);
+		}
+		else if (arg_n1 == 6)
+		{
+			MemoryContextCallback *cb = MemoryContextAlloc(TopTransactionContext, sizeof(*cb));
+
+			cb->func = ct_serial_rel;
+			cb->arg = arg_p0;
+			MemoryContextRegisterResetCallback((MemoryContext) arg_p0, cb);
+		}
+		else if (arg_n1 == 7)
+			(void) sift_maint_worker_rss_check(sift_maint_table(), (SiftRssReleaseReport *) arg_p0);
+	}
+	else if (arg_n0 == 7)
+	{
+		/* Register custom test GUC from Rust table. */
+		const char *name = (const char *) arg_p0;
+		const char *desc = (const char *) (*arg_p1);
+		void	   *var = sift_core_test_guc_var(arg_n2);
+
+		if (arg_n1 == 0)
+			DefineCustomBoolVariable(name, desc, NULL, (bool *) var, (*arg_b0), PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+		else if (arg_n1 == 1)
+			DefineCustomIntVariable(name, desc, NULL, (int *) var, (int) (*arg_i0), (int) arg_i1, (int) arg_i2, PGC_USERSET,
+									GUC_NOT_IN_SAMPLE | (int) arg_n3, NULL,
+									(*arg_u0) == 1 ? ct_crash_dir_assign : ((*arg_u0) == 2 ? ct_crash_clear_assign : NULL), NULL);
+		else if (arg_n1 == 2)
+		{
+			double		boot;
+			double		lo;
+			double		hi;
+
+			memcpy(&boot, &(*arg_u0), 8);
+			memcpy(&lo, &(*arg_u1), 8);
+			memcpy(&hi, &(*arg_u2), 8);
+			DefineCustomRealVariable(name, desc, NULL, (double *) var, boot, lo, hi, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+		}
+		else if (arg_n1 == 3)
+			DefineCustomStringVariable(name, desc, NULL, (char **) var, "", PGC_USERSET, GUC_NOT_IN_SAMPLE, ct_cp_check, ct_cp_assign, NULL);
+	}
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_test_pg_root, (uint32 arg_n0, uint64 *arg_u0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint32 *arg_n1, bool *arg_b0, int64 *arg_i0, int64 arg_i1, void *arg_p1, void *arg_p0, void **arg_p2, int64 arg_i2, uint32 arg_n2, uint32 arg_n3, SiftErrBuf *err)) {
+	/* Root tests: cache, filter, phase, part_lock, restrict, wal_conflict, errctx, extlock. */
+	if (arg_n0 == 0)
+	{
+		(*arg_u0) = (uint64) sift_cache_total_bytes();
+		(*arg_u1) = (uint64) sift_shm_backend_cache_reserved();
+		(*arg_u2) = (uint64) sift_shm_server_memory_used();
+		(*arg_u3) = (uint64) sift_shm_server_memory_limit();
+		(*arg_n1) = SIFT_CACHE_MAX_KINDS;
+	}
+	else if (arg_n0 == 1)
+	{
+		if ((*arg_n1) == 0)
+			(*arg_b0) = sift_cache_commit();
+		else if ((*arg_n1) == 1)
+			(*arg_b0) = sift_cache_room((Size) (*arg_u0));
+		else if ((*arg_n1) == 2)
+			(*arg_b0) = sift_shm_mem_admit((Size) (*arg_u0));
+		else if ((*arg_n1) == 3)
+			sift_shm_mem_release((Size) (*arg_u0));
+		else if ((*arg_n1) == 4)
+			sift_cache_register(&ct_dummy_kind);
+	}
+	else if (arg_n0 == 2)
+	{
+		TIDBitmap  *tbm = tbm_create(64 * 1024 * 1024, NULL);
+		int			ntid = (int) (*arg_i0);
+		int			nlossy = (int) arg_i1;
+		int64	   *blks = (int64 *) arg_p1;
+
+		if (ntid > 0)
+			tbm_add_tuples(tbm, (ItemPointer) arg_p0, ntid, false);
+		for (int i = 0; i < nlossy; i++)
+			tbm_add_page(tbm, (BlockNumber) blks[i]);
+		(*arg_p2) = sift_filter_build(tbm, (Size) arg_i2, CurrentMemoryContext);
+		tbm_free(tbm);
+	}
+	else if (arg_n0 == 3)
+		(*arg_i0) = (int64) sift_meta_peek_format((Relation) arg_p0).major * (sift_meta_peek_format((Relation) arg_p0).status == SIFT_FMT_EMPTY ? 0 : 1);
+	else if (arg_n0 == 4)
+	{
+		RelFileLocator loc = {.spcOid = 1, .dbOid = 2, .relNumber = (RelFileNumber) arg_n2};
+
+		if ((*arg_n1) == 0)
+			(*arg_i0) = (int64) sift_part_lock_stripe(&loc, (int32) (*arg_i0));
+		else if ((*arg_n1) == 1)
+			(*arg_b0) = sift_part_lock_conditional(&loc, (int32) (*arg_i0), (*arg_b0) ? LW_EXCLUSIVE : LW_SHARED);
+		else if ((*arg_n1) == 2)
+			sift_part_unlock(&loc, (int32) (*arg_i0));
+		else if ((*arg_n1) == 3)
+			sift_part_lock_pair(&loc, (int32) (*arg_i0), (int32) arg_i1);
+		else if ((*arg_n1) == 4)
+			sift_part_unlock_pair(&loc, (int32) (*arg_i0), (int32) arg_i1);
+	}
+	else if (arg_n0 == 5)
+	{
+		/* `sift._test_phases` (uses X-macro `SIFT_BOUND_INPUTS` and `sift_resources[]`). */
+		ReturnSetInfo *rsi = (ReturnSetInfo *) ((FunctionCallInfo) arg_p0)->resultinfo;
+		Jsonb	   *inputs = (Jsonb *) arg_p1;
+		SiftPhaseInputs in = sift_phase_inputs();
+
+		if (!JB_ROOT_IS_OBJECT(inputs))
+			ereport(ERROR, (errmsg("expected an object of phase inputs")));
+#define X(name) do { \
+		JsonbValue _v; \
+		if (getKeyJsonValueFromContainer(&inputs->root, #name, strlen(#name), &_v)) { \
+	char *_s; char *_e; uint64 _n; \
+	if (_v.type != jbvNumeric) ereport(ERROR, (errmsg("expected an unsigned integer for %s", #name))); \
+	_s = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(_v.val.numeric))); \
+	errno = 0; _n = strtoull(_s, &_e, 10); \
+	if (*_s == '-' || *_e || errno) ereport(ERROR, (errmsg("expected an unsigned integer for %s", #name))); \
+	in.name = sift_bound_value(_n); \
+		} \
+	} while (0);
+		SIFT_BOUND_INPUTS(X)
+#undef X
+		InitMaterializedSRF((FunctionCallInfo) arg_p0, 0);
+		for (int i = 0; i < SIFT_RESOURCE_COUNT; i++)
+		{
+			SiftBoundValue bnd = sift_resource_bound(i, &in);
+			Datum		vals[10];
+			bool		nuls[10] = {false};
+			const SiftPhase *p = sift_resource_identity(i, vals, &vals[2]);
+			ExplainState *es = NewExplainState();
+
+			es->format = EXPLAIN_FORMAT_JSON;
+			ExplainBeginOutput(es);
+			ExplainOpenGroup("Sift Resource", NULL, true, es);
+			sift_explain_resource(es, i);
+			ExplainCloseGroup("Sift Resource", NULL, true, es);
+			ExplainEndOutput(es);
+			vals[6] = CStringGetTextDatum(p->test_id);
+			nuls[7] = !bnd.known;
+			if (bnd.known)
+				vals[7] = DirectFunctionCall3(numeric_in, CStringGetDatum(psprintf(UINT64_FORMAT, bnd.value)), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+			vals[8] = DirectFunctionCall1(jsonb_in, CStringGetDatum(es->str->data));
+			nuls[9] = sift_resources[i].role != SIFT_ROLE_visit;
+			vals[9] = Int64GetDatum(sift_backend_visits[i]);
+			tuplestore_putvalues(rsi->setResult, rsi->setDesc, vals, nuls);
+		}
+	}
+	else if (arg_n0 == 6)
+	{
+		/* `sift._test_catalog_write` with PG_TRY restoring PROC_IN_VACUUM. */
+		Oid			oa = (Oid) arg_n2;
+		Oid			ob = (Oid) arg_n3;
+		int			k = (int) (*arg_n1);
+		ObjectAddress from;
+		ObjectAddress to;
+
+		ObjectAddressSet(from, RelationRelationId, oa);
+		ObjectAddressSet(to, RelationRelationId, ob);
+		if ((*arg_b0))
+			ct_set_in_vacuum(true);
+		PG_TRY();
+		{
+			if (k == 0)
+			{
+				Relation	pgc = table_open(RelationRelationId, RowExclusiveLock);
+				HeapTuple	tup = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(oa));
+
+				sift_cat_update(pgc, tup);
+				table_close(pgc, RowExclusiveLock);
+			}
+			else if (k == 1)
+				sift_cat_insert(NULL, NULL);
+			else if (k == 2)
+				sift_cat_delete(NULL, NULL);
+			else if (k == 3)
+				sift_depend(&from, &to, DEPENDENCY_NORMAL);
+			else if (k == 4)
+				sift_undepend(RelationRelationId, oa, DEPENDENCY_NORMAL, RelationRelationId, ob);
+			else if (k == 5)
+				(void) sift_create_trigger(NULL, oa, ob);
+			else
+				sift_drop_object(&from);
+		}
+		PG_FINALLY();
+		{
+			if ((*arg_b0))
+				ct_set_in_vacuum(false);
+		}
+		PG_END_TRY();
+	}
+	else if (arg_n0 == 7)
+	{
+		if ((*arg_n1) == 0)
+			(*arg_b0) = sift_wal_snapshot_conflict((Relation) arg_p0, InvalidBlockNumber, FullTransactionIdFromU64((*arg_u0)));
+		else if ((*arg_n1) == 1)
+			sift_errctx_push((SiftErrCtx *) arg_p0, (Oid) arg_n2);
+		else if ((*arg_n1) == 2)
+			sift_errctx_pop((SiftErrCtx *) arg_p0);
+		else if ((*arg_n1) == 3)
+			ereport(LOG_SERVER_ONLY, (errhidestmt(true), errmsg_internal("sift test: a report under the error context of an index")));
+		else if ((*arg_n1) == 4)
+		{
+			CatalogCacheFlushCatalog(RelationRelationId);
+			CatalogCacheFlushCatalog(NamespaceRelationId);
+		}
+		else if ((*arg_n1) == 5)
+			sift_extension_lock((Relation) arg_p0);
+		else if ((*arg_n1) == 6)
+			sift_extension_unlock((Relation) arg_p0);
+		else if ((*arg_n1) == 7)
+			sift_extension_prepare((Relation) arg_p0);
+		else if ((*arg_n1) == 8)
+			sift_extension_release((Relation) arg_p0);
+		else if ((*arg_n1) == 9)
+			CacheRegisterRelcacheCallback(ct_burn_inval, (Datum) 0);
+		else if ((*arg_n1) == 10)
+		{
+			const char *m = (const char *) arg_p1;
+
+			if (arg_n2 == 0)
+				SIFT_DAMAGE_INDEX((Relation) arg_p0, errmsg("%s", m));
+			else if (arg_n2 == 1)
+				SIFT_DAMAGE_DATA((Relation) arg_p0, errmsg("%s", m));
+			else if (arg_n2 == 2)
+				SIFT_DAMAGE_OTHER_DATA(errmsg("%s", m));
+			else if (arg_n2 == 3)
+				SIFT_DAMAGE_OTHER_INDEX(errmsg("%s", m));
+		}
+	}
+} SIFT_PG_END
+
 
 /* ---- Worker entrypoints, sift_store_test IndexAmRoutine, and 121 SQL trampolines ---- */
 

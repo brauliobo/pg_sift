@@ -5,7 +5,7 @@
 //! `MemoryContextAllocAligned(..., MCXT_ALLOC_HUGE)`, and `ereport`) live in
 //! `src/host_pg/core_util_pg.c` (shared with SQLite/MariaDB via `sqlite/host/core_util_host.c`).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 
@@ -53,13 +53,29 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_util_spool_arena_data_off() -> usize;
     pub(crate) fn sift_util_spool_arena_next_off() -> usize;
-    pub(crate) fn sift_util_spool_spin_op(arena: *mut c_void, op: c_int);
-    pub(crate) fn sift_util_buffile_op(
-        op: c_int,
-        p0: *mut c_void,
-        p1: *mut c_void,
+    pub(crate) fn sift_util_spool_spin_init(lock: *mut c_void);
+    pub(crate) fn sift_util_spool_spin_acquire(lock: *mut c_void);
+    pub(crate) fn sift_util_spool_spin_release(lock: *mut c_void);
+    pub(crate) fn sift_util_buffile_create(
+        context: *mut c_void,
+        fs: *mut c_void,
         name: *const c_char,
         out: *mut *mut HostBufFile,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_util_buffile_open(
+        fs: *mut c_void,
+        name: *const c_char,
+        out: *mut *mut HostBufFile,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_util_buffile_export(
+        file: *mut HostBufFile,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_util_buffile_delete(
+        fs: *mut c_void,
+        name: *const c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_util_raise(rel: *mut HostRel, st: SiftStatus, err: *const SiftErrBuf) -> !;

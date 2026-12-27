@@ -57,15 +57,6 @@
 #include "table/f1/ffi.h"
 #include "storage/lmgr.h"
 
-typedef struct SiftF1PgArgs
-{
-	void	   *p[6];
-	uint64		u[6];
-	int64		i[4];
-	uint32		n[4];
-	bool		b[4];
-} SiftF1PgArgs;
-
 typedef struct HotLink
 {
 	uint64		succ;
@@ -144,8 +135,6 @@ extern PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS);
 extern const SiftColJournalOps sift_f1_journal_ops;
 
 extern void sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size headlen);
-void		sift_f1_pg_query(uint32 op, SiftF1PgArgs *a);
-SiftStatus	sift_f1_pg_op(uint32 op, SiftF1PgArgs *a, SiftErrBuf *err);
 
 static void
 tomb_close_runs(void *arg)
@@ -162,532 +151,493 @@ F1_STEP_TRAMP(space_shift_tramp, 1)
 F1_STEP_TRAMP(space_shrink_tramp, 2)
 F1_STEP_TRAMP(space_chain_tramp, 3)
 
-/* ---- Throwing flat PG leaf ops (all inside ONE SIFT_HOST_TRY) ---- */
+/* ---- Throwing flat PG leaf ops ---- */
 
-static void
-f1_pg_buf_op(uint32 op, SiftF1PgArgs *a)
-{
-	if (op == 1)
-		CHECK_FOR_INTERRUPTS();
-	else if (op == 2)
-		a->n[0] = RelationGetNumberOfBlocks((Relation) a->p[0]);
-	else if (op == 3)
+SIFT_PG_LEAF(sift_store_pg_interrupts, (SiftErrBuf *err)) {
+	CHECK_FOR_INTERRUPTS();
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_blocks, (uint32 *arg_n0, void *arg_p0, SiftErrBuf *err)) {
+	(*arg_n0) = RelationGetNumberOfBlocks((Relation) arg_p0);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_buffer, (void *arg_p0, uint32 arg_n0, int64 arg_i1, int64 *arg_i0, uint32 arg_n1, bool *arg_b0, void **arg_p1, uint32 *arg_n2, SiftErrBuf *err)) {
+	Relation	rel = (Relation) arg_p0;
+	BlockNumber blk = arg_n0;
+	Buffer		b = blk == InvalidBlockNumber ? (Buffer) arg_i1
+		: (*arg_i0) == 0 ? ReadBuffer(rel, blk)
+		: (*arg_i0) == 1 ? ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring)
+		: (*arg_i0) == 2 ? ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_ZERO_AND_LOCK, sift_maint_ring)
+		: (*arg_i0) == 3 ? ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, NULL)
+		: ReleaseAndReadBuffer((Buffer) arg_i1, rel, blk);
+
+	if (arg_n1 == 1)
+		LockBuffer(b, BUFFER_LOCK_SHARE);
+	else if (arg_n1 == 2)
+		LockBuffer(b, BUFFER_LOCK_EXCLUSIVE);
+	else if (arg_n1 == 3)
+		(*arg_b0) = ConditionalLockBuffer(b);
+	(*arg_i0) = (int64) b;
+	(*arg_p1) = BufferGetPage(b);
+	(*arg_n2) = BufferGetBlockNumber(b);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_wal, (uint32 arg_n0, void **arg_p1, void *arg_p0, void **arg_p2, int64 *arg_i0, int64 arg_i1, bool *arg_b0, uint64 arg_u0, uint32 arg_n1, bool arg_b1, int64 arg_i2, uint32 arg_n2, uint64 arg_u1, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		*(SiftXlog *) (*arg_p1) = sift_xlog_start((Relation) arg_p0);
+	else if (arg_n0 == 1)
+		(*arg_p2) = sift_xlog_register((SiftXlog *) (*arg_p1), (Buffer) (*arg_i0), (int) arg_i1);
+	else if (arg_n0 == 2)
+		sift_xlog_finish((SiftXlog *) (*arg_p1));
+	else if (arg_n0 == 3)
+		sift_xlog_abort((SiftXlog *) (*arg_p1));
+	else if (arg_n0 == 4)
+		sift_log_pages((Relation) arg_p0, (Buffer *) (*arg_p1), (Page *) (*arg_p2), (int) (*arg_i0));
+	else if (arg_n0 == 5)
+		XLogFlush((*arg_b0) ? (XLogRecPtr) arg_u0 : GetXLogInsertEndRecPtr());
+	else if (arg_n0 == 6)
 	{
-		Relation	rel = (Relation) a->p[0];
-		BlockNumber blk = a->n[0];
-		Buffer		b = blk == InvalidBlockNumber ? (Buffer) a->i[1]
-			: a->i[0] == 0 ? ReadBuffer(rel, blk)
-			: a->i[0] == 1 ? ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring)
-			: a->i[0] == 2 ? ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_ZERO_AND_LOCK, sift_maint_ring)
-			: a->i[0] == 3 ? ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, NULL)
-			: ReleaseAndReadBuffer((Buffer) a->i[1], rel, blk);
+		Buffer		b = sift_extend_zeroed_to((Relation) arg_p0, arg_n1);
 
-		if (a->n[1] == 1)
-			LockBuffer(b, BUFFER_LOCK_SHARE);
-		else if (a->n[1] == 2)
-			LockBuffer(b, BUFFER_LOCK_EXCLUSIVE);
-		else if (a->n[1] == 3)
-			a->b[0] = ConditionalLockBuffer(b);
-		a->i[0] = (int64) b;
-		a->p[1] = BufferGetPage(b);
-		a->n[2] = BufferGetBlockNumber(b);
+		(*arg_i0) = (int64) b;
+		(*arg_p1) = BufferGetPage(b);
 	}
-	else if (op == 4)
+	else if (arg_n0 == 7)
 	{
-		if (a->n[0] == 0)
-			*(SiftXlog *) a->p[1] = sift_xlog_start((Relation) a->p[0]);
-		else if (a->n[0] == 1)
-			a->p[2] = sift_xlog_register((SiftXlog *) a->p[1], (Buffer) a->i[0], (int) a->i[1]);
-		else if (a->n[0] == 2)
-			sift_xlog_finish((SiftXlog *) a->p[1]);
-		else if (a->n[0] == 3)
-			sift_xlog_abort((SiftXlog *) a->p[1]);
-		else if (a->n[0] == 4)
-			sift_log_pages((Relation) a->p[0], (Buffer *) a->p[1], (Page *) a->p[2], (int) a->i[0]);
-		else if (a->n[0] == 5)
-			XLogFlush(a->b[0] ? (XLogRecPtr) a->u[0] : GetXLogInsertEndRecPtr());
-		else if (a->n[0] == 6)
-		{
-			Buffer		b = sift_extend_zeroed_to((Relation) a->p[0], a->n[1]);
+		Relation	rel = (Relation) arg_p0;
+		SharedInvalidationMessage m = {.rc = {SHAREDINVALRELCACHE_ID, MyDatabaseId, RelationGetRelid(rel)}};
 
-			a->i[0] = (int64) b;
-			a->p[1] = BufferGetPage(b);
-		}
-		else if (a->n[0] == 7)
+		if (!arg_b1)
 		{
-			Relation	rel = (Relation) a->p[0];
-			SharedInvalidationMessage m = {.rc = {SHAREDINVALRELCACHE_ID, MyDatabaseId, RelationGetRelid(rel)}};
-
-			if (!a->b[1])
-			{
-				if (a->b[0])
-					SIFT_SPACE_TEST_POINT(3);
-				RelationTruncate(rel, a->n[1]);
-			}
-			SendSharedInvalidMessages(&m, 1);
-			LocalExecuteInvalidationMessage(&m);
+			if ((*arg_b0))
+				SIFT_SPACE_TEST_POINT(3);
+			RelationTruncate(rel, arg_n1);
 		}
-		else if (a->n[0] == 8)
-		{
-			SiftPageEdit ed[3];
-			char		cb[BLCKSZ];
-			char		hb_b[BLCKSZ];
-			Buffer		cur = (Buffer) a->i[0];
-			Buffer		nb = (Buffer) a->i[1];
-			Buffer		hb = (Buffer) a->i[2];
-			SiftWbufHeaderData *hd = SiftLaneHdr(BufferGetPage(hb));
-			SiftLaneFill fill = (SiftLaneFill) a->p[1];
-
-			sift_f1_page_edit_begin_raw(&ed[0], cur, cb, ((PageHeader) BufferGetPage(cur))->pd_lower);
-			sift_page_edit_begin(&ed[1], nb, SIFT_PAGE_DATA_OFFSET);
-			sift_f1_page_edit_begin_raw(&ed[2], hb, hb_b, ((PageHeader) BufferGetPage(hb))->pd_lower);
-			SiftLaneHead(ed[0].page)->next = BufferGetBlockNumber(nb);
-			sift_lane_init_page(ed[1].page, (Size) a->u[0]);
-			hd->lanes[a->n[1]].tail = BufferGetBlockNumber(nb);
-			hd->lanes[a->n[1]].npages++;
-			a->b[0] = sift_lane_npages(hd) >= a->n[2];
-			if (fill != NULL)
-				fill(ed[0].page, ed[1].page, ed[2].page, a->p[2]);
-			sift_page_edit_end((Relation) a->p[0], ed, 3);
-		}
-		else if (a->n[0] == 9)
-		{
-			SiftPageEdit ed;
-
-			sift_page_edit_begin(&ed, (Buffer) a->i[0], SIFT_PAGE_DATA_OFFSET);
-			sift_page_edit_extra(&ed, (Size) a->u[0], (Size) a->u[1]);
-			memcpy((char *) ed.page + a->u[0], a->p[1], (Size) a->u[1]);
-			sift_page_edit_end((Relation) a->p[0], &ed, 1);
-		}
-		else if (a->n[0] == 10)
-		{
-			SiftPageEdit ed[2];
-
-			sift_tomb_edit((const SiftTombAppend *) a->p[1], (const SiftTomb *) a->p[2], ed);
-			sift_page_edit_end((Relation) a->p[0], ed, 2);
-		}
+		SendSharedInvalidMessages(&m, 1);
+		LocalExecuteInvalidationMessage(&m);
 	}
-	else if (op == 5)
+	else if (arg_n0 == 8)
 	{
-		if (a->n[0] == 0)
-			LockPage((Relation) a->p[0], a->n[1], a->b[0] ? ExclusiveLock : ShareLock);
-		else if (a->n[0] == 1)
-			a->b[1] = ConditionalLockPage((Relation) a->p[0], a->n[1], a->b[0] ? ExclusiveLock : ShareLock);
-		else if (a->n[0] == 2)
-			a->b[1] = ConditionalLockRelation((Relation) a->p[0], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 3)
-			a->b[1] = ConditionalLockRelationOid((Oid) a->n[1], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 4)
-			sift_wait(SIFT_WAIT_TAIL_LOCK, (int) a->i[0]);
-		else if (a->n[0] == 5)
-			a->n[1] = sift_wt_reserve((SiftWriteTarget *) a->p[0], a->n[2]);
-		else if (a->n[0] == 6)
-			a->n[1] = sift_wt_reserve_below((SiftWriteTarget *) a->p[0], a->n[2], a->n[3], (BlockNumber) a->u[0], &a->n[0]);
-		else if (a->n[0] == 7)
-			sift_wt_release((SiftWriteTarget *) a->p[0], &(SiftExtent) {a->n[1], a->n[2]}, 1);
-		else if (a->n[0] == 8)
-			sift_wt_put_page((SiftWriteTarget *) a->p[0], a->n[1], (Page) a->p[1]);
-		else if (a->n[0] == 9)
-			sift_wt_finish((SiftWriteTarget *) a->p[0]);
-		else if (a->n[0] == 10)
-			sift_wt_publish((SiftWriteTarget *) a->p[0], (const SiftDirChange *) a->p[1]);
-		else if (a->n[0] == 11)
-			a->p[1] = sift_wt_begin((Relation) a->p[0], (SiftWriteMode) a->n[1]);
-		else if (a->n[0] == 12)
-			a->u[0] = U64FromFullTransactionId(sift_horizon((Relation) a->p[0]));
-		else if (a->n[0] == 13)
-			(void) sift_wal_snapshot_conflict((Relation) a->p[0], a->n[1], FullTransactionIdFromU64(a->u[0]));
-		else if (a->n[0] == 14)
-			a->u[0] = U64FromFullTransactionId(GetTopFullTransactionId());
-		else if (a->n[0] == 15)
-			sift_spool_rewind((SiftSpool *) a->p[0]);
-		else if (a->n[0] == 16)
-			sift_spool_read((SiftSpool *) a->p[0], a->p[1], (Size) a->u[0]);
+		SiftPageEdit ed[3];
+		char		cb[BLCKSZ];
+		char		hb_b[BLCKSZ];
+		Buffer		cur = (Buffer) (*arg_i0);
+		Buffer		nb = (Buffer) arg_i1;
+		Buffer		hb = (Buffer) arg_i2;
+		SiftWbufHeaderData *hd = SiftLaneHdr(BufferGetPage(hb));
+		SiftLaneFill fill = (SiftLaneFill) (*arg_p1);
+
+		sift_f1_page_edit_begin_raw(&ed[0], cur, cb, ((PageHeader) BufferGetPage(cur))->pd_lower);
+		sift_page_edit_begin(&ed[1], nb, SIFT_PAGE_DATA_OFFSET);
+		sift_f1_page_edit_begin_raw(&ed[2], hb, hb_b, ((PageHeader) BufferGetPage(hb))->pd_lower);
+		SiftLaneHead(ed[0].page)->next = BufferGetBlockNumber(nb);
+		sift_lane_init_page(ed[1].page, (Size) arg_u0);
+		hd->lanes[arg_n1].tail = BufferGetBlockNumber(nb);
+		hd->lanes[arg_n1].npages++;
+		(*arg_b0) = sift_lane_npages(hd) >= arg_n2;
+		if (fill != NULL)
+			fill(ed[0].page, ed[1].page, ed[2].page, (*arg_p2));
+		sift_page_edit_end((Relation) arg_p0, ed, 3);
 	}
-}
-
-static void
-f1_pg_tomb_cb_op(uint32 op, SiftF1PgArgs *a)
-{
-	if (op == 10)
+	else if (arg_n0 == 9)
 	{
-		if (a->n[0] == 0)
+		SiftPageEdit ed;
+
+		sift_page_edit_begin(&ed, (Buffer) (*arg_i0), SIFT_PAGE_DATA_OFFSET);
+		sift_page_edit_extra(&ed, (Size) arg_u0, (Size) arg_u1);
+		memcpy((char *) ed.page + arg_u0, (*arg_p1), (Size) arg_u1);
+		sift_page_edit_end((Relation) arg_p0, &ed, 1);
+	}
+	else if (arg_n0 == 10)
+	{
+		SiftPageEdit ed[2];
+
+		sift_tomb_edit((const SiftTombAppend *) (*arg_p1), (const SiftTomb *) (*arg_p2), ed);
+		sift_page_edit_end((Relation) arg_p0, ed, 2);
+	}
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_lock, (uint32 *arg_n0, void *arg_p0, uint32 *arg_n1, bool arg_b0, bool *arg_b1, int64 arg_i0, uint32 arg_n2, uint32 arg_n3, uint64 *arg_u0, void **arg_p1, SiftErrBuf *err)) {
+	if ((*arg_n0) == 0)
+		LockPage((Relation) arg_p0, (*arg_n1), arg_b0 ? ExclusiveLock : ShareLock);
+	else if ((*arg_n0) == 1)
+		(*arg_b1) = ConditionalLockPage((Relation) arg_p0, (*arg_n1), arg_b0 ? ExclusiveLock : ShareLock);
+	else if ((*arg_n0) == 2)
+		(*arg_b1) = ConditionalLockRelation((Relation) arg_p0, (LOCKMODE) arg_i0);
+	else if ((*arg_n0) == 3)
+		(*arg_b1) = ConditionalLockRelationOid((Oid) (*arg_n1), (LOCKMODE) arg_i0);
+	else if ((*arg_n0) == 4)
+		sift_wait(SIFT_WAIT_TAIL_LOCK, (int) arg_i0);
+	else if ((*arg_n0) == 5)
+		(*arg_n1) = sift_wt_reserve((SiftWriteTarget *) arg_p0, arg_n2);
+	else if ((*arg_n0) == 6)
+		(*arg_n1) = sift_wt_reserve_below((SiftWriteTarget *) arg_p0, arg_n2, arg_n3, (BlockNumber) (*arg_u0), &(*arg_n0));
+	else if ((*arg_n0) == 7)
+		sift_wt_release((SiftWriteTarget *) arg_p0, &(SiftExtent) {(*arg_n1), arg_n2}, 1);
+	else if ((*arg_n0) == 8)
+		sift_wt_put_page((SiftWriteTarget *) arg_p0, (*arg_n1), (Page) (*arg_p1));
+	else if ((*arg_n0) == 9)
+		sift_wt_finish((SiftWriteTarget *) arg_p0);
+	else if ((*arg_n0) == 10)
+		sift_wt_publish((SiftWriteTarget *) arg_p0, (const SiftDirChange *) (*arg_p1));
+	else if ((*arg_n0) == 11)
+		(*arg_p1) = sift_wt_begin((Relation) arg_p0, (SiftWriteMode) (*arg_n1));
+	else if ((*arg_n0) == 12)
+		(*arg_u0) = U64FromFullTransactionId(sift_horizon((Relation) arg_p0));
+	else if ((*arg_n0) == 13)
+		(void) sift_wal_snapshot_conflict((Relation) arg_p0, (*arg_n1), FullTransactionIdFromU64((*arg_u0)));
+	else if ((*arg_n0) == 14)
+		(*arg_u0) = U64FromFullTransactionId(GetTopFullTransactionId());
+	else if ((*arg_n0) == 15)
+		sift_spool_rewind((SiftSpool *) arg_p0);
+	else if ((*arg_n0) == 16)
+		sift_spool_read((SiftSpool *) arg_p0, (*arg_p1), (Size) (*arg_u0));
+} SIFT_PG_END
+
+SIFT_PG_LEAF(sift_store_pg_tomb, (uint32 arg_n0, void **arg_p0, void **arg_p1, uint64 *arg_u0, uint64 arg_u1, uint32 *arg_n1, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+	{
+		void	  **slot = (void **) (*arg_p0);
+
+		if (*slot == NULL)
 		{
-			void	  **slot = (void **) a->p[0];
+			HASHCTL		ctl = {.keysize = sizeof(uint64), .entrysize = sizeof(HotLink), .hcxt = (MemoryContext) (*arg_p1)};
 
-			if (*slot == NULL)
-			{
-				HASHCTL		ctl = {.keysize = sizeof(uint64), .entrysize = sizeof(HotLink), .hcxt = (MemoryContext) a->p[1]};
-
-				*slot = hash_create("sift_table chain members", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			}
-			((HotLink *) hash_search((HTAB *) *slot, &a->u[0], HASH_ENTER, NULL))->pred = a->u[1];
+			*slot = hash_create("sift_table chain members", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		}
-		else if (a->n[0] == 1)
-		{
-			HTAB	   *hm = (HTAB *) a->p[0];
-			HASH_SEQ_STATUS sc;
-			HotLink    *l;
-			uint32		n = 0;
-			HotLink    *links = palloc(hash_get_num_entries(hm) * sizeof(HotLink));
+		((HotLink *) hash_search((HTAB *) *slot, &(*arg_u0), HASH_ENTER, NULL))->pred = arg_u1;
+	}
+	else if (arg_n0 == 1)
+	{
+		HTAB	   *hm = (HTAB *) (*arg_p0);
+		HASH_SEQ_STATUS sc;
+		HotLink    *l;
+		uint32		n = 0;
+		HotLink    *links = palloc(hash_get_num_entries(hm) * sizeof(HotLink));
 
-			hash_seq_init(&sc, hm);
-			while ((l = hash_seq_search(&sc)) != NULL)
-				links[n++] = *l;
-			hash_destroy(hm);
-			a->p[1] = links;
-			a->n[1] = n;
-		}
-		else if (a->n[0] == 2)
-			a->p[1] = sift_regrow_to((MemoryContext) a->p[0], a->p[1], (Size) a->u[0]);
-		else if (a->n[0] == 3)
-		{
-			SiftTombLog *t = (SiftTombLog *) a->p[0];
+		hash_seq_init(&sc, hm);
+		while ((l = hash_seq_search(&sc)) != NULL)
+			links[n++] = *l;
+		hash_destroy(hm);
+		(*arg_p1) = links;
+		(*arg_n1) = n;
+	}
+	else if (arg_n0 == 2)
+		(*arg_p1) = sift_regrow_to((MemoryContext) (*arg_p0), (*arg_p1), (Size) (*arg_u0));
+	else if (arg_n0 == 3)
+	{
+		SiftTombLog *t = (SiftTombLog *) (*arg_p0);
 
-			t->cleanup = (MemoryContextCallback) {.func = tomb_close_runs, .arg = t};
-			MemoryContextRegisterResetCallback(t->cxt, &t->cleanup);
-		}
-		else if (a->n[0] == 4)
-		{
-			TombSyncBatchScope *sc = palloc0(sizeof(*sc));
-			MemoryContext old = CurrentMemoryContext;
+		t->cleanup = (MemoryContextCallback) {.func = tomb_close_runs, .arg = t};
+		MemoryContextRegisterResetCallback(t->cxt, &t->cleanup);
+	}
+	else if (arg_n0 == 4)
+	{
+		TombSyncBatchScope *sc = palloc0(sizeof(*sc));
+		MemoryContext old = CurrentMemoryContext;
 
-			sc->bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
-			sift_mem_init_sub(&sc->mt, "tomb_sync_batch", sc->bcx, true, (Size) (a->u[0] + 16 * 1024));
-			MemoryContextSwitchTo(sc->bcx);
-			a->p[1] = palloc((Size) a->n[1] * sizeof(SiftTomb));
-			MemoryContextSwitchTo(old);
-			a->p[0] = sc;
-		}
-		else if (a->n[0] == 5)
-			a->p[1] = sift_regrow_to(((TombSyncBatchScope *) a->p[0])->bcx, a->p[1], sift_alloc_bytes((Size) a->n[1], sizeof(SiftTomb)));
-		else if (a->n[0] == 6)
-		{
+		sc->bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
+		sift_mem_init_sub(&sc->mt, "tomb_sync_batch", sc->bcx, true, (Size) ((*arg_u0) + 16 * 1024));
+		MemoryContextSwitchTo(sc->bcx);
+		(*arg_p1) = palloc((Size) (*arg_n1) * sizeof(SiftTomb));
+		MemoryContextSwitchTo(old);
+		(*arg_p0) = sc;
+	}
+	else if (arg_n0 == 5)
+		(*arg_p1) = sift_regrow_to(((TombSyncBatchScope *) (*arg_p0))->bcx, (*arg_p1), sift_alloc_bytes((Size) (*arg_n1), sizeof(SiftTomb)));
+	else if (arg_n0 == 6)
+	{
 #ifdef SIFT_TESTING
-			sift_mem_assert_within(&((TombSyncBatchScope *) a->p[0])->mt);
-#endif
-		}
-	}
-	else if (op == 11)
-	{
-		TransactionId xid = (TransactionId) a->n[1];
-
-		if (a->n[0] == 0)
-		{
-			if (!TransactionIdIsNormal(xid))
-				a->b[0] = a->b[1] = TransactionIdIsValid(xid);
-			else
-			{
-				LWLockAcquire(XactTruncationLock, LW_SHARED);
-#ifdef SIFT_TESTING
-				a->b[0] = !(sift_test_clog_horizon != 0 && TransactionIdPrecedes(xid, (TransactionId) sift_test_clog_horizon)) &&
-					!TransactionIdPrecedes(xid, TransamVariables->oldestClogXid) && !TransactionIdFollowsOrEquals(xid, ReadNextTransactionId());
-#else
-				a->b[0] = !TransactionIdPrecedes(xid, TransamVariables->oldestClogXid) && !TransactionIdFollowsOrEquals(xid, ReadNextTransactionId());
-#endif
-				a->b[1] = a->b[0] && TransactionIdDidCommit(xid);
-				LWLockRelease(XactTruncationLock);
-			}
-		}
-		else if (a->n[0] == 1)
-			a->b[0] = TransactionIdIsInProgress(xid);
-		else if (a->n[0] == 2)
-			a->b[0] = TransactionIdDidCommit(xid);
-		else if (a->n[0] == 3)
-			a->b[0] = sift_vis_removable_xid(((Snapshot) a->p[0])->vistest, xid);
-	}
-	else if (op == 12)
-	{
-		if (a->n[0] == 0)
-			a->b[0] = ((bool (*) (void *, Page)) a->p[0]) (a->p[1], (Page) a->p[2]);
-		else if (a->n[0] == 1)
-			((void (*) (void *, Page, BlockNumber)) a->p[0]) (a->p[1], (Page) a->p[2], a->n[1]);
-		else if (a->n[0] == 2)
-			a->i[0] = ((SiftLaneCollect) a->p[0]) (a->p[1], (Page) a->p[2], (Size *) a->p[3], (ItemPointerData *) a->p[4]);
-		else if (a->n[0] == 3)
-			a->b[0] = ((IndexBulkDeleteCallback) a->p[0]) ((ItemPointerData *) a->p[1], a->p[2]);
-		else if (a->n[0] == 4)
-			((SiftLaneFlag) a->p[0]) ((Page) a->p[1], (Size) a->u[0]);
-		else if (a->n[0] == 5)
-			a->b[0] = ((bool (*) (Relation, const SiftSegEntry *)) a->p[0]) ((Relation) a->p[1], (const SiftSegEntry *) a->p[2]);
-		else if (a->n[0] == 6)
-			a->b[0] = ((bool (*) (Relation)) a->p[0]) ((Relation) a->p[1]);
-		else if (a->n[0] == 7)
-			((SiftLaneLinkFill) a->p[0]) ((Page) a->p[1], (Page) a->p[2], a->p[3]);
-		else if (a->n[0] == 8)
-			a->b[0] = a->n[1] > 1 ? (!a->p[1] || ((SiftTombKeepDv) a->p[1]) ((SiftTomb *) a->p[2], a->n[1], a->p[3])) : ((SiftTombKeep) a->p[0]) ((SiftTomb *) a->p[2], a->p[3]);
-		else if (a->n[0] == 9)
-			((SiftRelocatePage) a->p[0]) ((Page) a->p[1], (const SiftRelocMap *) a->p[2]);
-		else if (a->n[0] == 10)
-			a->b[0] = ((SiftMetaMutator) a->p[0]) ((SiftMetaPageData *) a->p[1], a->p[2]);
-		else if (a->n[0] == 11)
-			sift_dirpart_mutate((SiftDirParts *) a->p[0], (const SiftDirChange *) a->p[1], (SiftMetaPageData *) a->p[2], (SiftDirectoryData *) a->p[3], (Page) a->p[4]);
-		else if (a->n[0] == 12)
-			a->b[0] = ((SiftFreeListVisit) a->p[0]) (a->n[1], (const SiftFreeListData *) a->p[1], a->p[2]);
-		else if (a->n[0] == 13)
-		{
-			static const StepFn fns[4] = {space_move_tramp, space_shift_tramp, space_shrink_tramp, space_chain_tramp};
-
-			a->b[0] = run_step((Relation) a->p[0], false, fns[a->n[1] & 3], a->p[1]) == SIFT_STEP_DONE;
-		}
-	}
-	else if (op == 13)
-	{
-		Relation	rel = (Relation) a->p[0];
-		const char *m = (const char *) a->p[1];
-		const char *d = (const char *) a->p[2];
-		const char *h = (const char *) a->p[3];
-
-		if (a->n[0] == 0)
-			SIFT_DAMAGE_DATA(rel, errmsg("%s", m), d ? errdetail("%s", d) : 0);
-		else if (a->n[0] == 1)
-			SIFT_DAMAGE_INDEX(rel, errmsg("%s", m), d ? errdetail("%s", d) : 0, h ? errhint("%s", h) : 0);
-		else if (a->n[0] == 2)
-			SIFT_SEG_CORRUPT(rel, a->u[0], "%s", m);
-		else if (a->n[0] == 3)
-			SIFT_CORRUPT(rel, "%s", m);
-		else if (a->n[0] == 4)
-			ereport((int) a->i[0], (a->n[1] ? errcode((int) a->n[1]) : 0, errmsg("%s", m), d ? errdetail("%s", d) : 0, h ? errhint("%s", h) : 0));
-		else if (a->n[0] == 5)
-			a->p[1] = (void *) quote_literal_cstr(sift_index_ident(rel));
-		else if (a->n[0] == 6)
-			a->p[1] = (void *) quote_qualified_identifier(get_namespace_name(RelationGetNamespace(rel)), RelationGetRelationName(rel));
-	}
-}
-
-static void
-f1_pg_col_op(uint32 op, SiftF1PgArgs *a)
-{
-	if (op == 16)
-	{
-		if (a->n[0] == 0)
-			SIFT_TEST_GATE(sift_test_shrink_gate, 3);
-		else if (a->n[0] == 1)
-			SIFT_TEST_GATE(a->b[0] && sift_test_release_gate, 6);
-#ifdef SIFT_TESTING
-		else if (a->n[0] == 2)
-			sift_test_phase_wait(a->n[1] == 0 ? SIFT_TEST_PHASE_TOMB : SIFT_TEST_PHASE_TOMB_SWAPPED);
-		else if (a->n[0] == 3)
-			elog(LOG, "sift tomb rewrite: exclusive hold %lld us, %u entries appended meanwhile, %llu kept", (long long) a->i[0], a->n[1], (unsigned long long) a->u[0]);
-		else if (a->n[0] == 4)
-			SIFT_DIR_TEST_ENTER();
-		else if (a->n[0] == 5)
-			SIFT_DIR_TEST_POINT(a->b[0]);
-		else if (a->n[0] == 6)
-			SIFT_DIR_TEST_CHAIN_POINT();
-		else if (a->n[0] == 7)
-			SIFT_DIR_TEST_LEAVE(a->b[0]);
+		sift_mem_assert_within(&((TombSyncBatchScope *) (*arg_p0))->mt);
 #endif
 	}
-	else if (op == 17)
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_transaction, (uint32 arg_n1, uint32 arg_n0, bool *arg_b0, bool *arg_b1, void *arg_p0, SiftErrBuf *err)) {
+	TransactionId xid = (TransactionId) arg_n1;
+
+	if (arg_n0 == 0)
 	{
-		if (a->n[0] == 0)
-			a->b[0] = bms_is_empty((Bitmapset *) a->p[0]);
-		else if (a->n[0] == 1)
-		{
-			a->p[2] = bms_del_members((Bitmapset *) a->p[0], (const Bitmapset *) a->p[1]);
-			a->i[0] = bms_num_members((const Bitmapset *) a->p[2]);
-		}
-		else if (a->n[0] == 2)
-		{
-			a->p[2] = RegisterSnapshot(GetTransactionSnapshot());
-			a->p[3] = sift_mem_allocset_create(CurrentMemoryContext, (const char *) a->p[0]);
-		}
-		else if (a->n[0] == 3)
-			a->b[0] = sift_check_step((SiftCheck *) a->p[0], a->u[0], (SiftCheckStep) a->p[1], a->p[2]);
-		else if (a->n[0] == 4)
-			((void (*) (void *)) a->p[0]) (a->p[1]);
-		else if (a->n[0] == 5)
-			a->b[0] = ((bool (*) (SiftCheck *, void *)) a->p[0]) ((SiftCheck *) a->p[1], a->p[2]);
-		else if (a->n[0] == 6)
-			sift_errctx_segment((SiftErrCtx *) a->p[0], a->u[0]);
-		else if (a->n[0] == 7)
-			sift_errctx_whole((SiftErrCtx *) a->p[0]);
-		else if (a->n[0] == 8)
-			SIFT_TEST_GATE(sift_test_check_gate, (int) a->i[0]);
-		else if (a->n[0] == 9)
-			sift_mem_assert_within((SiftMemTracker *) a->p[0]);
-	}
-	else if (op == 18)
-	{
-		if (a->n[0] == 0)
-		{
-			HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) a->n[1]));
-
-			a->b[0] = tp != NULL;
-			if (tp != NULL)
-			{
-				a->i[0] = ((Form_pg_class) GETSTRUCT(tp))->relpages;
-				memcpy(&a->i[1], &((Form_pg_class) GETSTRUCT(tp))->reltuples, sizeof(float4));
-				ReleaseSysCache(tp);
-			}
-		}
-		else if (a->n[0] == 1)
-			a->p[2] = AllocSetContextCreateInternal((MemoryContext) a->p[0], (const char *) a->p[1], ALLOCSET_SMALL_SIZES);
-		else if (a->n[0] == 2)
-			sift_cseg_decode_unit_leaves((SiftColSegment *) a->p[0], a->n[1], (const bool *) a->p[1], (SiftColBatch *) a->p[2]);
-		else if (a->n[0] == 3)
-			sift_cseg_zone((SiftColSegment *) a->p[0], (int) a->i[0], a->n[1], (SiftCZone *) a->p[1]);
-		else if (a->n[0] == 4)
-			a->p[2] = sift_cseg_open((Relation) a->p[0], (const SiftSegEntry *) a->p[1], (MemoryContext) a->p[3]);
-		else if (a->n[0] == 5)
-			sift_cwbuf_summary((Relation) a->p[0], (const SiftSegEntry *) a->p[1], &a->u[0], &a->u[1]);
-		else if (a->n[0] == 6)
-		{
-			if (a->b[0])
-				sift_bm25_stats_snap((Relation) a->p[0], (const SiftDirSnapshot *) a->p[1], (SiftIndexStats *) a->p[2]);
-			else if (a->b[1])
-				sift_bm25_stats((Relation) a->p[0], (SiftIndexStats *) a->p[2]);
-			else
-				sift_col_stats((Relation) a->p[0], (SiftIndexStats *) a->p[2]);
-		}
-		else if (a->n[0] == 7)
-			sift_tbl_refresh((Relation) a->p[0], (SiftTblRel *) a->p[1]);
-		else if (a->n[0] == 8)
-			sift_tbl_refresh_full((Relation) a->p[0], (SiftTblRel *) a->p[1]);
-		else if (a->n[0] == 9)
-			a->n[2] = sift_tbl_wbuf_page((Relation) a->p[0], (SiftTblSeg *) a->p[1], a->n[2]);
-		else if (a->n[0] == 10)
-			a->p[1] = (void *) sift_tbl_chains((Relation) a->p[0]);
-		else if (a->n[0] == 11)
-			sift_tbl_maintain((Relation) a->p[0], a->b[0], a->b[1], (SiftTblMaintain *) a->p[1]);
-		else if (a->n[0] == 12)
-			a->p[1] = index_open(a->b[0] ? sift_rel_must_exist((Oid) a->n[2]) : (Oid) a->n[2], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 13)
-			index_close((Relation) a->p[0], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 14)
-			sift_col_reads_flush(a->p[0]);
-		else if (a->n[0] == 15)
-			a->b[0] = sift_col_promote_tick(a->p[0]);
-		else if (a->n[0] == 16)
-			a->b[0] = sift_col_fold_tick(a->p[0]);
-		else if (a->n[0] == 17)
-		{
-			const SiftColIndexMeta *meta = sift_col_index_defs((Relation) a->p[0]);
-
-			a->i[1] = -1;
-			for (int i = 0; i < meta->ncols; i++)
-				if (meta->cols[i].attno == (int) a->i[0] + 1 && meta->cols[i].parent < 0)
-				{
-					a->i[1] = i;
-					break;
-				}
-		}
-		else if (a->n[0] == 18)
-		{
-			a->p[1] = (void *) sift_f1_idx_layout((Relation) a->p[0]);
-			sift_f1_idx_stats((Relation) a->p[0], (SiftSrcStats *) a->p[2]);
-			a->p[3] = (void *) sift_col_zones((Relation) a->p[0], false);
-		}
-		else if (a->n[0] == 19)
-			a->p[1] = (void *) sift_col_rel((Relation) a->p[0]);
-		else if (a->n[0] == 20)
-			a->p[1] = table_open((Oid) a->n[1], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 21)
-			table_close((Relation) a->p[0], (LOCKMODE) a->i[0]);
-		else if (a->n[0] == 22)
-			a->n[1] = sift_meta_resolve_major((Relation) a->p[0]);
-	}
-	else if (op == 19)
-	{
-		if (a->n[0] == 0)
-			a->u[0] = (uint64) CStringGetTextDatum((const char *) a->p[0]);
-		else if (a->n[0] == 1)
-			part_row_emit((PartRow *) a->p[0]);
-		else if (a->n[0] == 2)
-			put_percent((StatusRow *) a->p[0], (int) a->i[0], a->i[1], a->i[2]);
-		else if (a->n[0] == 3)
-			a->p[2] = sift_mops_open_maintain((const SiftMaintOps *) a->p[0], (Oid) a->n[2]);
-		else if (a->n[0] == 4)
-			a->b[0] = sift_maint_lock((Relation) a->p[1], a->b[0]);
-		else if (a->n[0] == 5)
-			a->b[0] = ((const SiftMaintOps *) a->p[0])->rewrite_due && ((const SiftMaintOps *) a->p[0])->rewrite_due((Relation) a->p[1]);
-		else if (a->n[0] == 6)
-		{
-			uint64		busy = 0;
-
-			a->b[0] = ((const SiftMaintOps *) a->p[0])->merge_next((Relation) a->p[1], false, SIFT_GOAL_BACKGROUND, true, &busy) == SIFT_STEP_DONE;
-		}
-		else if (a->n[0] == 7)
-			sift_mops_reclaim_space((const SiftMaintOps *) a->p[0], (Relation) a->p[1], DEBUG1);
-		else if (a->n[0] == 8)
-			sift_worker_ok((Relation) a->p[1], (SiftJob) a->n[2], a->i[0]);
-		else if (a->n[0] == 9)
-			sift_inspect_maintain_table_acl((Relation) a->p[1]);
-		else if (a->n[0] == 10)
-			a->p[2] = sift_mem_allocset_create((MemoryContext) a->p[0], (const char *) a->p[1]);
-		else if (a->n[0] == 11)
-		{
-			const SiftColUnit *u = (const SiftColUnit *) a->p[0];
-			ColUnit    *cu = u->priv;
-
-			if (!a->b[2])
-			{
-				a->b[0] = cu->lane || f1_unit_clean(cu) || !unit_pages_allvisible(cu);
-				a->b[1] = cu->live != NULL;
-				a->n[2] = cu->net_dead;
-				a->n[3] = u->nrows;
-			}
-			else
-			{
-				uint32		ndead;
-
-				/* check-memory: allow bounded to one F1 unit */
-				cu->live = MemoryContextAllocZero(cu->src->arena, SIFT_COL_NWORDS(u->nrows) * sizeof(uint64));
-				ndead = sift_cseg_live_dead(cu->seg, cu->u, cu->live);
-				if (sift_cseg_net_has(cu->seg, cu->u, ndead))
-					cu->net_dead = ndead;
-				a->n[2] = cu->net_dead;
-			}
-		}
-		else if (a->n[0] == 12)
-			a->p[2] = sift_cseg_net_due((SiftColSegment *) a->p[0]) ? sift_cseg_net_build((SiftColSegment *) a->p[0]) : NULL;
-		else if (a->n[0] == 13)
-		{
-			int			nx = 0;
-
-			a->u[0] = sift_col_net_write((SiftWriteTarget *) a->p[1], (SiftColSegment *) a->p[0], (const SiftSegEntry *) a->p[2], (StringInfo) a->p[3], &nx);
-		}
-		else if (a->n[0] == 14)
-			((SiftF1Src *) a->p[0])->rd->vet(((SiftF1Src *) a->p[0])->src, &((SiftF1Src *) a->p[0])->unit, (uint64 *) a->p[1]);
-		else if (a->n[0] == 15)
-			a->p[2] = (void *) sift_tomb_hot_roots(((SiftF1Src *) a->p[0])->hot, (const uint64 *) a->p[1], (int) a->i[0], (uint64 *) a->p[3]);
-		else if (a->n[0] == 16)
-		{
-			SiftF1Src  *s = (SiftF1Src *) a->p[0];
-
-			a->b[0] = s->bridge == NULL || s->rd->unit_bridge == NULL || s->rd->unit_bridge(s->src, &s->unit, s->bridge);
-		}
-		else if (a->n[0] == 17)
-			sift_col_pagg_spec((Relation) a->p[0], (SiftCPaggSpec *) a->p[1]);
-		else if (a->n[0] == 18)
-		{
-			const SiftMaintOps *ops = (const SiftMaintOps *) a->p[0];
-
-			if (ops != NULL && a->n[1] == 0 && ops->relocated != NULL)
-				ops->relocated((Relation) a->p[1], a->u[0], a->u[1], a->u[2]);
-			else if (ops != NULL && a->n[1] == 1 && ops->switched != NULL)
-				ops->switched((Relation) a->p[1]);
-		}
-		else if (a->n[0] == 19)
-			a->b[0] = sift_relid_is_sift_table((Oid) a->n[1]);
-	}
-}
-
-SiftStatus
-sift_f1_pg_op(uint32 op, SiftF1PgArgs *a, SiftErrBuf *err)
-{
-	SiftStatus	st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		if (op < 10)
-			f1_pg_buf_op(op, a);
-		else if (op < 16)
-			f1_pg_tomb_cb_op(op, a);
+		if (!TransactionIdIsNormal(xid))
+			(*arg_b0) = (*arg_b1) = TransactionIdIsValid(xid);
 		else
-			f1_pg_col_op(op, a);
+		{
+			LWLockAcquire(XactTruncationLock, LW_SHARED);
+#ifdef SIFT_TESTING
+			(*arg_b0) = !(sift_test_clog_horizon != 0 && TransactionIdPrecedes(xid, (TransactionId) sift_test_clog_horizon)) &&
+				!TransactionIdPrecedes(xid, TransamVariables->oldestClogXid) && !TransactionIdFollowsOrEquals(xid, ReadNextTransactionId());
+#else
+			(*arg_b0) = !TransactionIdPrecedes(xid, TransamVariables->oldestClogXid) && !TransactionIdFollowsOrEquals(xid, ReadNextTransactionId());
+#endif
+			(*arg_b1) = (*arg_b0) && TransactionIdDidCommit(xid);
+			LWLockRelease(XactTruncationLock);
+		}
 	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+	else if (arg_n0 == 1)
+		(*arg_b0) = TransactionIdIsInProgress(xid);
+	else if (arg_n0 == 2)
+		(*arg_b0) = TransactionIdDidCommit(xid);
+	else if (arg_n0 == 3)
+		(*arg_b0) = sift_vis_removable_xid(((Snapshot) arg_p0)->vistest, xid);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_callback, (uint32 arg_n0, bool *arg_b0, void *arg_p0, void *arg_p1, void *arg_p2, uint32 arg_n1, int64 *arg_i0, void *arg_p3, void *arg_p4, uint64 arg_u0, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		(*arg_b0) = ((bool (*) (void *, Page)) arg_p0) (arg_p1, (Page) arg_p2);
+	else if (arg_n0 == 1)
+		((void (*) (void *, Page, BlockNumber)) arg_p0) (arg_p1, (Page) arg_p2, arg_n1);
+	else if (arg_n0 == 2)
+		(*arg_i0) = ((SiftLaneCollect) arg_p0) (arg_p1, (Page) arg_p2, (Size *) arg_p3, (ItemPointerData *) arg_p4);
+	else if (arg_n0 == 3)
+		(*arg_b0) = ((IndexBulkDeleteCallback) arg_p0) ((ItemPointerData *) arg_p1, arg_p2);
+	else if (arg_n0 == 4)
+		((SiftLaneFlag) arg_p0) ((Page) arg_p1, (Size) arg_u0);
+	else if (arg_n0 == 5)
+		(*arg_b0) = ((bool (*) (Relation, const SiftSegEntry *)) arg_p0) ((Relation) arg_p1, (const SiftSegEntry *) arg_p2);
+	else if (arg_n0 == 6)
+		(*arg_b0) = ((bool (*) (Relation)) arg_p0) ((Relation) arg_p1);
+	else if (arg_n0 == 7)
+		((SiftLaneLinkFill) arg_p0) ((Page) arg_p1, (Page) arg_p2, arg_p3);
+	else if (arg_n0 == 8)
+		(*arg_b0) = arg_n1 > 1 ? (!arg_p1 || ((SiftTombKeepDv) arg_p1) ((SiftTomb *) arg_p2, arg_n1, arg_p3)) : ((SiftTombKeep) arg_p0) ((SiftTomb *) arg_p2, arg_p3);
+	else if (arg_n0 == 9)
+		((SiftRelocatePage) arg_p0) ((Page) arg_p1, (const SiftRelocMap *) arg_p2);
+	else if (arg_n0 == 10)
+		(*arg_b0) = ((SiftMetaMutator) arg_p0) ((SiftMetaPageData *) arg_p1, arg_p2);
+	else if (arg_n0 == 11)
+		sift_dirpart_mutate((SiftDirParts *) arg_p0, (const SiftDirChange *) arg_p1, (SiftMetaPageData *) arg_p2, (SiftDirectoryData *) arg_p3, (Page) arg_p4);
+	else if (arg_n0 == 12)
+		(*arg_b0) = ((SiftFreeListVisit) arg_p0) (arg_n1, (const SiftFreeListData *) arg_p1, arg_p2);
+	else if (arg_n0 == 13)
+	{
+		static const StepFn fns[4] = {space_move_tramp, space_shift_tramp, space_shrink_tramp, space_chain_tramp};
+
+		(*arg_b0) = run_step((Relation) arg_p0, false, fns[arg_n1 & 3], arg_p1) == SIFT_STEP_DONE;
+	}
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_report, (void *arg_p0, void **arg_p1, void *arg_p2, void *arg_p3, uint32 arg_n0, uint64 arg_u0, int64 arg_i0, uint32 arg_n1, SiftErrBuf *err)) {
+	Relation	rel = (Relation) arg_p0;
+	const char *m = (const char *) (*arg_p1);
+	const char *d = (const char *) arg_p2;
+	const char *h = (const char *) arg_p3;
+
+	if (arg_n0 == 0)
+		SIFT_DAMAGE_DATA(rel, errmsg("%s", m), d ? errdetail("%s", d) : 0);
+	else if (arg_n0 == 1)
+		SIFT_DAMAGE_INDEX(rel, errmsg("%s", m), d ? errdetail("%s", d) : 0, h ? errhint("%s", h) : 0);
+	else if (arg_n0 == 2)
+		SIFT_SEG_CORRUPT(rel, arg_u0, "%s", m);
+	else if (arg_n0 == 3)
+		SIFT_CORRUPT(rel, "%s", m);
+	else if (arg_n0 == 4)
+		ereport((int) arg_i0, (arg_n1 ? errcode((int) arg_n1) : 0, errmsg("%s", m), d ? errdetail("%s", d) : 0, h ? errhint("%s", h) : 0));
+	else if (arg_n0 == 5)
+		(*arg_p1) = (void *) quote_literal_cstr(sift_index_ident(rel));
+	else if (arg_n0 == 6)
+		(*arg_p1) = (void *) quote_qualified_identifier(get_namespace_name(RelationGetNamespace(rel)), RelationGetRelationName(rel));
+} SIFT_PG_END
+
+SIFT_PG_LEAF(sift_store_pg_gate, (uint32 arg_n0, bool arg_b0, uint32 arg_n1, int64 arg_i0, uint64 arg_u0, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		SIFT_TEST_GATE(sift_test_shrink_gate, 3);
+	else if (arg_n0 == 1)
+		SIFT_TEST_GATE(arg_b0 && sift_test_release_gate, 6);
+#ifdef SIFT_TESTING
+	else if (arg_n0 == 2)
+		sift_test_phase_wait(arg_n1 == 0 ? SIFT_TEST_PHASE_TOMB : SIFT_TEST_PHASE_TOMB_SWAPPED);
+	else if (arg_n0 == 3)
+		elog(LOG, "sift tomb rewrite: exclusive hold %lld us, %u entries appended meanwhile, %llu kept", (long long) arg_i0, arg_n1, (unsigned long long) arg_u0);
+	else if (arg_n0 == 4)
+		SIFT_DIR_TEST_ENTER();
+	else if (arg_n0 == 5)
+		SIFT_DIR_TEST_POINT(arg_b0);
+	else if (arg_n0 == 6)
+		SIFT_DIR_TEST_CHAIN_POINT();
+	else if (arg_n0 == 7)
+		SIFT_DIR_TEST_LEAVE(arg_b0);
+#endif
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_bitmap, (uint32 arg_n0, bool *arg_b0, void *arg_p0, void **arg_p2, void *arg_p1, int64 *arg_i0, void **arg_p3, uint64 arg_u0, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		(*arg_b0) = bms_is_empty((Bitmapset *) arg_p0);
+	else if (arg_n0 == 1)
+	{
+		(*arg_p2) = bms_del_members((Bitmapset *) arg_p0, (const Bitmapset *) arg_p1);
+		(*arg_i0) = bms_num_members((const Bitmapset *) (*arg_p2));
+	}
+	else if (arg_n0 == 2)
+	{
+		(*arg_p2) = RegisterSnapshot(GetTransactionSnapshot());
+		(*arg_p3) = sift_mem_allocset_create(CurrentMemoryContext, (const char *) arg_p0);
+	}
+	else if (arg_n0 == 3)
+		(*arg_b0) = sift_check_step((SiftCheck *) arg_p0, arg_u0, (SiftCheckStep) arg_p1, (*arg_p2));
+	else if (arg_n0 == 4)
+		((void (*) (void *)) arg_p0) (arg_p1);
+	else if (arg_n0 == 5)
+		(*arg_b0) = ((bool (*) (SiftCheck *, void *)) arg_p0) ((SiftCheck *) arg_p1, (*arg_p2));
+	else if (arg_n0 == 6)
+		sift_errctx_segment((SiftErrCtx *) arg_p0, arg_u0);
+	else if (arg_n0 == 7)
+		sift_errctx_whole((SiftErrCtx *) arg_p0);
+	else if (arg_n0 == 8)
+		SIFT_TEST_GATE(sift_test_check_gate, (int) (*arg_i0));
+	else if (arg_n0 == 9)
+		sift_mem_assert_within((SiftMemTracker *) arg_p0);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0, int64 *arg_i0, int64 *arg_i1, void **arg_p2, void *arg_p0, void **arg_p1, void **arg_p3, uint64 *arg_u0, uint64 *arg_u1, bool arg_b1, uint32 *arg_n2, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+	{
+		HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) (*arg_n1)));
+
+		(*arg_b0) = tp != NULL;
+		if (tp != NULL)
+		{
+			(*arg_i0) = ((Form_pg_class) GETSTRUCT(tp))->relpages;
+			memcpy(&(*arg_i1), &((Form_pg_class) GETSTRUCT(tp))->reltuples, sizeof(float4));
+			ReleaseSysCache(tp);
+		}
+	}
+	else if (arg_n0 == 1)
+		(*arg_p2) = AllocSetContextCreateInternal((MemoryContext) arg_p0, (const char *) (*arg_p1), ALLOCSET_SMALL_SIZES);
+	else if (arg_n0 == 2)
+		sift_cseg_decode_unit_leaves((SiftColSegment *) arg_p0, (*arg_n1), (const bool *) (*arg_p1), (SiftColBatch *) (*arg_p2));
+	else if (arg_n0 == 3)
+		sift_cseg_zone((SiftColSegment *) arg_p0, (int) (*arg_i0), (*arg_n1), (SiftCZone *) (*arg_p1));
+	else if (arg_n0 == 4)
+		(*arg_p2) = sift_cseg_open((Relation) arg_p0, (const SiftSegEntry *) (*arg_p1), (MemoryContext) (*arg_p3));
+	else if (arg_n0 == 5)
+		sift_cwbuf_summary((Relation) arg_p0, (const SiftSegEntry *) (*arg_p1), &(*arg_u0), &(*arg_u1));
+	else if (arg_n0 == 6)
+	{
+		if ((*arg_b0))
+			sift_bm25_stats_snap((Relation) arg_p0, (const SiftDirSnapshot *) (*arg_p1), (SiftIndexStats *) (*arg_p2));
+		else if (arg_b1)
+			sift_bm25_stats((Relation) arg_p0, (SiftIndexStats *) (*arg_p2));
+		else
+			sift_col_stats((Relation) arg_p0, (SiftIndexStats *) (*arg_p2));
+	}
+	else if (arg_n0 == 7)
+		sift_tbl_refresh((Relation) arg_p0, (SiftTblRel *) (*arg_p1));
+	else if (arg_n0 == 8)
+		sift_tbl_refresh_full((Relation) arg_p0, (SiftTblRel *) (*arg_p1));
+	else if (arg_n0 == 9)
+		(*arg_n2) = sift_tbl_wbuf_page((Relation) arg_p0, (SiftTblSeg *) (*arg_p1), (*arg_n2));
+	else if (arg_n0 == 10)
+		(*arg_p1) = (void *) sift_tbl_chains((Relation) arg_p0);
+	else if (arg_n0 == 11)
+		sift_tbl_maintain((Relation) arg_p0, (*arg_b0), arg_b1, (SiftTblMaintain *) (*arg_p1));
+	else if (arg_n0 == 12)
+		(*arg_p1) = index_open((*arg_b0) ? sift_rel_must_exist((Oid) (*arg_n2)) : (Oid) (*arg_n2), (LOCKMODE) (*arg_i0));
+	else if (arg_n0 == 13)
+		index_close((Relation) arg_p0, (LOCKMODE) (*arg_i0));
+	else if (arg_n0 == 14)
+		sift_col_reads_flush(arg_p0);
+	else if (arg_n0 == 15)
+		(*arg_b0) = sift_col_promote_tick(arg_p0);
+	else if (arg_n0 == 16)
+		(*arg_b0) = sift_col_fold_tick(arg_p0);
+	else if (arg_n0 == 17)
+	{
+		const SiftColIndexMeta *meta = sift_col_index_defs((Relation) arg_p0);
+
+		(*arg_i1) = -1;
+		for (int i = 0; i < meta->ncols; i++)
+			if (meta->cols[i].attno == (int) (*arg_i0) + 1 && meta->cols[i].parent < 0)
+			{
+				(*arg_i1) = i;
+				break;
+			}
+	}
+	else if (arg_n0 == 18)
+	{
+		(*arg_p1) = (void *) sift_f1_idx_layout((Relation) arg_p0);
+		sift_f1_idx_stats((Relation) arg_p0, (SiftSrcStats *) (*arg_p2));
+		(*arg_p3) = (void *) sift_col_zones((Relation) arg_p0, false);
+	}
+	else if (arg_n0 == 19)
+		(*arg_p1) = (void *) sift_col_rel((Relation) arg_p0);
+	else if (arg_n0 == 20)
+		(*arg_p1) = table_open((Oid) (*arg_n1), (LOCKMODE) (*arg_i0));
+	else if (arg_n0 == 21)
+		table_close((Relation) arg_p0, (LOCKMODE) (*arg_i0));
+	else if (arg_n0 == 22)
+		(*arg_n1) = sift_meta_resolve_major((Relation) arg_p0);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_column, (uint32 arg_n0, uint64 *arg_u0, void *arg_p0, int64 arg_i0, int64 arg_i1, int64 arg_i2, void **arg_p2, uint32 *arg_n2, bool *arg_b0, void *arg_p1, bool arg_b2, bool *arg_b1, uint32 *arg_n3, void *arg_p3, uint32 arg_n1, uint64 arg_u1, uint64 arg_u2, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		(*arg_u0) = (uint64) CStringGetTextDatum((const char *) arg_p0);
+	else if (arg_n0 == 1)
+		part_row_emit((PartRow *) arg_p0);
+	else if (arg_n0 == 2)
+		put_percent((StatusRow *) arg_p0, (int) arg_i0, arg_i1, arg_i2);
+	else if (arg_n0 == 3)
+		(*arg_p2) = sift_mops_open_maintain((const SiftMaintOps *) arg_p0, (Oid) (*arg_n2));
+	else if (arg_n0 == 4)
+		(*arg_b0) = sift_maint_lock((Relation) arg_p1, (*arg_b0));
+	else if (arg_n0 == 5)
+		(*arg_b0) = ((const SiftMaintOps *) arg_p0)->rewrite_due && ((const SiftMaintOps *) arg_p0)->rewrite_due((Relation) arg_p1);
+	else if (arg_n0 == 6)
+	{
+		uint64		busy = 0;
+
+		(*arg_b0) = ((const SiftMaintOps *) arg_p0)->merge_next((Relation) arg_p1, false, SIFT_GOAL_BACKGROUND, true, &busy) == SIFT_STEP_DONE;
+	}
+	else if (arg_n0 == 7)
+		sift_mops_reclaim_space((const SiftMaintOps *) arg_p0, (Relation) arg_p1, DEBUG1);
+	else if (arg_n0 == 8)
+		sift_worker_ok((Relation) arg_p1, (SiftJob) (*arg_n2), arg_i0);
+	else if (arg_n0 == 9)
+		sift_inspect_maintain_table_acl((Relation) arg_p1);
+	else if (arg_n0 == 10)
+		(*arg_p2) = sift_mem_allocset_create((MemoryContext) arg_p0, (const char *) arg_p1);
+	else if (arg_n0 == 11)
+	{
+		const SiftColUnit *u = (const SiftColUnit *) arg_p0;
+		ColUnit    *cu = u->priv;
+
+		if (!arg_b2)
+		{
+			(*arg_b0) = cu->lane || f1_unit_clean(cu) || !unit_pages_allvisible(cu);
+			(*arg_b1) = cu->live != NULL;
+			(*arg_n2) = cu->net_dead;
+			(*arg_n3) = u->nrows;
+		}
+		else
+		{
+			uint32		ndead;
+
+			/* check-memory: allow bounded to one F1 unit */
+			cu->live = MemoryContextAllocZero(cu->src->arena, SIFT_COL_NWORDS(u->nrows) * sizeof(uint64));
+			ndead = sift_cseg_live_dead(cu->seg, cu->u, cu->live);
+			if (sift_cseg_net_has(cu->seg, cu->u, ndead))
+				cu->net_dead = ndead;
+			(*arg_n2) = cu->net_dead;
+		}
+	}
+	else if (arg_n0 == 12)
+		(*arg_p2) = sift_cseg_net_due((SiftColSegment *) arg_p0) ? sift_cseg_net_build((SiftColSegment *) arg_p0) : NULL;
+	else if (arg_n0 == 13)
+	{
+		int			nx = 0;
+
+		(*arg_u0) = sift_col_net_write((SiftWriteTarget *) arg_p1, (SiftColSegment *) arg_p0, (const SiftSegEntry *) (*arg_p2), (StringInfo) arg_p3, &nx);
+	}
+	else if (arg_n0 == 14)
+		((SiftF1Src *) arg_p0)->rd->vet(((SiftF1Src *) arg_p0)->src, &((SiftF1Src *) arg_p0)->unit, (uint64 *) arg_p1);
+	else if (arg_n0 == 15)
+		(*arg_p2) = (void *) sift_tomb_hot_roots(((SiftF1Src *) arg_p0)->hot, (const uint64 *) arg_p1, (int) arg_i0, (uint64 *) arg_p3);
+	else if (arg_n0 == 16)
+	{
+		SiftF1Src  *s = (SiftF1Src *) arg_p0;
+
+		(*arg_b0) = s->bridge == NULL || s->rd->unit_bridge == NULL || s->rd->unit_bridge(s->src, &s->unit, s->bridge);
+	}
+	else if (arg_n0 == 17)
+		sift_col_pagg_spec((Relation) arg_p0, (SiftCPaggSpec *) arg_p1);
+	else if (arg_n0 == 18)
+	{
+		const SiftMaintOps *ops = (const SiftMaintOps *) arg_p0;
+
+		if (ops != NULL && arg_n1 == 0 && ops->relocated != NULL)
+			ops->relocated((Relation) arg_p1, (*arg_u0), arg_u1, arg_u2);
+		else if (ops != NULL && arg_n1 == 1 && ops->switched != NULL)
+			ops->switched((Relation) arg_p1);
+	}
+	else if (arg_n0 == 19)
+		(*arg_b0) = sift_relid_is_sift_table((Oid) arg_n1);
+} SIFT_PG_END

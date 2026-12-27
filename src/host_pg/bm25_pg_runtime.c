@@ -36,20 +36,10 @@
 #define RANK_BATCH_MAX_LEAVES	4
 #define RANK_BATCH_MAX_UNITS	65536
 
-typedef struct Bm25HostCall
-{
-	void	   *p[8];
-	int64		i[8];
-	uint64		u[8];
-	double		f[4];
-	bool		b[4];
-} Bm25HostCall;
-
 extern SiftStatus sift_bm25_mcxt_create(MemoryContext cx, const char *name, bool small, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bm25_alloc(MemoryContext cx, Size bytes, bool zero, bool huge, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bm25_alloc_aligned(MemoryContext cx, Size bytes, Size align, bool zero, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bm25_repalloc(void *ptr, Size bytes, bool huge, void **out, SiftErrBuf *err);
-extern SiftStatus sift_bm25_host_op(int32 op, Bm25HostCall *c, SiftErrBuf *err);
 extern SiftStatus r3_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err);
 extern void bm25_budget_check(Size b, int kb, const char *w, const char *s, const char *h);
 extern void *rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *));
@@ -296,383 +286,424 @@ sift_bm25_repalloc(void *ptr, Size bytes, bool huge, void **out, SiftErrBuf *err
 	BM25_TRY_RET(err, *out = huge ? repalloc_huge(ptr, bytes) : repalloc(ptr, bytes));
 }
 
-static void
-bm25_exec_a(int32 op, Bm25HostCall *c)
+extern void *sift_bm25_mcxt_current(void);
+extern void *sift_bm25_mcxt_switch(void *cx);
+
+void *
+sift_bm25_mcxt_current(void)
 {
-	int			sub = (int) c->i[0];
-
-	if (op == 0)
-	{
-#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-		if (sub == 0)
-			c->p[0] = CurrentMemoryContext;
-		else if (sub == 1)
-			c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
-		else
-#endif
-		if (sub == 3)
-			MemoryContextReset((MemoryContext) c->p[0]);
-		else if (sub == 4)
-			MemoryContextDelete((MemoryContext) c->p[0]);
-		else if (sub == 5)
-			c->p[0] = GetMemoryChunkContext(c->p[0]);
-		else if (sub == 6)
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-			c->u[0] = (uint64) MemoryContextMemAllocated((MemoryContext) c->p[0], true);
-#else
-			c->u[0] = 0;
-#endif
-		else if (sub == 7)
-#ifdef SIFT_TESTING
-			c->u[0] = (uint64) GetMemoryChunkSpace(c->p[0]);
-#else
-			c->u[0] = 0;
-#endif
-	}
-	else if (op == 1)
-	{
-		if (c->p[0] != NULL)
-			pfree(c->p[0]);
-	}
-	else if (op == 2)
-	{
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-		if (c->u[0] > 0)
-		{
-			Size		live = MemoryContextMemAllocated((MemoryContext) c->p[0], true) + (Size) c->u[2];
-
-			if (add_size((Size) c->u[1], ALLOCSET_SMALL_MAXSIZE) > (Size) c->u[0] - Min(live, (Size) c->u[0]))
-				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("maintenance_work_mem is too low for the sift build postings"),
-								errdetail("The participant holds %zu bytes and needs another %zu of its %zu bytes.", live, (Size) c->u[1], (Size) c->u[0]), errhint("Raise maintenance_work_mem.")));
-		}
-#endif
-	}
-	else if (op == 3)
-	{
-		if (sub == 0)
-			check_stack_depth();
-		else if (sub == 1)
-		{
-#ifdef SIFT_TESTING
-			extern void mem_sample(void);
-
-			mem_sample();
-#endif
-		}
-		else if (sub == 2)
-			CHECK_FOR_INTERRUPTS();
-	}
-	else if (op == 10)
-		*c = (Bm25HostCall) {.p = {c->p[0], VARDATA_ANY((const text *) c->p[0])}, .i = {VARSIZE_ANY_EXHDR((const text *) c->p[0])}};
-	else if (op == 11)
-		float_to_shortest_decimal_buf((float4) c->f[0], (char *) c->p[0]);
-	else if (op == 12)
-	{
-		if (sub == 0 || sub == 2)
-		{
-			pg_wchar	wstack[WBUF_LEN];
-			int			len = (int) c->i[1];
-			pg_wchar   *w = len < WBUF_LEN ? wstack : palloc((Size) (len + 1) * sizeof(pg_wchar));
-			int			wl = pg_mb2wchar_with_len((const char *) c->p[sub == 0 ? 0 : 1], w, len);
-			regex_t    *re = sub == 0 ? palloc0(sizeof(regex_t)) : (regex_t *) c->p[0];
-			int			rc = sub == 0 ? pg_regcomp(re, w, wl, REG_ADVANCED | REG_NOSUB, C_COLLATION_OID) : pg_regexec(re, w, wl, 0, NULL, 0, NULL, 0);
-
-			if (w != wstack)
-				pfree(w);
-			c->i[2] = (rc == REG_OKAY) ? 0 : ((rc == REG_NOMATCH) ? 1 : 2);
-			if (sub == 0)
-			{
-				c->b[1] = (re->re_info & REG_UBACKREF) != 0;
-				if (rc != REG_OKAY)
-				{
-					pg_regerror(rc, re, (char *) c->p[2], (size_t) c->u[0]);
-					pfree(re);
-					re = NULL;
-				}
-				c->p[1] = re;
-			}
-			else if (rc != REG_OKAY && rc != REG_NOMATCH)
-				pg_regerror(rc, re, (char *) c->p[2], (size_t) c->u[0]);
-		}
-		else if (sub == 1)
-		{
-			pg_wchar   *w = NULL;
-			size_t		n = 0;
-			int			rc = pg_regprefix((regex_t *) c->p[0], &w, &n);
-
-			c->b[0] = (rc == REG_PREFIX || rc == REG_EXACT);
-			if (c->b[0])
-			{
-				char	   *buf = palloc(n * (size_t) pg_database_encoding_max_length() + 1);
-				int			mlen = pg_wchar2mb_with_len(w, buf, (int) n);
-
-				pfree(w);
-				*c = (Bm25HostCall) {.p = {c->p[0], buf}, .i = {0, 0, mlen, mlen > SIFT_MAX_TERM_BYTES ? pg_mbcliplen(buf, mlen, SIFT_MAX_TERM_BYTES) : mlen}, .b = {true}};
-			}
-		}
-		else if (sub == 3)
-		{
-			pg_regfree((regex_t *) c->p[0]);
-			pfree(c->p[0]);
-		}
-		else if (sub == 4)
-		{
-			MemoryContextCallback *cb = palloc0(sizeof(*cb));
-
-			*cb = (MemoryContextCallback) {.func = bm25_regex_free, .arg = c->p[0]};
-			MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
-		}
-		else if (sub == 5)
-			c->i[1] = pg_mblen((const char *) c->p[0]);
-	}
-	else if (op == 13)
-	{
-		if (sub == 0)
-			c->b[0] = GetDatabaseEncoding() == PG_UTF8;
-		else if (sub == 1)
-			analyzer_ts_begin((SiftAnalyzer *) c->p[0]);
-		else if (sub == 2)
-		{
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-			if (c->p[0] != NULL)
-				sift_ts_begin((SiftTsStem *) c->p[0]);
-#endif
-		}
-		else if (sub == 3)
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-			c->p[2] = sift_ts_open((const char *) c->p[0], (MemoryContext) c->p[1]);
-#else
-			c->p[2] = NULL;
-#endif
-		else if (sub == 4)
-		{
-			int			enc = GetDatabaseEncoding();
-
-			if (enc != PG_UTF8 && enc != PG_SQL_ASCII)
-				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift requires a UTF8 or SQL_ASCII database, not %s", GetDatabaseEncodingName()), errhint("Create a database with ENCODING 'UTF8' and restore the data into it.")));
-			c->b[0] = (enc == PG_UTF8);
-		}
-		else if (sub == 5)
-		{
-			const SiftOptions *o = (const SiftOptions *) c->p[0];
-
-			*c = (Bm25HostCall) {.p = {c->p[0], (void *) sift_options_stemmer(o), (void *) sift_options_fields(o)}, .i = {0, o->prefix_index, o->analyzer}, .b = {o->case_folding, o->accent_folding, o->accent_folding_set}};
-		}
-		else if (sub == 6)
-			pg_verify_mbstr(GetDatabaseEncoding(), (const char *) c->p[0], (int) c->i[1], false);
-	}
+	return CurrentMemoryContext;
 }
 
-static void
-bm25_exec_b(int32 op, Bm25HostCall *c)
+void *
+sift_bm25_mcxt_switch(void *cx)
 {
-	int			sub = (int) c->i[0];
+	return MemoryContextSwitchTo((MemoryContext) cx);
+}
 
-	if (op == 21)
+#define BM25_RUNTIME_LEAF(name, args) \
+	extern SiftStatus name args; \
+	SiftStatus name args { SiftStatus status = SIFT_STATUS_OK; R3_TRY_BEGIN();
+#define BM25_RUNTIME_END R3_TRY_END(err, status); return status; }
+
+BM25_RUNTIME_LEAF(sift_bm25_pg_context, (int64 arg_i0, void **arg_p0, uint64 *arg_u0, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 3)
+		MemoryContextReset((MemoryContext) (*arg_p0));
+	else if (sub == 4)
+		MemoryContextDelete((MemoryContext) (*arg_p0));
+	else if (sub == 5)
+		(*arg_p0) = GetMemoryChunkContext((*arg_p0));
+	else if (sub == 6)
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+		(*arg_u0) = (uint64) MemoryContextMemAllocated((MemoryContext) (*arg_p0), true);
+#else
+		(*arg_u0) = 0;
+#endif
+	else if (sub == 7)
+#ifdef SIFT_TESTING
+		(*arg_u0) = (uint64) GetMemoryChunkSpace((*arg_p0));
+#else
+		(*arg_u0) = 0;
+#endif
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_free, (void *arg_p0, SiftErrBuf *err)) {
+	if (arg_p0 != NULL)
+		pfree(arg_p0);
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_budget, (uint64 arg_u0, void *arg_p0, uint64 arg_u2, uint64 arg_u1, SiftErrBuf *err)) {
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (arg_u0 > 0)
 	{
+		Size		live = MemoryContextMemAllocated((MemoryContext) arg_p0, true) + (Size) arg_u2;
+
+		if (add_size((Size) arg_u1, ALLOCSET_SMALL_MAXSIZE) > (Size) arg_u0 - Min(live, (Size) arg_u0))
+			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("maintenance_work_mem is too low for the sift build postings"),
+							errdetail("The participant holds %zu bytes and needs another %zu of its %zu bytes.", live, (Size) arg_u1, (Size) arg_u0), errhint("Raise maintenance_work_mem.")));
+	}
+#endif
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_stack, (int64 arg_i0, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0)
+		check_stack_depth();
+	else if (sub == 1)
+	{
+#ifdef SIFT_TESTING
+		extern void mem_sample(void);
+
+		mem_sample();
+#endif
+	}
+	else if (sub == 2)
+		CHECK_FOR_INTERRUPTS();
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_text, (void **arg_p1, void *arg_p0, int64 *arg_i0, SiftErrBuf *err)) {
+	(*arg_p1) = VARDATA_ANY((const text *) arg_p0);
+	(*arg_i0) = VARSIZE_ANY_EXHDR((const text *) arg_p0);
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_float, (double arg_f0, void *arg_p0, SiftErrBuf *err)) {
+	float_to_shortest_decimal_buf((float4) arg_f0, (char *) arg_p0);
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_regex, (int64 arg_i0, int64 *arg_i1, void *arg_p0, void **arg_p1, int64 *arg_i2, bool *arg_b1, void *arg_p2, uint64 arg_u0, bool *arg_b0, int64 *arg_i3, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0 || sub == 2)
+	{
+		pg_wchar	wstack[WBUF_LEN];
+		int			len = (int) (*arg_i1);
+		pg_wchar   *w = len < WBUF_LEN ? wstack : palloc((Size) (len + 1) * sizeof(pg_wchar));
+		int			wl = pg_mb2wchar_with_len((const char *) (sub == 0 ? arg_p0 : (*arg_p1)), w, len);
+		regex_t    *re = sub == 0 ? palloc0(sizeof(regex_t)) : (regex_t *) arg_p0;
+		int			rc = sub == 0 ? pg_regcomp(re, w, wl, REG_ADVANCED | REG_NOSUB, C_COLLATION_OID) : pg_regexec(re, w, wl, 0, NULL, 0, NULL, 0);
+
+		if (w != wstack)
+			pfree(w);
+		(*arg_i2) = (rc == REG_OKAY) ? 0 : ((rc == REG_NOMATCH) ? 1 : 2);
+		if (sub == 0)
+		{
+			(*arg_b1) = (re->re_info & REG_UBACKREF) != 0;
+			if (rc != REG_OKAY)
+			{
+				pg_regerror(rc, re, (char *) arg_p2, (size_t) arg_u0);
+				pfree(re);
+				re = NULL;
+			}
+			(*arg_p1) = re;
+		}
+		else if (rc != REG_OKAY && rc != REG_NOMATCH)
+			pg_regerror(rc, re, (char *) arg_p2, (size_t) arg_u0);
+	}
+	else if (sub == 1)
+	{
+		pg_wchar   *w = NULL;
+		size_t		n = 0;
+		int			rc = pg_regprefix((regex_t *) arg_p0, &w, &n);
+
+		(*arg_b0) = (rc == REG_PREFIX || rc == REG_EXACT);
+		if ((*arg_b0))
+		{
+			char	   *buf = palloc(n * (size_t) pg_database_encoding_max_length() + 1);
+			int			mlen = pg_wchar2mb_with_len(w, buf, (int) n);
+
+			pfree(w);
+			(*arg_p1) = buf;
+			(*arg_i2) = mlen;
+			(*arg_i3) = mlen > SIFT_MAX_TERM_BYTES ? pg_mbcliplen(buf, mlen, SIFT_MAX_TERM_BYTES) : mlen;
+			(*arg_b0) = true;
+		}
+	}
+	else if (sub == 3)
+	{
+		pg_regfree((regex_t *) arg_p0);
+		pfree(arg_p0);
+	}
+	else if (sub == 4)
+	{
+		MemoryContextCallback *cb = palloc0(sizeof(*cb));
+
+		*cb = (MemoryContextCallback) {.func = bm25_regex_free, .arg = arg_p0};
+		MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
+	}
+	else if (sub == 5)
+		(*arg_i1) = pg_mblen((const char *) arg_p0);
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_encoding, (int64 arg_i0, bool *arg_b0, void *arg_p0, void **arg_p2, void **arg_p1, int64 *arg_i1, int64 *arg_i2, bool *arg_b1, bool *arg_b2, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0)
+		(*arg_b0) = GetDatabaseEncoding() == PG_UTF8;
+	else if (sub == 1)
+		analyzer_ts_begin((SiftAnalyzer *) arg_p0);
+	else if (sub == 2)
+	{
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+		if (arg_p0 != NULL)
+			sift_ts_begin((SiftTsStem *) arg_p0);
+#endif
+	}
+	else if (sub == 3)
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+		(*arg_p2) = sift_ts_open((const char *) arg_p0, (MemoryContext) (*arg_p1));
+#else
+		(*arg_p2) = NULL;
+#endif
+	else if (sub == 4)
+	{
+		int			enc = GetDatabaseEncoding();
+
+		if (enc != PG_UTF8 && enc != PG_SQL_ASCII)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift requires a UTF8 or SQL_ASCII database, not %s", GetDatabaseEncodingName()), errhint("Create a database with ENCODING 'UTF8' and restore the data into it.")));
+		(*arg_b0) = (enc == PG_UTF8);
+	}
+	else if (sub == 5)
+	{
+		const SiftOptions *o = (const SiftOptions *) arg_p0;
+
+		(*arg_p1) = (void *) sift_options_stemmer(o);
+		(*arg_p2) = (void *) sift_options_fields(o);
+		(*arg_i1) = o->prefix_index;
+		(*arg_i2) = o->analyzer;
+		(*arg_b0) = o->case_folding;
+		(*arg_b1) = o->accent_folding;
+		(*arg_b2) = o->accent_folding_set;
+	}
+	else if (sub == 6)
+		pg_verify_mbstr(GetDatabaseEncoding(), (const char *) arg_p0, (int) (*arg_i1), false);
+} BM25_RUNTIME_END
+
+BM25_RUNTIME_LEAF(sift_bm25_pg_lz4, (int64 arg_i0, bool *arg_b0, int64 *arg_i1, int64 *arg_i3, void *arg_p0, void *arg_p1, int64 arg_i2, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
 #ifdef SIFT_HAVE_LZ4
-		c->b[0] = true;
-		if (sub == 1)
-			c->i[1] = LZ4_compressBound((int) c->i[1]);
-		else if (sub == 2)
-			c->i[3] = LZ4_compress_default((const char *) c->p[0], (char *) c->p[1], (int) c->i[1], (int) c->i[2]);
-		else if (sub == 3)
-			c->i[3] = LZ4_decompress_safe((const char *) c->p[0], (char *) c->p[1], (int) c->i[1], (int) c->i[2]);
+	(*arg_b0) = true;
+	if (sub == 1)
+		(*arg_i1) = LZ4_compressBound((int) (*arg_i1));
+	else if (sub == 2)
+		(*arg_i3) = LZ4_compress_default((const char *) arg_p0, (char *) arg_p1, (int) (*arg_i1), (int) arg_i2);
+	else if (sub == 3)
+		(*arg_i3) = LZ4_decompress_safe((const char *) arg_p0, (char *) arg_p1, (int) (*arg_i1), (int) arg_i2);
 #else
-		c->b[0] = false;
-		c->i[3] = sub == 2 ? 0 : -1;
+	(*arg_b0) = false;
+	(*arg_i3) = sub == 2 ? 0 : -1;
 #endif
-	}
-	else if (op == 22)
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_spool, (int64 arg_i0, void *arg_p0, void **arg_p1, uint64 arg_u0, void *arg_p2, uint64 *arg_u1, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0)
+		sift_sw_write_spool32((SiftStreamWriter *) arg_p0, (SiftSpool *) (*arg_p1));
+	else if (sub == 1)
+		SIFT_BM25_SPOOL_GATE();
+	else if (sub == 2)
 	{
-		if (sub == 0)
-			sift_sw_write_spool32((SiftStreamWriter *) c->p[0], (SiftSpool *) c->p[1]);
-		else if (sub == 1)
-			SIFT_BM25_SPOOL_GATE();
-		else if (sub == 2)
-		{
-			MemoryContext old = MemoryContextSwitchTo((MemoryContext) c->p[0]);
+		MemoryContext old = MemoryContextSwitchTo((MemoryContext) arg_p0);
 
-			c->p[1] = BufFileCreateTemp(false);
-			MemoryContextSwitchTo(old);
-		}
-		else if (sub == 3)
-		{
-			SIFT_INVARIANT(BufFileSeek((BufFile *) c->p[0], 0, 0, SEEK_SET) == 0, "sift: could not rewind the raw position block");
-			if (c->u[0] > 0)
-				BufFileWrite((BufFile *) c->p[0], c->p[1], (size_t) c->u[0]);
-		}
-		else if (sub == 4)
-			BufFileWrite((BufFile *) c->p[0], c->p[1], (size_t) c->u[0]);
-		else if (sub == 5 && c->p[0] != NULL)
-			BufFileClose((BufFile *) c->p[0]);
-		else if (sub == 6)
-			((SiftPostingHeader) c->p[0]) (c->p[1], (SiftTermInfo *) c->p[2]);
-		else if (sub == 7)
-			c->u[1] = ((SiftPositionRead) c->p[0]) (c->p[1], (uint8 *) c->p[2], (size_t) c->u[0]);
+		(*arg_p1) = BufFileCreateTemp(false);
+		MemoryContextSwitchTo(old);
 	}
-	else if (op == 23)
+	else if (sub == 3)
 	{
-		int			k = (int) c->i[1];
+		SIFT_INVARIANT(BufFileSeek((BufFile *) arg_p0, 0, 0, SEEK_SET) == 0, "sift: could not rewind the raw position block");
+		if (arg_u0 > 0)
+			BufFileWrite((BufFile *) arg_p0, (*arg_p1), (size_t) arg_u0);
+	}
+	else if (sub == 4)
+		BufFileWrite((BufFile *) arg_p0, (*arg_p1), (size_t) arg_u0);
+	else if (sub == 5 && arg_p0 != NULL)
+		BufFileClose((BufFile *) arg_p0);
+	else if (sub == 6)
+		((SiftPostingHeader) arg_p0) ((*arg_p1), (SiftTermInfo *) arg_p2);
+	else if (sub == 7)
+		(*arg_u1) = ((SiftPositionRead) arg_p0) ((*arg_p1), (uint8 *) arg_p2, (size_t) arg_u0);
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_limits, (int64 arg_i0, int64 *arg_i1, int64 *arg_i2, int64 *arg_i3, int64 *arg_i4, int64 *arg_i5, int64 *arg_i6, uint64 *arg_u0, bool *arg_b0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint64 *arg_u4, uint64 *arg_u5, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	int			k = (int) (*arg_i1);
 
-		if (sub == 0)
-			*c = (Bm25HostCall) {
-				.i = {0, sift_max_expansions, (int) sift_limit(query_leaves, SIFT_MAX_LEAVES), (int) sift_limit(plan_expansions, SIFT_PLAN_MAX_EXPANSIONS), work_mem, (int) sift_limit(rank_batch_leaves, RANK_BATCH_MAX_LEAVES), (int) sift_limit(rank_batch_units, RANK_BATCH_MAX_UNITS)},
-				.u = {sift_dict_max(c->b[0]), sift_blob_max(c->b[0]), TEST_KNOB(sift_test_run_docs, PG_INT32_MAX / 2), (uint64) Max(Min(sift_prefix_gather_kb, work_mem / 2), 1) * 1024, (uint64) TEST_KNOB(sift_test_range_bytes, 65536), (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1)},
+	if (sub == 0)
+	{
+		(*arg_i1) = sift_max_expansions;
+		(*arg_i2) = (int) sift_limit(query_leaves, SIFT_MAX_LEAVES);
+		(*arg_i3) = (int) sift_limit(plan_expansions, SIFT_PLAN_MAX_EXPANSIONS);
+		(*arg_i4) = work_mem;
+		(*arg_i5) = (int) sift_limit(rank_batch_leaves, RANK_BATCH_MAX_LEAVES);
+		(*arg_i6) = (int) sift_limit(rank_batch_units, RANK_BATCH_MAX_UNITS);
+		(*arg_u0) = sift_dict_max((*arg_b0));
+		(*arg_u1) = sift_blob_max((*arg_b0));
+		(*arg_u2) = TEST_KNOB(sift_test_run_docs, PG_INT32_MAX / 2);
+		(*arg_u3) = (uint64) Max(Min(sift_prefix_gather_kb, work_mem / 2), 1) * 1024;
+		(*arg_u4) = (uint64) TEST_KNOB(sift_test_range_bytes, 65536);
+		(*arg_u5) = (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+	}
+	else if (sub == 1)
+#ifdef SIFT_TESTING
+	{
+		(*arg_i1) = sift_test_pool_blocks;
+		(*arg_i2) = sift_test_segment_postings;
+		(*arg_i3) = sift_test_segfmt;
+		(*arg_i4) = sift_test_rank_mode;
+		(*arg_i5) = sift_test_fanin;
+		(*arg_u0) = (uint64) Min((Size) (*arg_u0), (Size) sift_limit_or(run_resident_bytes, (Size) (*arg_u0)));
+		(*arg_b0) = sift_test_block_tf_check;
+	}
+#else
+		(*arg_i4) = -1;
+#endif
+	else if (sub == 2)
+	{
+		if (k == 0)
+			SIFT_TEST_GATE_INVAL(sift_test_count_gate, 1);
+		else if (k == 1)
+			TEST_MERGE_TERM((uint32) (*arg_u0), (*arg_u1));
+#ifdef SIFT_TESTING
+		else if (k == 2)
+			sift_test_dead_windows++;
+		else if (k == 3)
+			sift_docdir_stats.bytes_read += (Size) (*arg_u0);
+#endif
+		else if (k == 4)
+		{
+			static const SiftResourceId ids[] = {
+				sift_resource_id(bm25_rank_stream, window_scores_visits, count), sift_resource_id(bm25_rank_stream, stream_scores_visits, count),
+				sift_resource_id(bm25_rank_stream, window_seek_visits, count), sift_resource_id(bm25_rank_stream, expand_bounds_visits, count),
+				sift_resource_id(bm25_rank_stream, post_window_seek_visits, count), sift_resource_id(bm25_rank_stream, post_open_stream_visits, count),
+				sift_resource_id(bm25_rank_stream, post_bounds_visits, count), sift_resource_id(bm25_rank_stream, rank_units_streamed_visits, count),
+				sift_resource_id(bm25_rank_stream, unit_stream_batch_visits, count), sift_resource_id(bm25_build_partition, run_finish_visits, count),
+				sift_resource_id(bm25_merge_choose, immutables_visits, count), sift_resource_id(bm25_merge_choose, merge_replace_visits, count),
+				sift_resource_id(bm25_merge_choose, merge_pick_visits, count),
 			};
-		else if (sub == 1)
+
+			if ((*arg_u0) < lengthof(ids))
+				sift_phase_visit(ids[(*arg_u0)]);
+		}
+	}
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_corrupt, (int64 arg_i0, void *arg_p0, uint64 arg_u0, void *arg_p1, uint64 arg_u1, uint64 arg_u2, uint64 arg_u3, uint64 arg_u4, double arg_f0, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0)
+		SIFT_SEG_CORRUPT((Relation) arg_p0, arg_u0, "%s", (const char *) arg_p1);
+	else if (sub == 1)
+		SIFT_SEG_CORRUPT((Relation) arg_p0, arg_u0, "Header (gen %llu, %llu docs, SBs %u-%u, avgdl %g) does not match its directory entry.", ULL(arg_u1), ULL(arg_u2), (uint32) arg_u3, (uint32) arg_u4, arg_f0);
+	else if (sub == 2)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\" uses segment format %u; this build supports up to %u", arg_p0 ? RelationGetRelationName((Relation) arg_p0) : "sift", (uint32) arg_u0, (uint32) arg_u1), errhint("Upgrade pg_sift to a version that reads format %u.", (uint32) arg_u0)));
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_cache, (int64 arg_i0, void **arg_p1, void *arg_p0, uint64 *arg_u0, uint64 *arg_u1, bool *arg_b0, int64 arg_i1, void *arg_p2, void *arg_p3, void *arg_p4, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 7)
+	{
+		(*arg_p1) = arg_p0 ? (void *) &((Relation) arg_p0)->rd_locator : NULL;
+		(*arg_u0) = (uint64) sift_cache_limit_bytes();
+		(*arg_u1) = sift_cache_tick();
 #ifdef SIFT_TESTING
-			*c = (Bm25HostCall) {.i = {0, sift_test_pool_blocks, sift_test_segment_postings, sift_test_segfmt, sift_test_rank_mode, sift_test_fanin}, .u = {(uint64) Min((Size) c->u[0], (Size) sift_limit_or(run_resident_bytes, (Size) c->u[0]))}, .b = {sift_test_block_tf_check}};
+		*arg_b0 = sift_cache_stress;
 #else
-			c->i[4] = -1;
+		*arg_b0 = false;
 #endif
-		else if (sub == 2)
-		{
-			if (k == 0)
-				SIFT_TEST_GATE_INVAL(sift_test_count_gate, 1);
-			else if (k == 1)
-				TEST_MERGE_TERM((uint32) c->u[0], c->u[1]);
-#ifdef SIFT_TESTING
-			else if (k == 2)
-				sift_test_dead_windows++;
-			else if (k == 3)
-				sift_docdir_stats.bytes_read += (Size) c->u[0];
-#endif
-			else if (k == 4)
-			{
-				static const SiftResourceId ids[] = {
-					sift_resource_id(bm25_rank_stream, window_scores_visits, count), sift_resource_id(bm25_rank_stream, stream_scores_visits, count),
-					sift_resource_id(bm25_rank_stream, window_seek_visits, count), sift_resource_id(bm25_rank_stream, expand_bounds_visits, count),
-					sift_resource_id(bm25_rank_stream, post_window_seek_visits, count), sift_resource_id(bm25_rank_stream, post_open_stream_visits, count),
-					sift_resource_id(bm25_rank_stream, post_bounds_visits, count), sift_resource_id(bm25_rank_stream, rank_units_streamed_visits, count),
-					sift_resource_id(bm25_rank_stream, unit_stream_batch_visits, count), sift_resource_id(bm25_build_partition, run_finish_visits, count),
-					sift_resource_id(bm25_merge_choose, immutables_visits, count), sift_resource_id(bm25_merge_choose, merge_replace_visits, count),
-					sift_resource_id(bm25_merge_choose, merge_pick_visits, count),
-				};
-
-				if (c->u[0] < lengthof(ids))
-					sift_phase_visit(ids[c->u[0]]);
-			}
-		}
 	}
-	else if (op == 30)
+	else if (sub == 10 && arg_i1 >= 0 && arg_i1 < 3)
 	{
-		if (sub == 0)
-			SIFT_SEG_CORRUPT((Relation) c->p[0], c->u[0], "%s", (const char *) c->p[1]);
-		else if (sub == 1)
-			SIFT_SEG_CORRUPT((Relation) c->p[0], c->u[0], "Header (gen %llu, %llu docs, SBs %u-%u, avgdl %g) does not match its directory entry.", ULL(c->u[1]), ULL(c->u[2]), (uint32) c->u[3], (uint32) c->u[4], c->f[0]);
-		else if (sub == 2)
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\" uses segment format %u; this build supports up to %u", c->p[0] ? RelationGetRelationName((Relation) c->p[0]) : "sift", (uint32) c->u[0], (uint32) c->u[1]), errhint("Upgrade pg_sift to a version that reads format %u.", (uint32) c->u[0])));
+		bm25_cache_kinds[arg_i1] = (SiftCacheKind) {(const char *) arg_p0, (uint64 (*) (void *)) (*arg_p1), (bool (*) (void *)) arg_p2, (void (*) (void *)) arg_p3, NULL, (Size (*) (void *)) arg_p4, NULL};
+		sift_cache_register(&bm25_cache_kinds[arg_i1]);
 	}
-	else if (op == 35)
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_directory, (int64 arg_i0, void *arg_p0, void **arg_p1, int64 *arg_i1, uint64 *arg_u0, uint64 *arg_u1, double *arg_f0, double *arg_f1, int64 arg_i2, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0)
 	{
-		if (sub == 7)
-			*c = (Bm25HostCall) {.p = {c->p[0], c->p[0] ? (void *) &((Relation) c->p[0])->rd_locator : NULL}, .u = {(uint64) sift_cache_limit_bytes(), sift_cache_tick()}, .b = {
-#ifdef SIFT_TESTING
-				sift_cache_stress
-#else
-				false
-#endif
-			}};
-		else if (sub == 10 && c->i[1] >= 0 && c->i[1] < 3)
-		{
-			bm25_cache_kinds[c->i[1]] = (SiftCacheKind) {(const char *) c->p[0], (uint64 (*) (void *)) c->p[1], (bool (*) (void *)) c->p[2], (void (*) (void *)) c->p[3], NULL, (Size (*) (void *)) c->p[4], NULL};
-			sift_cache_register(&bm25_cache_kinds[c->i[1]]);
-		}
+		const SiftDirSnapshot *d = (const SiftDirSnapshot *) arg_p0;
+
+		(*arg_p1) = (void *) d->segs;
+		(*arg_i1) = d->nsegs;
+		(*arg_u0) = d->version;
+		(*arg_u1) = (uint64) sift_dir_bytes(d);
+		(*arg_f0) = (double) (float4) d->meta.k1;
+		(*arg_f1) = (double) (float4) d->meta.b;
 	}
-	else if (op == 36)
+	else if (sub == 2)
 	{
-		if (sub == 0)
-		{
-			const SiftDirSnapshot *d = (const SiftDirSnapshot *) c->p[0];
-
-			*c = (Bm25HostCall) {.p = {c->p[0], (void *) d->segs}, .i = {0, d->nsegs}, .u = {d->version, (uint64) sift_dir_bytes(d)}, .f = {(double) (float4) d->meta.k1, (double) (float4) d->meta.b}};
-		}
-		else if (sub == 2)
-			*c = (Bm25HostCall) {.f = {(double) (float4) sift_index_options((Relation) c->p[0])->k1, (double) (float4) sift_index_options((Relation) c->p[0])->b}};
-		else if (sub == 5)
-		{
-			((IndexBulkDeleteResult *) c->p[0])->num_index_tuples += c->i[1];
-			((IndexBulkDeleteResult *) c->p[0])->tuples_removed += c->i[2];
-		}
-		else if (sub == 6 && sift_dir_layout_differs((const SiftDirSnapshot *) c->p[1], (uint32) c->u[0]))
-			sift_lane_layout_error((Relation) c->p[0], "analyzer options");
+		(*arg_f0) = (double) (float4) sift_index_options((Relation) arg_p0)->k1;
+		(*arg_f1) = (double) (float4) sift_index_options((Relation) arg_p0)->b;
 	}
-	else if (op == 40)
+	else if (sub == 5)
 	{
-		if (sub == 0)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift query exceeds the limit of %d leaves across predicates", (int) c->i[1]), errhint("Combine fewer @@> predicates or simplify the query.")));
-		else if (sub == 1)
-		{
-			MemoryContext old = MemoryContextSwitchTo((MemoryContext) c->p[2]);
-
-			*(List **) c->p[0] = lappend(*(List **) c->p[0], c->p[1]);
-			MemoryContextSwitchTo(old);
-		}
-		else if (sub == 2)
-			*c = (Bm25HostCall) {.p = {c->p[0], c->p[0] ? (void *) ((List *) c->p[0])->elements : NULL}, .i = {0, list_length((List *) c->p[0])}};
-		else if (sub == 3)
-			c->b[0] = sift_tidbridge_intersect_pages((const SiftTidBridgeSB *) c->p[0], (const uint64 *) c->p[1], (uint64 *) c->p[2]);
+		((IndexBulkDeleteResult *) arg_p0)->num_index_tuples += (*arg_i1);
+		((IndexBulkDeleteResult *) arg_p0)->tuples_removed += arg_i2;
 	}
-	else if (op == 50)
+	else if (sub == 6 && sift_dir_layout_differs((const SiftDirSnapshot *) (*arg_p1), (uint32) (*arg_u0)))
+		sift_lane_layout_error((Relation) arg_p0, "analyzer options");
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_query, (int64 arg_i0, int64 *arg_i1, void *arg_p2, void **arg_p0, void **arg_p1, bool *arg_b0, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	if (sub == 0)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift query exceeds the limit of %d leaves across predicates", (int) (*arg_i1)), errhint("Combine fewer @@> predicates or simplify the query.")));
+	else if (sub == 1)
 	{
-		SiftParShared *sh = (SiftParShared *) c->p[0];
+		MemoryContext old = MemoryContextSwitchTo((MemoryContext) arg_p2);
 
-		if (sub == 0)
-			*c = (Bm25HostCall) {
-				.p = {sh ? &sh->next : NULL, sh ? &sh->theta : NULL, sh ? &sh->filter_state : NULL, sh ? &sh->filter_cv : NULL, sh ? &sh->mutex : NULL, sh ? &sh->stream_cv : NULL, sh ? &sh->units_state : NULL, sh ? &sh->units_cv : NULL},
-				.u = {offsetof(SiftParShared, slot), sizeof(SiftParSlot), offsetof(SiftParShared, filter_bm), offsetof(SiftParShared, nattached), offsetof(SiftParShared, units), offsetof(SiftParShared, bind)},
-			};
-		else if (sub == 1)
-		{
-			switch (c->i[1])
-			{
-				case 0: SpinLockInit((slock_t *) c->p[0]); break;
-				case 1: SpinLockAcquire((slock_t *) c->p[0]); break;
-				case 2: SpinLockRelease((slock_t *) c->p[0]); break;
-				case 3: ConditionVariableInit((ConditionVariable *) c->p[0]); break;
-				case 4: ConditionVariablePrepareToSleep((ConditionVariable *) c->p[0]); break;
-				case 5: ConditionVariableSleep((ConditionVariable *) c->p[0], WAIT_EVENT_PARALLEL_FINISH); break;
-				case 6: ConditionVariableCancelSleep(); break;
-				case 7: ConditionVariableBroadcast((ConditionVariable *) c->p[0]); break;
-			}
-		}
-		else if (sub == 2)
-		{
-			if (c->i[1] == 0)
-			{
-				dsa_pointer dp = dsa_allocate_extended((dsa_area *) c->p[0], (Size) c->u[0], DSA_ALLOC_HUGE);
+		*(List **) (*arg_p0) = lappend(*(List **) (*arg_p0), (*arg_p1));
+		MemoryContextSwitchTo(old);
+	}
+	else if (sub == 2)
+	{
+		(*arg_p1) = (*arg_p0) ? (void *) ((List *) (*arg_p0))->elements : NULL;
+		(*arg_i1) = list_length((List *) (*arg_p0));
+	}
+	else if (sub == 3)
+		(*arg_b0) = sift_tidbridge_intersect_pages((const SiftTidBridgeSB *) (*arg_p0), (const uint64 *) (*arg_p1), (uint64 *) arg_p2);
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_parallel, (int64 arg_i0, void **arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, void **arg_p7, uint64 *arg_u0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint64 *arg_u4, uint64 *arg_u5, int64 arg_i1, double *arg_f0, SiftErrBuf *err)) {
+	int sub = (int) arg_i0;
+	SiftParShared *sh = (SiftParShared *) (*arg_p0);
 
-				c->u[1] = (uint64) dp;
-				c->p[1] = dsa_get_address((dsa_area *) c->p[0], dp);
-			}
-			else if (c->i[1] == 1)
-				c->p[1] = DsaPointerIsValid((dsa_pointer) c->u[0]) ? dsa_get_address((dsa_area *) c->p[0], (dsa_pointer) c->u[0]) : NULL;
-			else if (c->i[1] == 2 && DsaPointerIsValid((dsa_pointer) c->u[0]))
-				dsa_free((dsa_area *) c->p[0], (dsa_pointer) c->u[0]);
-		}
-		else if (sub == 3)
+	if (sub == 0)
+	{
+		(*arg_p0) = sh ? &sh->next : NULL;
+		(*arg_p1) = sh ? &sh->theta : NULL;
+		(*arg_p2) = sh ? &sh->filter_state : NULL;
+		(*arg_p3) = sh ? &sh->filter_cv : NULL;
+		(*arg_p4) = sh ? &sh->mutex : NULL;
+		(*arg_p5) = sh ? &sh->stream_cv : NULL;
+		(*arg_p6) = sh ? &sh->units_state : NULL;
+		(*arg_p7) = sh ? &sh->units_cv : NULL;
+		(*arg_u0) = offsetof(SiftParShared, slot);
+		(*arg_u1) = sizeof(SiftParSlot);
+		(*arg_u2) = offsetof(SiftParShared, filter_bm);
+		(*arg_u3) = offsetof(SiftParShared, nattached);
+		(*arg_u4) = offsetof(SiftParShared, units);
+		(*arg_u5) = offsetof(SiftParShared, bind);
+	}
+	else if (sub == 1)
+	{
+		switch (arg_i1)
 		{
-			if (c->i[1] == 0)
-				sift_bound_init((SiftAtomicBound *) c->p[0], sift_bound_key_f32((float4) c->f[0]));
-			else if (c->i[1] == 1)
-				c->f[0] = (double) sift_bound_f32(sift_bound_load((const SiftAtomicBound *) c->p[0]));
-			else if (c->i[1] == 2)
-				sift_bound_raise((SiftAtomicBound *) c->p[0], sift_bound_key_f32((float4) c->f[0]));
+			case 0: SpinLockInit((slock_t *) (*arg_p0)); break;
+			case 1: SpinLockAcquire((slock_t *) (*arg_p0)); break;
+			case 2: SpinLockRelease((slock_t *) (*arg_p0)); break;
+			case 3: ConditionVariableInit((ConditionVariable *) (*arg_p0)); break;
+			case 4: ConditionVariablePrepareToSleep((ConditionVariable *) (*arg_p0)); break;
+			case 5: ConditionVariableSleep((ConditionVariable *) (*arg_p0), WAIT_EVENT_PARALLEL_FINISH); break;
+			case 6: ConditionVariableCancelSleep(); break;
+			case 7: ConditionVariableBroadcast((ConditionVariable *) (*arg_p0)); break;
 		}
 	}
-}
+	else if (sub == 2)
+	{
+		if (arg_i1 == 0)
+		{
+			dsa_pointer dp = dsa_allocate_extended((dsa_area *) (*arg_p0), (Size) (*arg_u0), DSA_ALLOC_HUGE);
 
-SiftStatus
-sift_bm25_host_op(int32 op, Bm25HostCall *c, SiftErrBuf *err)
-{
-	SiftStatus	st = SIFT_STATUS_OK;
-
-	R3_TRY_BEGIN();
-	if (op < 20)
-		bm25_exec_a(op, c);
-	else
-		bm25_exec_b(op, c);
-	R3_TRY_END(err, st);
-	return st;
-}
+			(*arg_u1) = (uint64) dp;
+			(*arg_p1) = dsa_get_address((dsa_area *) (*arg_p0), dp);
+		}
+		else if (arg_i1 == 1)
+			(*arg_p1) = DsaPointerIsValid((dsa_pointer) (*arg_u0)) ? dsa_get_address((dsa_area *) (*arg_p0), (dsa_pointer) (*arg_u0)) : NULL;
+		else if (arg_i1 == 2 && DsaPointerIsValid((dsa_pointer) (*arg_u0)))
+			dsa_free((dsa_area *) (*arg_p0), (dsa_pointer) (*arg_u0));
+	}
+	else if (sub == 3)
+	{
+		if (arg_i1 == 0)
+			sift_bound_init((SiftAtomicBound *) (*arg_p0), sift_bound_key_f32((float4) (*arg_f0)));
+		else if (arg_i1 == 1)
+			(*arg_f0) = (double) sift_bound_f32(sift_bound_load((const SiftAtomicBound *) (*arg_p0)));
+		else if (arg_i1 == 2)
+			sift_bound_raise((SiftAtomicBound *) (*arg_p0), sift_bound_key_f32((float4) (*arg_f0)));
+	}
+} BM25_RUNTIME_END

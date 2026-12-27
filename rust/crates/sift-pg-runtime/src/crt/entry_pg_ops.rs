@@ -1,7 +1,3 @@
-//! Rust implementation of core PG entrypoint (`_PG_init`, GUC/reloption registration,
-//! catalog cache, restrict writers, and leaf adapters) backed by
-//! `sift_pg_core_op` in `src/host_pg/core_entry_pg.c`.
-
 use crate::bm25::analyze::sift_analyze_init;
 use crate::bm25::bitmap_api::sift_init;
 use crate::bm25::bmw128::sift_post_init;
@@ -23,7 +19,8 @@ use core::cell::{RefCell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
 pub(crate) use sift_pg_agg_abi::sys_crt_entry_pg_ops::ERRCODE_OUT_OF_MEM;
-pub use sift_pg_agg_abi::sys_crt_entry_pg_ops::{PgConfigEnumEntry, SiftCorePgReq};
+pub use sift_pg_agg_abi::sys_crt_entry_pg_ops::PgConfigEnumEntry;
+use sift_pg_agg_abi::sys_crt_entry_pg_ops::{EntryBuildInfo, EntryHash, EntryReport};
 use sift_pg_agg_exec::expr_str::sift_vx_str_init;
 use sift_pg_agg_exec::kern::sift_aggk_hash_init;
 use sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse_init;
@@ -239,11 +236,6 @@ pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
 const PG_GUC_UNIT_MB: i32 = 67108864;
 
 unsafe extern "C" {
-    pub(crate) fn sift_pg_core_op(
-        op: u32,
-        r: *mut SiftCorePgReq,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     static mut sift_max_expansions: c_int;
     static mut sift_progress_notices: bool;
     static mut sift_enable_scan: bool;
@@ -346,16 +338,6 @@ pub(super) use sift_pg_f2_agg::common::get_rel_relam;
 pub(super) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
 
-#[inline]
-pub unsafe fn core_op(op: u32, r: &mut SiftCorePgReq) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_pg_core_op(op, r, eb)) };
-}
-
-#[inline]
-pub unsafe fn core_op_err(op: u32, r: &mut SiftCorePgReq, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_pg_core_op(op, r, err) }
-}
-
 pub unsafe fn core_ereport(
     level: i32,
     code: i32,
@@ -363,13 +345,13 @@ pub unsafe fn core_ereport(
     hint: Option<&CStr>,
     detail: Option<&CStr>,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.i32s[0] = level;
-    r.i32s[1] = code;
-    r.p[0] = msg.as_ptr().cast_mut().cast();
-    r.p[1] = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p[2] = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    unsafe { core_op(15, &mut r) };
+    let mut r = EntryReport::default();
+    r.i32s_0 = level;
+    r.i32s_1 = code;
+    r.p0 = msg.as_ptr().cast_mut().cast();
+    r.p1 = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
 }
 
 pub unsafe fn core_ereport_err(
@@ -380,30 +362,30 @@ pub unsafe fn core_ereport_err(
     detail: Option<&CStr>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.i32s[0] = level;
-    r.i32s[1] = code;
-    r.p[0] = msg.as_ptr().cast_mut().cast();
-    r.p[1] = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p[2] = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    unsafe { core_op_err(15, &mut r, err) }
+    let mut r = EntryReport::default();
+    r.i32s_0 = level;
+    r.i32s_1 = code;
+    r.p0 = msg.as_ptr().cast_mut().cast();
+    r.p1 = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    unsafe { r.call(err) }
 }
 
 pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
-    let mut r = SiftCorePgReq::default();
+    let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::zeroed();
-    r.i32s[0] = 5;
-    r.b[0] = free_it;
-    let _ = unsafe { sift_pg_core_op(20, &mut r, &mut eb) };
-    (r.i32s[1], r.p[1])
+    r.i32s_0 = 5;
+    r.b0 = free_it;
+    let _ = unsafe { r.call(&mut eb) };
+    (r.i32s_1, r.p1)
 }
 
 pub unsafe fn core_limits() -> [i64; 4] {
-    let mut r = SiftCorePgReq::default();
+    let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::zeroed();
-    r.i32s[0] = 6;
-    let _ = unsafe { sift_pg_core_op(20, &mut r, &mut eb) };
-    r.i64s
+    r.i32s_0 = 6;
+    let _ = unsafe { r.call(&mut eb) };
+    [r.i64s_0, r.i64s_1, r.i64s_2, r.i64s_3]
 }
 
 unsafe extern "C" fn check_maint_mem(
@@ -818,12 +800,12 @@ pub(super) unsafe fn relopt_str(
 }
 
 pub(super) unsafe fn pg_init_core(host: &'static crate::RuntimeHost) {
-    let mut info = SiftCorePgReq::default();
+    let mut info = EntryBuildInfo::default();
     unsafe {
-        core_op(13, &mut info);
-        let loaded = info.p[0].cast::<*mut c_void>();
-        let build_id = info.p[1].cast::<c_char>();
-        let preload = info.b[0];
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| info.call(err));
+        let loaded = info.p0.cast::<*mut c_void>();
+        let build_id = info.p1.cast::<c_char>();
+        let preload = info.b0;
         if !(*loaded).is_null() {
             let prev = CStr::from_ptr((*loaded).cast()).to_string_lossy();
             let cur = CStr::from_ptr(build_id).to_string_lossy();

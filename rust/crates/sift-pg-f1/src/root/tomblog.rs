@@ -1,22 +1,24 @@
 //! Format 1 per-relation tombstone log cache & vacuum (`src/col/f1/tomblog.c` cutover).
 
+use crate::abi::pg_req::{RootCache, RootCallbacks, RootStats};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftConnStampC;
-use crate::abi::pg_req::SiftF1APgReq;
+
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::pg_callbacks::{
-    ERRCODE_OBJ_NOT_IN_PREREQ, call3, dir_read_snap, dir_version, mcxt_allocated, mcxt_switch,
-    pg_error, rel_exists, rel_meta_info, snap_version,
+    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, mcxt_allocated, mcxt_switch, pg_error,
+    rel_exists, rel_meta_info, snap_version,
 };
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
@@ -305,8 +307,8 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
     let (relid, relnum, hash) = (meta.oid, meta.relnum, meta.syshash);
 
     if !with_log_state(|st| st.registered) {
-        let mut r_rg = SiftF1APgReq::sub(1);
-        unsafe { call3(9, &mut r_rg)? };
+        let mut r_rg = pg_leaf!(RootCallbacks; i32s_0: 1);
+        unsafe { r_rg.try_call()? };
         with_log_state(|st| st.registered = true);
     }
     reap_stale(relid);
@@ -324,11 +326,11 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
     }
 
     if need_new {
-        let mut r_cr = SiftF1APgReq::sub(0);
-        unsafe { call3(17, &mut r_cr)? };
-        let cxt: *mut HostMemCtx = r_cr.p[0].cast();
-        let log = r_cr.p[1];
-        let dir_slot = r_cr.p[2];
+        let mut r_cr = pg_leaf!(RootCache; i32s_0: 0);
+        unsafe { r_cr.try_call()? };
+        let cxt: *mut HostMemCtx = r_cr.p0.cast();
+        let log = r_cr.p1;
+        let dir_slot = r_cr.p2;
         let tick = crate::host::sift_cache_tick();
         let replaced = with_log_state(|st| {
             st.entries.insert(
@@ -363,8 +365,8 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
             .map(|e| e.pin_cx != cur_cx)
     })?;
     if need_pin {
-        let mut r_pin = SiftF1APgReq::sub(5).u(0, relid);
-        unsafe { call3(9, &mut r_pin)? };
+        let mut r_pin = pg_leaf!(RootCallbacks; i32s_0: 5, u32s_0: relid);
+        unsafe { r_pin.try_call()? };
     }
     let tick = crate::host::sift_cache_tick();
     let (cxt, dir_slot) = with_log_state(|st| {
@@ -427,11 +429,8 @@ pub(crate) fn col_log_impl(index: *mut HostRel, entries: bool) -> Result<*mut c_
     let Some(seg_gen) = (unsafe { check_seg_fmt(index, dir_slot, log_max_read())? }) else {
         return Ok(ptr::null_mut());
     };
-    let mut r_sy = SiftF1APgReq::sub(1)
-        .ptrs((index, cxt, log))
-        .u64v(0, seg_gen)
-        .b(0, entries);
-    unsafe { call3(17, &mut r_sy)? };
+    let mut r_sy = pg_leaf!(RootCache; i32s_0: 1, p0: index.cast(), p1: cxt.cast(), p2: log, u64s_0: seg_gen, b0: entries);
+    unsafe { r_sy.try_call()? };
     Ok(log)
 }
 
@@ -471,8 +470,8 @@ pub(crate) fn col_log_appender_impl(index: *mut HostRel) -> Result<*mut c_void, 
     let max_read = log_max_read();
     let (relid, found) = check_prepared_seg_format(index, max_read)?;
     if !found {
-        let mut r_cs = SiftF1APgReq::sub(5).p(0, index);
-        unsafe { call3(7, &mut r_cs)? };
+        let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index.cast());
+        unsafe { r_cs.try_call()? };
         let _ = check_prepared_seg_format(index, max_read)?;
     }
     with_log_state(|st| {
@@ -491,8 +490,8 @@ pub(crate) fn col_log_create_impl(index: *mut HostRel) -> Result<(), SiftError> 
     if found {
         return Ok(());
     }
-    let mut r_cs = SiftF1APgReq::sub(5).p(0, index);
-    unsafe { call3(7, &mut r_cs) }
+    let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index.cast());
+    unsafe { r_cs.try_call() }
 }
 
 pub(crate) unsafe fn drop_keep_entry_impl(
@@ -703,14 +702,9 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
 pub unsafe extern "C" fn maint_vacuum_log(info: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r_v = SiftF1APgReq::sub(4).p(0, info);
-            call3(17, &mut r_v)?;
-            maint_bulkdelete_tomb_impl(
-                r_v.p[1].cast(),
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+            let mut r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info);
+            r_v.try_call()?;
+            maint_bulkdelete_tomb_impl(r_v.p1.cast(), ptr::null(), ptr::null_mut(), ptr::null_mut())
         });
     }
 }

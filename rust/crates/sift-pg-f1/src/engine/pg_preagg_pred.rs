@@ -1,16 +1,17 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 predicate compiler,
 //! zone tests, linear/sum accumulators, and count-only checks.
 
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
 use sift_pg_agg_exec::group::rec::fsum_of_double;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::ws::SiftF1ScanC;
 
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -247,12 +248,12 @@ unsafe fn cal_pred_of(
     clause: *mut c_void,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
-    let mut rv = SiftF1APgReq::sub(1).i(1, 1).i(2, 5).p(0, clause);
-    unsafe { f1a2_try(3, &mut rv)? };
-    if !rv.b[0] || unsafe { list_len(rv.p[1]) } != 1 {
+    let mut rv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 5, p0: clause);
+    unsafe { rv.try_call()? };
+    if !rv.b0 || unsafe { list_len(rv.p1) } != 1 {
         return Ok(false);
     }
-    let vars = rv.p[1];
+    let vars = rv.p1;
     let v0 = unsafe { list_nth_ptr(vars, 0) };
     let vi = unsafe { pg::inspect_node(v0) }.unwrap_or_default();
     if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
@@ -264,31 +265,27 @@ unsafe fn cal_pred_of(
     }
     let ret = unsafe { pg::expr_type(clause) }?;
     let rvol = unsafe { pg::contain_volatile_functions(clause) }?;
-    let mut rpw = SiftF1APgReq::sub(0).i(1, 0).i(2, 1).p(0, clause);
-    unsafe { f1a2_try(2, &mut rpw)? };
-    if ret != BOOLOID || rvol || rpw.b[0] {
+    let mut rpw = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 1, p0: clause);
+    unsafe { rpw.try_call()? };
+    if ret != BOOLOID || rvol || rpw.b0 {
         return Ok(false);
     }
-    let mut rrn = SiftF1APgReq::sub(1).i(1, 1).i(2, 4).ptrs((clause, vars));
-    unsafe { f1a2_try(3, &mut rrn)? };
-    let e = rrn.p[2];
-    let mut rcg = SiftF1APgReq::sub(1).i(1, 1).i(2, 1).p(0, e);
-    unsafe { f1a2_try(3, &mut rcg)? };
-    let cells = rcg.i32s[3];
+    let mut rrn = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 4, p0: clause, p1: vars);
+    unsafe { rrn.try_call()? };
+    let e = rrn.p2;
+    let mut rcg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: e);
+    unsafe { rcg.try_call()? };
+    let cells = rcg.i32s_3;
     if cells == 0 {
         return Ok(false);
     }
     let typid = unsafe { (*l).typid };
-    let mut rop = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 3)
-        .ptrs((unsafe { crate::root::pg_callbacks::cur_mcxt() }, e))
-        .u(0, typid);
-    unsafe { f1a2_try(3, &mut rop)? };
+    let mut rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: unsafe { crate::root::pg_callbacks::cur_mcxt() }.cast(), p1: e, u32s_0: typid);
+    unsafe { rop.try_call()? };
     let ct = unsafe { palloc_cur(size_of::<SiftF1CalTestC>(), false)? }.cast::<SiftF1CalTestC>();
     unsafe {
         *ct = SiftF1CalTestC {
-            x: rop.p[3],
+            x: rop.p3,
             typid,
             cells,
         };

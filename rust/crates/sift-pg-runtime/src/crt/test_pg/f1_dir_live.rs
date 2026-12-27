@@ -2,6 +2,9 @@
 
 use super::f1_dir::prelude::*;
 use super::f1_dir::{BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED};
+use crate::crt::test_pg::TestRelation;
+use crate::f1::store::host::StoreLock;
+use sift_pg_base::pg_leaf;
 
 pub(super) fn legacy_dirty_bit_rs(
     l: &CSiftLiveBridge,
@@ -221,24 +224,22 @@ pub(super) fn wt_begin_meta_finish<F>(
 where
     F: FnOnce(*mut c_void, *mut SiftErrBuf) -> CtResult<()>,
 {
-    let mut wa = SiftF1PgArgs::default();
-    wa.n[0] = 11;
-    wa.p[0] = index.cast();
-    wa.n[1] = mode;
-    let st = pg_op(5, &mut wa, err);
+    let mut wa = StoreLock::default();
+    wa.n0 = 11;
+    wa.p0 = index.cast();
+    wa.n1 = mode;
+    let st = unsafe { wa.call(err) };
     if !st.is_ok() {
         return Err(st);
     }
-    let wt = wa.p[1];
+    let wt = wa.p1;
     f(wt, err)?;
-    let mut ma = SiftCoreTestArgs::default()
-        .counts(&[11])
-        .pointers((wt, index));
-    ct_op(2, &mut ma, err)?;
-    let mut fa = SiftF1PgArgs::default();
-    fa.n[0] = 9;
-    fa.p[0] = wt;
-    let st = pg_op(5, &mut fa, err);
+    let mut ma = pg_leaf!(TestRelation; n0: 11, p1: index.cast(), p0: wt);
+    crate::crt::test_pg::checked(unsafe { ma.call(err) })?;
+    let mut fa = StoreLock::default();
+    fa.n0 = 9;
+    fa.p0 = wt;
+    let st = unsafe { fa.call(err) };
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
 
@@ -252,14 +253,9 @@ pub(crate) fn run_test_ambuild(
     let mut heap_tuples = 0.0f64;
     let mut entries = Vec::new();
     wt_begin_meta_finish(index, SIFT_WRITE_BULK as u32, err, |wt, eb| {
-        let mut ba = SiftCoreTestArgs::default().counts(&[17]).pointers((
-            heap,
-            index,
-            info,
-            ptr::from_mut(&mut bs),
-        ));
-        ct_op(2, &mut ba, eb)?;
-        heap_tuples = ba.i[0] as f64;
+        let mut ba = pg_leaf!(TestRelation; n0: 17, p3: ptr::from_mut(&mut bs).cast(), p2: info, p1: index.cast(), p0: heap.cast());
+        crate::crt::test_pg::checked(unsafe { ba.call(eb) })?;
+        heap_tuples = ba.i0 as f64;
         let n = bs.vals.len().min(SIFT_DIR_WIDE_MAX);
         entries.resize(n, CSiftSegEntry::default());
         for i in 0..n {

@@ -1,0 +1,45 @@
+#[macro_export]
+macro_rules! pg_leaf {
+    ($($ty:ident)::+; $($key:ident $(: $value:expr)?),+ $(,)?) => {
+        $($ty)::+ { $($key $(: $value)?,)* ..Default::default() }
+    };
+    (@methods read) => {};
+    (@methods call) => {
+        #[inline]
+        pub unsafe fn try_call(&mut self) -> Result<(), sift_host::SiftError> {
+            $crate::guard::host_try(|err| unsafe { self.call(err) })
+        }
+
+        #[inline]
+        pub unsafe fn run(mut self) -> Self {
+            let _ = unsafe { self.call(&mut sift_abi::SiftErrBuf::zeroed()) };
+            self
+        }
+
+        #[inline]
+        pub unsafe fn with_status(mut self, err: *mut sift_abi::SiftErrBuf) -> (sift_abi::SiftStatus, Self) {
+            (unsafe { self.call(err) }, self)
+        }
+    };
+    (@type in $ty:ty) => { $ty };
+    (@type out $ty:ty) => { *mut $ty };
+    (@arg in $obj:ident $field:ident) => { $obj.$field };
+    (@arg out $obj:ident $field:ident) => { &raw mut $obj.$field };
+    ($name:ident, $symbol:ident, $method:ident($($arg:ident: $param:ty),*) -> $ret:ty, $($mode:ident $field:ident: $ty:ty),* $(,)?) => {
+        #[derive(Debug, Default, Copy, Clone)]
+        pub struct $name {
+            $(pub $field: $ty,)*
+        }
+
+        impl $name {
+            $crate::pg_leaf!(@methods $method);
+            #[inline]
+            pub unsafe fn $method(&mut self, $($arg: $param),*) -> $ret {
+                unsafe extern "C" {
+                    fn $symbol($($field: $crate::pg_leaf!(@type $mode $ty),)* $($arg: $param),*) -> $ret;
+                }
+                unsafe { $symbol($($crate::pg_leaf!(@arg $mode self $field),)* $($arg),*) }
+            }
+        }
+    };
+}

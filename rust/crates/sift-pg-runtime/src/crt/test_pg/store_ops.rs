@@ -14,9 +14,8 @@ pub(super) mod prelude {
         open_store, read_segment_rs, seg_drop_rs, seg_write_rs, sleep_ms_rs, sweep_rs,
     };
     pub(crate) use crate::crt::test_pg::{
-        CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_bool, fc_i32, fc_i64, fc_oid,
-        fc_text, make_sqlstate, res_row, sift_core_test_guc_var, sift_mix64, srf_init, srf_put,
-        text_datum,
+        CtResult, ct_err, ct_err_code, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, make_sqlstate,
+        res_row, sift_core_test_guc_var, sift_mix64, srf_init, srf_put, text_datum,
     };
     pub(crate) use crate::crt::verify::sift_rs_r3_store_orphans;
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
@@ -30,8 +29,8 @@ pub(super) mod prelude {
         CSiftXlog, GetCurrentTimestamp, MarkBufferDirty, PG_ACCESS_EXCLUSIVE_LOCK,
         PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR,
         PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK,
-        RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, SiftF1PgArgs, UnlockReleaseBuffer,
-        bms_free, buf_page_info, page_set_used, pg_op, raise_ereport, read_buf_op, rel_nblocks,
+        RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, UnlockReleaseBuffer, bms_free,
+        buf_page_info, page_set_used, raise_ereport, read_buf_op, rel_nblocks,
         sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::space::CFreeStats;
@@ -53,6 +52,9 @@ pub(super) use super::store_ops_live::{
 pub(super) use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS,
 };
+use crate::crt::test_pg::{TestRelation, TestRoot};
+use crate::f1::store::host::{StoreBitmap, StoreWal};
+use sift_pg_base::pg_leaf;
 
 pub(super) use crate::abi::engine::SIFT_META_SIZE;
 pub(super) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
@@ -133,19 +135,19 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             };
             let oid = fc_oid(fc.cast(), 0, err)?;
             let idx = open_store(oid, mode, err)?;
-            let mut ea = SiftCoreTestArgs::default().counts(&[2]).pointers((idx,));
-            ct_op(2, &mut ea, err)?;
-            if ea.b[0] {
+            let mut ea = pg_leaf!(TestRelation; n0: 2, p0: idx);
+            crate::crt::test_pg::checked(unsafe { ea.call(err) })?;
+            if ea.b0 {
                 close_rel(idx.cast(), mode, err)?;
-                let mut ca = SiftCoreTestArgs::default().counts(&[18, oid]);
-                ct_op(2, &mut ca, err)?;
+                let mut ca = pg_leaf!(TestRelation; n1: oid, n0: 18);
+                crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
                 return Ok(Some(0));
             }
             if !standby {
                 maint_lock(idx.cast(), true, err)?;
             }
-            let mut va = SiftCoreTestArgs::default().counts(&[19]).pointers((idx,));
-            let vres = ct_op(2, &mut va, err);
+            let mut va = pg_leaf!(TestRelation; n0: 19, p0: idx);
+            let vres = crate::crt::test_pg::checked(unsafe { va.call(err) });
             let mut n = 0i64;
             let r = vres.and_then(|()| {
                 let mut orph = ptr::null_mut();
@@ -155,15 +157,15 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 if !st.is_ok() {
                     return Err(st);
                 }
-                let mut ba = SiftF1PgArgs::default();
-                ba.n[0] = 1;
-                ba.p[0] = orph;
-                let st = pg_op(17, &mut ba, err);
-                unsafe { bms_free(ba.p[2]) };
+                let mut ba = StoreBitmap::default();
+                ba.n0 = 1;
+                ba.p0 = orph;
+                let st = unsafe { ba.call(err) };
+                unsafe { bms_free(ba.p2) };
                 if !st.is_ok() {
                     return Err(st);
                 }
-                n = ba.i[0];
+                n = ba.i0;
                 Ok(())
             });
             if !standby {
@@ -232,14 +234,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
             let mut nb = 0u32;
             let _ = rel_nblocks(idx.cast(), &mut nb, err);
-            let mut sa = SiftCoreTestArgs::default().counts(&[3]).pointers((idx,));
-            ct_op(2, &mut sa, err)?;
+            let mut sa = pg_leaf!(TestRelation; n0: 3, p0: idx);
+            crate::crt::test_pg::checked(unsafe { sa.call(err) })?;
             let s = unsafe { &*snap };
             let flh = s.meta_u32(48);
             let rows: [(&str, i64); 11] = [
                 ("high_water", i64::from(s.meta_u32(52))),
                 ("nblocks", i64::from(nb)),
-                ("init_blocks", sa.i[0]),
+                ("init_blocks", sa.i0),
                 ("next_gen", s.meta_u64(24) as i64),
                 ("dir_version", i64::from(s.version)),
                 ("nsegs", i64::from(s.nsegs)),
@@ -289,9 +291,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         106 => Ok(Some(SIFT_META_SIZE as u64)),
         107 => {
-            let mut a = SiftCoreTestArgs::default().counts(&[27]);
-            ct_op(2, &mut a, err)?;
-            Ok(Some(a.i[0] as u64))
+            let mut a = pg_leaf!(TestRelation; n0: 27);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            Ok(Some(a.i0 as u64))
         }
         108 => {
             let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
@@ -424,12 +426,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 UnlockReleaseBuffer(buf);
             }
             if blk == SIFT_METAPAGE_BLKNO {
-                let mut ia = SiftCoreTestArgs::default().counts(&[21]).pointers((idx,));
-                ct_op(2, &mut ia, err)?;
+                let mut ia = pg_leaf!(TestRelation; n0: 21, p0: idx);
+                crate::crt::test_pg::checked(unsafe { ia.call(err) })?;
             }
             close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
-            let mut da = SiftCoreTestArgs::default().counts(&[22]);
-            ct_op(2, &mut da, err)?;
+            let mut da = pg_leaf!(TestRelation; n0: 22);
+            crate::crt::test_pg::checked(unsafe { da.call(err) })?;
             Ok(Some(0))
         }
         111 => {
@@ -440,10 +442,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err("invalid SQLSTATE", err));
             }
             let mut ectx = [0u8; 256];
-            let mut ea = SiftCoreTestArgs::default()
-                .counts(&[7, 1, oid])
-                .pointers((ectx.as_mut_ptr(),));
-            ct_op(6, &mut ea, err)?;
+            let mut ea = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr().cast());
+            crate::crt::test_pg::checked(unsafe { ea.call(err) })?;
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
             let st = raise_ereport(
                 PG_ELEVEL_ERROR,
@@ -453,27 +453,25 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 None,
                 err,
             );
-            ea.n[1] = 2;
-            let _ = ct_op(6, &mut ea, err);
+            ea.n1 = 2;
+            let _ = crate::crt::test_pg::checked(unsafe { ea.call(err) });
             Err(st)
         }
         112 => run_raise_extending(fc, err).map(|()| Some(0)),
         113 => {
             let first = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
             let other = open_index(fc_oid(fc.cast(), 1, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-            let mut a = SiftCoreTestArgs::default()
-                .counts(&[7, 7])
-                .pointers((other,));
-            ct_op(6, &mut a, err)?;
-            a.n[1] = 5;
-            a.p[0] = first;
-            ct_op(6, &mut a, err)?;
-            a.n[1] = 8;
-            a.p[0] = other;
-            ct_op(6, &mut a, err)?;
-            a.n[1] = 6;
-            a.p[0] = first;
-            ct_op(6, &mut a, err)?;
+            let mut a = pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            a.n1 = 5;
+            a.p0 = first;
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            a.n1 = 8;
+            a.p0 = other;
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            a.n1 = 6;
+            a.p0 = first;
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             close_rel(other.cast(), PG_ACCESS_SHARE_LOCK, err)?;
             close_rel(first.cast(), PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(0))
@@ -481,12 +479,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         114 => run_live_clear(fc, false, err).map(Some),
         115 => run_live_clear(fc, true, err).map(Some),
         116 => {
-            let mut a =
-                SiftCoreTestArgs::default()
-                    .counts(&[23])
-                    .signed(&[fc_i64(fc.cast(), 0, err)?]);
-            ct_op(2, &mut a, err)?;
-            Ok(Some(u64::from(a.b[0])))
+            let mut a = pg_leaf!(TestRelation; n0: 23, i0: fc_i64(fc.cast(), 0, err)?);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            Ok(Some(u64::from(a.b0)))
         }
         117 => run_test_write(fc, err).map(|()| Some(0)),
         118 => run_test_seghdr(fc, err).map(Some),
@@ -501,8 +496,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         122 => {
             let n = fc_i32(fc.cast(), 0, err)?;
             for _ in 0..n {
-                let mut a = SiftCoreTestArgs::default().counts(&[7, 9]);
-                ct_op(6, &mut a, err)?;
+                let mut a = pg_leaf!(TestRoot; n1: 9, n0: 7);
+                crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             }
             Ok(Some(0))
         }
@@ -588,8 +583,8 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     }
     unsafe { UnlockReleaseBuffer(buf) };
     if st.is_ok() && mode == "expired" {
-        let mut ra = SiftCoreTestArgs::default().counts(&[20]).pointers((idx,));
-        ct_op(2, &mut ra, err)?;
+        let mut ra = pg_leaf!(TestRelation; n0: 20, p0: idx);
+        crate::crt::test_pg::checked(unsafe { ra.call(err) })?;
     }
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
     if st.is_ok() { Ok(()) } else { Err(st) }
@@ -604,15 +599,13 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let kind = fc_text(fc.cast(), 1, err)?;
     let ext_first = fc_bool(fc.cast(), 2, err)?;
     let mut ectx = [0u8; 256];
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[7, 1, fc_oid(fc.cast(), 0, err)?])
-        .pointers((ectx.as_mut_ptr(),));
-    ct_op(6, &mut a, err)?;
-    a.n[1] = 4;
-    ct_op(6, &mut a, err)?;
-    a.n[1] = 5;
-    a.p[0] = idx;
-    ct_op(6, &mut a, err)?;
+    let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr().cast());
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    a.n1 = 4;
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    a.n1 = 5;
+    a.p0 = idx;
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
     let r: CtResult<()> = (|| {
         if ext_first {
             let mut nb = 0u32;
@@ -620,43 +613,31 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             if !st.is_ok() {
                 return Err(st);
             }
-            let mut ea = SiftF1PgArgs::default();
-            ea.p[0] = idx;
-            ea.n[0] = 6;
-            ea.n[1] = nb + 1;
-            let st = pg_op(4, &mut ea, err);
+            let mut ea = StoreWal::default();
+            ea.p0 = idx;
+            ea.n0 = 6;
+            ea.n1 = nb + 1;
+            let st = unsafe { ea.call(err) };
             if !st.is_ok() {
                 return Err(st);
             }
-            unsafe { UnlockReleaseBuffer(ea.i[0] as i32) };
+            unsafe { UnlockReleaseBuffer(ea.i0 as i32) };
         }
-        let msg = c"raised under the extension lock".as_ptr().cast_mut();
-        let mut da = SiftCoreTestArgs::default()
-            .counts(&[7, 10])
-            .pointers((ptr::null_mut::<c_void>(), msg));
+        let msg = c"raised under the extension lock"
+            .as_ptr()
+            .cast_mut()
+            .cast();
+        let mut da = pg_leaf!(TestRoot; n1: 10, n0: 7, p1: msg, p0: core::ptr::null_mut());
         match kind.as_str() {
-            "index" => {
-                da.p[0] = idx;
-                da.n[2] = 0;
-                ct_op(6, &mut da, err)?;
-            }
-            "data" => {
-                da.p[0] = idx;
-                da.n[2] = 1;
-                ct_op(6, &mut da, err)?;
-            }
-            "scope" => {
-                da.p[0] = ptr::null_mut();
-                da.n[2] = 1;
-                ct_op(6, &mut da, err)?;
-            }
-            "other_data" => {
-                da.n[2] = 2;
-                ct_op(6, &mut da, err)?;
-            }
-            "other_index" => {
-                da.n[2] = 3;
-                ct_op(6, &mut da, err)?;
+            "index" | "data" | "scope" | "other_data" | "other_index" => {
+                (da.p0, da.n2) = match kind.as_str() {
+                    "index" => (idx, 0),
+                    "data" => (idx, 1),
+                    "scope" => (ptr::null_mut(), 1),
+                    "other_data" => (ptr::null_mut(), 2),
+                    _ => (ptr::null_mut(), 3),
+                };
+                crate::crt::test_pg::checked(unsafe { da.call(err) })?;
             }
             "error" => {
                 return Err(raise_ereport(
@@ -698,12 +679,12 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
         }
         Ok(())
     })();
-    a.n[1] = 6;
-    a.p[0] = idx;
-    let _ = ct_op(6, &mut a, err);
-    a.n[1] = 2;
-    a.p[0] = ectx.as_mut_ptr().cast();
-    let _ = ct_op(6, &mut a, err);
+    a.n1 = 6;
+    a.p0 = idx;
+    let _ = crate::crt::test_pg::checked(unsafe { a.call(err) });
+    a.n1 = 2;
+    a.p0 = ectx.as_mut_ptr().cast();
+    let _ = crate::crt::test_pg::checked(unsafe { a.call(err) });
     let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
     r
 }

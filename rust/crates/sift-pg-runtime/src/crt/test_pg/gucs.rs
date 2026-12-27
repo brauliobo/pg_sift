@@ -2,14 +2,16 @@
 //! (`#[cfg(feature = "testing")]`), replacing the GUC arrays in
 //! `core_test_{root,f1_store,mem}_pg.c` and `f1_pg_eng.c`.
 
+use crate::crt::test_pg::TestMemory;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicI32, Ordering};
+use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 
 use sift_abi::SiftErrBuf;
 
 use crate::abi::consts::{SIFT_DIR_FLAT_MAX, SIFT_DIR_POLICY_MAX};
-use crate::crt::test_pg::{SiftCoreTestArgs, ct_op, sift_core_test_guc_var};
+use crate::crt::test_pg::sift_core_test_guc_var;
 
 use crate::abi::consts::GUC_UNIT_KB;
 const SIFT_GROUPED_MIN_DF: i32 = 8192;
@@ -78,19 +80,19 @@ pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
     }
 }
 
-fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: SiftCoreTestArgs) {
+fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: TestMemory) {
     let cn = CString::new(name).unwrap_or_default();
     let mut eb = SiftErrBuf::zeroed();
-    a.n[0] = 7;
-    a.n[1] = kind;
-    a.n[2] = var_id;
-    a.p[0] = cn.as_ptr().cast_mut().cast();
-    a.p[1] = desc.as_ptr().cast_mut().cast();
-    let _ = ct_op(5, &mut a, &mut eb);
+    a.n0 = 7;
+    a.n1 = kind;
+    a.n2 = var_id;
+    a.p0 = cn.as_ptr().cast_mut().cast();
+    a.p1 = desc.as_ptr().cast_mut().cast();
+    let _ = crate::crt::test_pg::checked(unsafe { a.call(&mut eb) });
 }
 
 fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
-    let a = SiftCoreTestArgs::default().flags(&[boot]);
+    let a = pg_leaf!(TestMemory; b0: boot);
     reg_guc(0, var_id, name, desc, a);
 }
 
@@ -105,20 +107,17 @@ fn reg_int(
     flags: u32,
     assign: u64,
 ) {
-    let a = SiftCoreTestArgs::default()
-        .counts(&[0, 0, 0, flags])
-        .unsigned(&[assign])
-        .signed(&[i64::from(boot), i64::from(lo), i64::from(hi)]);
+    let a = pg_leaf!(TestMemory; n3: flags, n2: 0, n1: 0, n0: 0, u0: assign, i2: i64::from(hi), i1: i64::from(lo), i0: i64::from(boot));
     reg_guc(1, var_id, name, desc, a);
 }
 
 fn reg_real(var_id: u32, name: &str, desc: &'static CStr, boot: f64, lo: f64, hi: f64) {
-    let a = SiftCoreTestArgs::default().unsigned(&[boot.to_bits(), lo.to_bits(), hi.to_bits()]);
+    let a = pg_leaf!(TestMemory; u2: hi.to_bits(), u1: lo.to_bits(), u0: boot.to_bits());
     reg_guc(2, var_id, name, desc, a);
 }
 
 fn reg_string(var_id: u32, name: &str, desc: &'static CStr) {
-    reg_guc(3, var_id, name, desc, SiftCoreTestArgs::default());
+    reg_guc(3, var_id, name, desc, TestMemory::default());
 }
 
 pub fn sift_crash_point_gucs() {

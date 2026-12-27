@@ -1,9 +1,11 @@
 //! Split companion module for `core_f1_store_upd_ops.rs`.
 
+use crate::store::host::StoreWal;
 use crate::store::store_ops::prelude::*;
 use crate::store::store_ops::{
     SIFT_FREELIST_CAP, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM, fl_used, lock_meta_rs, meta_ptr,
 };
+use sift_pg_base::pg_leaf;
 
 pub fn freelist_walk_rs<F>(
     index: *mut sift_abi::HostRel,
@@ -294,9 +296,9 @@ pub unsafe fn f1c_extend_rs(
         )
     };
     unsafe { *first_out = first };
-    let mut ea = SiftF1PgArgs::default().p(0, index).n(0, 6).n(1, first + n);
-    crate::try_status!(pg_op(4, &mut ea, err));
-    let buf = ea.i[0] as i32;
+    let mut ea = pg_leaf!(StoreWal; p0: index.cast(), n0: 6, n1: first + n);
+    crate::try_status!(unsafe { ea.call(err) });
+    let buf = ea.i0 as i32;
     let mut xs = CSiftXlog::default();
     let mut mp = ptr::null_mut();
     let mut bp = ptr::null_mut();

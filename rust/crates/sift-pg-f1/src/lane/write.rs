@@ -7,7 +7,9 @@ use crate::lane::ops::{
     last_failure_str, links_to_rs, new_wbuf_seg_rs, open_first_cb, segs_have_layout,
     swap_active_cb,
 };
+use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
 
 fn lock_active_read_dir(
     index: *mut sift_abi::HostRel,
@@ -88,19 +90,15 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         let should_seal = if rotate {
             true
         } else if force || unsafe { sift_lane_npages(&hdr) } >= limit {
-            let mut a = SiftF1PgArgs::sub(5).ptrs((
-                has_records.cast_mut(),
-                index,
-                ptr::from_ref(&act).cast_mut(),
-            ));
-            let st = pg_op(12, &mut a, err);
+            let mut a = pg_leaf!(StoreCallback; n0: 5, p0: has_records.cast_mut(), p1: index.cast(), p2: ptr::from_ref(&act).cast_mut().cast());
+            let st = unsafe { a.call(err) };
             if !st.is_ok() {
                 unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
                 // SAFETY: `snap` was allocated by `dir_read_rs`.
                 unsafe { sift_dir_free(snap) };
                 return st;
             }
-            a.b[0]
+            a.b0
         } else {
             false
         };
@@ -263,9 +261,9 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
         // SAFETY: `s2` is valid.
         unsafe { sift_dir_free(s2) };
         if !room {
-            let mut ma = SiftF1PgArgs::sub(6).ptrs((make_room.cast_mut(), index));
-            crate::try_status!(pg_op(12, &mut ma, err));
-            if !ma.b[0] {
+            let mut ma = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index.cast());
+            crate::try_status!(unsafe { ma.call(err) });
+            if !ma.b0 {
                 let mut s3 = ptr::null_mut();
                 crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut s3, err));
                 let why = last_failure_str(s3);
@@ -326,10 +324,10 @@ pub(crate) unsafe fn lane_lock_tail_rs(
     buf_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qa = SiftF1PgArgs::default();
-    pg_query(3, &mut qa);
+    let mut qa = InspectLimits::default();
+    unsafe { qa.read() };
     let nl = nlanes.max(1) as usize;
-    let start = (qa.n[1] as usize) % nl;
+    let start = (qa.n1 as usize) % nl;
     for i in 0..=nl {
         let l = (start + i) % nl;
         // SAFETY: `l < nl`, within caller's `tail` array.
@@ -487,21 +485,8 @@ pub(crate) unsafe fn lane_grow_rs(
         }
         return st;
     }
-    let mut a = SiftF1PgArgs {
-        p: [
-            index.cast(),
-            fill.cast_mut(),
-            arg,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ],
-        i: [i64::from(cur), i64::from(nb), i64::from(hb), 0],
-        n: [8, lane as u32, limit, 0],
-        u: [hdrsize as u64, 0, 0, 0, 0, 0],
-        ..Default::default()
-    };
-    let st = pg_op(4, &mut a, err);
+    let mut a = pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: arg, p1: fill.cast_mut(), p0: index.cast());
+    let st = unsafe { a.call(err) };
     unsafe {
         UnlockReleaseBuffer(hb);
         UnlockReleaseBuffer(cur);
@@ -510,7 +495,7 @@ pub(crate) unsafe fn lane_grow_rs(
         unsafe { UnlockReleaseBuffer(nb) };
         return st;
     }
-    unsafe { *crossed = a.b[0] };
+    unsafe { *crossed = a.b0 };
     *nb_out = nb;
     SiftStatus::Ok
 }
@@ -575,8 +560,8 @@ pub(crate) unsafe fn lane_link_rs(
         sift_lane_init_page(np, hdrsize);
     }
     if !fill.is_null() {
-        let mut fa = SiftF1PgArgs::sub(7).ptrs((fill.cast_mut(), cp, np, arg));
-        let st = pg_op(12, &mut fa, err);
+        let mut fa = pg_leaf!(StoreCallback; n0: 7, p0: fill.cast_mut(), p1: cp.cast(), p2: np.cast(), p3: arg);
+        let st = unsafe { fa.call(err) };
         if !st.is_ok() {
             unsafe {
                 if counted {
@@ -785,8 +770,7 @@ pub(crate) unsafe fn f1lt_lane_verify_cb_rs(
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(1)
-        .ptrs((check.cast_mut(), arg, page))
-        .n(1, blk);
-    pg_op(12, &mut a, err)
+    let mut a =
+        pg_leaf!(StoreCallback; n0: 1, p0: check.cast_mut(), p1: arg, p2: page.cast(), n1: blk);
+    unsafe { a.call(err) }
 }

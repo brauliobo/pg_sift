@@ -24,11 +24,10 @@ pub(crate) mod prelude {
         PG_ELEVEL_WARNING, PG_ERRCODE_FEATURE_NOT_SUPPORTED,
         PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
         SIFT_ACTIVE_LOCK_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_WBUF_SUMMARY_MAGIC,
-        SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, SiftF1PgArgs, UnlockReleaseBuffer,
-        buf_page_info, check_interrupts, check_page_rs, lock_buf_op, lock_page, page_set_used,
-        pg_op, pg_query, pg_verifymbstr, quote_ident_str, raise_ereport, raise_store_corrupt,
-        read_buf_op, rel_name_string, rel_nblocks, unlock_page, xlog_finish, xlog_register,
-        xlog_start,
+        SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, UnlockReleaseBuffer, buf_page_info,
+        check_interrupts, check_page_rs, lock_buf_op, lock_page, page_set_used, pg_verifymbstr,
+        quote_ident_str, raise_ereport, raise_store_corrupt, read_buf_op, rel_name_string,
+        rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::store::store::sift_rs_f1_store_new_gen;
     pub(crate) use crate::store::store_ops::{
@@ -38,6 +37,8 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
 use self::prelude::*;
+use crate::store::host::StoreCallback;
+use sift_pg_base::pg_leaf;
 
 pub(crate) use crate::lane::write::{
     f1lt_lane_blocks_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs, f1lt_seal_open_rs,
@@ -228,14 +229,14 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut a = SiftF1PgArgs::sub(0).ptrs((skip_fn as *mut c_void, skip_arg, page));
-        let st = pg_op(12, &mut a, err);
+        let mut a = pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut c_void, p1: skip_arg, p2: page.cast());
+        let st = unsafe { a.call(err) };
         if !st.is_ok() {
             // SAFETY: `buf` is locked and pinned.
             unsafe { UnlockReleaseBuffer(buf) };
             return st;
         }
-        let skipped = a.b[0];
+        let skipped = a.b0;
         let used = buf_page_info(buf).used as usize;
         let copy_len = if skipped {
             SIFT_PAGE_DATA_OFFSET + hdrsize
@@ -295,18 +296,18 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(2).ptrs((collect as *mut c_void, arg, scratch, offs, tids));
-    crate::try_status!(pg_op(12, &mut a, err));
-    let n = a.i[0] as usize;
+    let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch.cast(), p3: offs.cast(), p4: tids.cast());
+    crate::try_status!(unsafe { a.call(err) });
+    let n = a.i0 as usize;
     let mut ndead = 0usize;
     let mut live = 0i64;
     for k in 0..n {
-        let mut cba = SiftF1PgArgs::sub(3).p(0, cb as *mut c_void);
+        let mut cba = pg_leaf!(StoreCallback; n0: 3, p0: cb as *mut c_void);
         // SAFETY: `k < n`, within caller's `tids` buffer.
-        cba.p[1] = unsafe { tids.add(k) }.cast();
-        cba.p[2] = cbstate;
-        crate::try_status!(pg_op(12, &mut cba, err));
-        if cba.b[0] {
+        cba.p1 = unsafe { tids.add(k) }.cast();
+        cba.p2 = cbstate;
+        crate::try_status!(unsafe { cba.call(err) });
+        if cba.b0 {
             // SAFETY: `ndead <= k < n`, within caller's `offs` buffer.
             unsafe { *offs.add(ndead) = *offs.add(k) };
             ndead += 1;
@@ -336,10 +337,10 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
             return st;
         }
         for k in 0..ndead {
-            let mut fa = SiftF1PgArgs::sub(4).ptrs((flag as *mut c_void, wp));
+            let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut c_void, p1: wp.cast());
             // SAFETY: `k < ndead`.
-            fa.u[0] = unsafe { *offs.add(k) } as u64;
-            let st = pg_op(12, &mut fa, err);
+            fa.u0 = unsafe { *offs.add(k) } as u64;
+            let st = unsafe { fa.call(err) };
             if !st.is_ok() {
                 // SAFETY: `buf` is locked and pinned.
                 unsafe { UnlockReleaseBuffer(buf) };

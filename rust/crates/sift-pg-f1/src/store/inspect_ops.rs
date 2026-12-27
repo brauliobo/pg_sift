@@ -1,5 +1,6 @@
 //! Split companion module for `core_f1_space_ops.rs`.
 
+use crate::store::host::{InspectRuntime, StoreBitmap, StoreCatalog, StoreColumn};
 use crate::store::inspect_maint::{
     insp_fill_f1_rs, insp_long_words_rs, insp_maint_dir_rs, insp_maint_tbl_rs, insp_prog_rs,
     insp_q_mark_rs,
@@ -11,6 +12,7 @@ use crate::store::space_relocation::{
     PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SIFT_API_BM25, SIFT_API_COL, SIFT_BUDGET_MAINT_MEM,
     SIFT_CHECK_WHOLE, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SegmentPartRow, StoreStatusRow,
 };
+use sift_pg_base::pg_leaf;
 
 pub(crate) unsafe fn f1s_orphan_sweep_rs(
     index: *mut sift_abi::HostRel,
@@ -20,9 +22,9 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     let mut seen: *mut c_void = ptr::null_mut();
     let mut cand: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe { sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err) });
-    let mut ea = SiftF1PgArgs::sub(0).p(0, cand);
-    crate::try_status!(pg_op(17, &mut ea, err));
-    if ea.b[0] {
+    let mut ea = pg_leaf!(StoreBitmap; n0: 0, p0: cand);
+    crate::try_status!(unsafe { ea.call(err) });
+    if ea.b0 {
         unsafe { *freed_out = 0 };
         return SiftStatus::Ok;
     }
@@ -70,8 +72,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         }
         return st;
     }
-    let mut da = SiftF1PgArgs::sub(1).ptrs((cand, ref_bms));
-    let st = pg_op(17, &mut da, err);
+    let mut da = pg_leaf!(StoreBitmap; n0: 1, p0: cand, p1: ref_bms);
+    let st = unsafe { da.call(err) };
     if !st.is_ok() {
         unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
@@ -83,8 +85,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         }
         return st;
     }
-    let cand2 = da.p[2];
-    let nmem = da.i[0];
+    let cand2 = da.p2;
+    let nmem = da.i0;
     let mut n = 0i32;
     let mut ext: *mut sift_abi::ffi::CSiftExtent = ptr::null_mut();
     let st = unsafe { sift_rs_r3_store_block_extents(cand2, &mut n, &mut ext, err) };
@@ -130,10 +132,10 @@ pub(crate) unsafe fn f1i_verify_run_rs(
 ) -> SiftStatus {
     let ops = unsafe { &*(ops_ptr.cast::<CSiftF1VerifyOps>()) };
     let old_cx = current_mcxt();
-    let mut sa = SiftF1PgArgs::sub(2).p(0, ops.cxt_name.cast_mut());
-    crate::try_status!(pg_op(17, &mut sa, err));
-    let snapshot = sa.p[2];
-    let cxt = sa.p[3];
+    let mut sa = pg_leaf!(StoreBitmap; n0: 2, p0: ops.cxt_name.cast_mut().cast());
+    crate::try_status!(unsafe { sa.call(err) });
+    let snapshot = sa.p2;
+    let cxt = sa.p3;
     unsafe {
         *cxt_out = cxt;
         *snap_out = snapshot;
@@ -154,23 +156,21 @@ pub(crate) unsafe fn f1i_verify_run_rs(
 
     let check_step =
         |tag: u64, fn_p: *const c_void, eb: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-            let mut a = SiftF1PgArgs::sub(3)
-                .ptrs((ck, fn_p.cast_mut(), ctx))
-                .u(0, tag);
-            let st = pg_op(17, &mut a, eb);
-            if st.is_ok() { Ok(a.b[0]) } else { Err(st) }
+            let mut a = pg_leaf!(StoreBitmap; n0: 3, p0: ck, p1: fn_p.cast_mut(), p2: ctx, u0: tag);
+            let st = unsafe { a.call(eb) };
+            if st.is_ok() { Ok(a.b0) } else { Err(st) }
         };
     let assert_mem = |mt_p: *mut c_void, eb: *mut SiftErrBuf| -> SiftStatus {
-        let mut a = SiftF1PgArgs::sub(9).p(0, mt_p);
-        pg_op(17, &mut a, eb)
+        let mut a = pg_leaf!(StoreBitmap; n0: 9, p0: mt_p);
+        unsafe { a.call(eb) }
     };
 
     let run_res: Result<(), SiftStatus> = (|| {
         let listed = check_step(SIFT_CHECK_WHOLE, ops.step_store, err)?;
         let mut sound = listed;
         if listed && !ops.after_store.is_null() {
-            let mut a = SiftF1PgArgs::sub(4).ptrs((ops.after_store.cast_mut(), ctx));
-            let st = pg_op(17, &mut a, err);
+            let mut a = pg_leaf!(StoreBitmap; n0: 4, p0: ops.after_store.cast_mut(), p1: ctx);
+            let st = unsafe { a.call(err) };
             if !st.is_ok() {
                 return Err(st);
             }
@@ -181,15 +181,15 @@ pub(crate) unsafe fn f1i_verify_run_rs(
                 let ep = unsafe { snap.segs_ptr().add(i) };
                 unsafe { *seg_p = ep };
                 let g = unsafe { (*ep).generation };
-                let mut ea = SiftF1PgArgs::sub(6).p(0, errctx).u(0, g);
-                let st = pg_op(17, &mut ea, err);
+                let mut ea = pg_leaf!(StoreBitmap; n0: 6, p0: errctx, u0: g);
+                let st = unsafe { ea.call(err) };
                 if !st.is_ok() {
                     return Err(st);
                 }
                 sound &= check_step(g, ops.step_segment, err)?;
                 if ops.seg_test_gate != 0 {
-                    let mut ga = SiftF1PgArgs::sub(8).i(0, i64::from(ops.seg_test_gate));
-                    let st = pg_op(17, &mut ga, err);
+                    let mut ga = pg_leaf!(StoreBitmap; n0: 8, i0: i64::from(ops.seg_test_gate));
+                    let st = unsafe { ga.call(err) };
                     if !st.is_ok() {
                         return Err(st);
                     }
@@ -200,8 +200,8 @@ pub(crate) unsafe fn f1i_verify_run_rs(
                 }
             }
         }
-        let mut wa = SiftF1PgArgs::sub(7).p(0, errctx);
-        let st = pg_op(17, &mut wa, err);
+        let mut wa = pg_leaf!(StoreBitmap; n0: 7, p0: errctx);
+        let st = unsafe { wa.call(err) };
         if !st.is_ok() {
             return Err(st);
         }
@@ -209,12 +209,13 @@ pub(crate) unsafe fn f1i_verify_run_rs(
             sound = check_step(SIFT_CHECK_WHOLE, ops.step_totals, err)?;
         }
         if sound && !ops.step_extra.is_null() {
-            let mut a = SiftF1PgArgs::sub(5).ptrs((ops.step_extra.cast_mut(), ck, ctx));
-            let st = pg_op(17, &mut a, err);
+            let mut a =
+                pg_leaf!(StoreBitmap; n0: 5, p0: ops.step_extra.cast_mut(), p1: ck, p2: ctx);
+            let st = unsafe { a.call(err) };
             if !st.is_ok() {
                 return Err(st);
             }
-            sound = a.b[0];
+            sound = a.b0;
         }
         if sound && heapallindexed {
             let _ = check_step(SIFT_CHECK_WHOLE, ops.step_heap, err)?;
@@ -225,8 +226,8 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         }
         unsafe { sift_errctx_pop(errctx.cast()) };
         if !ops.cleanup.is_null() {
-            let mut a = SiftF1PgArgs::sub(4).ptrs((ops.cleanup.cast_mut(), ctx));
-            let st = pg_op(17, &mut a, err);
+            let mut a = pg_leaf!(StoreBitmap; n0: 4, p0: ops.cleanup.cast_mut(), p1: ctx);
+            let st = unsafe { a.call(err) };
             if !st.is_ok() {
                 return Err(st);
             }
@@ -259,30 +260,30 @@ pub(crate) fn part_begin(
 ) -> SiftStatus {
     row.v.fill(0);
     row.nulls.fill(true);
-    let mut a = SiftF1PgArgs::sub(0).p(0, kind.as_ptr().cast_mut());
-    let st = pg_op(19, &mut a, err);
+    let mut a = pg_leaf!(StoreColumn; n0: 0, p0: kind.as_ptr().cast_mut().cast());
+    let st = unsafe { a.call(err) };
     if st.is_ok() {
-        part_set(row, PC_KIND, a.u[0]);
+        part_set(row, PC_KIND, a.u0);
     }
     st
 }
 
 pub(crate) fn part_emit(row: &mut SegmentPartRow, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(1).p(0, ptr::from_mut(row));
-    pg_op(19, &mut a, err)
+    let mut a = pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row).cast());
+    unsafe { a.call(err) }
 }
 
 pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: *mut c_void) {
     let dead = e.ndocs.saturating_sub(unsafe { sift_cseg_live_rows(seg) });
-    let mut qa = SiftF1PgArgs::sub(15).p(0, seg);
-    pg_query(7, &mut qa);
+    let mut qa = pg_leaf!(InspectRuntime; n0: 15, p0: seg);
+    unsafe { qa.read() };
     part_set(row, PC_PART_GEN, e.generation);
     part_set(row, PC_LEVEL, 1);
     part_set(row, PC_ROWS, e.ndocs);
     part_set(row, PC_DEAD_ROWS, dead);
     part_set(row, PC_BYTES, e.bytes);
-    part_set(row, PC_GRANULES, u64::from(qa.n[1]));
-    part_set(row, PC_EXTENTS, qa.i[0] as u64);
+    part_set(row, PC_GRANULES, u64::from(qa.n1));
+    part_set(row, PC_EXTENTS, qa.i0 as u64);
     part_set(row, PC_HAS_DV, u64::from(dead > 0));
     part_set(row, PC_PREAGG_BYTES, unsafe { sift_cseg_preagg_bytes(seg) });
 }
@@ -340,10 +341,8 @@ pub(crate) unsafe fn insp_space_dir_rs(
         return st;
     }
     let mut ist = CSiftIndexStats::default();
-    let mut sa = SiftF1PgArgs::sub(6)
-        .ptrs((rel, snap, ptr::from_mut(&mut ist)))
-        .b(0, am == SIFT_API_BM25);
-    let st = pg_op(18, &mut sa, err);
+    let mut sa = pg_leaf!(StoreCatalog; n0: 6, p0: rel.cast(), p1: snap.cast(), p2: ptr::from_mut(&mut ist).cast(), b0: am == SIFT_API_BM25);
+    let st = unsafe { sa.call(err) };
     if !st.is_ok() {
         unsafe { sift_dir_free(snap) };
         return st;
@@ -437,9 +436,9 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     // `SIFT_TBL_NEXT_VBLOCK(&meta)` == `meta.sum_dl` (offset 40)
     let next_vb = dir.meta_u64(40);
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
-    let mut ba = SiftF1PgArgs::sub(7).p(0, rel);
-    pg_query(7, &mut ba);
-    unsafe { sift_inspect_set_busy(s_ptr.cast(), ba.b[0]) };
+    let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel.cast());
+    unsafe { ba.read() };
+    unsafe { sift_inspect_set_busy(s_ptr.cast(), ba.b0) };
     SiftStatus::Ok
 }
 
@@ -472,8 +471,8 @@ pub(crate) unsafe fn insp_parts_col_rs(
             part_set(row, PC_PART_GEN, e.generation);
             part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel, snap) });
         } else {
-            let mut wa = SiftF1PgArgs::sub(5).ptrs((rel, ptr::from_ref(e).cast_mut()));
-            crate::try_status!(pg_op(18, &mut wa, err));
+            let mut wa = pg_leaf!(StoreCatalog; n0: 5, p0: rel.cast(), p1: ptr::from_ref(e).cast_mut().cast());
+            crate::try_status!(unsafe { wa.call(err) });
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 {
                 c"buffer"
             } else {
@@ -482,8 +481,8 @@ pub(crate) unsafe fn insp_parts_col_rs(
             crate::try_status!(part_begin(row, kind, err));
             part_set(row, PC_PART_GEN, e.generation);
             part_set(row, PC_LEVEL, 0);
-            part_set(row, PC_ROWS, wa.u[0]);
-            part_set(row, PC_BYTES, wa.u[1] * SIFT_BLCKSZ as u64);
+            part_set(row, PC_ROWS, wa.u0);
+            part_set(row, PC_BYTES, wa.u1 * SIFT_BLCKSZ as u64);
         }
         crate::try_status!(part_emit(row, err));
     }

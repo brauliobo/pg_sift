@@ -6,6 +6,10 @@ use crate::store::eng::{
     SIFT_STAT_ROWS_DIRTY, SIFT_WRITE_SHARED, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN,
     STORE_MAINTENANCE_REQUESTS, XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN,
 };
+use crate::store::host::{
+    InspectLimits, InspectRuntime, InspectSnapshot, StoreCatalog, StoreColumn, StoreLock,
+};
+use sift_pg_base::pg_leaf;
 
 pub(crate) fn tbl_seg_load_rs(
     rel: *mut sift_abi::HostRel,
@@ -13,8 +17,8 @@ pub(crate) fn tbl_seg_load_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     seg.npages = 0;
-    let mut a = SiftF1PgArgs::sub(9).ptrs((rel, ptr::from_mut(seg))).n(2, 0);
-    pg_op(18, &mut a, err)
+    let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel.cast(), p1: ptr::from_mut(seg).cast(), n2: 0);
+    unsafe { a.call(err) }
 }
 
 pub unsafe fn sift_tbl_seg_load(rel: *mut sift_abi::HostRel, seg: *mut CSiftTblSeg) {
@@ -42,11 +46,9 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
                     continue;
                 }
                 *held = true;
-                let mut a = SiftF1PgArgs::sub(9)
-                    .ptrs((rel, ptr::from_mut(seg)))
-                    .n(2, vblock - vbase);
-                crate::try_status!(pg_op(18, &mut a, eb));
-                let blk = a.n[2];
+                let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel.cast(), p1: ptr::from_mut(seg).cast(), n2: vblock - vbase);
+                crate::try_status!(a.call(eb));
+                let blk = a.n2;
                 if blk == INVALID_BLOCK_NUMBER {
                     return SiftStatus::Ok;
                 }
@@ -108,9 +110,9 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
     if unsafe { RecoveryInProgress() } || rel_info(rel).is_temp {
         return;
     }
-    let mut qa = SiftF1PgArgs::sub(12);
-    pg_query(7, &mut qa);
-    if !qa.b[0] {
+    let mut qa = pg_leaf!(InspectRuntime; n0: 12);
+    unsafe { qa.read() };
+    if !qa.b0 {
         return;
     }
     unsafe {
@@ -120,14 +122,13 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                 Err(st) => return st,
             };
             let snap = sift_dir_copy(dir_p.cast());
-            let mut ma = SiftF1PgArgs::sub(10)
-                .ptrs((current_mcxt(), c"sift_table net pass".as_ptr().cast_mut()));
-            let st = pg_op(19, &mut ma, eb);
+            let mut ma = pg_leaf!(StoreColumn; n0: 10, p0: current_mcxt(), p1: c"sift_table net pass".as_ptr().cast_mut().cast());
+            let st = ma.call(eb);
             if !st.is_ok() {
                 sift_dir_free(snap);
                 return st;
             }
-            let segcx = ma.p[2];
+            let segcx = ma.p2;
             let mut wrote = false;
             let mut err_st = SiftStatus::Ok;
             for e in (*snap).segs_slice() {
@@ -135,36 +136,28 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                     continue;
                 }
                 let old = switch_mcxt(segcx);
-                let mut oa = SiftF1PgArgs::sub(4)
-                    .ptrs((rel, ptr::from_ref(e).cast_mut()))
-                    .p(3, segcx);
-                let st = pg_op(18, &mut oa, eb);
+                let mut oa = pg_leaf!(StoreCatalog; n0: 4, p0: rel.cast(), p1: ptr::from_ref(e).cast_mut().cast(), p3: segcx);
+                let st = oa.call(eb);
                 if !st.is_ok() {
                     switch_mcxt(old);
                     err_st = st;
                     break;
                 }
-                let seg = oa.p[2];
-                let mut na = SiftF1PgArgs::sub(12).p(0, seg);
-                let st = pg_op(19, &mut na, eb);
-                if st.is_ok() && !na.p[2].is_null() {
+                let seg = oa.p2;
+                let mut na = pg_leaf!(StoreColumn; n0: 12, p0: seg);
+                let st = na.call(eb);
+                if st.is_ok() && !na.p2.is_null() {
                     let start = GetCurrentTimestamp();
-                    let mut wa = SiftF1PgArgs::sub(11)
-                        .p(0, rel)
-                        .n(1, SIFT_WRITE_SHARED as u32);
-                    let st = pg_op(5, &mut wa, eb);
+                    let mut wa =
+                        pg_leaf!(StoreLock; n0: 11, p0: rel.cast(), n1: SIFT_WRITE_SHARED as u32);
+                    let st = wa.call(eb);
                     if st.is_ok() {
-                        let wt = wa.p[1];
-                        let mut nw = SiftF1PgArgs::sub(13).ptrs((
-                            seg,
-                            wt,
-                            ptr::from_ref(e).cast_mut(),
-                            na.p[2],
-                        ));
-                        let st = pg_op(19, &mut nw, eb);
+                        let wt = wa.p1;
+                        let mut nw = pg_leaf!(StoreColumn; n0: 13, p0: seg, p1: wt, p2: ptr::from_ref(e).cast_mut().cast(), p3: na.p2);
+                        let st = nw.call(eb);
                         if !st.is_ok() {
                             err_st = st;
-                        } else if nw.u[0] == 0 {
+                        } else if nw.u0 == 0 {
                             sift_wt_abort(wt);
                         } else {
                             sift_log_maint(
@@ -172,7 +165,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                                 c"wrote the net pre-aggregates of".as_ptr(),
                                 start,
                                 e.ndocs as i64,
-                                (nw.u[0] * SIFT_BLCKSZ as u64) as i64,
+                                (nw.u0 * SIFT_BLCKSZ as u64) as i64,
                             );
                             wrote = true;
                         }
@@ -191,8 +184,8 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
             }
             MemoryContextDelete(segcx);
             if err_st.is_ok() && wrote {
-                let mut ra2 = SiftF1PgArgs::sub(7).ptrs((rel, st_rel));
-                err_st = pg_op(18, &mut ra2, eb);
+                let mut ra2 = pg_leaf!(StoreCatalog; n0: 7, p0: rel.cast(), p1: st_rel);
+                err_st = ra2.call(eb);
             }
             sift_dir_free(snap);
             err_st
@@ -205,18 +198,19 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
 pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *mut c_void) {
     let mut spec = [0u8; 4096];
     unsafe {
-        pg_rs_call(index.cast(), |eb| {
-            let mut a = SiftF1PgArgs::sub(17).ptrs((index, spec.as_mut_ptr()));
-            pg_op(19, &mut a, eb)
+        pg_rs_call(index, |eb| {
+            let mut a =
+                pg_leaf!(StoreColumn; n0: 17, p0: index.cast(), p1: spec.as_mut_ptr().cast());
+            a.call(eb)
         });
         sift_src_preagg_spec(spec.as_ptr().cast(), pa.cast());
     }
 }
 
 pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> c_int {
-    let mut qa = SiftF1PgArgs::sub(20).p(0, index);
-    pg_query(7, &mut qa);
-    if !qa.b[0] {
+    let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index.cast());
+    unsafe { qa.read() };
+    if !qa.b0 {
         return -1;
     }
     let (keys, _) = crate::store::host::col_rel_key_info(index.cast());
@@ -245,10 +239,10 @@ where
 pub unsafe extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut leaf = -1;
     with_open_card_idx(relid, |idx, eb| {
-        let mut la = SiftF1PgArgs::sub(17).p(0, idx).i(0, i64::from(col));
-        let st = pg_op(18, &mut la, eb);
+        let mut la = pg_leaf!(StoreCatalog; n0: 17, p0: idx, i0: i64::from(col));
+        let st = unsafe { la.call(eb) };
         if st.is_ok() {
-            leaf = la.i[1] as c_int;
+            leaf = la.i1 as c_int;
         }
         st
     });
@@ -263,11 +257,11 @@ pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const
     let mut view = ptr::null();
     with_open_card_idx(relid, |idx, eb| {
         let mut st_buf = vec![0u8; 13888];
-        let mut sa = SiftF1PgArgs::sub(18).p(0, idx).p(2, st_buf.as_mut_ptr());
-        let st = pg_op(18, &mut sa, eb);
+        let mut sa = pg_leaf!(StoreCatalog; n0: 18, p0: idx, p2: st_buf.as_mut_ptr().cast());
+        let st = unsafe { sa.call(eb) };
         if st.is_ok() {
             view = unsafe {
-                sift_rs_f1_card_view(sa.p[1].cast(), st_buf.as_ptr().cast(), sa.p[3].cast()).cast()
+                sift_rs_f1_card_view(sa.p1.cast(), st_buf.as_ptr().cast(), sa.p3.cast()).cast()
             };
         }
         st
@@ -297,9 +291,9 @@ pub unsafe extern "C" fn sift_col_track_made(index: u32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_made_before(index: u32, snap: *const c_void) -> bool {
-    let mut qa = SiftF1PgArgs::default().p(0, snap.cast_mut());
-    pg_query(6, &mut qa);
-    sift_rs_f1_track_made_before(index, qa.n[0])
+    let mut qa = pg_leaf!(InspectSnapshot; p0: snap.cast_mut());
+    unsafe { qa.read() };
+    sift_rs_f1_track_made_before(index, qa.n0)
 }
 
 #[unsafe(no_mangle)]
@@ -310,23 +304,23 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
             let open_close = |op_code: u32, eb2: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
                 let idx =
                     crate::store::host::open_idx_op(indexoid, false, STORE_ACCESS_SHARE_LOCK, eb2)?;
-                let mut fa = SiftF1PgArgs::sub(op_code).p(0, idx);
-                let st = pg_op(18, &mut fa, eb2);
+                let mut fa = pg_leaf!(StoreCatalog; n0: op_code, p0: idx);
+                let st = fa.call(eb2);
                 crate::store::host::close_idx_op(idx.cast(), STORE_ACCESS_SHARE_LOCK, eb2);
-                if st.is_ok() { Ok(fa.b[0]) } else { Err(st) }
+                if st.is_ok() { Ok(fa.b0) } else { Err(st) }
             };
             if sift_reads_pending(indexoid) {
                 if let Err(st) = open_close(14, eb) {
                     return st;
                 }
             }
-            let mut qa = SiftF1PgArgs::default();
-            pg_query(3, &mut qa);
-            if !qa.b[1] || !qa.b[0] {
+            let mut qa = InspectLimits::default();
+            qa.read();
+            if !qa.b1 || !qa.b0 {
                 return SiftStatus::Ok;
             }
             let marked = sift_col_marks_take();
-            if !sift_rs_f1_maint_tick_due(indexoid, GetCurrentTimestamp(), qa.i[1]) {
+            if !sift_rs_f1_maint_tick_due(indexoid, GetCurrentTimestamp(), qa.i1) {
                 return SiftStatus::Ok;
             }
             let idx =
@@ -335,25 +329,23 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-            let mut pa = SiftF1PgArgs::sub(15).p(0, idx);
-            let st = pg_op(18, &mut pa, eb);
-            let mut ask = st.is_ok() && pa.b[0];
+            let mut pa = pg_leaf!(StoreCatalog; n0: 15, p0: idx);
+            let st = pa.call(eb);
+            let mut ask = st.is_ok() && pa.b0;
             if st.is_ok() && !ask && marked {
-                let mut fa = SiftF1PgArgs::sub(16).p(0, idx);
-                let st2 = pg_op(18, &mut fa, eb);
+                let mut fa = pg_leaf!(StoreCatalog; n0: 16, p0: idx);
+                let st2 = fa.call(eb);
                 if !st2.is_ok() {
                     crate::store::host::close_idx_op(idx.cast(), STORE_ACCESS_SHARE_LOCK, eb);
                     return st2;
                 }
-                ask = fa.b[0];
+                ask = fa.b0;
             }
             if ask {
                 sift_stat_add(STORE_MAINTENANCE_REQUESTS, 1);
             }
-            let mut ca = SiftF1PgArgs::sub(13)
-                .p(0, idx)
-                .i(0, STORE_ACCESS_SHARE_LOCK);
-            let _ = pg_op(18, &mut ca, eb);
+            let mut ca = pg_leaf!(StoreCatalog; n0: 13, p0: idx, i0: STORE_ACCESS_SHARE_LOCK);
+            let _ = ca.call(eb);
             st
         });
     }
@@ -370,16 +362,16 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
         let pk = &*(arg.cast::<PredKeys>());
         let mut r = ptr::null_mut();
         pg_rs_call(pk.index, |eb| {
-            let mut a = SiftF1PgArgs::sub(19).p(0, pk.index);
-            let st = pg_op(18, &mut a, eb);
+            let mut a = pg_leaf!(StoreCatalog; n0: 19, p0: pk.index.cast());
+            let st = a.call(eb);
             if st.is_ok() {
-                r = a.p[1];
+                r = a.p1;
             }
             st
         });
-        let mut ca = SiftF1PgArgs::sub(18).p(0, r);
-        pg_query(7, &mut ca);
-        let def = ca.p[2].cast::<u8>().add(leaf as usize * ca.i[1] as usize);
+        let mut ca = pg_leaf!(InspectRuntime; n0: 18, p0: r);
+        ca.read();
+        let def = ca.p2.cast::<u8>().add(leaf as usize * ca.i1 as usize);
         *lo = i64::MIN;
         *hi = i64::MAX;
         *null_out = false;
@@ -476,8 +468,8 @@ pub unsafe fn sift_f1_src_vet(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC)
                     *bits.add(ord / 64) |= 1u64 << (ord % 64);
                 }
             }
-            let mut va = SiftF1PgArgs::sub(14).ptrs((s_ptr, bits));
-            crate::try_status!(pg_op(19, &mut va, eb));
+            let mut va = pg_leaf!(StoreColumn; n0: 14, p0: s_ptr.cast(), p1: bits.cast());
+            crate::try_status!(va.call(eb));
             for r in vf..n {
                 let ord = s.ords[r - vf] as usize;
                 if ((*bits.add(ord / 64) >> (ord % 64)) & 1) == 0 {
@@ -500,10 +492,10 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
     if !bridge.is_null() && s.r#in.is_table {
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
-                let mut a = SiftF1PgArgs::sub(10).p(0, s.rels.heap);
-                let st = pg_op(18, &mut a, eb);
+                let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap.cast());
+                let st = a.call(eb);
                 if st.is_ok() {
-                    s.hot = a.p[1];
+                    s.hot = a.p1;
                 }
                 st
             });
@@ -525,13 +517,10 @@ pub unsafe fn sift_f1_src_bridge_narrow(s_ptr: *mut SiftF1SrcC, b_ptr: *mut Sift
     let mut keys_ptr = ptr::null();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::sub(15)
-                .ptrs((s_ptr, b.tag.cast_mut()))
-                .i(0, i64::from(b.n))
-                .p(3, root.as_mut_ptr());
-            let st = pg_op(19, &mut a, eb);
+            let mut a = pg_leaf!(StoreColumn; n0: 15, p0: s_ptr.cast(), p1: b.tag.cast_mut().cast(), i0: i64::from(b.n), p3: root.as_mut_ptr().cast());
+            let st = a.call(eb);
             if st.is_ok() {
-                keys_ptr = a.p[2].cast();
+                keys_ptr = a.p2.cast();
             }
             st
         });
@@ -569,10 +558,10 @@ pub unsafe extern "C" fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool
     let mut ok = true;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::sub(16).p(0, s_ptr);
-            let st = pg_op(19, &mut a, eb);
+            let mut a = pg_leaf!(StoreColumn; n0: 16, p0: s_ptr.cast());
+            let st = a.call(eb);
             if st.is_ok() {
-                ok = a.b[0];
+                ok = a.b0;
             }
             st
         });

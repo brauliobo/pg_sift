@@ -33,10 +33,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::freelist_ops::sift_rs_f1_alloc_page;
     pub(crate) use crate::store::host::{
         CSiftXlog, PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA,
-        SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO, SIFT_WBUFPAGE_PJDIR, SiftF1PgArgs,
-        UnlockReleaseBuffer, buf_page_info, check_page_rs, lock_page, page_set_used, pg_op,
-        pg_query, raise_damage_data, read_buf_op, read_next_xid, rel_name_string, rel_nblocks,
-        unlock_page, visit_phase, xlog_finish, xlog_register, xlog_start,
+        SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO, SIFT_WBUFPAGE_PJDIR, UnlockReleaseBuffer,
+        buf_page_info, check_page_rs, lock_page, page_set_used, raise_damage_data, read_buf_op,
+        read_next_xid, rel_name_string, rel_nblocks, unlock_page, visit_phase, xlog_finish,
+        xlog_register, xlog_start,
     };
     pub(crate) use crate::store::store::sift_rs_f1_store_new_gen;
     pub(crate) use crate::store::store_ops::{
@@ -57,6 +57,8 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
 use self::prelude::*;
+use crate::store::host::{InspectRuntime, StoreTomb};
+use sift_pg_base::pg_leaf;
 
 pub(crate) use crate::tomb::page_access::sift_tomb_entries;
 pub(crate) use crate::tomb::rewrite::{
@@ -193,20 +195,20 @@ pub(crate) unsafe fn pjdir_page_ptr(page: *mut u8) -> *mut CSiftPairJrnlDirPage 
 }
 
 pub(crate) fn pjdir_query(page: *mut u8) -> (bool, bool, u16) {
-    let mut a = SiftF1PgArgs::sub(21).p(0, page);
-    pg_query(7, &mut a);
-    (a.b[0], a.b[1], a.n[1] as u16)
+    let mut a = pg_leaf!(InspectRuntime; n0: 21, p0: page.cast());
+    unsafe { a.read() };
+    (a.b0, a.b1, a.n1 as u16)
 }
 
 pub(crate) fn pjdir_seal(page: *mut u8) {
-    let mut a = SiftF1PgArgs::sub(22).p(0, page);
-    pg_query(7, &mut a);
+    let mut a = pg_leaf!(InspectRuntime; n0: 22, p0: page.cast());
+    unsafe { a.read() };
 }
 
 pub(crate) fn pjdir_geom(v2: bool) -> (usize, u16) {
-    let mut a = SiftF1PgArgs::sub(23).b(0, v2);
-    pg_query(7, &mut a);
-    (a.n[1] as usize, a.n[2] as u16)
+    let mut a = pg_leaf!(InspectRuntime; n0: 23, b0: v2);
+    unsafe { a.read() };
+    (a.n1 as usize, a.n2 as u16)
 }
 
 #[inline]
@@ -406,11 +408,8 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     pred: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(0)
-        .ptrs((hotm_slot, cxt))
-        .u(0, succ)
-        .u(1, pred);
-    pg_op(10, &mut a, err)
+    let mut a = pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot.cast(), p1: cxt, u0: succ, u1: pred);
+    unsafe { a.call(err) }
 }
 
 pub(crate) unsafe fn f1lt_hotm_spill_rs(
@@ -418,14 +417,14 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
     hotspilled: *mut CTombSortRunSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(1);
+    let mut a = pg_leaf!(StoreTomb; n0: 1);
     // SAFETY: caller provides a valid pointer to non-null HTAB slot.
-    a.p[0] = unsafe { *hotm_slot };
-    crate::try_status!(pg_op(10, &mut a, err));
+    a.p0 = unsafe { *hotm_slot };
+    crate::try_status!(unsafe { a.call(err) });
     // SAFETY: HTAB was destroyed by `op 10, n[0]=1`.
     unsafe { *hotm_slot = ptr::null_mut() };
-    let links = a.p[1].cast::<CHotLink>();
-    let n = a.n[1] as usize;
+    let links = a.p1.cast::<CHotLink>();
+    let n = a.n1 as usize;
     if n > 0 && !links.is_null() {
         // SAFETY: `links` holds `n` writable `CHotLink` items.
         let sl = unsafe { core::slice::from_raw_parts_mut(links, n) };
@@ -463,8 +462,8 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let mut ba = SiftF1PgArgs::sub(2);
-    pg_query(7, &mut ba);
+    let mut ba = pg_leaf!(InspectRuntime; n0: 2);
+    unsafe { ba.read() };
     let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, err);
     if !st.is_ok() {
         // SAFETY: `b` is pinned.

@@ -1,15 +1,17 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest setup, cube/count extraction and source reads.
 
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootMemory, RootPage};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use super::{UnnestColumn, UnnestLayout};
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
+
 use crate::abi::src::SiftAggInputC;
 
 use crate::core::ctest::SiftColPredC;
@@ -38,7 +40,7 @@ use crate::host::sift_agg_elem_null_cast_raises;
 use crate::host::sift_agg_star_joins_none;
 use crate::host::{sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::root::pg_callbacks::{
-    call3, call3_infallible, cur_mcxt, list_len, list_nth_ptr, mcxt_delete, mcxt_switch, palloc_cur,
+    cur_mcxt, list_len, list_nth_ptr, mcxt_delete, mcxt_switch, palloc_cur,
 };
 use crate::store_ops::elem::{sift_f1_elem_spec, sift_f1_image_spec};
 use crate::store_ops::zone::sift_f1_spec_scan;
@@ -102,29 +104,25 @@ pub(super) unsafe fn open_core(
     u.nel = x.elem.ncols;
     u.ntests = x.ntests;
     u.nst = 1 + x.nstreams;
-    let mut rbcx = SiftF1APgReq::sub(0)
-        .ptrs((
-            unsafe { cur_mcxt() },
-            c"sift f1 unnest heap rows".as_ptr().cast_mut(),
-        ))
-        .b(1, true);
-    unsafe { call3(10, &mut rbcx)? };
-    u.bcx = rbcx.p[2].cast();
+    let mut rbcx = pg_leaf!(RootMemory; i32s_0: 0, p0: unsafe { cur_mcxt() }.cast(), p1: c"sift f1 unnest heap rows".as_ptr().cast_mut().cast(), b1: true);
+    unsafe { rbcx.try_call()? };
+    u.bcx = rbcx.p2.cast();
     u.pidx = unsafe { palloc_cur(SIFT_VEC_LEN * size_of::<u32>(), false)? }.cast();
     u.eidx = unsafe { palloc_cur(SIFT_VEC_LEN * size_of::<u32>(), false)? }.cast();
     (u.heap_slot, u.estate) = unsafe { open_heap_slot(heap)? };
-    let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, u.estate);
-    unsafe { f1a2_try(2, &mut res_es)? };
-    let old = unsafe { mcxt_switch(res_es.p[1].cast()) };
-    let mut rex = SiftF1APgReq::sub(1).i(1, 2).i(2, 8).p(0, spec_p).b(1, true);
-    let ec_res = unsafe { f1a2_try(3, &mut rex) };
+    let mut res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate);
+    unsafe { res_es.try_call()? };
+    let old = unsafe { mcxt_switch(res_es.p1.cast()) };
+    let mut rex =
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 8, p0: spec_p.cast(), b1: true);
+    let ec_res = unsafe { rex.try_call() };
     unsafe { mcxt_switch(old) };
     ec_res?;
-    u.econtext = rex.p[1];
-    let mut rpv = SiftF1APgReq::sub(1).i(1, 2).i(2, 0).p(0, x.heap_where);
-    unsafe { f1a2_try(3, &mut rpv)? };
-    for i in 0..unsafe { list_len(rpv.p[1]) } {
-        let v = unsafe { list_nth_ptr(rpv.p[1], i) };
+    u.econtext = rex.p1;
+    let mut rpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: x.heap_where);
+    unsafe { rpv.try_call()? };
+    for i in 0..unsafe { list_len(rpv.p1) } {
+        let v = unsafe { list_nth_ptr(rpv.p1, i) };
         let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
         un_heap_att(u, vi.8 as i16);
     }
@@ -143,14 +141,9 @@ pub(super) unsafe fn open_core(
             u.st[s].typlen = 0;
         } else if !sift_agg_elem_fn_tests_only(elr.r#fn) {
             let names = unsafe { sift_agg_ext_stream_names(spec.ext, s as c_int) };
-            let mut rrf = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .i(2, 1)
-                .ptrs((unsafe { cur_mcxt() }, el.cast_mut(), names))
-                .b(0, true)
-                .b(4, s == 0 && !x.late_where.is_null());
-            unsafe { f1a2_try(3, &mut rrf)? };
-            u.st[s].rec = rrf.p[2];
+            let mut rrf = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: unsafe { cur_mcxt() }.cast(), p1: el.cast_mut().cast(), p2: names, b0: true, b4: s == 0 && !x.late_where.is_null());
+            unsafe { rrf.try_call()? };
+            u.st[s].rec = rrf.p2;
         }
         if !arr.is_null() {
             u.st[s].arr = unsafe { un_heap_expr(u, arr)? };
@@ -161,18 +154,14 @@ pub(super) unsafe fn open_core(
         }
     }
     if !u.st[0].rec.is_null() {
-        let mut rlp = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 1)
-            .ptrs((x.late_probe, x.late_where, u.estate, u.st[0].rec))
-            .b(1, true);
-        unsafe { f1a2_try(3, &mut rlp)? };
-        u.probe = rlp.p[2];
+        let mut rlp = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: x.late_probe, p1: x.late_where, p2: u.estate, p3: u.st[0].rec, b1: true);
+        unsafe { rlp.try_call()? };
+        u.probe = rlp.p2;
     }
-    let mut rlpv = SiftF1APgReq::sub(1).i(1, 2).i(2, 0).p(0, x.late_probe);
-    unsafe { f1a2_try(3, &mut rlpv)? };
-    for i in 0..unsafe { list_len(rlpv.p[1]) } {
-        let v = unsafe { list_nth_ptr(rlpv.p[1], i) };
+    let mut rlpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: x.late_probe);
+    unsafe { rlpv.try_call()? };
+    for i in 0..unsafe { list_len(rlpv.p1) } {
+        let v = unsafe { list_nth_ptr(rlpv.p1, i) };
         let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
         if vi.7 != INNER_VARNO as i32 {
             un_heap_att(u, vi.8 as i16);
@@ -216,12 +205,8 @@ pub(super) unsafe fn open_core(
         let d = &spec.derive[k];
         if d.kind == SVD_PG_EXPR {
             let mut it: SiftAggPgItemC = unsafe { MaybeUninit::zeroed().assume_init() };
-            let mut ri = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).ptrs((
-                spec_p,
-                ptr::from_ref(d).cast_mut(),
-                ptr::from_mut(&mut it),
-            ));
-            unsafe { f1a2_try(3, &mut ri)? };
+            let mut ri = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast(), p1: ptr::from_ref(d).cast_mut().cast(), p2: ptr::from_mut(&mut it).cast());
+            unsafe { ri.try_call()? };
             for j in 0..it.nin as usize {
                 if un_reads_batch(&it.col[j]) {
                     unsafe { un_add_col(u, &it.col[j], false, true)? };
@@ -254,19 +239,10 @@ pub(super) unsafe fn open_core(
         }
     }
     if !x.r#where.is_null() {
-        let mut rcb = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 10)
-            .ptrs((
-                unsafe { cur_mcxt() },
-                x.r#where,
-                spec_p,
-                u.where_clause.as_mut_ptr(),
-            ))
-            .b(1, true);
-        unsafe { f1a2_try(3, &mut rcb)? };
+        let mut rcb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 10, p0: unsafe { cur_mcxt() }.cast(), p1: x.r#where, p2: spec_p.cast(), p3: u.where_clause.as_mut_ptr().cast(), b1: true);
+        unsafe { rcb.try_call()? };
         u.has_where = true;
-        if !rcb.b[0] {
+        if !rcb.b0 {
             return Err(SiftError::Invariant {
                                 msg: "the WHERE clause of the aggregate scan of an unnest compiled when it was planned".into(),
                             });
@@ -290,49 +266,25 @@ pub(super) unsafe fn open_core(
         }
     }
     if !x.elem_where.is_null() {
-        let mut ree = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 1)
-            .ptrs((unsafe { cur_mcxt() }, x.elem_where))
-            .b(2, true);
-        unsafe { f1a2_try(3, &mut ree)? };
-        u.eev = ree.p[2];
+        let mut ree = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: unsafe { cur_mcxt() }.cast(), p1: x.elem_where, b2: true);
+        unsafe { ree.try_call()? };
+        u.eev = ree.p2;
     }
     if !spec.vqual.is_null() {
         let mut inp: SiftAggInputC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut rini = SiftF1APgReq::sub(1)
-            .i(1, 0)
-            .i(2, 5)
-            .ptrs((ptr::from_mut(&mut inp), host))
-            .b(0, spec.is_table)
-            .b(1, !spec.is_table);
-        unsafe { f1a2_try(3, &mut rini)? };
-        let mut rbq = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 1)
-            .ptrs((
-                unsafe { cur_mcxt() },
-                spec.vqual,
-                ptr::from_mut(&mut inp),
-                ptr::from_mut(u),
-                spec.exec,
-                un_bq_col_tramp as *mut c_void,
-            ))
-            .b(3, spec.vqual_ordered);
-        unsafe { f1a2_try(3, &mut rbq)? };
-        u.bq = rbq.p[2];
+        let mut rini = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::from_mut(&mut inp).cast(), p1: host.cast(), b0: spec.is_table, b1: !spec.is_table);
+        unsafe { rini.try_call()? };
+        let mut rbq = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: unsafe { cur_mcxt() }.cast(), p1: spec.vqual, p2: ptr::from_mut(&mut inp).cast(), p3: ptr::from_mut(u).cast(), p4: spec.exec, p5: un_bq_col_tramp as *mut c_void, b3: spec.vqual_ordered);
+        unsafe { rbq.try_call()? };
+        u.bq = rbq.p2;
     }
     if u.ntests > 0 {
-        let mut rrt = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 8)
-            .ptrs((unsafe { cur_mcxt() }, spec_p))
-            .b(0, true);
-        unsafe { f1a2_try(3, &mut rrt)? };
-        u.tests = rrt.p[1];
-        let mut rpb = SiftF1APgReq::sub(1).i(1, 2).i(2, 8).p(0, spec.ext);
-        unsafe { f1a2_try(3, &mut rpb)? };
-        u.path_bounds = rpb.p[1];
+        let mut rrt = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 8, p0: unsafe { cur_mcxt() }.cast(), p1: spec_p.cast(), b0: true);
+        unsafe { rrt.try_call()? };
+        u.tests = rrt.p1;
+        let mut rpb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 8, p0: spec.ext.cast());
+        unsafe { rpb.try_call()? };
+        u.path_bounds = rpb.p1;
         let ntq = unsafe { list_len(x.test_quals) } as usize;
         for k in 0..ntq {
             let tq = unsafe { list_nth_ptr(x.test_quals, k as i32) };
@@ -352,17 +304,8 @@ pub(super) unsafe fn open_core(
                 unsafe { palloc_cur(SIFT_VEC_WORDS * size_of::<u64>(), true)? }.cast();
         }
         if !u.tests.is_null() {
-            let mut rbd = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .i(2, 7)
-                .ptrs((
-                    u.tests,
-                    star,
-                    ptr::from_mut(u),
-                    un_test_col_tramp as *mut c_void,
-                ))
-                .b(1, true);
-            unsafe { f1a2_try(3, &mut rbd)? };
+            let mut rbd = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: u.tests, p1: star, p2: ptr::from_mut(u).cast(), p3: un_test_col_tramp as *mut c_void, b1: true);
+            unsafe { rbd.try_call()? };
         }
     }
     let cols_v: Vec<UnnestColumn> = (0..u.ncols as usize)
@@ -389,34 +332,16 @@ pub(super) unsafe fn open_core(
     u.em.eidx = u.eidx;
     u.em.probe = u.probe;
     u.em.econtext = u.econtext;
-    let mut rsu = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .i(2, 6)
-        .ptrs((
-            ptr::addr_of_mut!(u.em),
-            ptr::from_ref(&layout).cast_mut(),
-            g,
-            star,
-        ))
-        .b(0, true);
-    unsafe { f1a2_try(3, &mut rsu)? };
+    let mut rsu = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: ptr::addr_of_mut!(u.em).cast(), p1: ptr::from_ref(&layout).cast_mut().cast(), p2: g, p3: star, b0: true);
+    unsafe { rsu.try_call()? };
     u.pipe = u.em.pipe;
     u.row_slot = u.em.row_slot;
 
-    let mut rlay = SiftF1APgReq::sub(1)
-        .i(1, 0)
-        .i(2, 1)
-        .p(0, host)
-        .b(0, spec.is_table);
-    unsafe { f1a2_try(2, &mut rlay)? };
-    let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
-    let mut rini = SiftF1APgReq::sub(1)
-        .i(1, 0)
-        .i(2, 5)
-        .ptrs((ptr::addr_of_mut!(u.r#in), host))
-        .b(0, spec.is_table)
-        .b(1, !spec.is_table);
-    unsafe { f1a2_try(3, &mut rini)? };
+    let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host.cast(), b0: spec.is_table);
+    unsafe { rlay.try_call()? };
+    let lay = rlay.p3.cast::<SiftSrcLayoutC>();
+    let mut rini = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::addr_of_mut!(u.r#in).cast(), p1: host.cast(), b0: spec.is_table, b1: !spec.is_table);
+    unsafe { rini.try_call()? };
     for i in 0..u.ncols as usize {
         u.r#in.col[i] = unsafe { MaybeUninit::zeroed().assume_init() };
         u.r#in.col[i].attno = u.cols[i].attno as i16;
@@ -539,24 +464,16 @@ pub(super) unsafe fn extract_cube(
         SAGG_E_RECORDSET | SAGG_E_ELEMS_TEXT | ELEM_MEMBERS | ELEM_EACH | ELEM_EACH_TEXT
     );
     if u.has_elems && x.ndims == 0 && u.espec[0].image == 0 && ok_fn {
-        let mut rco = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 10)
-            .ptrs((u.spec.cast_mut(), u.eev))
-            .b(1, false);
-        unsafe { f1a2_try(3, &mut rco)? };
-        if rco.b[0] {
-            let dims = rco.u64s[0];
+        let mut rco = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 10, p0: u.spec.cast_mut().cast(), p1: u.eev, b1: false);
+        unsafe { rco.try_call()? };
+        if rco.b0 {
+            let dims = rco.u64s_0;
             let zt = if x.heap_where.is_null() {
                 ptr::null_mut()
             } else {
-                let mut rlay = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 1)
-                    .p(0, host)
-                    .b(0, unsafe { (*u.spec).is_table });
-                unsafe { f1a2_try(2, &mut rlay)? };
-                unsafe { zone_tests_impl(host, rlay.p[3].cast(), x.heap_where)? }
+                let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: unsafe { (*u.spec).is_table });
+                unsafe { rlay.try_call()? };
+                unsafe { zone_tests_impl(host, rlay.p3.cast(), x.heap_where)? }
             };
             if x.heap_where.is_null() || !zt.is_null() {
                 let spec = unsafe { &*u.spec };
@@ -695,50 +612,32 @@ pub(super) unsafe fn open_source(
         ptr::null_mut()
     };
     if !estate.is_null() {
-        let mut rb = SiftF1APgReq::sub(1)
-            .i(1, 0)
-            .i(2, 5)
-            .ptrs((ptr::from_mut(&mut probe), estate));
-        unsafe { f1a2_try(3, &mut rb)? };
+        let mut rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::from_mut(&mut probe).cast(), p1: estate);
+        unsafe { rb.try_call()? };
     }
     let mut stored: *mut c_void = ptr::null_mut();
     let wl = unsafe { (*u.x).r#where };
     for i in 0..unsafe { list_len(wl) } {
         let q = unsafe { list_nth_ptr(wl, i) };
-        let mut rrv = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).ptrs((q, host));
-        unsafe { f1a2_try(2, &mut rrv)? };
-        if !rrv.b[0] {
+        let mut rrv =
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 3, p0: q, p1: host.cast());
+        unsafe { rrv.try_call()? };
+        if !rrv.b0 {
             let ra = unsafe { pg::scan_lappend(stored, q) }?;
             stored = ra;
         }
     }
-    let mut rhq = SiftF1APgReq::sub(0)
-        .i(1, 3)
-        .i(2, 3)
-        .ptrs((host, stored))
-        .b(1, true);
-    let mut rsq = SiftF1APgReq::sub(0)
-        .i(1, 3)
-        .i(2, 3)
-        .ptrs((host, keys))
-        .i(3, nkeys)
-        .b(0, true);
+    let mut rhq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: host.cast(), p1: stored, b1: true);
+    let mut rsq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: host.cast(), p1: keys, i32s_3: nkeys, b0: true);
     unsafe {
-        f1a2_try(3, &mut rhq)?;
-        f1a2_try(3, &mut rsq)?;
+        rhq.try_call()?;
+        rsq.try_call()?;
     }
-    let rcat = unsafe { pg::list_concat(rhq.p[2], rsq.p[2]) }?;
+    let rcat = unsafe { pg::list_concat(rhq.p2, rsq.p2) }?;
     if !rcat.is_null() {
-        let mut rvq = SiftF1APgReq::sub(1)
-            .i(1, 0)
-            .i(2, 4)
-            .p(0, unsafe { cur_mcxt() })
-            .p(1, rcat)
-            .p(2, estate)
-            .p(3, ptr::from_mut(&mut probe))
-            .p(4, cand);
-        unsafe { f1a2_try(3, &mut rvq)? };
-        if rvq.b[0] {
+        let mut rvq = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: unsafe { cur_mcxt() }.cast(), p1: rcat, p2: estate, p3: ptr::from_mut(&mut probe).cast(), p4: cand);
+        unsafe { rvq.try_call()? };
+        if rvq.b0 {
             u.r#in = probe;
             vx = cand;
         }
@@ -746,15 +645,9 @@ pub(super) unsafe fn open_source(
     scan.cube = u.cube;
     scan.elems = u.elems.cast();
     scan = unsafe { sift_f1_spec_scan(&scan, u.spec.cast()) };
-    let mut rso = SiftF1APgReq::sub(0).i(1, 1).i(2, 4).ptrs((
-        unsafe { cur_mcxt() },
-        snap,
-        ptr::addr_of_mut!(u.r#in),
-        vx,
-        ptr::from_mut(&mut scan),
-    ));
-    unsafe { f1a2_try(3, &mut rso)? };
-    u.src = rso.p[2];
+    let mut rso = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: unsafe { cur_mcxt() }.cast(), p1: snap, p2: ptr::addr_of_mut!(u.r#in).cast(), p3: vx, p4: ptr::from_mut(&mut scan).cast());
+    unsafe { rso.try_call()? };
+    u.src = rso.p2;
 
     Ok((u.src, u.has_elems))
 }
@@ -764,20 +657,17 @@ pub(super) unsafe fn next_batch(
     batch: *mut c_void,
     has_elems: bool,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    let mut rnx = SiftF1APgReq::sub(0)
-        .i(1, 1)
-        .i(2, 5)
-        .ptrs((src, batch))
-        .b(0, true);
-    unsafe { f1a2_try(3, &mut rnx)? };
-    if !rnx.b[1] {
+    let mut rnx =
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: batch, b0: true);
+    unsafe { rnx.try_call()? };
+    if !rnx.b1 {
         return Ok(None);
     }
 
     let elements = if has_elems {
-        let mut rel = SiftF1APgReq::sub(0).i(1, 1).i(2, 6).p(0, src);
-        unsafe { f1a2_try(3, &mut rel)? };
-        rel.p[2]
+        let mut rel = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 6, p0: src);
+        unsafe { rel.try_call()? };
+        rel.p2
     } else {
         ptr::null_mut()
     };
@@ -787,19 +677,15 @@ pub(super) unsafe fn next_batch(
 pub(super) unsafe fn close_source(u_p: *mut UnRun, src: *mut c_void) -> Result<(), SiftError> {
     if !u_p.is_null() {
         let mut grans = [0u64; 3];
-        let mut rg = SiftF1APgReq::sub(0)
-            .i(1, 1)
-            .i(2, 5)
-            .ptrs((src, grans.as_mut_ptr()))
-            .b(2, true);
-        unsafe { f1a2_try(3, &mut rg)? };
+        let mut rg = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: grans.as_mut_ptr().cast(), b2: true);
+        unsafe { rg.try_call()? };
         let st = unsafe { &mut *(*u_p).stats };
         st.grans += grans[0];
         st.grans_pruned_zone += grans[1];
         st.grans_pruned_skip += grans[2];
     }
-    let mut rcl = SiftF1APgReq::sub(0).i(1, 1).i(2, 5).p(0, src).b(1, true);
-    unsafe { f1a2_try(3, &mut rcl)? };
+    let mut rcl = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true);
+    unsafe { rcl.try_call()? };
     if !u_p.is_null() {
         unsafe { (*u_p).src = ptr::null_mut() };
     }
@@ -808,22 +694,18 @@ pub(super) unsafe fn close_source(u_p: *mut UnRun, src: *mut c_void) -> Result<(
 
 pub(super) unsafe fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
     if !u.star.is_null() {
-        let mut r = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 9)
-            .ptrs((u.star, u.pipe))
-            .b(0, true);
-        unsafe { f1a2_try(3, &mut r)? };
+        let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: u.star, p1: u.pipe, b0: true);
+        unsafe { r.try_call()? };
     } else {
-        let mut r = SiftF1APgReq::sub(1).i(1, 2).i(2, 9).p(0, u.pipe).b(1, true);
-        unsafe { f1a2_try(3, &mut r)? };
+        let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: u.pipe, b1: true);
+        unsafe { r.try_call()? };
     }
-    let mut rsl = SiftF1APgReq::sub(7).p(0, u.heap_slot).b(1, true);
-    let mut rec = SiftF1APgReq::sub(0).i(1, 2).i(2, 2).p(0, u.econtext);
+    let mut rsl = pg_leaf!(RootPage; i32s_0: 7, p0: u.heap_slot, b1: true);
+    let mut rec = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: u.econtext);
 
     unsafe {
-        call3_infallible(20, &mut rsl);
-        let _ = f1a2_try(2, &mut rec);
+        let _ = rsl.try_call();
+        let _ = rec.try_call();
         {
             let _ = pg::scan_free_executor_state(u.estate);
         };
@@ -833,9 +715,9 @@ pub(super) unsafe fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
 }
 
 unsafe fn open_heap_slot(heap: *mut HostRel) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut rhs = SiftF1APgReq::sub(0).i(1, 5).p(0, heap).b(1, true);
-    unsafe { f1a2_try(2, &mut rhs)? };
-    let slot = rhs.p[1];
+    let mut rhs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap.cast(), b1: true);
+    unsafe { rhs.try_call()? };
+    let slot = rhs.p1;
     let res_st = unsafe { pg::create_executor_state(slot) }?;
     Ok((slot, res_st.0))
 }

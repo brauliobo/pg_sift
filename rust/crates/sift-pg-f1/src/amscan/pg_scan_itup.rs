@@ -1,18 +1,20 @@
 //! `SIFT_HOST_TRY`-guarded scan begin, index-tuple emission, and public C AM-scan
 //! entrypoints for Format 1.
 
+use crate::abi::pg_req::{RootPage, RootRelation};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::pg_rs_call;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::amscan::amscan_core::{
     sift_rs_col_ambeginscan, sift_rs_col_amcanreturn, sift_rs_col_amendscan, sift_rs_col_ammarkpos,
@@ -29,8 +31,8 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::host::sift_index_known_out;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, call3, call3_infallible, mcxt_reset, mcxt_switch, palloc_cur, pfree,
-    rel_meta_info, repalloc, table_open,
+    ACCESS_SHARE_LOCK, mcxt_reset, mcxt_switch, palloc_cur, pfree, rel_meta_info, repalloc,
+    table_open,
 };
 use crate::root::tomblog::sift_rs_col_log;
 use crate::scan::point_scope::{
@@ -443,13 +445,11 @@ unsafe fn am_heap_str(
     if !unsafe { fetch_heap_tuple(&mut *so, snap, tid)? } {
         return Ok((0, true));
     }
-    let mut rg = SiftF1APgReq::sub(10)
-        .p(0, unsafe { (*so).slot })
-        .i(2, hattr);
+    let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: hattr);
     // SAFETY: invokes `slot_getattr` under `SIFT_HOST_TRY`.
-    unsafe { call3(20, &mut rg)? };
-    let isn = rg.b[0];
-    let mut v = rg.u64s[0] as usize;
+    unsafe { rg.try_call()? };
+    let isn = rg.b0;
+    let mut v = rg.u64s_0 as usize;
     if !isn {
         let rc = unsafe {
             pg::f4_datum(
@@ -840,6 +840,17 @@ pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut c_void) {
     }
 }
 
+unsafe fn scan_with_context(scan: *mut c_void, run: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+    unsafe {
+        let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan));
+        let _ = relation.try_call();
+        let mut ctx: CErrCtx = core::mem::zeroed();
+        sift_errctx_push(&mut ctx, relation.u32s_0);
+        pg_rs_call(ptr::null_mut(), run);
+        sift_errctx_pop(&mut ctx);
+    }
+}
+
 /// Public C entrypoint `sift_col_amgetbitmap`.
 ///
 /// # Safety
@@ -849,15 +860,9 @@ pub unsafe extern "C" fn sift_col_amgetbitmap(scan: *mut c_void, tbm: *mut c_voi
     let mut out = 0i64;
     // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
-        let idx = ord_index_rel(scan);
-        let mut r = SiftF1APgReq::default().p(0, idx);
-        call3_infallible(1, &mut r);
-        let mut ctx: CErrCtx = core::mem::zeroed();
-        sift_errctx_push(&mut ctx, r.u32s[0]);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        scan_with_context(scan, |eb| {
             sift_rs_col_getbitmap_inner(scan, tbm, &mut out, eb)
         });
-        sift_errctx_pop(&mut ctx);
     }
     out
 }
@@ -871,15 +876,9 @@ pub unsafe extern "C" fn sift_col_amgettuple(scan: *mut c_void, dir: c_int) -> b
     let mut out = false;
     // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
-        let idx = ord_index_rel(scan);
-        let mut r = SiftF1APgReq::default().p(0, idx);
-        call3_infallible(1, &mut r);
-        let mut ctx: CErrCtx = core::mem::zeroed();
-        sift_errctx_push(&mut ctx, r.u32s[0]);
-        pg_rs_call(ptr::null_mut(), |eb| {
+        scan_with_context(scan, |eb| {
             sift_rs_col_gettuple_inner(scan, dir, &mut out, eb)
         });
-        sift_errctx_pop(&mut ctx);
     }
     out
 }

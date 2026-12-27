@@ -1,18 +1,17 @@
 //! Format 1 access method insert & statement batch tracking (`src/col/f1/am.c` cutover).
 
+use crate::abi::pg_req::{RootCallbacks, RootFormat, RootOpen, RootQuery, RootWriteBuffer};
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU64};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
 
-use crate::abi::pg_req::SiftF1APgReq;
-use crate::root::pg_callbacks::{
-    NO_LOCK, ROW_EXCLUSIVE_LOCK, call3, call3_infallible, list_free, list_member_oid, xid_op,
-};
+use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, list_free, list_member_oid, xid_op};
 use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
 use crate::track::INVALID_OID;
@@ -95,9 +94,9 @@ pub fn batch_hook_impl() -> Result<(), SiftError> {
     // SAFETY: single-threaded backend state.
     let b = unsafe { &mut *BATCH.0.get() };
     if !b.hooked {
-        let mut r = SiftF1APgReq::sub(2);
+        let mut r = pg_leaf!(RootCallbacks; i32s_0: 2);
         // SAFETY: registers PG xact & subxact callbacks once.
-        unsafe { call3(9, &mut r)? };
+        unsafe { r.try_call()? };
         b.hooked = true;
     }
     Ok(())
@@ -106,21 +105,23 @@ pub fn batch_hook_impl() -> Result<(), SiftError> {
 pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
     tombs_flush_impl()?;
     loop {
-        let mut r_p = SiftF1APgReq::sub(0);
-        unsafe { call3(15, &mut r_p)? };
-        if !r_p.b[0] {
+        let mut r_p = pg_leaf!(RootWriteBuffer; i32s_0: 0);
+        unsafe { r_p.try_call()? };
+        if !r_p.b0 {
             break;
         }
-        let oid = r_p.u32s[0];
-        let mut r_op = SiftF1APgReq::sub(1).u(0, oid).i(2, ROW_EXCLUSIVE_LOCK);
-        unsafe { call3(8, &mut r_op)? };
-        let idx = r_op.p[0];
+        let oid = r_p.u32s_0;
+        let mut r_op = pg_leaf!(RootOpen; i32s_0: 1, u32s_0: oid, i32s_2: ROW_EXCLUSIVE_LOCK);
+        unsafe { r_op.try_call()? };
+        let idx = r_op.p0;
         let qres = {
-            let mut r_q = SiftF1APgReq::sub(1).ptrs((idx, idx)).i(2, 0);
-            unsafe { call3(15, &mut r_q) }.map(|()| r_q.b[0])
+            let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: idx, p1: idx, i32s_2: 0);
+            unsafe { r_q.try_call() }.map(|()| r_q.b0)
         };
-        let mut r_cl = SiftF1APgReq::sub(5).p(0, idx).i(2, NO_LOCK);
-        unsafe { call3_infallible(8, &mut r_cl) };
+        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: idx, i32s_2: NO_LOCK);
+        unsafe {
+            let _ = r_cl.try_call();
+        };
         if !qres? {
             crate::wbuf::pending::sift_cwbuf_discard(oid);
         }
@@ -216,8 +217,8 @@ pub(super) unsafe fn stmt_note_impl(
     } else {
         Vec::new()
     };
-    let mut r_cb = SiftF1APgReq::sub(4).p(0, estate).u64v(0, id);
-    unsafe { call3(9, &mut r_cb)? };
+    let mut r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id);
+    unsafe { r_cb.try_call()? };
 
     let prev_cid = b.cid;
     let prev_set = b.cid_set;
@@ -267,9 +268,9 @@ fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
             return Ok(true);
         }
         if !st.roots.is_empty() {
-            let mut r_an = SiftF1APgReq::sub(9).u(0, heapoid);
-            unsafe { call3(2, &mut r_an)? };
-            let above = r_an.p[1];
+            let mut r_an = pg_leaf!(RootFormat; i32s_0: 9, u32s_0: heapoid);
+            unsafe { r_an.try_call()? };
+            let above = r_an.p1;
             let mut hit = false;
             for &root in &st.roots {
                 if unsafe { list_member_oid(above, root) } {
@@ -373,9 +374,9 @@ pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
 pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r_qd = SiftF1APgReq::sub(0).p(0, qd);
-            call3(16, &mut r_qd)?;
-            if r_qd.b[0] && !stmt_is_open_impl(r_qd.p[1]) {
+            let mut r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd);
+            r_qd.try_call()?;
+            if r_qd.b0 && !stmt_is_open_impl(r_qd.p1) {
                 stmt_note_pg_rs(qd, true)?;
             }
             Ok(())

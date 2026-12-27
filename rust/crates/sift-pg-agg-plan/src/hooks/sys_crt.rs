@@ -13,8 +13,6 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn core_ereport(level: i32, code: i32, msg: &core::ffi::CStr, hint: Option<&core::ffi::CStr>, detail: Option<&core::ffi::CStr>);
     [unsafe ] unsafe fn core_ereport_err(level: i32, code: i32, msg: &core::ffi::CStr, hint: Option<&core::ffi::CStr>, detail: Option<&core::ffi::CStr>, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn core_limits() -> [i64; 4];
-    [unsafe ] unsafe fn core_op(op: u32, r: &mut sift_pg_agg_abi::sys_crt_entry_pg_ops::SiftCorePgReq);
-    [unsafe ] unsafe fn core_op_err(op: u32, r: &mut sift_pg_agg_abi::sys_crt_entry_pg_ops::SiftCorePgReq, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn guc_enum(name: &'static core::ffi::CStr, short: &'static core::ffi::CStr, long: Option<&'static core::ffi::CStr>, var: *mut core::ffi::c_int, boot: i32, opts: *const sift_pg_agg_abi::sys_crt_entry_pg_ops::PgConfigEnumEntry, ctx: i32);
     [unsafe ] unsafe fn cache_create_context(name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     [unsafe extern "C" ] unsafe fn sift_catalog() -> *const sift_pg_base::abi::sift_types::CSiftCatalog;

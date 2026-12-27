@@ -4,10 +4,14 @@
 #![allow(clippy::missing_safety_doc)]
 
 #[cfg(feature = "testing")]
+use crate::manifest::core_f2_leaf::{Cf2MetaRead, Cf2OpenRelation};
+#[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
+#[cfg(feature = "testing")]
+use sift_pg_base::pg_leaf;
 
 #[cfg(feature = "testing")]
 use sift_abi::SiftErrBuf;
@@ -89,8 +93,8 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
     unsafe {
         let page = buf_page(buf);
         let rf = cf2_rel_flags(rel);
-        let loc = rf.p[1].cast::<CRelFileLocator>();
-        let needs_wal = (rf.n[0] & 2) != 0;
+        let loc = rf.p1.cast::<CRelFileLocator>();
+        let needs_wal = (rf.n0 & 2) != 0;
         let pt_cd = page.add(SIFT_PAGE_DATA_OFFSET + 56);
         let rec_cd = (&raw const (*rec).col_delta).cast::<u8>();
         let cd_ch = (*rec).is_new != 0
@@ -217,7 +221,7 @@ pub unsafe extern "C" fn sift_vm_apply_set(
                     .write(((SIFT_RS_BLCKSZ as u16) & 0xFF00) | 4);
             }
             sift_rs_vm_page_or(page, idx.as_ptr(), bits.as_ptr(), n);
-            let loc = *cf2_rel_flags(rel).p[1].cast::<CRelFileLocator>();
+            let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
             let rec = CSiftXlVmSet {
                 locator: loc,
                 vm_blkno: BufferGetBlockNumber(vmbuf),
@@ -268,7 +272,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
         };
         if bits != 0 {
             sift_rs_vm_page_clear(page, vblock, VISIBILITYMAP_VALID_BITS);
-            let loc = *cf2_rel_flags(rel).p[1].cast::<CRelFileLocator>();
+            let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
             let rec = CSiftXlVmClear {
                 locator: loc,
                 vblock,
@@ -324,10 +328,8 @@ pub unsafe extern "C" fn sift_vm_apply_clear_words(
 unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
     let mut data: *const c_void = ptr::null();
     let mut len = 0u32;
-    let mut lsn = 0u64;
     let mut buf = INVALID_BUFFER;
-    let has_blk =
-        unsafe { sift_cf2_rt_xlog_redo_op(0, r, 0, &mut buf, &mut data, &mut len, &mut lsn) };
+    let has_blk = unsafe { sift_cf2_redo_record(r, &mut data, &mut len) };
     let legacy = len > 0;
     let mut rec: CSiftXlPartTailSet = unsafe { core::mem::zeroed() };
     let is_new = if legacy {
@@ -340,25 +342,13 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
                 detail: String::new(),
             });
         }
-        unsafe { sift_cf2_rt_xlog_redo_op(1, r, 0, &mut buf, &mut data, &mut len, &mut lsn) }
+        unsafe { sift_cf2_redo_will_init(r) }
     };
-    let needs = unsafe {
-        sift_cf2_rt_xlog_redo_op(
-            3,
-            r,
-            if is_new { 1 } else { 0 },
-            &mut buf,
-            &mut data,
-            &mut len,
-            &mut lsn,
-        )
-    };
+    let needs = unsafe { sift_cf2_redo_read(r, if is_new { 1 } else { 0 }, &mut buf) };
     if needs {
         let page = unsafe { buf_page(buf) };
         if !legacy {
-            let _ = unsafe {
-                sift_cf2_rt_xlog_redo_op(2, r, 0, &mut buf, &mut data, &mut len, &mut lsn)
-            };
+            let _ = unsafe { sift_cf2_redo_block(r, &mut data, &mut len) };
             unsafe { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize) }?;
         }
         if rec.is_new == 0 {
@@ -366,7 +356,7 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
         }
         unsafe {
             sift_part_tail_apply(page, &rec);
-            sift_cf2_rt_xlog_redo_op(5, r, 0, &mut buf, &mut data, &mut len, &mut lsn);
+            sift_cf2_redo_dirty(r, 0, buf);
         }
     }
     if buf != INVALID_BUFFER {
@@ -377,32 +367,14 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
 
 #[inline]
 unsafe fn redo_get(r: *mut c_void) -> (bool, *const c_void, u32) {
-    let (mut buf, mut data, mut len, mut lsn) = (INVALID_BUFFER, ptr::null(), 0u32, 0u64);
-    let has_blk =
-        unsafe { sift_cf2_rt_xlog_redo_op(0, r, 0, &mut buf, &mut data, &mut len, &mut lsn) };
+    let (mut data, mut len) = (ptr::null(), 0u32);
+    let has_blk = unsafe { sift_cf2_redo_record(r, &mut data, &mut len) };
     (has_blk, data, len)
 }
 
 #[inline]
 unsafe fn redo_is(r: *mut c_void, info: u8) -> bool {
-    let (mut buf, mut data, mut len, mut lsn) = (INVALID_BUFFER, ptr::null(), 0u32, 0u64);
-    unsafe {
-        sift_cf2_rt_xlog_redo_op(
-            6,
-            r,
-            u32::from(info),
-            &mut buf,
-            &mut data,
-            &mut len,
-            &mut lsn,
-        )
-    }
-}
-
-#[inline]
-unsafe fn redo_call(r: *mut c_void, op: u32, mode: u32, buf: &mut i32) -> bool {
-    let (mut data, mut len, mut lsn) = (ptr::null(), 0u32, 0u64);
-    unsafe { sift_cf2_rt_xlog_redo_op(op, r, mode, buf, &mut data, &mut len, &mut lsn) }
+    unsafe { sift_cf2_redo_is(r, u32::from(info)) }
 }
 
 unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
@@ -423,10 +395,10 @@ unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
         });
     }
     let mut buf = INVALID_BUFFER;
-    if unsafe { redo_call(r, 3, 1, &mut buf) } {
+    if unsafe { sift_cf2_redo_read(r, 1, &mut buf) } {
         unsafe {
             let page = buf_page(buf);
-            let _ = redo_call(r, 5, 1 | (16 << 1), &mut buf);
+            let _ = sift_cf2_redo_dirty(r, 1 | (16 << 1), buf);
             ptr::copy_nonoverlapping(rec.opaque.as_ptr(), page.add(SIFT_PAGE_SPECIAL_OFFSET), 16);
             if used > 0 {
                 ptr::copy_nonoverlapping(
@@ -480,30 +452,19 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
         });
     }
     let mut buf = INVALID_BUFFER;
-    let mut loc_ptr: *const c_void = (&raw const rec.locator).cast();
-    let (mut dummy_len, mut dummy_lsn) = (0u32, 0u64);
+    let loc_ptr: *const c_void = (&raw const rec.locator).cast();
     unsafe {
-        sift_cf2_rt_xlog_redo_op(
-            4,
-            r,
-            rec.snapshot_conflict_horizon,
-            &mut buf,
-            &mut loc_ptr,
-            &mut dummy_len,
-            &mut dummy_lsn,
-        );
+        sift_cf2_redo_conflict(rec.snapshot_conflict_horizon, loc_ptr);
     }
-    let will_init = unsafe { redo_call(r, 1, 0, &mut buf) };
-    if unsafe { redo_call(r, 3, if will_init { 1 } else { 2 }, &mut buf) } {
+    let will_init = unsafe { sift_cf2_redo_will_init(r) };
+    if unsafe { sift_cf2_redo_read(r, if will_init { 1 } else { 2 }, &mut buf) } {
         let page = unsafe { buf_page(buf) };
         let bdata = if legacy {
             unsafe { data.cast::<u8>().add(hdr_sz) }
         } else {
             let mut bd: *const c_void = ptr::null();
             let mut blen = 0u32;
-            let _ = unsafe {
-                sift_cf2_rt_xlog_redo_op(2, r, 0, &mut buf, &mut bd, &mut blen, &mut dummy_lsn)
-            };
+            let _ = unsafe { sift_cf2_redo_block(r, &mut bd, &mut blen) };
             if bd.is_null() || (blen as usize) != plen {
                 if buf != INVALID_BUFFER {
                     unsafe { UnlockReleaseBuffer(buf) };
@@ -518,7 +479,7 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
             bd.cast::<u8>()
         };
         if unsafe { page_is_new(page) } {
-            unsafe { redo_call(r, 5, 1, &mut buf) };
+            unsafe { sift_cf2_redo_dirty(r, 1, buf) };
         }
         let bad = unsafe { sift_rs_vm_redo_set(page, rec.nwords, bdata, plen) };
         if bad != 0 {
@@ -526,7 +487,7 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
                 msg: format!("sift visibility map record with word {}", bad - 1),
             });
         }
-        unsafe { redo_call(r, 5, 0, &mut buf) };
+        unsafe { sift_cf2_redo_dirty(r, 0, buf) };
     }
     if buf != INVALID_BUFFER {
         unsafe { UnlockReleaseBuffer(buf) };
@@ -545,14 +506,14 @@ unsafe fn redo_vm_clear(r: *mut c_void) -> Result<(), SiftError> {
     }
     let rec = unsafe { *data.cast::<CSiftXlVmClear>() };
     let mut buf = INVALID_BUFFER;
-    if unsafe { redo_call(r, 3, 2, &mut buf) } {
+    if unsafe { sift_cf2_redo_read(r, 2, &mut buf) } {
         let page = unsafe { buf_page(buf) };
         if unsafe { page_is_new(page) } {
-            unsafe { redo_call(r, 5, 1, &mut buf) };
+            unsafe { sift_cf2_redo_dirty(r, 1, buf) };
         }
         unsafe {
             sift_rs_vm_page_clear(page, rec.vblock, rec.flags);
-            let _ = redo_call(r, 5, 0, &mut buf);
+            let _ = sift_cf2_redo_dirty(r, 0, buf);
         }
     }
     if buf != INVALID_BUFFER {
@@ -586,8 +547,7 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_desc(out_buf: *mut c_void, r: *mut c_voi
         let (has_blk, mut data, mut len) = redo_get(r);
         if redo_is(r, SIFT_XLOG_PART_TAIL_SET) {
             if len == 0 && has_blk {
-                let (mut buf, mut lsn) = (INVALID_BUFFER, 0u64);
-                let _ = sift_cf2_rt_xlog_redo_op(2, r, 0, &mut buf, &mut data, &mut len, &mut lsn);
+                let _ = sift_cf2_redo_block(r, &mut data, &mut len);
             }
             let mut tmp = [0; 256];
             let _ = sift_rs_part_tail_desc(data.cast(), len as usize, tmp.as_mut_ptr(), tmp.len());
@@ -664,21 +624,21 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
 ) -> SiftStatus {
     unsafe {
         let is_idx = which == 0;
-        let mut oa = SiftCoreF2PgArgs::default().with_b([is_idx]).with_n([relid]);
-        let st = cf2_op(103, &mut oa, err);
+        let mut oa = pg_leaf!(Cf2OpenRelation; b0: is_idx, n0: relid);
+        let st = oa.call(err);
         if st != SiftStatus::Ok {
             return st;
         }
-        let rel = oa.p[0];
+        let rel = oa.p0;
         let res = match which {
             0 => {
                 let mut meta = SiftColMetaPageData::default();
-                let mut ma = SiftCoreF2PgArgs::default().ptrs((rel, &raw mut meta));
-                let st_m = cf2_op(17, &mut ma, err);
+                let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta).cast(), p0: rel);
+                let st_m = ma.call(err);
                 if st_m != SiftStatus::Ok {
                     st_m
                 } else {
-                    let rname = cf2_rel_flags(rel.cast()).p[2].cast::<c_char>();
+                    let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
                     super::core_walk_meta::sift_rs_f2_check_meta_compat(
                         rname,
                         meta.common.compat_flags,
@@ -694,7 +654,7 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                 SiftStatus::Ok
             }
             2 => {
-                let loc = cf2_rel_flags(rel.cast()).p[1].cast::<CRelFileLocator>();
+                let loc = cf2_rel_flags(rel.cast()).p1.cast::<CRelFileLocator>();
                 super::fsm_rt_sweep::sift_fsm_note_orphans(loc);
                 SiftStatus::Ok
             }

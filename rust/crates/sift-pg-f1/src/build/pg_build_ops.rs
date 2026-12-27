@@ -1,17 +1,21 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 index build, spill, scope, serial build,
 //! C-ABI build entrypoints, and `sift_rs_f1a1_cb` router.
 
+use crate::abi::pg_req::{
+    ParallelWorker, RootDescriptor, RootFormat, RootOptions, RootRelation, RootVerify,
+};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::pg_rs_call;
 use crate::amscan::ord_merge::{sift_rs_gbuf_evict_pick, sift_rs_gbuf_oldest};
 use crate::amscan::pg_ops::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
@@ -32,9 +36,7 @@ use crate::build::run::{
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{
-    call3, call3_infallible, cur_mcxt, mcxt_switch, rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_switch, rel_meta_info, xid_op};
 use crate::scope::fill::SiftScopeFillHeadC;
 use crate::seg_write::types::ColSegWriter;
 use crate::table::col::api::SiftColSchema;
@@ -113,26 +115,24 @@ pub(super) unsafe fn col_rel_info(
     index: *mut HostRel,
     private_cx: *mut HostMemCtx,
 ) -> Result<ColRelInfo, SiftError> {
-    let mut r = SiftF1APgReq::sub(2)
-        .ptrs((index, private_cx))
-        .b(0, !private_cx.is_null());
+    let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast(), p1: private_cx.cast(), b0: !private_cx.is_null());
     // SAFETY: calls `sift_col_rel` / `sift_col_rel_private` under `SIFT_HOST_TRY`.
-    unsafe { call3(5, &mut r)? };
+    unsafe { r.try_call()? };
     Ok(ColRelInfo {
-        cr: r.p[2],
-        schema: r.p[3].cast(),
-        pagg: r.p[4].cast(),
-        cut: r.p[5].cast(),
-        ncut_ptr: r.p[6].cast(),
-        policy: r.p[11],
-        scope_leaf: r.p[9].cast(),
-        scope_cols: r.p[10].cast(),
-        nscope: r.i32s[3],
-        ncols: r.i32s[5],
-        ncut: r.u32s[0] as c_int,
-        nconn: r.u32s[1] as c_int,
-        track: r.b[2],
-        key_cut: r.b[5],
+        cr: r.p2,
+        schema: r.p3.cast(),
+        pagg: r.p4.cast(),
+        cut: r.p5.cast(),
+        ncut_ptr: r.p6.cast(),
+        policy: r.p11,
+        scope_leaf: r.p9.cast(),
+        scope_cols: r.p10.cast(),
+        nscope: r.i32s_3,
+        ncols: r.i32s_5,
+        ncut: r.u32s_0 as c_int,
+        nconn: r.u32s_1 as c_int,
+        track: r.b2,
+        key_cut: r.b5,
     })
 }
 
@@ -144,15 +144,9 @@ pub(super) unsafe fn pg_make_row(
     row: *mut SiftColRowC,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(6)
-        .p(1, col_rel)
-        .p(2, tid.cast_mut())
-        .p(3, values.cast_mut())
-        .p(4, isnull.cast_mut())
-        .p(5, row)
-        .p(6, mcxt);
+    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut().cast(), p3: values.cast_mut().cast(), p4: isnull.cast_mut().cast(), p5: row.cast(), p6: mcxt.cast());
     // SAFETY: invokes `sift_col_make_row` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
-    unsafe { call3(19, &mut r) }
+    unsafe { r.try_call() }
 }
 
 pub(super) unsafe fn pg_cbatch_add(
@@ -237,10 +231,10 @@ pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<()
 }
 
 pub(super) unsafe fn pg_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let mut r = SiftF1APgReq::sub(14).p(0, rel);
+    let mut r = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.cast());
     // SAFETY: calls `RelationGetNumberOfBlocks`.
-    unsafe { call3(2, &mut r)? };
-    Ok(r.u32s[1])
+    unsafe { r.try_call()? };
+    Ok(r.u32s_1)
 }
 
 pub(super) struct ColSpill {
@@ -464,24 +458,18 @@ pub(super) unsafe fn colb_scan_report(
     acc: *mut c_void,
 ) -> Result<(), SiftError> {
     let env = unsafe { build_env_info() };
-    let mut rtd = SiftF1APgReq::sub(0).p(0, index);
-    unsafe { call3(4, &mut rtd)? };
-    let natts = rtd.i32s[2];
-    let mut rdesc = SiftF1APgReq::sub(1).i(1, 0).p(0, index);
-    let _ = &mut rdesc;
-    // Fetch RelationGetDescr(index) via `f1_pg_root_hooks.c`? Wait: `f1a1_scan_leaf_name` takes TupleDesc!
-    // Let's pass `index` or check `f1a1_cb_table[7]` (`f1a1_scan_leaf_name` casts ctx to TupleDesc).
-    // Note `sift_col_ambeginscan` sets `scan->xs_itupdesc = RelationGetDescr(index)`, and we can
-    // read `RelationGetDescr(index)` from `f1_pg_root_hooks.c` op 4 or let's check!
-    // Actually `f1_pg_root_hooks.c` op 4 doesn't return `desc` pointer, let's check `f1_pg_parallel_build.c`!
-    // Wait: we can format leaf names in Rust directly using `f1_pg_root_hooks.c` op 4 (`attname`) + quote_identifier!
+    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index.cast());
+    unsafe { rtd.try_call()? };
+    let natts = rtd.i32s_2;
     unsafe extern "C" fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
-        let mut r = SiftF1APgReq::sub(leaf + 1).p(0, ctx);
+        let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: ctx);
         // SAFETY: reads attribute `leaf + 1` name from `Relation`.
-        unsafe { call3_infallible(4, &mut r) };
-        let mut rq = SiftF1APgReq::sub(1).i(1, 0).i(2, 1).p(0, r.p[1]);
-        let _ = unsafe { f1a2_try(0, &mut rq) };
-        rq.p[1].cast()
+        unsafe {
+            let _ = r.try_call();
+        };
+        let mut rq = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: r.p1);
+        let _ = unsafe { rq.try_call() };
+        rq.p1.cast()
     }
     unsafe extern "C" fn rs_scan_terms(
         z: f64,
@@ -670,11 +658,11 @@ pub unsafe extern "C" fn sift_col_ambuild(
     // SAFETY: saves/restores `sift_col_building` around `sift_rs_col_ambuild` before `pg_rs_call` raises.
     unsafe {
         let outer = build_env_info().col_building;
-        let mut rmeta = SiftF1APgReq::default().p(0, index);
-        call3_infallible(1, &mut rmeta);
+        let mut rmeta = pg_leaf!(RootRelation; p0: index.cast());
+        let _ = rmeta.try_call();
 
         {
-            let _ = pg::col_ambuild(rmeta.u32s[0]);
+            let _ = pg::col_ambuild(rmeta.u32s_0);
         };
         pg_rs_call(ptr::null_mut(), |eb| {
             let st = sift_rs_col_ambuild(heap, index, info, &mut out, eb);

@@ -1,17 +1,19 @@
 //! Replaced-index rebuild (`colb_old_open`/`close`/`build`) and `bt_op`
 //! dispatcher.
 
+use crate::abi::pg_req::{RootMemory, RootPredicate};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::SiftF1APgReq;
+
 use crate::amscan::pg_ops::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
@@ -33,8 +35,8 @@ use crate::col::pg_prim::CpgCall;
 use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
 use crate::root::pg_callbacks::{
-    call3, call3_infallible, cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create,
-    mcxt_delete, mcxt_switch, pg_notice, pstrdup, rel_meta_info, xid_op,
+    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, mcxt_switch,
+    pg_notice, pstrdup, rel_meta_info, xid_op,
 };
 use crate::seg_write::types::sift_colw_entry_leaves;
 use crate::store::eng::sift_colk_run_rows;
@@ -166,13 +168,10 @@ unsafe fn colb_old_open(
             let (snap, segs, nsegs, _, _, _, _, _, _) =
                 unsafe { dir_read_snap(view.cast(), 1, false, false)? };
             let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index check", true)? };
-            let mut rscx = SiftF1APgReq::sub(0)
-                .p(0, cx)
-                .p(1, c"sift_col from-index check segment".as_ptr().cast_mut())
-                .b(1, true);
+            let mut rscx = pg_leaf!(RootMemory; i32s_0: 0, p0: cx.cast(), p1: c"sift_col from-index check segment" .as_ptr() .cast_mut() .cast(), b1: true);
             let chk_res = (|| -> Result<(), SiftError> {
-                unsafe { call3(10, &mut rscx)? };
-                let seg_cx: *mut HostMemCtx = rscx.p[2].cast();
+                unsafe { rscx.try_call()? };
+                let seg_cx: *mut HostMemCtx = rscx.p2.cast();
                 let cap = nsegs.max(1) as usize;
                 let mut in_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
                 let mut bf_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
@@ -237,10 +236,12 @@ unsafe extern "C" fn rs_old_same_leaves(
     b: *const SiftColSchema,
     vp: *mut c_void,
 ) -> bool {
-    let mut r = SiftF1APgReq::sub(5).ptrs((a.cast_mut(), b.cast_mut(), vp));
+    let mut r = pg_leaf!(RootPredicate; i32s_0: 5, p0: a.cast_mut().cast(), p1: b.cast_mut().cast(), p2: vp);
     // SAFETY: calls `sift_cschema_same_leaves(a, b, RelationGetDescr(vp))`.
-    unsafe { call3_infallible(0, &mut r) };
-    r.b[0]
+    unsafe {
+        let _ = r.try_call();
+    };
+    r.b0
 }
 
 unsafe extern "C" fn rs_old_xstamp_ok(in_segs: *const SiftSegEntry, n: c_int) -> bool {

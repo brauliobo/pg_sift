@@ -3,11 +3,11 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_abi::sys_crt_entry_pg_ops::EntryNamedSegment;
 use std::ffi::CString;
 
 use crate::crt::entry_pg_ops::{
-    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_OBJECT_NOT_IN_PREREQ, PG_ERROR, SiftCorePgReq,
-    core_ereport, core_op,
+    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_OBJECT_NOT_IN_PREREQ, PG_ERROR, core_ereport,
 };
 use crate::crt::pg_rs_call;
 use crate::crt::vis_dsm_ops::dsm_host_code_id;
@@ -108,11 +108,11 @@ pub unsafe extern "C" fn sift_dsm_test_register(
     size: usize,
     init: SiftDsmInitFn,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = name.cast_mut().cast();
-    r.u64s[0] = size as u64;
-    r.p[1] = (init as *const ()).cast_mut().cast();
-    unsafe { core_op(91, &mut r) };
+    let mut r = EntryNamedSegment::default();
+    r.p0 = name.cast_mut().cast();
+    r.u64s_0 = size as u64;
+    r.p1 = (init as *const ()).cast_mut().cast();
+    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
 }
 
 /// Direct C-ABI export replacing `sift_dsm_try_warm` (`core/shm/dsmreg.h`).

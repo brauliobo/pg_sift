@@ -1,19 +1,21 @@
 //! Rust orchestration for tombstone log vacuum, journal horizon, update supersede probing,
 //! rowkey column validation, and dead-key scanning (replacing C loops in `f1_pg_hooks_{b,rk}.c`).
 
+use crate::abi::pg_req::{RootCache, RootDescriptor, RootOpen, RootOptions, RootPage};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
 use sift_maint::tomb_ops::SIFT_TOMB_CAP;
 
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
-use crate::abi::pg_req::SiftF1APgReq;
+
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, dir_read_snap, list_free, list_len,
-    list_member_oid, list_nth_oid, rel_meta_info, test_flag, xid_op,
+    ACCESS_SHARE_LOCK, NO_LOCK, dir_read_snap, list_free, list_len, list_member_oid, list_nth_oid,
+    rel_meta_info, test_flag, xid_op,
 };
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
@@ -45,13 +47,13 @@ pub(super) unsafe fn drop_dv_cb_rs(
 ) -> Result<bool, SiftError> {
     // SAFETY: `rs_ctx` is `*mut VacDropCtx`.
     let d = unsafe { &mut *(rs_ctx.cast::<VacDropCtx>()) };
-    let mut r = SiftF1APgReq::sub(8).i(2, 2).ptrs((d.settle, slots)).u(0, n);
+    let mut r = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle, p1: slots, u32s_0: n);
     // SAFETY: calls `sift_col_dv_settled`.
-    unsafe { call3(17, &mut r)? };
-    if r.b[0] {
+    unsafe { r.try_call()? };
+    if r.b0 {
         d.changed += 1;
     }
-    Ok(!r.b[0])
+    Ok(!r.b0)
 }
 
 unsafe fn journal_horizon_rs(
@@ -66,11 +68,11 @@ unsafe fn journal_horizon_rs(
         return Ok(fb);
     }
     let meta = unsafe { rel_meta_info(index)? };
-    let mut r_uc = SiftF1APgReq::sub(5).u(0, meta.oid);
+    let mut r_uc = pg_leaf!(RootCache; i32s_0: 5, u32s_0: meta.oid);
     // SAFETY: queries `sift_scope_users` and `sift_conn_children`.
-    unsafe { call3(17, &mut r_uc)? };
-    let users = r_uc.p[1];
-    let children = r_uc.p[2];
+    unsafe { r_uc.try_call()? };
+    let users = r_uc.p1;
+    let children = r_uc.p2;
     if users.is_null() {
         unsafe { list_free(children) };
         return Ok(fb);
@@ -95,22 +97,22 @@ unsafe fn journal_horizon_rs(
     let mut ok_all = true;
     for i in 0..nu {
         let uoid = unsafe { list_nth_oid(users, i) };
-        let mut r_op = SiftF1APgReq::sub(3).u(0, uoid).i(2, ACCESS_SHARE_LOCK);
-        if let Err(e) = unsafe { call3(8, &mut r_op) } {
+        let mut r_op = pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK);
+        if let Err(e) = unsafe { r_op.try_call() } {
             unsafe { list_free(users) };
             return Err(e);
         }
-        let u = r_op.p[0];
+        let u = r_op.p0;
         let mut ok = true;
         let u_res = (|| -> Result<(), SiftError> {
-            let mut r_sp = SiftF1APgReq::sub(6).p(0, u).i(2, 0);
-            unsafe { call3(17, &mut r_sp)? };
-            if !r_sp.b[0] {
+            let mut r_sp = pg_leaf!(RootCache; i32s_0: 6, p0: u, i32s_2: 0);
+            unsafe { r_sp.try_call()? };
+            if !r_sp.b0 {
                 ok = false;
                 return Ok(());
             }
-            let nscopes = r_sp.i32s[3];
-            let kind = r_sp.i32s[5];
+            let nscopes = r_sp.i32s_3;
+            let kind = r_sp.i32s_5;
             if kind == 0 || kind == 2 {
                 let count = if kind == 0 { 1 } else { nscopes };
                 for s in 0..count {
@@ -118,16 +120,13 @@ unsafe fn journal_horizon_rs(
                         break;
                     }
                     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    let mut r_f2 = SiftF1APgReq::sub(6)
-                        .ptrs((u, st.as_mut_ptr()))
-                        .i(2, s)
-                        .b(1, true);
-                    unsafe { call3(17, &mut r_f2)? };
-                    ok = r_f2.b[2]
+                    let mut r_f2 = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr().cast(), i32s_2: s, b1: true);
+                    unsafe { r_f2.try_call()? };
+                    ok = r_f2.b2
                         && unsafe {
                             fold_stamp_horizon_impl(
                                 st.as_ptr(),
-                                r_f2.i32s[4],
+                                r_f2.i32s_4,
                                 lineage,
                                 &mut min_xmin,
                                 &mut found,
@@ -142,15 +141,12 @@ unsafe fn journal_horizon_rs(
                     if !ok {
                         break;
                     }
-                    let mut r_fl = SiftF1APgReq::sub(6)
-                        .ptrs((u, st.as_mut_ptr(), meta_p.cast_mut()))
-                        .i(2, s)
-                        .b(2, true);
-                    unsafe { call3(17, &mut r_fl)? };
+                    let mut r_fl = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr().cast(), p2: meta_p.cast_mut(), i32s_2: s, b2: true);
+                    unsafe { r_fl.try_call()? };
                     ok = unsafe {
                         fold_stamp_horizon_impl(
                             st.as_ptr(),
-                            r_fl.i32s[4],
+                            r_fl.i32s_4,
                             lineage,
                             &mut min_xmin,
                             &mut found,
@@ -161,8 +157,10 @@ unsafe fn journal_horizon_rs(
             }
             Ok(())
         })();
-        let mut r_cl = SiftF1APgReq::sub(6).p(0, u).i(2, ACCESS_SHARE_LOCK);
-        unsafe { call3_infallible(8, &mut r_cl) };
+        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: u, i32s_2: ACCESS_SHARE_LOCK);
+        unsafe {
+            let _ = r_cl.try_call();
+        };
         if let Err(e) = u_res {
             unsafe { list_free(users) };
             return Err(e);
@@ -191,28 +189,30 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
     stats: *mut c_void,
 ) -> Result<(), SiftError> {
     let frozen = unsafe { xid_op(4)? };
-    let mut r_l = SiftF1APgReq::sub(2).p(0, log);
-    unsafe { call3(17, &mut r_l)? };
-    let keys_cover = r_l.b[0];
-    let lineage = r_l.u64s[0];
-    let trim = r_l.u32s[0];
-    let dvecs = r_l.u32s[2];
+    let mut r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log);
+    unsafe { r_l.try_call()? };
+    let keys_cover = r_l.b0;
+    let lineage = r_l.u64s_0;
+    let trim = r_l.u32s_0;
+    let dvecs = r_l.u32s_2;
     let aged = unsafe { journal_horizon_rs(index, keys_cover, lineage, frozen)? };
 
     if keys_cover && lineage != 0 {
         let mut wbuf = [0u64; 32];
-        let mut r_kb = SiftF1APgReq::sub(7).i(2, 0).ptrs((wbuf.as_mut_ptr(), log));
-        unsafe { call3(17, &mut r_kb)? };
+        let mut r_kb =
+            pg_leaf!(RootCache; i32s_0: 7, i32s_2: 0, p0: wbuf.as_mut_ptr().cast(), p1: log);
+        unsafe { r_kb.try_call()? };
         let mut old = false;
         let scan_res = (|| -> Result<(), SiftError> {
             while !old {
-                let mut r_kn = SiftF1APgReq::sub(7).i(2, 1).p(0, wbuf.as_mut_ptr());
-                unsafe { call3(17, &mut r_kn)? };
-                if r_kn.p[1].is_null() {
+                let mut r_kn =
+                    pg_leaf!(RootCache; i32s_0: 7, i32s_2: 1, p0: wbuf.as_mut_ptr().cast());
+                unsafe { r_kn.try_call()? };
+                if r_kn.p1.is_null() {
                     break;
                 }
-                // SAFETY: `r_kn.p[1]` is `*const SiftTombC`.
-                let rec = unsafe { &*(r_kn.p[1].cast::<SiftTombC>()) };
+                // SAFETY: `r_kn.p1` is `*const SiftTombC`.
+                let rec = unsafe { &*(r_kn.p1.cast::<SiftTombC>()) };
                 if (rec.kind == u16::from(SIFT_TOMB_KEYCHG)
                     || rec.kind == u16::from(SIFT_TOMB_KEYADD))
                     && xid_precedes(rec.xid, aged)
@@ -222,8 +222,10 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
-        let mut r_ke = SiftF1APgReq::sub(7).i(2, 2).p(0, wbuf.as_mut_ptr());
-        unsafe { call3_infallible(17, &mut r_ke) };
+        let mut r_ke = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 2, p0: wbuf.as_mut_ptr().cast());
+        unsafe {
+            let _ = r_ke.try_call();
+        };
         scan_res?;
         if old {
             let new_trim = if trim < 3 || xid_precedes(trim, aged) {
@@ -231,23 +233,17 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             } else {
                 trim
             };
-            let mut r_sk = SiftF1APgReq::sub(3)
-                .ptrs((index, log))
-                .u(0, new_trim)
-                .b(0, true);
-            unsafe { call3(17, &mut r_sk)? };
+            let mut r_sk = pg_leaf!(RootCache; i32s_0: 3, p0: index.cast(), p1: log, u32s_0: new_trim, b0: true);
+            unsafe { r_sk.try_call()? };
         }
     }
 
-    let mut r_df = SiftF1APgReq::sub(8)
-        .i(2, 0)
-        .ptrs((index, log, stats))
-        .u(0, frozen);
-    unsafe { call3(17, &mut r_df)? };
+    let mut r_df = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index.cast(), p1: log, p2: stats, u32s_0: frozen);
+    unsafe { r_df.try_call()? };
     let settle = if dvecs > 0 {
-        let mut r_sb = SiftF1APgReq::sub(8).i(2, 1).p(0, index);
-        unsafe { call3(17, &mut r_sb)? };
-        r_sb.p[3]
+        let mut r_sb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 1, p0: index.cast());
+        unsafe { r_sb.try_call()? };
+        r_sb.p3
     } else {
         ptr::null_mut()
     };
@@ -264,13 +260,12 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         unsafe { begin_vacuum_scan(log, &mut ebuf, 3)? };
         let each_res = (|| -> Result<(), SiftError> {
             while d.changed == 0 {
-                let mut r_en = SiftF1APgReq::sub(7).i(2, 4).p(0, ebuf.as_mut_ptr());
-                unsafe { call3(17, &mut r_en)? };
-                if r_en.p[1].is_null() {
+                let r_en = unsafe { next_vacuum_batch(&mut ebuf)? };
+                if r_en.p1.is_null() {
                     break;
                 }
                 let arr = unsafe {
-                    crate::guard::opt_slice(r_en.p[1].cast::<SiftTombC>(), r_en.u32s[0] as usize)
+                    crate::guard::opt_slice(r_en.p1.cast::<SiftTombC>(), r_en.u32s_0 as usize)
                 };
                 for item in arr {
                     if d.changed != 0 {
@@ -283,12 +278,9 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                         && t.kind != u16::from(SIFT_TOMB_KEYCHG)
                         && t.kind != u16::from(SIFT_TOMB_KEYADD)
                     {
-                        let mut r_cb = SiftF1APgReq::sub(8)
-                            .i(2, 6)
-                            .ptrs((cb.cast_mut(), cb_state))
-                            .u64v(0, t.key);
-                        unsafe { call3(17, &mut r_cb)? };
-                        r_cb.b[0]
+                        let mut r_cb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 6, p0: cb.cast_mut(), p1: cb_state, u64s_0: t.key);
+                        unsafe { r_cb.try_call()? };
+                        r_cb.b0
                     } else {
                         false
                     };
@@ -299,8 +291,10 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
-        let mut r_ee = SiftF1APgReq::sub(7).i(2, 5).p(0, ebuf.as_mut_ptr());
-        unsafe { call3_infallible(17, &mut r_ee) };
+        let mut r_ee = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 5, p0: ebuf.as_mut_ptr().cast());
+        unsafe {
+            let _ = r_ee.try_call();
+        };
         each_res?;
 
         if d.changed == 0 && dvecs > 0 {
@@ -309,54 +303,50 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             unsafe { begin_vacuum_scan(log, &mut wbuf, 6)? };
             let walk_res = (|| -> Result<(), SiftError> {
                 while d.changed == 0 {
-                    let mut r_wn = SiftF1APgReq::sub(7)
-                        .i(2, 7)
-                        .ptrs((wbuf.as_mut_ptr(), rbuf.as_mut_ptr()));
-                    unsafe { call3(17, &mut r_wn)? };
-                    if r_wn.p[2].is_null() {
+                    let mut r_wn = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 7, p0: wbuf.as_mut_ptr().cast(), p1: rbuf.as_mut_ptr().cast());
+                    unsafe { r_wn.try_call()? };
+                    if r_wn.p2.is_null() {
                         break;
                     }
-                    if r_wn.u32s[0] > 1 {
+                    if r_wn.u32s_0 > 1 {
                         let _ =
-                            unsafe { drop_dv_cb_rs((&raw mut d).cast(), r_wn.p[2], r_wn.u32s[0])? };
+                            unsafe { drop_dv_cb_rs((&raw mut d).cast(), r_wn.p2, r_wn.u32s_0)? };
                     }
                 }
                 Ok(())
             })();
-            let mut r_we = SiftF1APgReq::sub(7).i(2, 8).p(0, wbuf.as_mut_ptr());
-            unsafe { call3_infallible(17, &mut r_we) };
+            let mut r_we = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 8, p0: wbuf.as_mut_ptr().cast());
+            unsafe {
+                let _ = r_we.try_call();
+            };
             walk_res?;
         }
 
         if d.changed != 0 {
-            let mut r_rw = SiftF1APgReq::sub(7).i(2, 9).ptrs((
-                index,
-                log,
-                cb.cast_mut(),
-                cb_state,
-                &raw mut d,
-            ));
-            unsafe { call3(17, &mut r_rw)? };
+            let mut r_rw = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 9, p0: index.cast(), p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d).cast());
+            unsafe { r_rw.try_call()? };
         }
         Ok(())
     })();
 
     if !settle.is_null() {
-        let mut r_se = SiftF1APgReq::sub(8).i(2, 3).p(0, settle);
-        unsafe { call3_infallible(17, &mut r_se) };
+        let mut r_se = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 3, p0: settle);
+        unsafe {
+            let _ = r_se.try_call();
+        };
     }
     body_res?;
 
-    let mut r_l2 = SiftF1APgReq::sub(2).p(0, log);
-    unsafe { call3(17, &mut r_l2)? };
+    let mut r_l2 = pg_leaf!(RootCache; i32s_0: 2, p0: log);
+    unsafe { r_l2.try_call()? };
     let chan = SiftTombChanC {
-        flags: r_l2.u32s[4],
-        base_xid: r_l2.u32s[3],
+        flags: r_l2.u32s_4,
+        base_xid: r_l2.u32s_3,
         witness: [0, 0],
     };
     if should_freeze_chan_impl(&chan, frozen) {
-        let mut r_sc = SiftF1APgReq::sub(3).ptrs((index, log));
-        unsafe { call3(17, &mut r_sc)? };
+        let mut r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: index.cast(), p1: log);
+        unsafe { r_sc.try_call()? };
     }
     Ok(())
 }
@@ -374,9 +364,9 @@ pub(crate) unsafe fn sup_prep_rs(
         out.skip = true;
         return Ok(out);
     }
-    let mut r_cr = SiftF1APgReq::sub(2).p(0, index);
-    unsafe { call3(5, &mut r_cr)? };
-    let attno = r_cr.i32s[2];
+    let mut r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.cast());
+    unsafe { r_cr.try_call()? };
+    let attno = r_cr.i32s_2;
     let imeta = unsafe { rel_meta_info(index)? };
     // SAFETY: `attno` is 1-based within `indkey`.
     let hatt = unsafe { *imeta.indkey.add((attno - 1) as usize) };
@@ -390,13 +380,13 @@ pub(crate) unsafe fn sup_prep_rs(
         return Ok(out);
     }
     let hmeta = unsafe { rel_meta_info(heap)? };
-    let mut r_att = SiftF1APgReq::sub(i32::from(hatt)).p(0, heap);
-    unsafe { call3(4, &mut r_att)? };
+    let mut r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.cast());
+    unsafe { r_att.try_call()? };
     out.is_heap_am = hmeta.is_heap_am;
     out.heap_oid = hmeta.oid;
     out.attno = attno;
     out.hatt = hatt;
-    out.key_typid = r_att.u32s[0];
+    out.key_typid = r_att.u32s_0;
     out.xid = unsafe { xid_op(1)? };
     out.cid = stmt_cid_impl()?;
     out.uoid = if unsafe { test_flag(2) } {
@@ -416,24 +406,18 @@ unsafe fn find_replaced_rs(
     new_off: u16,
     cur_xid: u32,
 ) -> Result<bool, SiftError> {
-    let mut r_ft = SiftF1APgReq::sub(9)
-        .p(0, fetch)
-        .p(2, slot)
-        .u(0, blk)
-        .u(1, u32::from(off))
-        .b(2, true);
+    let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p2: slot, u32s_0: blk, u32s_1: u32::from(off), b2: true);
     loop {
-        unsafe { call3(20, &mut r_ft)? };
-        if !r_ft.b[0] {
+        unsafe { r_ft.try_call()? };
+        if !r_ft.b0 {
             return Ok(false);
         }
-        let mut r_hd = SiftF1APgReq::sub(11).p(0, slot);
-        unsafe { call3(20, &mut r_hd)? };
-        if r_hd.u32s[0] == new_blk && r_hd.u32s[1] == u32::from(new_off) && r_hd.u32s[2] == cur_xid
-        {
+        let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot);
+        unsafe { r_hd.try_call()? };
+        if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid {
             return Ok(true);
         }
-        if !r_ft.b[1] {
+        if !r_ft.b1 {
             return Ok(false);
         }
     }
@@ -451,19 +435,14 @@ unsafe fn tomb_replaced_rs(
     eoff: u16,
     succ: u64,
 ) -> Result<bool, SiftError> {
-    let mut r_ga = SiftF1APgReq::sub(10).p(0, slot).i(2, i32::from(hatt));
-    unsafe { call3(20, &mut r_ga)? };
-    if r_ga.b[0] {
+    let mut r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(hatt));
+    unsafe { r_ga.try_call()? };
+    if r_ga.b0 {
         return Ok(false);
     }
-    let mut r_eq = SiftF1APgReq::sub(1)
-        .p(0, eq_finfo)
-        .u(0, coll)
-        .u64v(0, r_ga.u64s[0])
-        .u64v(1, key)
-        .b(1, true);
-    unsafe { call3(20, &mut r_eq)? };
-    if !r_eq.b[0] {
+    let mut r_eq = pg_leaf!(RootPage; i32s_0: 1, p0: eq_finfo, u32s_0: coll, u64s_0: r_ga.u64s_0, u64s_1: key, b1: true);
+    unsafe { r_eq.try_call()? };
+    if !r_eq.b0 {
         return Ok(false);
     }
     let ent = SiftTombC {
@@ -494,22 +473,22 @@ pub(crate) unsafe fn sup_probe_rs(
 ) -> Result<(bool, u32, u16), SiftError> {
     // SAFETY: `values` holds `attno` Datums.
     let key = unsafe { *values.add((attno - 1) as usize) } as u64;
-    let mut r_att = SiftF1APgReq::sub(i32::from(hatt)).p(0, heap);
-    unsafe { call3(4, &mut r_att)? };
-    let typid = r_att.u32s[0];
-    let coll = r_att.u32s[1];
-    let mut r_tc = SiftF1APgReq::sub(2).u(0, typid);
-    unsafe { call3(20, &mut r_tc)? };
-    let eq_finfo = r_tc.p[0];
-    let eq_fn_oid = r_tc.u32s[1];
+    let mut r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.cast());
+    unsafe { r_att.try_call()? };
+    let typid = r_att.u32s_0;
+    let coll = r_att.u32s_1;
+    let mut r_tc = pg_leaf!(RootPage; i32s_0: 2, u32s_0: typid);
+    unsafe { r_tc.try_call()? };
+    let eq_finfo = r_tc.p0;
+    let eq_fn_oid = r_tc.u32s_1;
 
     let mut snap = ptr::null_mut();
     let mut reg_snap = false;
     if !(uoid != INVALID_OID && is_heap_am) {
         let cid = stmt_cid_impl()?;
-        let mut r_sn = SiftF1APgReq::sub(3).u(0, cid).b(0, true);
-        unsafe { call3(20, &mut r_sn)? };
-        snap = r_sn.p[1];
+        let mut r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: cid, b0: true);
+        unsafe { r_sn.try_call()? };
+        snap = r_sn.p1;
         reg_snap = true;
     }
 
@@ -520,29 +499,22 @@ pub(crate) unsafe fn sup_probe_rs(
     let res = (|| -> Result<(), SiftError> {
         if uoid != INVALID_OID {
             let (uidx, _, coll0, eq) = unsafe { super::rowkey_checks::open_unique_index(uoid)? };
-            let mut r_sl = SiftF1APgReq::sub(8).p(0, heap).b(1, true);
-            unsafe { call3(20, &mut r_sl)? };
-            let slot = r_sl.p[1];
+            let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+            unsafe { r_sl.try_call()? };
+            let slot = r_sl.p1;
             let (scan, heapfetch) =
                 unsafe { super::rowkey_checks::begin_unique_scan(heap, uidx, snap)? };
             let scan_res = (|| -> Result<(), SiftError> {
-                let mut r_rs = SiftF1APgReq::sub(5)
-                    .p(0, scan)
-                    .i(2, 0)
-                    .i(3, 1)
-                    .u(0, INVALID_OID)
-                    .u(1, coll0)
-                    .u(2, eq)
-                    .u64v(0, key);
-                unsafe { call3(20, &mut r_rs)? };
+                let mut r_rs = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: 0, i32s_3: 1, u32s_0: INVALID_OID, u32s_1: coll0, u32s_2: eq, u64s_0: key);
+                unsafe { r_rs.try_call()? };
                 let cur_xid = unsafe { xid_op(1)? };
                 loop {
-                    let mut r_nt = SiftF1APgReq::sub(6).p(0, scan);
-                    unsafe { call3(20, &mut r_nt)? };
-                    if !r_nt.b[0] {
+                    let mut r_nt = pg_leaf!(RootPage; i32s_0: 6, p0: scan);
+                    unsafe { r_nt.try_call()? };
+                    if !r_nt.b0 {
                         break;
                     }
-                    let (eblk, eoff) = (r_nt.u32s[0], r_nt.u32s[1] as u16);
+                    let (eblk, eoff) = (r_nt.u32s_0, r_nt.u32s_1 as u16);
                     if eblk == new_blk && eoff == new_off {
                         continue;
                     }
@@ -553,9 +525,9 @@ pub(crate) unsafe fn sup_probe_rs(
                             )?
                         }
                     } else {
-                        let mut r_fh = SiftF1APgReq::sub(1).ptrs((scan, slot)).b(2, true);
-                        unsafe { call3(20, &mut r_fh)? };
-                        r_fh.b[0]
+                        let mut r_fh = pg_leaf!(RootPage; i32s_0: 1, p0: scan, p1: slot, b2: true);
+                        unsafe { r_fh.try_call()? };
+                        r_fh.b0
                     };
                     if hit
                         && unsafe {
@@ -572,59 +544,57 @@ pub(crate) unsafe fn sup_probe_rs(
                 }
                 Ok(())
             })();
-            let mut r_es = SiftF1APgReq::sub(7).p(0, scan);
-            unsafe { call3_infallible(20, &mut r_es) };
-            let mut r_ds = SiftF1APgReq::sub(7).p(0, slot).b(1, true);
-            unsafe { call3_infallible(20, &mut r_ds) };
-            let mut r_cl = SiftF1APgReq::sub(6).p(0, uidx).i(2, NO_LOCK);
-            unsafe { call3_infallible(8, &mut r_cl) };
+            let mut r_es = pg_leaf!(RootPage; i32s_0: 7, p0: scan);
+            unsafe {
+                let _ = r_es.try_call();
+            };
+            let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
+            unsafe {
+                let _ = r_ds.try_call();
+            };
+            let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: uidx, i32s_2: NO_LOCK);
+            unsafe {
+                let _ = r_cl.try_call();
+            };
             scan_res?;
         } else {
-            let mut r_bs = SiftF1APgReq::sub(4).ptrs((heap, index, snap)).i(2, 1);
-            unsafe { call3(20, &mut r_bs)? };
-            let scan = r_bs.p[3];
+            let mut r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap.cast(), p1: index.cast(), p2: snap, i32s_2: 1);
+            unsafe { r_bs.try_call()? };
+            let scan = r_bs.p3;
             let mut cands: Vec<(u32, u16)> = Vec::new();
             let sres = (|| -> Result<(), SiftError> {
-                let mut r_rs = SiftF1APgReq::sub(5)
-                    .p(0, scan)
-                    .i(2, 0)
-                    .i(3, attno)
-                    .u(0, INVALID_OID)
-                    .u(1, INVALID_OID)
-                    .u(2, eq_fn_oid)
-                    .u64v(0, key);
-                unsafe { call3(20, &mut r_rs)? };
+                let mut r_rs = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: 0, i32s_3: attno, u32s_0: INVALID_OID, u32s_1: INVALID_OID, u32s_2: eq_fn_oid, u64s_0: key);
+                unsafe { r_rs.try_call()? };
                 loop {
-                    let mut r_nt = SiftF1APgReq::sub(6).p(0, scan);
-                    unsafe { call3(20, &mut r_nt)? };
-                    if !r_nt.b[0] {
+                    let mut r_nt = pg_leaf!(RootPage; i32s_0: 6, p0: scan);
+                    unsafe { r_nt.try_call()? };
+                    if !r_nt.b0 {
                         break;
                     }
-                    cands.push((r_nt.u32s[0], r_nt.u32s[1] as u16));
+                    cands.push((r_nt.u32s_0, r_nt.u32s_1 as u16));
                 }
                 Ok(())
             })();
-            let mut r_es = SiftF1APgReq::sub(7).p(0, scan);
-            unsafe { call3_infallible(20, &mut r_es) };
+            let mut r_es = pg_leaf!(RootPage; i32s_0: 7, p0: scan);
+            unsafe {
+                let _ = r_es.try_call();
+            };
             sres?;
             if !cands.is_empty() {
-                let mut r_sl = SiftF1APgReq::sub(8).p(0, heap).b(1, true);
-                unsafe { call3(20, &mut r_sl)? };
-                let slot = r_sl.p[1];
-                let mut r_fb = SiftF1APgReq::sub(8).p(0, heap);
-                unsafe { call3(20, &mut r_fb)? };
-                let fetch = r_fb.p[1];
+                let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+                unsafe { r_sl.try_call()? };
+                let slot = r_sl.p1;
+                let mut r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast());
+                unsafe { r_fb.try_call()? };
+                let fetch = r_fb.p1;
                 let fres = (|| -> Result<(), SiftError> {
                     for (eblk, eoff) in cands {
                         if eblk == new_blk && eoff == new_off {
                             continue;
                         }
-                        let mut r_ft = SiftF1APgReq::sub(9)
-                            .ptrs((fetch, snap, slot))
-                            .u(0, eblk)
-                            .u(1, u32::from(eoff));
-                        unsafe { call3(20, &mut r_ft)? };
-                        if r_ft.b[0]
+                        let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p1: snap, p2: slot, u32s_0: eblk, u32s_1: u32::from(eoff));
+                        unsafe { r_ft.try_call()? };
+                        if r_ft.b0
                             && unsafe {
                                 tomb_replaced_rs(
                                     index, slot, hatt, coll, eq_finfo, key, eblk, eoff, succ,
@@ -638,10 +608,14 @@ pub(crate) unsafe fn sup_probe_rs(
                     }
                     Ok(())
                 })();
-                let mut r_fe = SiftF1APgReq::sub(7).p(0, fetch).b(0, true);
-                unsafe { call3_infallible(20, &mut r_fe) };
-                let mut r_ds = SiftF1APgReq::sub(7).p(0, slot).b(1, true);
-                unsafe { call3_infallible(20, &mut r_ds) };
+                let mut r_fe = pg_leaf!(RootPage; i32s_0: 7, p0: fetch, b0: true);
+                unsafe {
+                    let _ = r_fe.try_call();
+                };
+                let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
+                unsafe {
+                    let _ = r_ds.try_call();
+                };
                 fres?;
             }
         }
@@ -649,8 +623,10 @@ pub(crate) unsafe fn sup_probe_rs(
     })();
 
     if reg_snap {
-        let mut r_un = SiftF1APgReq::sub(3).p(0, snap).b(1, true);
-        unsafe { call3_infallible(20, &mut r_un) };
+        let mut r_un = pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true);
+        unsafe {
+            let _ = r_un.try_call();
+        };
     }
     res?;
     Ok((found, old_blk, old_off))
@@ -664,6 +640,13 @@ unsafe fn begin_vacuum_scan(
     ebuf: &mut [u64; 32],
     op: i32,
 ) -> Result<(), SiftError> {
-    let mut r_eb = SiftF1APgReq::sub(7).i(2, op).ptrs((ebuf.as_mut_ptr(), log));
-    unsafe { call3(17, &mut r_eb) }
+    let mut r_eb =
+        pg_leaf!(RootCache; i32s_0: 7, i32s_2: op, p0: ebuf.as_mut_ptr().cast(), p1: log);
+    unsafe { r_eb.try_call() }
+}
+
+unsafe fn next_vacuum_batch(buf: &mut [u64; 32]) -> Result<RootCache, SiftError> {
+    let mut batch = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 4, p0: buf.as_mut_ptr().cast());
+    unsafe { batch.try_call()? };
+    Ok(batch)
 }

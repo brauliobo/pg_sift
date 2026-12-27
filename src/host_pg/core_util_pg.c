@@ -52,8 +52,6 @@ extern void *sift_util_alloc_huge_aligned(void *cx, size_t bytes, size_t align, 
 extern SiftStatus sift_util_mcxt_register_cb(void *cx, MemoryContextCallbackFunction func, void *arg, SiftErrBuf *err);
 extern size_t sift_util_spool_arena_data_off(void);
 extern size_t sift_util_spool_arena_next_off(void);
-extern void sift_util_spool_spin_op(SiftSpoolArena *arena, int op);
-extern SiftStatus sift_util_buffile_op(int op, void *p0, void *p1, const char *name, HostBufFile **out, SiftErrBuf *err);
 extern void __attribute__((noreturn)) sift_util_raise(Relation rel, SiftStatus st, const SiftErrBuf *err);
 
 _Thread_local SiftScope *sift_scope;
@@ -139,47 +137,79 @@ sift_util_spool_arena_next_off(void)
 	return offsetof(SiftSpoolArena, next);
 }
 
-void
-sift_util_spool_spin_op(SiftSpoolArena *arena, int op)
+void sift_util_spool_spin_init(SiftSpoolArena *arena);
+void sift_util_spool_spin_acquire(SiftSpoolArena *arena);
+void sift_util_spool_spin_release(SiftSpoolArena *arena);
+SiftStatus sift_util_buffile_create(MemoryContext context, FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err);
+SiftStatus sift_util_buffile_open(FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err);
+SiftStatus sift_util_buffile_export(BufFile *file, SiftErrBuf *err);
+SiftStatus sift_util_buffile_delete(FileSet *fs, const char *name, SiftErrBuf *err);
+
+void sift_util_spool_spin_init(SiftSpoolArena *arena)
 {
-	if (op == 0)
-		SpinLockInit(&arena->lock);
-	else if (op == 1)
-		SpinLockAcquire(&arena->lock);
-	else
-		SpinLockRelease(&arena->lock);
+	SpinLockInit(&arena->lock);
 }
 
-/* op: 0=create(p0=mcxt,p1=fs), 1=open_fs(p0=fs), 2=export_fs(p0=f), 3=delete_fs(p0=fs) */
-SiftStatus
-sift_util_buffile_op(int op, void *p0, void *p1, const char *name, HostBufFile **out, SiftErrBuf *err)
+void sift_util_spool_spin_acquire(SiftSpoolArena *arena)
 {
-	MemoryContext const old = CurrentMemoryContext;
-	HostBufFile *volatile f = NULL;
-	SiftStatus	st;
+	SpinLockAcquire(&arena->lock);
+}
 
-	if (out != NULL)
-		*out = NULL;
+void sift_util_spool_spin_release(SiftSpoolArena *arena)
+{
+	SpinLockRelease(&arena->lock);
+}
+
+SiftStatus sift_util_buffile_create(MemoryContext context, FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err)
+{
+	MemoryContext old = CurrentMemoryContext;
+	SiftStatus st;
+
+	*out = NULL;
 	UTIL_TRY(err, st)
 	{
-		if (op == 0)
-		{
-			MemoryContextSwitchTo((MemoryContext) p0);
-			f = (HostBufFile *) (p1 != NULL ? BufFileCreateFileSet((FileSet *) p1, name) : BufFileCreateTemp(false));
-			MemoryContextSwitchTo(old);
-		}
-		else if (op == 1)
-			f = (HostBufFile *) BufFileOpenFileSet((FileSet *) p0, name, O_RDONLY, false);
-		else if (op == 2)
-			BufFileExportFileSet((BufFile *) p0);
-		else
-			BufFileDeleteFileSet((FileSet *) p0, name, false);
+		MemoryContextSwitchTo(context);
+		*out = (HostBufFile *) (fs ? BufFileCreateFileSet(fs, name) : BufFileCreateTemp(false));
 	}
 	UTIL_CATCH();
-	if (op == 0 && st != SIFT_STATUS_OK)
-		MemoryContextSwitchTo(old);
-	if (out != NULL)
-		*out = f;
+	MemoryContextSwitchTo(old);
+	return st;
+}
+
+SiftStatus sift_util_buffile_open(FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	*out = NULL;
+	UTIL_TRY(err, st)
+	{
+		*out = (HostBufFile *) BufFileOpenFileSet(fs, name, O_RDONLY, false);
+	}
+	UTIL_CATCH();
+	return st;
+}
+
+SiftStatus sift_util_buffile_export(BufFile *file, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	UTIL_TRY(err, st)
+	{
+		BufFileExportFileSet(file);
+	}
+	UTIL_CATCH();
+	return st;
+}
+
+SiftStatus sift_util_buffile_delete(FileSet *fs, const char *name, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	UTIL_TRY(err, st)
+	{
+		BufFileDeleteFileSet(fs, name, false);
+	}
+	UTIL_CATCH();
 	return st;
 }
 

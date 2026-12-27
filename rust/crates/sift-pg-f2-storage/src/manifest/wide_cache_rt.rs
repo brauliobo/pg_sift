@@ -1,16 +1,16 @@
 //! Wide block LRU cache & DSM stats runtime migrated out of `core_f2_io_leaf_pg.c`.
 
+use crate::manifest::core_f2_leaf::{Cf2Alloc, Cf2LoadBlock};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
 
-use super::core_f2_leaf::{
-    CurrentMemoryContext, SiftCoreF2PgArgs, cf2_op, pfree, sift_cf2_rt_wide_lru_op,
-};
+use super::core_f2_leaf::{CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op};
 use super::pg_io::pg_call_res;
 use crate::guard::host_try;
 use sift_abi::ffi::CRelFileLocator;
@@ -98,9 +98,9 @@ unsafe fn load_slice(
     loader: *const c_void,
     loader_arg: *mut c_void,
 ) -> Result<u32, SiftError> {
-    let mut a = SiftCoreF2PgArgs::default().ptrs((loader.cast_mut(), loader_arg, raw));
-    host_try(|eb| unsafe { cf2_op(106, &mut a, eb) })?;
-    let got = a.n[0];
+    let mut a = pg_leaf!(Cf2LoadBlock; p2: raw.cast(), p1: loader_arg, p0: loader.cast_mut());
+    host_try(|eb| unsafe { a.call(eb) })?;
+    let got = a.n0;
     wide_stat_add(5, 1);
     if got == 0 {
         return Ok(0);
@@ -181,15 +181,15 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
             ptr::null_mut()
         };
         let try_cache = !cache_cx.is_null();
-        let mut aa = SiftCoreF2PgArgs::default();
-        aa.p[0] = if try_cache {
+        let mut aa = Cf2Alloc::default();
+        aa.p0 = if try_cache {
             cache_cx
         } else {
             CurrentMemoryContext.cast()
         };
-        aa.u[0] = SIFT_WIDE_BLOCK_SIZE as u64;
-        host_try(|eb| cf2_op(1, &mut aa, eb))?;
-        let raw = aa.p[1].cast::<u8>();
+        aa.u0 = SIFT_WIDE_BLOCK_SIZE as u64;
+        host_try(|eb| aa.call(eb))?;
+        let raw = aa.p1.cast::<u8>();
         let load_res = load_slice(key, slice_off, slice_len, dst, raw, loader, loader_arg);
         if try_cache {
             match load_res {

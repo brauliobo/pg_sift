@@ -1,19 +1,21 @@
 //! `SIFT_HOST_TRY`-guarded btree-ordered build pricing, candidate discovery,
 //! btree-ordered scan, and parallel btree build.
 
+use crate::abi::pg_req::{ParallelWorker, RootDescriptor, RootFormat, RootPage};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try};
+use crate::abi::pg_req::ERRCODE_PROGRAM_LIMIT_EXCEEDED;
 
 use crate::build::BtCostsC;
 #[cfg(feature = "testing")]
@@ -32,9 +34,9 @@ use crate::build::pg_build_run::{colb_flush_batch, colb_report_rows, colb_write_
 use crate::build::pg_build_spill::colb_spill_price;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, f1_limit_get, index_close,
-    index_open, list_len, list_nth_oid, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
-    mcxt_switch, pg_error, pstrdup, rel_meta_info,
+    ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, f1_limit_get, index_close, index_open, list_len,
+    list_nth_oid, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch, pg_error,
+    pstrdup, rel_meta_info,
 };
 use crate::store::eng::sift_colk_aim_rows;
 
@@ -268,13 +270,13 @@ pub(crate) unsafe fn colb_btree_best(
                         let cmp = rproc;
                         let btm = unsafe { rel_meta_info(bt)? };
                         let coll0 = unsafe { *btm.indcollation };
-                        let mut rdesc = SiftF1APgReq::sub(1).p(0, bt);
-                        unsafe { call3(4, &mut rdesc)? };
+                        let mut rdesc = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt.cast());
+                        unsafe { rdesc.try_call()? };
                         // Fetch attbyval/attlen for attribute 0 via `f1_pg_index_scan.c`? Let's get via `pg_type` or `TupleDescAttr`:
                         // Wait: `f1_pg_root_hooks.c` op 1 gives `indcollation`, let's check `attbyval`/`attlen` via `sift_col_rel` or add 2 fields to `f1_pg_root_hooks.c` op 4!
                         // Wait: `f1_pg_root_hooks.c` op 4 currently returns `atttypid`, `attcollation`, `attnotnull`, `det`, `attname`.
                         // Even better: in `f1_pg_root_hooks.c` op 4, `r->i32[3] = a->attlen; r->b[3] = a->attbyval;` (2 lines, still < 1000 LOC!).
-                        let (attlen, attbyval) = (rdesc.i32s[3], rdesc.b[3]);
+                        let (attlen, attbyval) = (rdesc.i32s_3, rdesc.b3);
                         let step = (tuples / 256).max(1);
                         let mut next_sample = 0u64;
                         let mut bound: Vec<BtBound> = Vec::with_capacity(512);
@@ -308,14 +310,9 @@ pub(crate) unsafe fn colb_btree_best(
                                         let key = rit.5 as usize;
                                         if !rit.6 && bound.len() < 512 {
                                             let gt = if let Some(prev) = bound.last() {
-                                                let mut rcmp = SiftF1APgReq::sub(1)
-                                                    .p(0, cmp)
-                                                    .u(0, coll0)
-                                                    .u64v(0, prev.key as u64)
-                                                    .u64v(1, key as u64)
-                                                    .b(4, true);
-                                                unsafe { call3(20, &mut rcmp)? };
-                                                rcmp.i32s[2] < 0
+                                                let mut rcmp = pg_leaf!(RootPage; i32s_0: 1, p0: cmp, u32s_0: coll0, u64s_0: prev.key as u64, u64s_1: key as u64, b4: true);
+                                                unsafe { rcmp.try_call()? };
+                                                rcmp.i32s_2 < 0
                                             } else {
                                                 true
                                             };
@@ -502,9 +499,9 @@ pub(crate) unsafe fn colb_btree_candidates(
     let plain =
         (def.path.is_null() || unsafe { *def.path == 0 }) && (def.flags & SIFT_COLD_DERIVED) == 0;
     let typid = if attno > 0 {
-        let mut rtd = SiftF1APgReq::sub(i32::from(attno)).p(0, heap);
-        unsafe { call3(4, &mut rtd)? };
-        let rbt = unsafe { pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s[0], true) }?;
+        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap.cast());
+        unsafe { rtd.try_call()? };
+        let rbt = unsafe { pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true) }?;
         rbt.0
     } else {
         0
@@ -520,9 +517,9 @@ pub(crate) unsafe fn colb_btree_candidates(
     } else {
         0
     };
-    let mut ril = SiftF1APgReq::sub(7).p(0, heap);
-    unsafe { call3(2, &mut ril)? };
-    let ilist = ril.p[1];
+    let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.cast());
+    unsafe { ril.try_call()? };
+    let ilist = ril.p1;
     let nidx = unsafe { list_len(ilist) };
     let mut found = Vec::new();
     for i in 0..nidx {
@@ -568,15 +565,15 @@ unsafe fn feed_peek(f: &mut BtFeed) -> Result<bool, SiftError> {
     if f.done {
         return Ok(false);
     }
-    let mut r = SiftF1APgReq::sub(6).p(0, f.scan);
-    unsafe { call3(20, &mut r)? };
-    if !r.b[0] {
+    let mut r = pg_leaf!(RootPage; i32s_0: 6, p0: f.scan);
+    unsafe { r.try_call()? };
+    if !r.b0 {
         f.done = true;
         return Ok(false);
     }
     f.entries += 1;
-    f.next_blk = r.u32s[0];
-    f.next_off = r.u32s[1] as u16;
+    f.next_blk = r.u32s_0;
+    f.next_off = r.u32s_1 as u16;
     f.have = true;
     Ok(true)
 }
@@ -612,17 +609,17 @@ pub(super) unsafe fn colb_btree_scan(
 ) -> Result<f64, SiftError> {
     let bt = unsafe { index_open(btree, ACCESS_SHARE_LOCK)? };
     let old = unsafe { mcxt_switch(b.cxt) };
-    let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
-    unsafe { f1a2_try(0, &mut rsz)? };
-    let btrun_sz = rsz.u64s[5] as usize;
+    let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
+    unsafe { rsz.try_call()? };
+    let btrun_sz = rsz.u64s_5 as usize;
     let max_per_page = btrun_sz.saturating_sub(2) / 2;
 
     let res = (|| -> Result<f64, SiftError> {
         let kleaf = unsafe { sift_rs_colb_key_leaf(b.r.schema, b.r.cut, b.r.ncut) };
         let kdef = unsafe { (*b.r.schema).cols.add(kleaf as usize) };
-        let mut rsl = SiftF1APgReq::sub(8).p(0, heap).b(1, true);
-        unsafe { call3(20, &mut rsl)? };
-        let slot = rsl.p[1];
+        let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.cast(), b1: true);
+        unsafe { rsl.try_call()? };
+        let slot = rsl.p1;
         let res_st = unsafe { pg::create_executor_state(slot) }?;
         let (estate, ec) = (res_st.0, res_st.1);
 
@@ -804,15 +801,15 @@ pub(super) unsafe fn colb_btree_scan(
             Ok(())
         })();
 
-        let mut rend_sc = SiftF1APgReq::sub(7).p(0, feed.scan);
-        let mut rdrp_sl = SiftF1APgReq::sub(7).p(0, slot).b(1, true);
+        let mut rend_sc = pg_leaf!(RootPage; i32s_0: 7, p0: feed.scan);
+        let mut rdrp_sl = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
 
         unsafe {
             {
                 let _ = pg::read_stream_end(false, false, 0, stream, core::ptr::null_mut());
             };
-            call3_infallible(20, &mut rend_sc);
-            call3_infallible(20, &mut rdrp_sl);
+            let _ = rend_sc.try_call();
+            let _ = rdrp_sl.try_call();
             {
                 let _ = pg::scan_free_executor_state(estate);
             };

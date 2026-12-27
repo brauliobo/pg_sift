@@ -16,8 +16,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     core_ereport: crate::sys::crt::entry_pg_ops::core_ereport,
     core_ereport_err: crate::sys::crt::entry_pg_ops::core_ereport_err,
     core_limits: crate::sys::crt::entry_pg_ops::core_limits,
-    core_op: crate::sys::crt::entry_pg_ops::core_op,
-    core_op_err: crate::sys::crt::entry_pg_ops::core_op_err,
     guc_enum: crate::sys::crt::entry_pg_ops::guc_enum,
     cache_create_context: crate::sys::crt::entry_pg_ops_ext::cache_create_context,
     sift_catalog: crate::sys::crt::entry_pg_ops_ext::sift_catalog,

@@ -1,19 +1,21 @@
 //! Spill pricing, key sampling, open-unit spillover, and scope reporting for
 //! Format 1 index build.
 
+use crate::abi::pg_req::RootDescriptor;
 use crate::leaf::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq};
+use crate::abi::pg_req::ERRCODE_PROGRAM_LIMIT_EXCEEDED;
 
 use crate::bm25::SiftSegEntry;
 use crate::build::open_orch::{
@@ -42,8 +44,8 @@ use crate::core::batch::{
 };
 use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
 use crate::root::pg_callbacks::{
-    call3, cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
-    mcxt_switch, opt_str, palloc_cur, pfree,
+    cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch,
+    opt_str, palloc_cur, pfree,
 };
 use crate::root::pg_callbacks::{pg_error, repalloc};
 use crate::scope::fill::sift_rs_scope_fill_member;
@@ -604,9 +606,9 @@ unsafe fn sample_add(
         let root_b = unsafe { &*sm.b };
         let sl = unsafe { *root_b.r.scope_leaf.add(scope as usize) };
         let attno = unsafe { (*(*root_b.r.schema).cols.add(sl as usize)).attno };
-        let mut rtd = SiftF1APgReq::sub(i32::from(attno)).p(0, root_b.index);
-        unsafe { call3(4, &mut rtd)? };
-        (attno, rtd.u32s[0], (100_000 * SCOPE_ROWS_FACTOR) as u32)
+        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: root_b.index.cast());
+        unsafe { rtd.try_call()? };
+        (attno, rtd.u32s_0, (100_000 * SCOPE_ROWS_FACTOR) as u32)
     } else {
         (0, 0, 200_000)
     };

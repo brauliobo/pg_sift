@@ -9,6 +9,7 @@ pub mod error;
 pub mod externs;
 #[cfg(feature = "host-pg")]
 pub mod frame;
+mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod mcxt;
 #[cfg(feature = "host-pg")]

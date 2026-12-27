@@ -36,10 +36,10 @@ pub(crate) mod prelude {
         META_PAGE_TYPE, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
         SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        SiftF1PgArgs, UnlockReleaseBuffer, buf_page_info, check_page_rs, current_mcxt, log_pages,
-        page_init_img, page_set_used, pg_op, pg_query, raise_damage_index, raise_ereport,
-        raise_store_corrupt, read_buf_op, rel_info, rel_name_string, rel_nblocks, switch_mcxt,
-        xlog_abort, xlog_finish, xlog_register, xlog_start,
+        UnlockReleaseBuffer, buf_page_info, check_page_rs, current_mcxt, log_pages, page_init_img,
+        page_set_used, raise_damage_index, raise_ereport, raise_store_corrupt, read_buf_op,
+        rel_info, rel_name_string, rel_nblocks, switch_mcxt, xlog_abort, xlog_finish,
+        xlog_register, xlog_start,
     };
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::store::{
@@ -69,6 +69,8 @@ pub(crate) use crate::store::fl_ops::{
     store_free_below_rs, store_free_profile_rs,
 };
 pub use crate::store::fl_ops::{freelist_walk_rs, store_free_stats_rs};
+use crate::store::host::{StoreCallback, StoreWal};
+use sift_pg_base::pg_leaf;
 
 pub(crate) use crate::store::store_abi::{
     f1c_dir_has_page_rs, f1c_err_format_newer_rs, f1c_err_live_corrupt_rs,
@@ -543,25 +545,14 @@ pub fn meta_update_rs(
             )
         };
     }
-    let mut a = SiftF1PgArgs {
-        n: [10, 0, 0, 0],
-        p: [
-            fn_cb as *mut c_void,
-            unsafe { meta_ptr(mp) }.cast(),
-            arg,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ],
-        ..Default::default()
-    };
-    let st = pg_op(12, &mut a, err);
+    let mut a = pg_leaf!(StoreCallback; p4: ptr::null_mut(), p3: ptr::null_mut(), p2: arg, p1: unsafe { meta_ptr(mp) }.cast(), p0: fn_cb as *mut c_void, n1: 0, n0: 10);
+    let st = unsafe { a.call(err) };
     if !st.is_ok() {
         let _ = xlog_abort(&mut xs, err);
         unsafe { UnlockReleaseBuffer(mb) };
         return st;
     }
-    if !a.b[0] {
+    if !a.b0 {
         let _ = xlog_abort(&mut xs, err);
         unsafe { UnlockReleaseBuffer(mb) };
         return SiftStatus::Ok;
@@ -576,6 +567,6 @@ pub fn meta_update_rs(
 }
 
 pub(crate) fn inval_mapping_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftF1PgArgs::default().p(0, index).n(0, 7).b(1, true);
-    pg_op(4, &mut a, err)
+    let mut a = pg_leaf!(StoreWal; p0: index.cast(), n0: 7, b1: true);
+    unsafe { a.call(err) }
 }

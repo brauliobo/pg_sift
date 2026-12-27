@@ -66,7 +66,10 @@ unsafe extern "C" {
 }
 #[cfg(feature = "testing")]
 pub use crate::pg::externs::hash_bytes_extended;
-pub use crate::pg::externs::{BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_op};
+pub use crate::pg::externs::{
+    BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
+    sift_cf2_rt_spin_release,
+};
 
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {

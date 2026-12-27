@@ -254,7 +254,9 @@ unsafe extern "C" {
     pub fn sift_rs_owned_drop(slot: *mut c_void);
     pub fn sift_library_build() -> *const c_char;
 
-    pub fn sift_cf2_rt_spin_op(op: u32, lock_ptr: *mut c_void);
+    pub fn sift_cf2_rt_spin_init(lock: *mut c_void);
+    pub fn sift_cf2_rt_spin_acquire(lock: *mut c_void);
+    pub fn sift_cf2_rt_spin_release(lock: *mut c_void);
     pub fn sift_col_delta_part_map_free(source: *mut c_void);
     pub fn sift_crc32c(data: *const c_void, len: usize) -> u32;
     pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;

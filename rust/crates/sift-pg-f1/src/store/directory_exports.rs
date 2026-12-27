@@ -4,12 +4,14 @@ use crate::store::fl_ops::{
     freelist_walk_rs, store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
     store_removable_rs,
 };
+use crate::store::host::{InspectRuntime, StoreCallback, StoreWal};
 use crate::store::store_ops::prelude::*;
 use crate::store::store_ops::{
     CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr,
     inval_mapping_rs, lock_meta_rs, meta_ptr, meta_update_rs,
 };
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
 
 use crate::store::store_abi::store_update;
 
@@ -34,8 +36,8 @@ pub unsafe extern "C" fn sift_meta_update(
 pub unsafe fn sift_wal_flush_inserted() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftF1PgArgs::sub(5);
-            pg_op(4, &mut a, eb)
+            let mut a = pg_leaf!(StoreWal; n0: 5);
+            a.call(eb)
         });
     }
 }
@@ -96,8 +98,8 @@ pub unsafe extern "C" fn sift_dir_pin(index: *mut sift_abi::HostRel) -> i32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
-    let mut ba = SiftF1PgArgs::sub(2);
-    pg_query(7, &mut ba);
+    let mut ba = pg_leaf!(InspectRuntime; n0: 2);
+    unsafe { ba.read() };
     unsafe { ptr::read_volatile(dir_ptr(buf_page_info(dirbuf).page).cast::<u32>()) }
 }
 
@@ -220,7 +222,7 @@ pub unsafe extern "C" fn sift_freelist_walk(
                 index,
                 metabuf,
                 |blk, exts, ebuf| {
-                    let mut a = SiftF1PgArgs::sub(12).n(1, blk).p(0, visit.cast_mut());
+                    let mut a = pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut());
                     // Reconstruct a minimal pointer to the on-page `SiftFreeListData`: `exts` sits 8 bytes after it.
                     let fl_ptr = if exts.is_empty() {
                         buf_page_info(metabuf).page.cast() // safe fallback only when n==0; construct stack dummy
@@ -228,14 +230,14 @@ pub unsafe extern "C" fn sift_freelist_walk(
                         exts.as_ptr().byte_sub(8).cast_mut().cast()
                     };
                     let mut empty_fl = [0u32; 2];
-                    a.p[1] = if exts.is_empty() {
+                    a.p1 = if exts.is_empty() {
                         empty_fl.as_mut_ptr().cast()
                     } else {
                         fl_ptr
                     };
-                    a.p[2] = arg;
-                    let st = pg_op(12, &mut a, ebuf);
-                    if st.is_ok() { Ok(a.b[0]) } else { Err(st) }
+                    a.p2 = arg;
+                    let st = a.call(ebuf);
+                    if st.is_ok() { Ok(a.b0) } else { Err(st) }
                 },
                 eb,
             )
@@ -324,11 +326,11 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
             None,
             &mut eb,
         );
-        let mut qa = SiftF1PgArgs::sub(12);
-        pg_query(7, &mut qa);
-        if qa.b[2] {
-            let mut fa = SiftF1PgArgs::sub(5).b(0, true).u(0, qa.u[0]);
-            let _ = pg_op(4, &mut fa, &mut eb);
+        let mut qa = pg_leaf!(InspectRuntime; n0: 12);
+        unsafe { qa.read() };
+        if qa.b2 {
+            let mut fa = pg_leaf!(StoreWal; n0: 5, b0: true, u0: qa.u0);
+            let _ = unsafe { fa.call(&mut eb) };
         }
         if kind == 1 {
             f1c_test_fault_error(false, arg0);

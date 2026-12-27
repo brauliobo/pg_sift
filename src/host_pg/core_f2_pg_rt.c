@@ -55,10 +55,7 @@ void		sift_cf2_rt_register_alloc_cbs(void (*x) (int), void (*s) (bool, uint32, u
 uint32		sift_cf2_rt_blk_holdoff(Buffer buf);
 void	   *sift_cf2_rt_wide_lru_op(uint32 op, const void *key, void *entry, uint32 *bytes_io, void **data_io);
 void		sift_cf2_rt_proc_info(int *max_slots, int *my_slot);
-void		sift_cf2_rt_spin_op(uint32 op, void *lock_ptr);
-int			sift_cf2_rt_tranche_op(bool reg, int id, const char *name);
 void		sift_cf2_rt_xlog_crit(uint32 op, Relation rel, Buffer buf, const void *d0, uint32 l0, const void *d1, uint32 l1, uint8 rmid, uint8 info, uint32 flags);
-bool		sift_cf2_rt_xlog_redo_op(uint32 op, XLogReaderState *r, uint32 mode, Buffer *out_buf, const void **out_data, uint32 *out_len, uint64 *out_lsn);
 void		sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s);
 const SiftInspectOps sift_f2_inspect_ops = {
 	.space = sift_rs_f2_space, .parts = sift_rs_f2_parts, .status = sift_rs_f2_fill,
@@ -191,25 +188,37 @@ void sift_cf2_rt_proc_info(int *max_slots, int *my_slot)
 	*max_slots = MaxBackends + NUM_AUXILIARY_PROCS;
 	*my_slot = ParallelLeaderProcNumber == INVALID_PROC_NUMBER ? MyProcNumber : ParallelLeaderProcNumber;
 }
-void sift_cf2_rt_spin_op(uint32 op, void *lock_ptr)
+void sift_cf2_rt_spin_init(slock_t *lock);
+void sift_cf2_rt_spin_acquire(slock_t *lock);
+void sift_cf2_rt_spin_release(slock_t *lock);
+int sift_cf2_rt_tranche_new(const char *name);
+void sift_cf2_rt_tranche_register(int id, const char *name);
+
+void sift_cf2_rt_spin_init(slock_t *lock)
 {
-	slock_t    *l = lock_ptr;
-	if (op == 0)
-		SpinLockInit(l);
-	else if (op == 1)
-		SpinLockAcquire(l);
-	else
-		SpinLockRelease(l);
+	SpinLockInit(lock);
 }
-int sift_cf2_rt_tranche_op(bool reg, int id, const char *name)
+
+void sift_cf2_rt_spin_acquire(slock_t *lock)
 {
-	if (reg)
-	{
-		sift_tranche_register(id, name);
-		return id;
-	}
+	SpinLockAcquire(lock);
+}
+
+void sift_cf2_rt_spin_release(slock_t *lock)
+{
+	SpinLockRelease(lock);
+}
+
+int sift_cf2_rt_tranche_new(const char *name)
+{
 	return sift_tranche_new(name);
 }
+
+void sift_cf2_rt_tranche_register(int id, const char *name)
+{
+	sift_tranche_register(id, name);
+}
+
 static uint64 swept_oldest_cb(void *ctx pg_attribute_unused())
 {
 	return sift_rs_swept_clean_oldest();
@@ -352,43 +361,57 @@ sift_cf2_rt_xlog_crit(uint32 op, Relation rel, Buffer buf, const void *d0, uint3
 	}
 	END_CRIT_SECTION();
 }
-bool
-sift_cf2_rt_xlog_redo_op(uint32 op, XLogReaderState *r, uint32 mode, Buffer *out_buf, const void **out_data, uint32 *out_len, uint64 *out_lsn)
+bool sift_cf2_redo_record(XLogReaderState *r, const void **data, uint32 *len);
+bool sift_cf2_redo_will_init(XLogReaderState *r);
+bool sift_cf2_redo_block(XLogReaderState *r, const void **data, uint32 *len);
+bool sift_cf2_redo_read(XLogReaderState *r, uint32 mode, Buffer *buf);
+void sift_cf2_redo_conflict(uint32 mode, const RelFileLocator *locator);
+void sift_cf2_redo_dirty(XLogReaderState *r, uint32 mode, Buffer buffer);
+bool sift_cf2_redo_is(XLogReaderState *r, uint32 mode);
+
+bool sift_cf2_redo_record(XLogReaderState *r, const void **data, uint32 *len)
 {
-	if (op == 0)
-	{
-		*out_data = XLogRecGetData(r);
-		*out_len = XLogRecGetDataLen(r);
-		*out_lsn = r->EndRecPtr;
-		return XLogRecHasBlockRef(r, 0);
-	}
-	if (op == 1)
-		return (XLogRecGetBlock(r, 0)->flags & BKPBLOCK_WILL_INIT) != 0;
-	if (op == 2)
-	{
-		Size		blen = 0;
-		*out_data = XLogRecGetBlockData(r, 0, &blen);
-		*out_len = (uint32) blen;
-		return *out_data != NULL;
-	}
-	if (op == 3)
-		return (mode == 0 ? XLogReadBufferForRedo(r, 0, out_buf) : XLogReadBufferForRedoExtended(r, 0, mode == 1 ? RBM_ZERO_AND_LOCK : RBM_ZERO_ON_ERROR, false, out_buf)) == BLK_NEEDS_REDO;
-	if (op == 4)
-	{
-		if (InHotStandby && TransactionIdIsNormal(mode))
-			ResolveRecoveryConflictWithSnapshot(mode, false, *(const RelFileLocator *) *out_data);
-		return true;
-	}
-	if (op == 5)
-	{
-		Page		page = BufferGetPage(*out_buf);
-		if (mode & 1U)
-			PageInit(page, BLCKSZ, mode >> 1);
-		PageSetLSN(page, r->EndRecPtr);
-		MarkBufferDirty(*out_buf);
-		return true;
-	}
-	return op == 6 && (XLogRecGetInfo(r) & ~XLR_INFO_MASK) == mode;
+	*data = XLogRecGetData(r);
+	*len = XLogRecGetDataLen(r);
+	return XLogRecHasBlockRef(r, 0);
+}
+
+bool sift_cf2_redo_will_init(XLogReaderState *r)
+{
+	return (XLogRecGetBlock(r, 0)->flags & BKPBLOCK_WILL_INIT) != 0;
+}
+
+bool sift_cf2_redo_block(XLogReaderState *r, const void **data, uint32 *len)
+{
+	Size		blen = 0;
+	*data = XLogRecGetBlockData(r, 0, &blen);
+	*len = (uint32) blen;
+	return *data != NULL;
+}
+
+bool sift_cf2_redo_read(XLogReaderState *r, uint32 mode, Buffer *buf)
+{
+	return (mode == 0 ? XLogReadBufferForRedo(r, 0, buf) : XLogReadBufferForRedoExtended(r, 0, mode == 1 ? RBM_ZERO_AND_LOCK : RBM_ZERO_ON_ERROR, false, buf)) == BLK_NEEDS_REDO;
+}
+
+void sift_cf2_redo_conflict(uint32 mode, const RelFileLocator *locator)
+{
+	if (InHotStandby && TransactionIdIsNormal(mode))
+		ResolveRecoveryConflictWithSnapshot(mode, false, *locator);
+}
+
+void sift_cf2_redo_dirty(XLogReaderState *r, uint32 mode, Buffer buffer)
+{
+	Page		page = BufferGetPage(buffer);
+	if (mode & 1U)
+		PageInit(page, BLCKSZ, mode >> 1);
+	PageSetLSN(page, r->EndRecPtr);
+	MarkBufferDirty(buffer);
+}
+
+bool sift_cf2_redo_is(XLogReaderState *r, uint32 mode)
+{
+	return (XLogRecGetInfo(r) & ~XLR_INFO_MASK) == mode;
 }
 void sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s)
 {

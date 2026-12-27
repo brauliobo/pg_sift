@@ -1,9 +1,11 @@
 //! Leak and memtrack SQL tests and runtime telemetry hooks (`#[cfg(feature = "testing")]`),
 //! replacing `src/host_pg/core_test_mem_pg.c`.
 
+use crate::crt::test_pg::{TestMaintenance, TestMemory, TestRelation, TestRoot};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_pg_base::pg_leaf;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
@@ -19,8 +21,8 @@ use crate::crt::memtrack_telemetry::{
 };
 use crate::crt::pg_rs_call;
 use crate::crt::test_pg::{
-    CtResult, SiftCoreTestArgs, ct_err, ct_op, fc_bool, fc_i32, fc_oid, fc_text, res_row,
-    sift_core_test_guc_var, srf_init, srf_per_query_mcxt, srf_put, text_datum,
+    CtResult, ct_err, fc_bool, fc_i32, fc_oid, fc_text, res_row, sift_core_test_guc_var, srf_init,
+    srf_per_query_mcxt, srf_put, text_datum,
 };
 use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
 
@@ -45,8 +47,8 @@ struct CRssReport {
     _pad: [u8; 7],
 }
 
-fn tracker_args(op: u32) -> SiftCoreTestArgs {
-    let a = SiftCoreTestArgs::default().counts(&[6, op]);
+fn tracker_args(op: u32) -> TestMemory {
+    let a = pg_leaf!(TestMemory; n1: op, n0: 6);
     a
 }
 
@@ -55,19 +57,16 @@ fn mcxt_info(
     recursive: bool,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*mut c_void, *mut c_void, String, bool, u64, *mut c_void)> {
-    let mut a = SiftCoreTestArgs::default()
-        .counts(&[1])
-        .pointers((cx,))
-        .flags(&[false, recursive]);
-    ct_op(5, &mut a, err)?;
-    let name = if a.p[3].is_null() {
+    let mut a = pg_leaf!(TestMemory; n0: 1, p0: cx, b1: recursive, b0: false);
+    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+    let name = if a.p3.is_null() {
         String::new()
     } else {
-        unsafe { CStr::from_ptr(a.p[3].cast::<c_char>()) }
+        unsafe { CStr::from_ptr(a.p3.cast::<c_char>()) }
             .to_string_lossy()
             .into_owned()
     };
-    Ok((a.p[1], a.p[2], name, a.b[0], a.u[0], a.p[4]))
+    Ok((a.p1, a.p2, name, a.b0, a.u0, a.p4))
 }
 
 fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: *mut SiftErrBuf) {
@@ -131,8 +130,8 @@ pub(crate) fn log_marks_exit_cb() {
 
 fn ensure_exit_hook(err: *mut SiftErrBuf) {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
-        let mut a = SiftCoreTestArgs::default().counts(&[0, 1]);
-        let _ = ct_op(5, &mut a, err);
+        let mut a = pg_leaf!(TestMemory; n1: 1, n0: 0);
+        let _ = crate::crt::test_pg::checked(unsafe { a.call(err) });
     }
 }
 
@@ -156,9 +155,9 @@ fn phase_gate_val() -> i32 {
 }
 
 fn my_pid(err: *mut SiftErrBuf) -> i32 {
-    let mut a = SiftCoreTestArgs::default().counts(&[6]);
-    let _ = ct_op(3, &mut a, err);
-    a.n[2] as i32
+    let mut a = pg_leaf!(TestMaintenance; n0: 6);
+    let _ = crate::crt::test_pg::checked(unsafe { a.call(err) });
+    a.n2 as i32
 }
 
 fn serial_tracker(t: &CMemTracker, err: *mut SiftErrBuf) -> bool {
@@ -203,13 +202,13 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
         t.cls
     );
     let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, err);
-    let mut wa = SiftCoreTestArgs::default().counts(&[7, 1]);
-    wa.i[0] = if handoff {
+    let mut wa = pg_leaf!(TestMaintenance; n1: 1, n0: 7);
+    wa.i0 = if handoff {
         SIFT_TEST_PHASE_AGG_HANDOFF
     } else {
         SIFT_TEST_PHASE_AGG_INPUT
     };
-    ct_op(3, &mut wa, err)
+    crate::crt::test_pg::checked(unsafe { wa.call(err) })
 }
 
 fn note_tree_rs(
@@ -247,8 +246,8 @@ fn note_tree_rs(
 
 pub unsafe fn sift_leak_test_init() {
     let mut eb = SiftErrBuf::zeroed();
-    let mut a = SiftCoreTestArgs::default().counts(&[0, 0]);
-    let _ = ct_op(5, &mut a, &mut eb);
+    let mut a = pg_leaf!(TestMemory; n1: 0, n0: 0);
+    let _ = crate::crt::test_pg::checked(unsafe { a.call(&mut eb) });
 }
 
 pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
@@ -258,8 +257,8 @@ pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
             ensure_exit_hook(eb);
             if serial_tracker(t, eb) {
                 let mut ca = tracker_args(6);
-                ca.p[0] = t.root_cx;
-                if let Err(st) = ct_op(5, &mut ca, eb) {
+                ca.p0 = t.root_cx;
+                if let Err(st) = crate::crt::test_pg::checked(ca.call(eb)) {
                     return st;
                 }
                 if let Err(st) = serial_checkpoint(t, false, eb) {
@@ -396,61 +395,48 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             if cls <= 0 {
                 return Err(ct_err(&format!("unknown leak kind \"{kind}\""), err));
             }
-            let mut oa = SiftCoreTestArgs::default()
-                .counts(&[0, relid])
-                .signed(&[1])
-                .flags(&[false]);
-            ct_op(2, &mut oa, err)?;
-            let mut ca = SiftCoreTestArgs::default()
-                .counts(&[1])
-                .pointers((oa.p[0],))
-                .signed(&[1]);
-            ct_op(2, &mut ca, err)?;
-            let mut a = SiftCoreTestArgs::default().counts(&[2, cls as u32, relid]);
-            ct_op(5, &mut a, err)?;
+            let mut oa = pg_leaf!(TestRelation; n1: relid, n0: 0, i0: 1, b0: false);
+            crate::crt::test_pg::checked(unsafe { oa.call(err) })?;
+            let mut ca = pg_leaf!(TestRelation; n0: 1, p0: oa.p0, i0: 1);
+            crate::crt::test_pg::checked(unsafe { ca.call(err) })?;
+            let mut a = pg_leaf!(TestMemory; n2: relid, n1: cls as u32, n0: 2);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             Ok(Some(0))
         }
         50 => {
-            let mut a =
-                SiftCoreTestArgs::default()
-                    .counts(&[3])
-                    .flags(&[fc_bool(fc.cast(), 0, err)?]);
-            ct_op(5, &mut a, err)?;
-            if !a.b[1] {
+            let mut a = pg_leaf!(TestMemory; n0: 3, b0: fc_bool(fc.cast(), 0, err)?);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            if !a.b1 {
                 return Ok(None);
             }
             text_datum(
-                &format!(
-                    "arena={} inuse={} free={} mmap={}",
-                    a.u[0], a.u[1], a.u[2], a.u[3]
-                ),
+                &format!("arena={} inuse={} free={} mmap={}", a.u0, a.u1, a.u2, a.u3),
                 err,
             )
             .map(Some)
         }
         51 => {
-            let mut a = SiftCoreTestArgs::default().counts(&[4]);
-            ct_op(5, &mut a, err)?;
+            let mut a = pg_leaf!(TestMemory; n0: 4);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             Ok(Some(0))
         }
         52 | 53 => {
-            let mut a = SiftCoreTestArgs::default().counts(&[5]).flags(&[id == 53]);
-            ct_op(5, &mut a, err)?;
-            Ok(Some(a.i[0] as u64))
+            let mut a = pg_leaf!(TestMemory; n0: 5, b0: id == 53);
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+            Ok(Some(a.i0 as u64))
         }
         54 => {
             let relid = fc_oid(fc.cast(), 0, err)?;
             let n = fc_i32(fc.cast(), 1, err)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
-                let mut a = SiftCoreTestArgs::default()
-                    .counts(&[7, 1, relid])
-                    .pointers((ctx.as_mut_ptr(),));
-                ct_op(6, &mut a, err)?;
-                a.n[1] = 3;
-                ct_op(6, &mut a, err)?;
-                a.n[1] = 2;
-                ct_op(6, &mut a, err)?;
+                let mut a =
+                    pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr().cast());
+                crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+                a.n1 = 3;
+                crate::crt::test_pg::checked(unsafe { a.call(err) })?;
+                a.n1 = 2;
+                crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             }
             Ok(Some(0))
         }
@@ -527,8 +513,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
             let mut rep = CRssReport::default();
             let mut a = tracker_args(7);
-            a.p[0] = ptr::from_mut(&mut rep).cast();
-            ct_op(5, &mut a, err)?;
+            a.p0 = ptr::from_mut(&mut rep).cast();
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             res_row(
                 fc.cast(),
                 &[
@@ -563,12 +549,12 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     for c in 0..3 {
         for i in 0..2 {
             let mut a = tracker_args(0);
-            a.p[0] = slots[c][i].as_mut_ptr().cast();
-            a.p[1] = CLASS_NAMES[c].as_ptr().cast_mut().cast();
-            a.n[2] = c as u32;
-            a.i[0] = 2;
-            a.i[1] = 2;
-            ct_op(5, &mut a, err)?;
+            a.p0 = slots[c][i].as_mut_ptr().cast();
+            a.p1 = CLASS_NAMES[c].as_ptr().cast_mut().cast();
+            a.n2 = c as u32;
+            a.i0 = 2;
+            a.i1 = 2;
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             let tr = unsafe { &*(slots[c][i].as_ptr().cast::<CMemTracker>()) };
             meas(
                 CLASS_NAMES[c].to_str().unwrap_or(""),
@@ -596,10 +582,8 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, err);
         }
     }
-    let mut wa = SiftCoreTestArgs::default()
-        .counts(&[7, 1])
-        .signed(&[SIFT_TEST_PHASE_MEM_SLOTS]);
-    ct_op(3, &mut wa, err)?;
+    let mut wa = pg_leaf!(TestMaintenance; n1: 1, n0: 7, i0: SIFT_TEST_PHASE_MEM_SLOTS);
+    crate::crt::test_pg::checked(unsafe { wa.call(err) })?;
     for c in 0..3 {
         for i in 0..2 {
             unsafe { sift_mem_end(slots[c][i].as_mut_ptr().cast()) };
@@ -609,14 +593,14 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         for (i, &d) in demand.iter().enumerate() {
             let mut sh = [0u8; 128];
             let mut a = tracker_args(4);
-            a.p[0] = sh.as_mut_ptr().cast();
-            a.u[0] = b;
-            a.u[1] = d;
-            ct_op(5, &mut a, err)?;
+            a.p0 = sh.as_mut_ptr().cast();
+            a.u0 = b;
+            a.u1 = d;
+            crate::crt::test_pg::checked(unsafe { a.call(err) })?;
             let nm = CLASS_NAMES[c].to_str().unwrap_or("");
             meas(
                 &format!("{nm}.shared{i}"),
-                a.u[2],
+                a.u2,
                 if i == 0 && b / 4 >= SIFT_PAR_BUDGET_MIN_SLICE {
                     b / 4
                 } else {
@@ -626,7 +610,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             )?;
             meas(
                 &format!("{nm}.reserved{i}"),
-                a.u[3],
+                a.u3,
                 if d > b { 0 } else { d },
                 err,
             )?;
@@ -634,19 +618,19 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     }
     let mut t = [0u8; 112];
     let mut ia = tracker_args(0);
-    ia.p[0] = t.as_mut_ptr().cast();
-    ia.p[1] = c"resize".as_ptr().cast_mut().cast();
-    ia.n[2] = 0;
-    ia.i[0] = 1;
-    ia.i[1] = 1;
-    ct_op(5, &mut ia, err)?;
+    ia.p0 = t.as_mut_ptr().cast();
+    ia.p1 = c"resize".as_ptr().cast_mut().cast();
+    ia.n2 = 0;
+    ia.i0 = 1;
+    ia.i1 = 1;
+    crate::crt::test_pg::checked(unsafe { ia.call(err) })?;
     let b = BUDGETS[0];
     let old = b * 3 / 4;
     let mut aa = tracker_args(1);
-    aa.p[0] = t.as_mut_ptr().cast();
-    aa.u[0] = old;
-    ct_op(5, &mut aa, err)?;
-    let val_p = aa.p[1].cast::<u8>();
+    aa.p0 = t.as_mut_ptr().cast();
+    aa.u0 = old;
+    crate::crt::test_pg::checked(unsafe { aa.call(err) })?;
+    let val_p = aa.p1.cast::<u8>();
     let root_cx = unsafe { (*t.as_ptr().cast::<CMemTracker>()).root_cx };
     let t_ptr: *mut c_void = t.as_mut_ptr().cast();
     let admitted = sift_shm_mem_admitted() as u64;
@@ -657,10 +641,10 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     }
     let try_alloc = |sz: u64, eb: *mut SiftErrBuf| -> CtResult<bool> {
         let mut ta = tracker_args(2);
-        ta.p[0] = t_ptr;
-        ta.u[0] = sz;
-        ct_op(5, &mut ta, eb)?;
-        Ok(ta.b[0])
+        ta.p0 = t_ptr;
+        ta.u0 = sz;
+        crate::crt::test_pg::checked(unsafe { ta.call(eb) })?;
+        Ok(ta.b0)
     };
     meas("oversize", u64::from(try_alloc(b + 1, err)?), 0, err)?;
     let live2 = mcxt_info(root_cx, true, err)?.4;
@@ -669,10 +653,10 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         || unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 };
     meas("unchanged", u64::from(unchanged), 0, err)?;
     let mut pa = tracker_args(3);
-    pa.p[0] = t_ptr;
-    pa.u[0] = b / 2;
-    ct_op(5, &mut pa, err)?;
-    meas("preflight", u64::from(!pa.b[0]), 0, err)?;
+    pa.p0 = t_ptr;
+    pa.u0 = b / 2;
+    crate::crt::test_pg::checked(unsafe { pa.call(err) })?;
+    meas("preflight", u64::from(!pa.b0), 0, err)?;
     meas(
         "resize",
         old + if try_alloc(b / 2, err)? { b / 2 } else { 0 },

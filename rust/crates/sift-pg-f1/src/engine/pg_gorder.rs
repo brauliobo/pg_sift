@@ -1,22 +1,23 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 global-order walk host, `gord_op`,
 //! Top-N source, and `f1_order_ops` callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
+use crate::abi::pg_req::{ParallelPlanner, RootDescriptor, RootPage};
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI64, Ordering};
+use sift_pg_base::pg_leaf;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::SiftOrdBoundC;
 use crate::amscan::pg_ops::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::gorder::GWalkHostCbs;
-use crate::root::pg_callbacks::{call3, list_len, list_nth_ptr, rel_meta_info};
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, rel_meta_info};
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
 use crate::store_ops::sift_f1_att_leaf;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -200,9 +201,9 @@ pub(super) unsafe fn int_leaf(
 }
 
 pub(super) unsafe fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
-    let mut r = SiftF1APgReq::sub(0).i(1, 1).u(0, opno).u(2, typid);
-    unsafe { f1a2_try(2, &mut r)? };
-    let opf = r.u32s[1];
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid);
+    unsafe { r.try_call()? };
+    let opf = r.u32s_1;
     let rs = unsafe { pg::get_op_opfamily_strategy(opno, opf) }?;
     Ok(rs as i32)
 }
@@ -297,11 +298,11 @@ pub(super) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftEr
     if leaf < 0 {
         return Ok(false);
     }
-    let mut rtd = SiftF1APgReq::sub(i32::from(att)).p(0, p.heap);
-    unsafe { call3(4, &mut rtd)? };
+    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap.cast());
+    unsafe { rtd.try_call()? };
     p.ucol.push(UCol {
         att,
-        typid: rtd.u32s[0],
+        typid: rtd.u32s_0,
     });
     p.ucol_leaf.push(leaf);
     Ok(true)
@@ -319,13 +320,9 @@ pub(super) unsafe fn walk_shape_init(
     {
         return Ok(None);
     }
-    let mut rnh = SiftF1APgReq::sub(0)
-        .i(1, 0)
-        .i(2, 0)
-        .p(0, sh.clauses)
-        .u(0, sh.relid);
-    unsafe { f1a2_try(2, &mut rnh)? };
-    if rnh.b[0] {
+    let mut rnh = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses, u32s_0: sh.relid);
+    unsafe { rnh.try_call()? };
+    if rnh.b0 {
         return Ok(None);
     }
     let im = unsafe { rel_meta_info(index)? };
@@ -339,9 +336,10 @@ pub(super) unsafe fn walk_shape_init(
             return Ok(None);
         }
     }
-    let mut rlay = SiftF1APgReq::sub(1).i(1, 0).i(2, 1).p(0, index).b(0, false);
-    unsafe { f1a2_try(2, &mut rlay)? };
-    let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
+    let mut rlay =
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.cast(), b0: false);
+    unsafe { rlay.try_call()? };
+    let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let lp = unsafe { sift_f1_att_leaf(lay, lead.attno) };
     if lp.is_null() {
         return Ok(None);
@@ -394,10 +392,10 @@ unsafe extern "C" fn gw_prepare_quals(
                         p.uquals &= unsafe { ucol_add(p, att)? };
                     }
                 }
-                let mut req = SiftF1APgReq::sub(0).i(1, 2).i(2, 0).p(0, rest);
-                unsafe { f1a2_try(2, &mut req)? };
-                p.quals = req.p[1];
-                p.econtext = req.p[2];
+                let mut req = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest);
+                unsafe { req.try_call()? };
+                p.quals = req.p1;
+                p.econtext = req.p2;
             }
             unsafe {
                 *has_quals = !p.quals.is_null();
@@ -431,15 +429,13 @@ unsafe extern "C" fn gw_fetch_confirm(
                 unsafe { *ok = false };
                 return Ok(());
             }
-            let mut rg = SiftF1APgReq::sub(10)
-                .p(0, p.slot)
-                .i(2, i32::from(p.heap_att));
-            unsafe { call3(20, &mut rg)? };
-            let hnull = rg.b[0];
+            let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: p.slot, i32s_2: i32::from(p.heap_att));
+            unsafe { rg.try_call()? };
+            let hnull = rg.b0;
             let ans = if hnull != isnull || hnull {
                 hnull == isnull
             } else if p.collid != 0 {
-                let rt = unsafe { pg::scan_datum_get_text_pp(rg.u64s[0]) }?;
+                let rt = unsafe { pg::scan_datum_get_text_pp(rg.u64s_0) }?;
                 rt.1 == slen
                     && unsafe {
                         core::slice::from_raw_parts(rt.0.cast::<u8>(), slen as usize)
@@ -448,7 +444,7 @@ unsafe extern "C" fn gw_fetch_confirm(
             } else if !check {
                 true
             } else {
-                let rik = unsafe { pg::int_key(p.typid, rg.u64s[0]) }?;
+                let rik = unsafe { pg::int_key(p.typid, rg.u64s_0) }?;
                 rik == key
             };
             unsafe { *ok = ans };
@@ -495,14 +491,10 @@ unsafe extern "C" fn gw_eval_qual(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { &*hp.cast::<WalkHost>() };
-    let mut r = SiftF1APgReq::sub(0).i(1, 2).i(2, 1).ptrs((
-        p.quals,
-        p.econtext,
-        if !sp.is_null() { sp } else { p.slot },
-    ));
-    let res = unsafe { f1a2_try(2, &mut r) };
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: p.quals, p1: p.econtext, p2: if !sp.is_null() { sp } else { p.slot });
+    let res = unsafe { r.try_call() };
     if res.is_ok() {
-        unsafe { *pass = r.b[0] };
+        unsafe { *pass = r.b0 };
     }
     status_from_res(res, eb)
 }
@@ -520,11 +512,11 @@ unsafe extern "C" fn gw_fill_unit(
     slot_out: *mut *mut c_void,
 ) {
     let p = unsafe { &*hp.cast::<WalkHost>() };
-    let mut rs = SiftF1APgReq::sub(0).i(1, 5).p(0, p.uslot);
-    let _ = unsafe { f1a2_try(2, &mut rs) };
-    let vals = rs.p[1].cast::<usize>();
-    let nulls = rs.p[2].cast::<bool>();
-    let natts = rs.i32s[2] as usize;
+    let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot);
+    let _ = unsafe { rs.try_call() };
+    let vals = rs.p1.cast::<usize>();
+    let nulls = rs.p2.cast::<bool>();
+    let natts = rs.i32s_2 as usize;
     unsafe {
         ptr::write_bytes(nulls, 1, natts);
         *nulls.add((p.heap_att - 1) as usize) = lead_isnull;
@@ -556,8 +548,8 @@ unsafe extern "C" fn gw_fill_unit(
                 key_datum(uc.typid, *uv.add(at))
             };
         }
-        let mut rsv = SiftF1APgReq::sub(0).i(1, 5).p(0, p.uslot).b(2, true);
-        let _ = f1a2_try(2, &mut rsv);
+        let mut rsv = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot, b2: true);
+        let _ = rsv.try_call();
         *slot_out = p.uslot;
     }
 }
@@ -575,15 +567,15 @@ unsafe extern "C" fn gw_extract_keys(
             let slot = if !sp.is_null() { sp } else { p.slot };
             let nkeys = unsafe { (*p.sh).nkeys } as usize;
             for j in 0..nkeys {
-                let mut rg = SiftF1APgReq::sub(10).p(0, slot).i(2, i32::from(p.att[j]));
-                unsafe { call3(20, &mut rg)? };
+                let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]));
+                unsafe { rg.try_call()? };
                 unsafe {
-                    *nul.add(j) = rg.b[0];
-                    *val.add(j) = if rg.b[0] {
+                    *nul.add(j) = rg.b0;
+                    *val.add(j) = if rg.b0 {
                         0
                     } else {
                         let rc = pg::f4_datum(
-                            rg.u64s[0],
+                            rg.u64s_0,
                             false,
                             0.0,
                             false,
@@ -650,12 +642,9 @@ impl WalkHost {
         if blk >= self.nblocks {
             return Ok(false);
         }
-        let mut rf = SiftF1APgReq::sub(9)
-            .ptrs((self.fetch, self.snapshot, slot))
-            .u(0, blk)
-            .u(1, u32::from(t.ip_posid));
-        unsafe { call3(20, &mut rf)? };
-        Ok(rf.b[0])
+        let mut rf = pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot, u32s_0: blk, u32s_1: u32::from(t.ip_posid));
+        unsafe { rf.try_call()? };
+        Ok(rf.b0)
     }
 }
 

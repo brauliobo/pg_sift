@@ -1,5 +1,8 @@
 //! Split companion module for `core_f1_tomb_ops.rs`.
 
+#[cfg(feature = "testing")]
+use crate::store::host::StoreGate;
+use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::read_tomb_head;
 use crate::tomb::ops::{
@@ -9,6 +12,7 @@ use crate::tomb::ops::{
     pjdir_query, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr,
     tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
 };
+use sift_pg_base::pg_leaf;
 
 fn read_jdir_locked(
     rel: *mut sift_abi::HostRel,
@@ -33,9 +37,9 @@ fn read_jdir_locked(
 }
 
 fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    let mut qa = SiftF1PgArgs::default();
-    pg_query(3, &mut qa);
-    if qa.n[0] >= u32::from(SIFT_F2_FMT_2_4) {
+    let mut qa = InspectLimits::default();
+    unsafe { qa.read() };
+    if qa.n0 >= u32::from(SIFT_F2_FMT_2_4) {
         let st = store_meta_upgrade_minor_rs(rel, SIFT_FORMAT_MINOR_PJDIR_CRC, err);
         if !st.is_ok() {
             return Err(st);
@@ -332,10 +336,8 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             count: 0,
         };
         crate::try_status!(unsafe { tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err) });
-        let mut a = SiftF1PgArgs::default()
-            .ptrs((rel, ptr::from_mut(&mut ap), ents.cast_mut()))
-            .n(0, 10);
-        let st = pg_op(4, &mut a, err);
+        let mut a = pg_leaf!(StoreWal; p0: rel.cast(), p1: ptr::from_mut(&mut ap).cast(), p2: ents.cast_mut().cast(), n0: 10);
+        let st = unsafe { a.call(err) };
         tail = buf_page_info(ap.tail).blk;
         unsafe {
             UnlockReleaseBuffer(ap.head);
@@ -369,8 +371,8 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(
     }
     #[cfg(feature = "testing")]
     {
-        let mut ta = SiftF1PgArgs::sub(2).n(1, 0);
-        crate::try_status!(pg_op(16, &mut ta, err));
+        let mut ta = pg_leaf!(StoreGate; n0: 2, n1: 0);
+        crate::try_status!(unsafe { ta.call(err) });
     }
     SiftStatus::Ok
 }
@@ -394,15 +396,10 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     out_keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs::sub(8).n(1, nrec).ptrs((
-        keep as *mut c_void,
-        keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void),
-        ent,
-        arg,
-    ));
-    let st = pg_op(12, &mut a, err);
+    let mut a = pg_leaf!(StoreCallback; n0: 8, n1: nrec, p0: keep as *mut c_void, p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void), p2: ent.cast(), p3: arg);
+    let st = unsafe { a.call(err) };
     if st.is_ok() {
-        unsafe { *out_keep = a.b[0] };
+        unsafe { *out_keep = a.b0 };
     }
     st
 }
@@ -795,13 +792,10 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     #[cfg(feature = "testing")]
     {
         let elapsed = unsafe { crate::store::host::GetCurrentTimestamp() } - hold_start;
-        let mut la = SiftF1PgArgs::sub(3)
-            .i(0, elapsed)
-            .n(1, ntail)
-            .u(0, final_kept);
-        let _ = pg_op(16, &mut la, err);
-        let mut wa = SiftF1PgArgs::sub(2).n(1, 1);
-        crate::try_status!(pg_op(16, &mut wa, err));
+        let mut la = pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept);
+        let _ = unsafe { la.call(err) };
+        let mut wa = pg_leaf!(StoreGate; n0: 2, n1: 1);
+        crate::try_status!(unsafe { wa.call(err) });
     }
     SiftStatus::Ok
 }

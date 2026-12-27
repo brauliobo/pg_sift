@@ -1,10 +1,12 @@
 //! Split companion module for `core_f1_space_ops.rs`.
 
+use crate::store::host::{InspectRuntime, StoreCallback, StoreColumn, StoreLock};
 use crate::store::space_relocation::prelude::*;
 use crate::store::space_relocation::{
     CSpaceMove, CSpaceShift, SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SiftMaintSwitch,
     SpaceChainArg, SpaceShrinkArg, sift_maint_switch_segments,
 };
+use sift_pg_base::pg_leaf;
 
 pub unsafe fn space_step_cb_dispatch(
     which: u32,
@@ -46,8 +48,8 @@ pub(crate) fn wt_publish_switch(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = SiftF1PgArgs::sub(10).ptrs((wt, ptr::from_ref(&chg).cast_mut()));
-    pg_op(5, &mut pa, err)
+    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut().cast());
+    unsafe { pa.call(err) }
 }
 
 pub(crate) unsafe fn space_move_rs(
@@ -81,11 +83,11 @@ pub(crate) unsafe fn space_move_rs(
     }
     mv.header = fresh.header_blk;
     if !ops.is_null() {
-        let mut ra = SiftF1PgArgs::sub(18).n(1, 0).ptrs((ops.cast_mut(), rel));
-        ra.u[0] = unsafe { (*mv.entry).generation };
-        ra.u[1] = fresh.generation;
-        ra.u[2] = mv.recut;
-        crate::try_status!(pg_op(19, &mut ra, err));
+        let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops.cast_mut(), p1: rel.cast());
+        ra.u0 = unsafe { (*mv.entry).generation };
+        ra.u1 = fresh.generation;
+        ra.u2 = mv.recut;
+        crate::try_status!(unsafe { ra.call(err) });
     }
     let old_gen = unsafe { (*mv.entry).generation };
     crate::try_status!(wt_publish_switch(
@@ -100,8 +102,8 @@ pub(crate) unsafe fn space_move_rs(
         err
     ));
     if !ops.is_null() {
-        let mut sa = SiftF1PgArgs::sub(18).n(1, 1).ptrs((ops.cast_mut(), rel));
-        crate::try_status!(pg_op(19, &mut sa, err));
+        let mut sa = pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel.cast());
+        crate::try_status!(unsafe { sa.call(err) });
     }
     let ndocs = unsafe { (*mv.entry).ndocs };
     unsafe {
@@ -211,8 +213,8 @@ pub(crate) unsafe fn space_shrink_rs(
     if sh.written == 0 {
         return SiftStatus::Ok;
     }
-    let mut tp = SiftF1PgArgs::sub(6).i(0, 5);
-    pg_query(7, &mut tp);
+    let mut tp = pg_leaf!(InspectRuntime; n0: 6, i0: 5);
+    unsafe { tp.read() };
     let old_gen = unsafe { (*sh.entry).generation };
     crate::try_status!(wt_publish_switch(
         wt,
@@ -225,8 +227,8 @@ pub(crate) unsafe fn space_shrink_rs(
         SIFT_CHAIN_BELOW_FALLBACK,
         err,
     ));
-    tp.i[0] = 6;
-    pg_query(7, &mut tp);
+    tp.i0 = 6;
+    unsafe { tp.read() };
     unsafe { log_space_step(rel, c"shrunk", start, sh.entry, &fresh) }
 }
 
@@ -244,8 +246,8 @@ pub(crate) unsafe fn space_chain_rs(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let mut pa = SiftF1PgArgs::sub(10).ptrs((wt, ptr::from_ref(&chg).cast_mut()));
-    pg_op(5, &mut pa, err)
+    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut().cast());
+    unsafe { pa.call(err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -256,21 +258,10 @@ pub(crate) fn run_step_pg_op(
     done_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF1PgArgs {
-        n: [13, step_id, 0, 0],
-        p: [
-            rel.cast(),
-            arg,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ],
-        ..Default::default()
-    };
-    let st = pg_op(12, &mut a, err);
+    let mut a = pg_leaf!(StoreCallback; p4: ptr::null_mut(), p3: ptr::null_mut(), p2: ptr::null_mut(), p1: arg, p0: rel.cast(), n1: step_id, n0: 13);
+    let st = unsafe { a.call(err) };
     if st.is_ok() {
-        unsafe { *done_out = a.b[0] };
+        unsafe { *done_out = a.b0 };
     }
     st
 }
@@ -394,9 +385,9 @@ pub unsafe fn f1s_run_chain_step_rs(
 }
 
 pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut qa = SiftF1PgArgs::sub(12);
-    pg_query(7, &mut qa);
-    if qa.b[1] {
+    let mut qa = pg_leaf!(InspectRuntime; n0: 12);
+    unsafe { qa.read() };
+    if qa.b1 {
         let msg = format!(
             "sift test: error after open buffer relocation publication (header {old_hdr} to {new_hdr})"
         );
