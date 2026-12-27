@@ -9,8 +9,8 @@ use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR,
-    TAG_RESTRICTINFO, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, children_of, copy_object,
-    list_len, list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
+    TAG_RESTRICTINFO, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, list_len,
+    list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use core::ffi::{c_int, c_void};
@@ -250,7 +250,7 @@ fn tread_walk(n: *const c_void, t: &mut TRead) -> Result<bool, SiftError> {
         }
         _ => {}
     }
-    for ch in children_of(n, 0, 0)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         if tread_walk(u64_ptr(ch), t)? {
             return Ok(true);
         }
@@ -264,7 +264,7 @@ fn nulled_walk(n: *const c_void) -> Result<bool, SiftError> {
     if node_tag(n)? == TAG_VAR {
         return Ok((pg_op(10, ptr_u64(n), 0, 0)? >> 48) == 0);
     }
-    for ch in children_of(n, 0, 0)? {
+    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         if nulled_walk(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -377,13 +377,36 @@ fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
 pub fn list_to_u64s(l: *const sift_abi::PgList) -> Result<Vec<u64>, SiftError> {
     Ok(crate::plan::host::client::ptr_list_vec(l))
 }
+fn with_raise_walk<R>(f: impl FnOnce(&mut RaiseWalk) -> R) -> R {
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<Option<RaiseWalk>> = const { std::cell::RefCell::new(None) };
+    }
+    let mut walk = SCRATCH
+        .with(|cell| cell.try_borrow_mut().ok().and_then(|mut slot| slot.take()))
+        .unwrap_or_default();
+    let res = f(&mut walk);
+    if walk.queries.capacity() <= 64
+        && walk.quiet_ctes.capacity() <= 64
+        && walk.active.capacity() <= 64
+    {
+        SCRATCH.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut()
+                && slot.is_none()
+            {
+                *slot = Some(walk);
+            }
+        });
+    }
+    res
+}
+
 fn run_raises(
     inits: *mut c_void,
     planned: *mut c_void,
     glob: *mut c_void,
     quals: *mut c_void,
-    queries: Vec<u64>,
-    quiet_ctes: Vec<u64>,
+    queries: &[u64],
+    quiet_ctes: &[u64],
     base_queries: usize,
     flags: u32,
     node: *const c_void,
@@ -391,26 +414,29 @@ fn run_raises(
     if node_trivially_safe(node)? {
         return Ok(false);
     }
-    let mut walk = RaiseWalk {
-        root: 0,
-        inits: ptr_u64(inits),
-        planned: ptr_u64(planned),
-        glob: ptr_u64(glob),
-        quals: ptr_u64(quals),
-        base_queries,
-        queries,
-        quiet_ctes,
-        flags: WalkFlags {
+    with_raise_walk(|walk| {
+        walk.root = 0;
+        walk.inits = ptr_u64(inits);
+        walk.planned = ptr_u64(planned);
+        walk.glob = ptr_u64(glob);
+        walk.quals = ptr_u64(quals);
+        walk.base_queries = base_queries;
+        walk.queries.clear();
+        walk.queries.extend_from_slice(queries);
+        walk.quiet_ctes.clear();
+        walk.quiet_ctes.extend_from_slice(quiet_ctes);
+        walk.active.clear();
+        walk.in_body = 0;
+        walk.flags = WalkFlags {
             outer_ctes: (flags & RAISE_OUTER_CTES) != 0,
             unrun: (flags & RAISE_UNRUN) != 0,
             unplanned: (flags & RAISE_UNPLANNED) != 0,
             virtual_top: (flags & RAISE_VIRTUAL_TOP) != 0,
             ignore_bc_trunc: (flags & RAISE_IGNORE_BC_TRUNC) != 0,
             top_quals: (flags & RAISE_ROOT_QUALS) != 0,
-        },
-        ..RaiseWalk::default()
-    };
-    walk.raises(&IleSafetyHost, ptr_u64(node))
+        };
+        walk.raises(&IleSafetyHost, ptr_u64(node))
+    })
 }
 pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
     let jt = u64_ptr::<c_void>(fields::query(ptr_u64(q))[3]);
@@ -420,8 +446,8 @@ pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         ptr::null_mut(),
         ptr::null_mut(),
         iq,
-        vec![ptr_u64(q)],
-        Vec::new(),
+        &[ptr_u64(q)],
+        &[],
         1,
         0,
         n,
@@ -436,8 +462,8 @@ pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         ptr::null_mut(),
         ptr::null_mut(),
         ptr::null_mut(),
-        vec![ptr_u64(q)],
-        Vec::new(),
+        &[ptr_u64(q)],
+        &[],
         0,
         0,
         n,
@@ -465,15 +491,31 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
     uq: bool,
 ) -> Result<bool, SiftError> {
     let iq = !n.is_null() && node_tag(n)? == 17;
-    let mut qs = list_to_u64s(ptf)?;
-    if !iq && !body.is_null() {
-        qs.push(ptr_u64(body));
-    }
+    let ptf_sl = crate::plan::host::client::ptr_list_slice(ptf.cast());
+    let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
     let quals = if uq && !iq && !body.is_null() {
         let jt = u64_ptr::<c_void>(fields::query(ptr_u64(body))[3]);
         inner_quals_impl(jt)?
     } else {
         ptr::null_mut()
+    };
+    let mut stack = [0u64; 16];
+    let mut heap = Vec::new();
+    let extra = usize::from(!iq && !body.is_null());
+    let total = ptf_sl.len() + extra;
+    let qs: &[u64] = if total <= stack.len() {
+        stack[..ptf_sl.len()].copy_from_slice(ptf_sl);
+        if extra != 0 {
+            stack[ptf_sl.len()] = ptr_u64(body);
+        }
+        &stack[..total]
+    } else {
+        heap.reserve(total);
+        heap.extend_from_slice(ptf_sl);
+        if extra != 0 {
+            heap.push(ptr_u64(body));
+        }
+        &heap
     };
     let bq = qs.len() + usize::from(iq);
     run_raises(
@@ -482,7 +524,7 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
         ptr::null_mut(),
         quals,
         qs,
-        list_to_u64s(qc)?,
+        qc_sl,
         bq,
         0,
         n,
@@ -499,8 +541,8 @@ pub fn planned_expr_may_raise_after_impl(
         root.cast(),
         u64_ptr(rw[2]),
         q,
-        vec![rw[1]],
-        Vec::new(),
+        &[rw[1]],
+        &[],
         1,
         0,
         n,
@@ -534,11 +576,13 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
     q: *mut c_void,
 ) -> bool {
     ile_pg_entry!(true, {
-        let (qs, glob) = if root.is_null() {
-            (Vec::new(), ptr::null_mut())
+        let mut qbuf = [0u64; 1];
+        let (qs, glob): (&[u64], *mut c_void) = if root.is_null() {
+            (&[], ptr::null_mut())
         } else {
             let rw = fields::planner(ptr_u64(root));
-            (vec![rw[1]], u64_ptr(rw[2]))
+            qbuf[0] = rw[1];
+            (&qbuf, u64_ptr(rw[2]))
         };
         run_raises(
             root.cast(),
@@ -546,7 +590,7 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
             glob,
             q,
             qs,
-            Vec::new(),
+            &[],
             1,
             RAISE_VIRTUAL_TOP,
             n,
@@ -558,11 +602,13 @@ pub(crate) fn planned_virtual_opt_impl(
     n: *mut c_void,
     ib: bool,
 ) -> Result<bool, SiftError> {
-    let (qs, glob) = if root.is_null() {
-        (Vec::new(), ptr::null_mut())
+    let mut qbuf = [0u64; 1];
+    let (qs, glob): (&[u64], *mut c_void) = if root.is_null() {
+        (&[], ptr::null_mut())
     } else {
         let rw = fields::planner(ptr_u64(root));
-        (vec![rw[1]], u64_ptr(rw[2]))
+        qbuf[0] = rw[1];
+        (&qbuf, u64_ptr(rw[2]))
     };
     let fl = RAISE_VIRTUAL_TOP | if ib { RAISE_IGNORE_BC_TRUNC } else { 0 };
     run_raises(
@@ -571,7 +617,7 @@ pub(crate) fn planned_virtual_opt_impl(
         glob,
         ptr::null_mut(),
         qs,
-        Vec::new(),
+        &[],
         0,
         fl,
         n,
@@ -597,8 +643,8 @@ pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_v
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            vec![ptr_u64(q)],
-            Vec::new(),
+            &[ptr_u64(q)],
+            &[],
             0,
             RAISE_UNRUN | RAISE_UNPLANNED,
             n,
@@ -621,8 +667,8 @@ pub(crate) fn planned_dim_may_raise_impl(
         root.cast(),
         u64_ptr(rw[2]),
         ptr::null_mut(),
-        vec![rw[1]],
-        Vec::new(),
+        &[rw[1]],
+        &[],
         0,
         RAISE_UNRUN,
         n,
@@ -637,8 +683,8 @@ pub fn planned_query_may_raise_impl(
         root.cast(),
         u64_ptr(rw[2]),
         ptr::null_mut(),
-        Vec::new(),
-        Vec::new(),
+        &[],
+        &[],
         1,
         RAISE_UNRUN | RAISE_ROOT_QUALS,
         u64_ptr(rw[1]),
@@ -674,8 +720,8 @@ pub fn node_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
         ptr::null_mut(),
         ptr::null_mut(),
         ptr::null_mut(),
-        Vec::new(),
-        Vec::new(),
+        &[],
+        &[],
         0,
         0,
         n,
@@ -691,8 +737,8 @@ pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut c_void) -> bool {
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            Vec::new(),
-            Vec::new(),
+            &[],
+            &[],
             0,
             RAISE_UNPLANNED,
             n,
@@ -711,13 +757,14 @@ pub unsafe extern "C" fn agg_cte_query_may_raise_except(
     qc: *const sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(true, {
+        let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
         run_raises(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            Vec::new(),
-            list_to_u64s(qc)?,
+            &[],
+            qc_sl,
             0,
             RAISE_OUTER_CTES,
             n,
@@ -731,8 +778,8 @@ pub unsafe extern "C" fn agg_cte_query_may_raise(n: *mut c_void) -> bool {
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            Vec::new(),
-            Vec::new(),
+            &[],
+            &[],
             0,
             RAISE_OUTER_CTES,
             n,
@@ -747,12 +794,6 @@ pub fn planned_support_call_may_raise_impl(
     ic: u32,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner(ptr_u64(root));
-    let mut walk = RaiseWalk {
-        glob: rw[2],
-        planned: ptr_u64(root),
-        queries: vec![rw[1]],
-        ..RaiseWalk::default()
-    };
     let call = Call {
         fid,
         args: ptr_u64(args),
@@ -760,7 +801,21 @@ pub fn planned_support_call_may_raise_impl(
         input_collation: ic,
         ..Call::default()
     };
-    walk.support_raises(&IleSafetyHost, call)
+    with_raise_walk(|walk| {
+        walk.root = 0;
+        walk.inits = 0;
+        walk.planned = ptr_u64(root);
+        walk.glob = rw[2];
+        walk.quals = 0;
+        walk.base_queries = 0;
+        walk.queries.clear();
+        walk.queries.push(rw[1]);
+        walk.quiet_ctes.clear();
+        walk.active.clear();
+        walk.in_body = 0;
+        walk.flags = WalkFlags::default();
+        walk.support_raises(&IleSafetyHost, call)
+    })
 }
 pub unsafe extern "C" fn agg_planned_support_call_may_raise(
     root: *mut sift_abi::HostPlannerInfo,

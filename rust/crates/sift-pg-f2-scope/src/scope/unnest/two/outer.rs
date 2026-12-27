@@ -176,38 +176,53 @@ impl StreamOuterBatchState {
         self.reset_active();
         true
     }
+    #[inline(always)]
     fn group_index(&mut self, vals: &[i64], valid: u32) -> Option<usize> {
         let nkeys = self.meta.outer_nkeys as usize;
         let naggs = self.meta.outer_naggs as usize;
         let hash = outer_key_hash_words(nkeys, vals, valid);
         let mask = self.group_at.len() - 1;
         let mut at = (hash as usize) & mask;
-        while self.group_at[at] != 0 {
-            let i = (self.group_at[at] - 1) as usize;
-            let g = &self.groups[i];
-            if g.hash == hash && g.key_valid == valid && words_equal_mask(&g.key, vals, valid) {
-                return Some(i);
+        // SAFETY: `mask` is `group_at.len() - 1` (power-of-two); every nonzero `entry - 1`
+        // indexes a live element of `self.groups`.
+        unsafe {
+            let gat = self.group_at.as_mut_ptr();
+            let gptr = self.groups.as_ptr();
+            loop {
+                let entry = *gat.add(at);
+                if entry == 0 {
+                    break;
+                }
+                let i = usize::from(entry - 1);
+                let g = &*gptr.add(i);
+                if g.hash == hash && g.key_valid == valid && words_equal_mask(&g.key, vals, valid) {
+                    return Some(i);
+                }
+                at = (at + 1) & mask;
             }
-            at = (at + 1) & mask;
-        }
-        if self.groups.len() == STREAM_GROUPS {
-            if self.meta.disjoint != 0 || !self.seal_segment() {
-                return None;
+            if self.groups.len() == STREAM_GROUPS {
+                if self.meta.disjoint != 0 || !self.seal_segment() {
+                    return None;
+                }
+                at = (hash as usize) & mask;
             }
-            at = (hash as usize) & mask;
+            let i = self.groups.len();
+            // `groups` and `acc` are pre-initialized to `STREAM_GROUPS` / `STREAM_GROUPS * naggs`
+            // zeroed slots in `sift_two_stream_outer_new`, so unused tail words remain valid zeros.
+            debug_assert!(self.groups.capacity() >= STREAM_GROUPS);
+            debug_assert!(self.acc.capacity() >= STREAM_GROUPS * naggs);
+            let slot = self.groups.as_mut_ptr().add(i);
+            ptr::copy_nonoverlapping(vals.as_ptr(), (*slot).key.as_mut_ptr(), nkeys);
+            (*slot).key_valid = valid;
+            (*slot).hash = hash;
+            ptr::write_bytes((*slot).last.as_mut_ptr(), 0, naggs);
+            self.groups.set_len(i + 1);
+            let old_acc = self.acc.len();
+            ptr::write_bytes(self.acc.as_mut_ptr().add(old_acc), 0, naggs);
+            self.acc.set_len(old_acc + naggs);
+            *self.group_at.as_mut_ptr().add(at) = (i + 1) as u16;
+            Some(i)
         }
-        let i = self.groups.len();
-        let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        key[..nkeys].copy_from_slice(&vals[..nkeys]);
-        self.groups.push(StreamOuterGroup {
-            key,
-            key_valid: valid,
-            hash,
-            last: [0; STREAM_OUTER_AGGS],
-        });
-        self.acc.resize(self.acc.len() + naggs, CAggAcc::default());
-        self.group_at[at] = (i + 1) as u16;
-        Some(i)
     }
     #[inline(always)]
     fn save_distinct(&mut self, group: usize, agg: usize, value: Datum) -> bool {
@@ -253,6 +268,7 @@ impl StreamOuterBatchState {
             true
         }
     }
+    #[inline(always)]
     fn add_common(
         &mut self,
         arm_idx: u8,
@@ -282,25 +298,25 @@ impl StreamOuterBatchState {
                     return;
                 }
                 let sr = srow as usize;
-                self.spine_matched[sr >> 6] |= 1u64 << (sr & 63);
+                *self.spine_matched.get_unchecked_mut(sr >> 6) |= 1u64 << (sr & 63);
             }
             let nkeys = self.meta.outer_nkeys as usize;
             let naggs = self.meta.outer_naggs as usize;
             let a = usize::from(arm_idx);
             let mut okey_buf = [core::mem::MaybeUninit::<i64>::uninit(); SIFT_AGG_MAX_KEYS];
-            for k in 0..nkeys {
-                okey_buf[k].write(self.const_word[a][k]);
-            }
-            let okey = core::slice::from_raw_parts_mut(okey_buf.as_mut_ptr().cast::<i64>(), nkeys);
-            let mut ovalid = self.const_valid[a];
-            let mut dynamic = self.dynamic_keys[a];
+            let okey_ptr = okey_buf.as_mut_ptr().cast::<i64>();
+            ptr::copy_nonoverlapping(self.const_word.get_unchecked(a).as_ptr(), okey_ptr, nkeys);
+            let okey = core::slice::from_raw_parts_mut(okey_ptr, nkeys);
+            let mut ovalid = *self.const_valid.get_unchecked(a);
+            let mut dynamic = *self.dynamic_keys.get_unchecked(a);
+            let kmap = self.key_map.get_unchecked(a);
             while dynamic != 0 {
                 let k = dynamic.trailing_zeros() as usize;
                 dynamic &= dynamic - 1;
-                let src = self.key_map[a][k];
-                let okey_slot = &mut okey[k];
+                let src = *kmap.get_unchecked(k);
+                let okey_slot = okey_ptr.add(k);
                 if src == STREAM_OUTER_KEY_SPINE {
-                    let ps = self.meta.spine_proj_slot[k] as usize;
+                    let ps = *self.meta.spine_proj_slot.get_unchecked(k) as usize;
                     let sr = srow as usize;
                     if ((*self.meta.spine_proj_valid.add(sr)) >> ps) & 1 != 0 {
                         *okey_slot = *self
@@ -311,7 +327,7 @@ impl StreamOuterBatchState {
                     }
                 } else if ((key_valid >> (src as u32)) & 1) != 0 {
                     let src_u = src as usize;
-                    let typid = self.meta.outer_key_type[k];
+                    let typid = *self.meta.outer_key_type.get_unchecked(k);
                     *okey_slot = if !direct_words.is_null() {
                         *direct_words.add(src_u)
                     } else {
@@ -326,8 +342,9 @@ impl StreamOuterBatchState {
             };
             if self.counts_only {
                 self.cells = self.cells.wrapping_add(1);
-                for acc in &mut self.acc[group * naggs..][..naggs] {
-                    acc.n += 1;
+                let acc_ptr = self.acc.as_mut_ptr().add(group * naggs);
+                for j in 0..naggs {
+                    (*acc_ptr.add(j)).n += 1;
                 }
                 return;
             }
@@ -340,12 +357,14 @@ impl StreamOuterBatchState {
                 key_valid,
                 agg_vals,
                 agg_valid,
-                &mut self.outputs[a],
+                self.outputs.get_unchecked_mut(a),
             );
-            if self.meta.distinct != 0
-                && self.values.len() + self.meta.distinct.count_ones() as usize > STREAM_VALUES
+            let distinct_mask = self.meta.distinct;
+            let disjoint_mask = self.meta.disjoint;
+            if distinct_mask != 0
+                && self.values.len() + distinct_mask.count_ones() as usize > STREAM_VALUES
                 && !self.groups.is_empty()
-                && self.meta.disjoint == 0
+                && disjoint_mask == 0
             {
                 if !self.seal_segment() {
                     self.full = true;
@@ -358,46 +377,51 @@ impl StreamOuterBatchState {
                 group = ng;
             }
             self.cells = self.cells.wrapping_add(1);
-            let acc_base = group * naggs;
+            let counts_mask = self.meta.counts;
+            let f64_mask = self.meta.f64_mask;
+            let sums_mask = self.meta.sums;
+            let out_vals = self.outputs.get_unchecked(a).values.as_ptr();
+            let out_nulls = self.outputs.get_unchecked(a).nulls.as_ptr();
+            let acc_ptr = self.acc.as_mut_ptr().add(group * naggs);
+            let plan_ptr = self.plan_ptr.cast();
             for j in 0..naggs {
                 let bit = 1u32 << j;
-                if (self.meta.counts & bit) != 0 {
-                    self.acc[acc_base + j].n += 1;
+                if (counts_mask & bit) != 0 {
+                    (*acc_ptr.add(j)).n += 1;
                     continue;
                 }
                 let mut v: Datum = 0;
                 let has_v = two_outer_direct_val(
-                    self.plan_ptr.cast(),
-                    self.meta.outer_agg_arg_attno[j] - 1,
-                    self.outputs[a].values.as_ptr(),
-                    self.outputs[a].nulls.as_ptr(),
+                    plan_ptr,
+                    *self.meta.outer_agg_arg_attno.get_unchecked(j) - 1,
+                    out_vals,
+                    out_nulls,
                     &mut v,
                 );
                 if !has_v {
                     continue;
                 }
-                if (self.meta.disjoint & bit) != 0 {
-                    let last = &mut self.groups[group].last[j];
+                if (disjoint_mask & bit) != 0 {
+                    let last = (*self.groups.as_mut_ptr().add(group))
+                        .last
+                        .get_unchecked_mut(j);
                     if *last != fact {
-                        self.acc[acc_base + j].v0 += 1;
+                        (*acc_ptr.add(j)).v0 += 1;
                         *last = fact;
                     }
-                } else if (self.meta.distinct & bit) != 0 {
+                } else if (distinct_mask & bit) != 0 {
                     if !self.save_distinct(group, j, v) {
                         self.full = true;
                     }
                 } else {
-                    if (self.meta.f64_mask & bit) != 0 {
-                        two_outer_fsum_add(
-                            &mut self.acc[acc_base + j],
-                            v,
-                            self.meta.outer_agg_nan_op[j],
-                        );
-                    } else if (self.meta.sums & bit) != 0 {
-                        let x = outer_datum_word(self.meta.outer_agg_arg_type[j], v);
-                        i128_acc_add(&mut self.acc[acc_base + j], x);
+                    let dst = &mut *acc_ptr.add(j);
+                    if (f64_mask & bit) != 0 {
+                        two_outer_fsum_add(dst, v, *self.meta.outer_agg_nan_op.get_unchecked(j));
+                    } else if (sums_mask & bit) != 0 {
+                        let x = outer_datum_word(*self.meta.outer_agg_arg_type.get_unchecked(j), v);
+                        i128_acc_add(dst, x);
                     }
-                    self.acc[acc_base + j].n += 1;
+                    dst.n += 1;
                 }
             }
         }
@@ -464,11 +488,17 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         } else {
             0
         };
-        let segment = || StreamOuterSeg {
-            groups: Vec::with_capacity(STREAM_GROUPS),
-            acc: Vec::with_capacity(STREAM_GROUPS * naggs),
-            values: Vec::with_capacity(if has_dist { STREAM_VALUES } else { 0 }),
-            cells: 0,
+        let segment = || {
+            let mut groups = vec![StreamOuterGroup::default(); STREAM_GROUPS];
+            groups.clear();
+            let mut acc = vec![CAggAcc::default(); STREAM_GROUPS * naggs];
+            acc.clear();
+            StreamOuterSeg {
+                groups,
+                acc,
+                values: Vec::with_capacity(if has_dist { STREAM_VALUES } else { 0 }),
+                cells: 0,
+            }
         };
         let active = segment();
         let batch = Box::new(StreamOuterBatchState {

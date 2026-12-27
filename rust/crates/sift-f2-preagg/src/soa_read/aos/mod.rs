@@ -50,6 +50,13 @@ pub struct SoaAosUnpackResult {
     pub stats: SoaDecodeStats,
 }
 
+#[inline(always)]
+fn ensure_len<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
+    if v.len() < n {
+        v.resize(n, T::default());
+    }
+}
+
 /// Reusable per-granule scratch buffers shared across all decoded blocks.
 #[derive(Default)]
 pub(crate) struct DecodeScratch {
@@ -363,7 +370,7 @@ fn unpack_bins_stream_flat(
     let Some(elide_b) = compact_aos::parse_bins_elide_codec(&mut sp, codec) else {
         return false;
     };
-    present.resize(n, 0);
+    ensure_len(present, n);
     let Some(np) = get_bitmap_counted(&mut sp, n, &mut present[..n]) else {
         return false;
     };
@@ -458,7 +465,7 @@ pub(crate) fn ensure_aos_meas_flat(
             write_measure_at(cell, m_off, &pm);
         }
     } else {
-        scratch.meas.resize(n, PreaggMeasure::default());
+        ensure_len(&mut scratch.meas, n);
         if !unpack_meas_stream_scratch(
             cd,
             data,
@@ -493,17 +500,17 @@ fn unpack_dist_stream_flat(
         return true;
     }
     let mut sp = Span::new(data);
-    scratch.bm.resize(n, 0);
+    ensure_len(&mut scratch.bm, n);
     let Some(np) = get_bitmap_counted(&mut sp, n, &mut scratch.bm[..n]) else {
         return false;
     };
     if np == 0 {
         return sp.is_empty();
     }
-    scratch.tmp.resize(np, 0);
-    scratch.tmp2.resize(np, 0);
-    scratch.tmp3.resize(np, 0);
-    scratch.tmp4.resize(np, 0);
+    ensure_len(&mut scratch.tmp, np);
+    ensure_len(&mut scratch.tmp2, np);
+    ensure_len(&mut scratch.tmp3, np);
+    ensure_len(&mut scratch.tmp4, np);
     if !get_sub_vec(&mut sp, np, false, &mut scratch.tmp[..np]) {
         return false;
     }
@@ -590,15 +597,9 @@ fn decode_block_aos(
     let (nent, payload) = parse_block_entries(blk, entries_buf, id_to_idx)?;
     let entries = &entries_buf[..nent];
     let res = (|| -> Result<(), SiftError> {
-        if scratch.rows.len() < n {
-            scratch.rows.resize(n, 0);
-        }
-        if scratch.flags.len() < n {
-            scratch.flags.resize(n, 0);
-        }
-        if scratch.tmp.len() < n {
-            scratch.tmp.resize(n, 0);
-        }
+        ensure_len(&mut scratch.rows, n);
+        ensure_len(&mut scratch.flags, n);
+        ensure_len(&mut scratch.tmp, n);
 
         compact_aos::decode_u64_stream_or_zero(
             entries,
@@ -930,7 +931,7 @@ where
         return Err(corrupt("aos buffer shorter than requested"));
     }
 
-    const MAX_RETAIN_SCRATCH_ELEMS: usize = 4096;
+    const MAX_RETAIN_SCRATCH_ELEMS: usize = 16384;
     thread_local! {
         static AOS_SCRATCH: std::cell::RefCell<DecodeScratch> =
             std::cell::RefCell::new(DecodeScratch::with_capacity(0));

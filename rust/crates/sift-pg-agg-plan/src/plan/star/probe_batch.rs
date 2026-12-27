@@ -1,18 +1,19 @@
 use crate::plan::abi::star::{
     CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_STR,
-    star_is_left, star_mix64, star_period,
+    star_date_to_ts_key, star_hash_bytes64, star_is_left, star_mix64, star_period,
 };
 use crate::plan::bridge::support::{bit_at, host_alloc_in, host_free_ptr};
 use crate::plan::star::probe::{
     DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first,
-    key_slot, probe_cell, sift_star_probe_i64, slot_first, with_star_cache,
+    key_slot, probe_cell, sift_star_dict_hash, sift_star_probe_i64, slot_first, with_star_cache,
 };
 use core::{ptr, slice};
 use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const PROBE_AHEAD: usize = 16;
-const PROBE_MEMO_SLOTS: usize = 256;
+const PROBE_MEMO_SLOTS: usize = 64;
 #[inline]
 const fn lo_holds(d: &CSiftStarDim, lo: i64, x: i64) -> bool {
     x > lo || (d.shape.lo_inc && x == lo)
@@ -196,9 +197,15 @@ struct ProbeMemoKey<const N: usize, const W: usize> {
     word: [[u64; W]; N],
     nulls: u32,
 }
+#[derive(Copy, Clone)]
+struct ProbeMemoEntry<const N: usize, const W: usize> {
+    word: [[u64; W]; N],
+    nulls: u32,
+    row: u32,
+}
 impl<const N: usize, const W: usize> ProbeMemoKey<N, W> {
     #[inline(always)]
-    fn matches(&self, other: &Self) -> bool {
+    fn matches_entry(&self, other: &ProbeMemoEntry<N, W>) -> bool {
         self.nulls == other.nulls
             && (0..N).all(|k| {
                 self.word[k][0] == other.word[k][0]
@@ -228,8 +235,87 @@ fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
 struct MemoColMeta {
     data: *const u8,
     valid: *const u64,
+    dict: *const CSiftGranuleDict,
     vtype: u32,
+    is_str: bool,
+    d2ts: bool,
     all_valid: bool,
+}
+#[inline(always)]
+unsafe fn memo_key_to_slot<const N: usize, const W: usize>(
+    cols: &[MemoColMeta; N],
+    count: usize,
+    ht_mask: u32,
+    key: &ProbeMemoKey<N, W>,
+    cells: &mut [ProbeCell; N],
+) -> u32 {
+    unsafe {
+        let mut h = 0u64;
+        for k in 0..count {
+            let cell = &mut cells[k];
+            cell.wire = ptr::null_mut();
+            let kh = if ((key.nulls >> k) & 1) != 0 {
+                cell.isnull = true;
+                SIFT_STAR_NULL_KEY_HASH
+            } else {
+                cell.isnull = false;
+                let c = &cols[k];
+                match c.vtype {
+                    SVEC_DICT32 => {
+                        let code = key.word[k][0] as u32;
+                        let gd = &*c.dict;
+                        let off = *gd.off.add(code as usize);
+                        cell.p = gd.bytes.add(off as usize);
+                        cell.len = *gd.off.add(code as usize + 1) - off;
+                        if c.is_str {
+                            sift_star_dict_hash(c.dict, code)
+                        } else {
+                            star_mix64(cell.i as u64)
+                        }
+                    }
+                    SVEC_STRVIEW if W == 2 => {
+                        let sv = &*(&raw const key.word[k]).cast::<CSiftStrView>();
+                        let bytes = sv.as_bytes();
+                        cell.p = bytes.as_ptr().cast();
+                        cell.len = sv.len;
+                        if c.is_str {
+                            if bytes.is_empty() {
+                                star_hash_bytes64(&[])
+                            } else {
+                                star_hash_bytes64(bytes)
+                            }
+                        } else {
+                            star_mix64(cell.i as u64)
+                        }
+                    }
+                    SVEC_I32 => {
+                        let iv = key.word[k][0] as u32 as i32;
+                        cell.i = if c.d2ts {
+                            star_date_to_ts_key(iv)
+                        } else {
+                            i64::from(iv)
+                        };
+                        star_mix64(cell.i as u64)
+                    }
+                    SVEC_I64 => {
+                        let iv = key.word[k][0] as i64;
+                        cell.i = if c.d2ts {
+                            star_date_to_ts_key(iv as i32)
+                        } else {
+                            iv
+                        };
+                        star_mix64(cell.i as u64)
+                    }
+                    _ => {
+                        cell.i = key.word[k][0] as i64;
+                        star_mix64(cell.i as u64)
+                    }
+                }
+            };
+            h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
+        }
+        (h as u32) & ht_mask
+    }
 }
 #[inline(always)]
 unsafe fn probe_memo_key_fast<const N: usize, const W: usize>(
@@ -294,7 +380,10 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
         let mut cols = [MemoColMeta {
             data: ptr::null(),
             valid: ptr::null(),
+            dict: ptr::null(),
             vtype: 0,
+            is_str: false,
+            d2ts: false,
             all_valid: true,
         }; N];
         for k in 0..count {
@@ -302,58 +391,95 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
             cols[k] = MemoColMeta {
                 data: v.data.cast_const().cast::<u8>(),
                 valid: v.valid.cast_const(),
+                dict: v.dict.cast::<CSiftGranuleDict>(),
                 vtype: v.r#type,
+                is_str: d.shape.kcls[k] == SSC_STR,
+                d2ts: ((d.shape.date_to_ts_mask >> k) & 1) != 0,
                 all_valid: v.all_valid,
             };
         }
         let null_safe = d.shape.null_safe;
-        let mut used = [0u64; PROBE_MEMO_SLOTS / 64];
-        let mut memo =
-            [core::mem::MaybeUninit::<(ProbeMemoKey<N, W>, u32)>::uninit(); PROBE_MEMO_SLOTS];
-        let mut cells = [ProbeCell::default(); N];
+        let ht_mask = d.ht_cap - 1;
+        let mut used = 0u64;
+        let mut memo = [core::mem::MaybeUninit::<ProbeMemoEntry<N, W>>::uninit(); PROBE_MEMO_SLOTS];
+        let mut miss_r = [0u32; PROBE_AHEAD];
+        let mut miss_memo_slot = [0u8; PROBE_AHEAD];
+        let mut miss_ht_slot = [0u32; PROBE_AHEAD];
+        let mut miss_keys = [ProbeMemoKey {
+            word: [[0; W]; N],
+            nulls: 0,
+        }; PROBE_AHEAD];
+        let mut miss_cells = [[ProbeCell::default(); N]; PROBE_AHEAD];
         let mut hits = 0u32;
         let mut key = ProbeMemoKey {
             word: [[0; W]; N],
             nulls: 0,
         };
-        for r in 0..u32::from(p.n) {
-            if !bit_at(p.active, r)
-                || !probe_memo_key_fast(&cols, null_safe, count, r as usize, &mut key)
-            {
-                *match_out.add(r as usize) = 0;
-                continue;
-            }
-            let mut hash = u64::from(key.nulls);
-            for k in 0..count {
-                let word = &key.word[k];
-                hash = hash.wrapping_mul(31).wrapping_add(word[0]);
-                if W == 2 {
-                    hash = hash
-                        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                        .wrapping_add(word[1]);
+        let n = u32::from(p.n);
+        let mut r0 = 0u32;
+        while r0 < n {
+            let m = (n - r0).min(PROBE_AHEAD as u32) as usize;
+            let mut nmiss = 0usize;
+            for i in 0..m {
+                let r = r0 + i as u32;
+                if !bit_at(p.active, r)
+                    || !probe_memo_key_fast(&cols, null_safe, count, r as usize, &mut key)
+                {
+                    *match_out.add(r as usize) = 0;
+                    continue;
                 }
-            }
-            let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
-            let widx = slot >> 6;
-            let bit = 1u64 << (slot & 63);
-            let m = if (used[widx] & bit) != 0 {
-                let (cached, row) = memo[slot].assume_init_ref();
-                if key.matches(cached) {
-                    *row
-                } else {
-                    let row =
-                        key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells));
-                    memo[slot].write((key, row));
-                    row
+                let mut hash = u64::from(key.nulls);
+                for k in 0..count {
+                    let word = &key.word[k];
+                    hash = hash.wrapping_mul(31).wrapping_add(word[0]);
+                    if W == 2 {
+                        hash = hash
+                            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                            .wrapping_add(word[1]);
+                    }
                 }
-            } else {
-                let row = key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells));
-                memo[slot].write((key, row));
-                used[widx] |= bit;
-                row
-            };
-            *match_out.add(r as usize) = m;
-            hits += u32::from(m != 0);
+                let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
+                let bit = 1u64 << slot;
+                if (used & bit) != 0 {
+                    let cached = memo.get_unchecked(slot).assume_init_ref();
+                    if key.matches_entry(cached) {
+                        let row = cached.row;
+                        *match_out.add(r as usize) = row;
+                        hits += u32::from(row != 0);
+                        continue;
+                    }
+                }
+                miss_keys[nmiss] = key;
+                let sl = memo_key_to_slot(
+                    &cols,
+                    count,
+                    ht_mask,
+                    &miss_keys[nmiss],
+                    &mut miss_cells[nmiss],
+                );
+                #[cfg(target_arch = "x86_64")]
+                {
+                    use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+                    _mm_prefetch(d.head.add(sl as usize).cast(), _MM_HINT_T0);
+                }
+                miss_r[nmiss] = r;
+                miss_memo_slot[nmiss] = slot as u8;
+                miss_ht_slot[nmiss] = sl;
+                nmiss += 1;
+            }
+            for j in 0..nmiss {
+                let row = slot_first(d, miss_ht_slot[j], &miss_cells[j]);
+                let slot = usize::from(miss_memo_slot[j]);
+                memo.get_unchecked_mut(slot).write(ProbeMemoEntry {
+                    word: miss_keys[j].word,
+                    nulls: miss_keys[j].nulls,
+                    row,
+                });
+                used |= 1u64 << slot;
+                *match_out.add(miss_r[j] as usize) = row;
+                hits += u32::from(row != 0);
+            }
+            r0 += PROBE_AHEAD as u32;
         }
         hits
     }

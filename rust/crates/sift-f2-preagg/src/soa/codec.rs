@@ -164,6 +164,55 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
     }
 }
 
+#[inline(always)]
+fn bp_decode_wide_loop<const WIN: usize>(
+    src: &[u8],
+    width: usize,
+    mask: u64,
+    base: u64,
+    out: &mut [u64],
+    read_shifted: impl Fn(&[u8], usize) -> u64,
+) {
+    let mut bit = 0usize;
+    let mut i = 0usize;
+    while i < out.len() {
+        let byte = bit >> 3;
+        if byte + WIN > src.len() {
+            break;
+        }
+        out[i] = base.wrapping_add(read_shifted(&src[byte..byte + WIN], bit & 7) & mask);
+        bit += width;
+        i += 1;
+    }
+    if i < out.len() {
+        let rest = &src[bit >> 3..];
+        let mut tail = [0u8; 64];
+        tail[..rest.len()].copy_from_slice(rest);
+        let mut tbit = bit & 7;
+        for slot in &mut out[i..] {
+            let b = tbit >> 3;
+            *slot = base.wrapping_add(read_shifted(&tail[b..b + WIN], tbit & 7) & mask);
+            tbit += width;
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn bp_decode_for_wide(src: &[u8], bw: u8, base: u64, out: &mut [u64]) {
+    let width = usize::from(bw);
+    let mask = (1u64 << bw) - 1;
+    if bw <= 56 {
+        bp_decode_wide_loop::<8>(src, width, mask, base, out, |w, sh| {
+            u64::from_le_bytes(w.try_into().unwrap()) >> sh
+        });
+    } else {
+        bp_decode_wide_loop::<16>(src, width, mask, base, out, |w, sh| {
+            (u128::from_le_bytes(w.try_into().unwrap()) >> sh) as u64
+        });
+    }
+}
+
 fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]) -> bool {
     if bw > 64 || out.len() < n {
         return false;
@@ -199,21 +248,19 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
                     .wrapping_add(base);
             }
         }
-        _ => {
+        1..=7 | 9..=15 => {
             macro_rules! unpack_widths {
                 ($($width:literal),+) => {
                     match bw {
                         $($width => unpack_blocks::<$width>(src, base, out),)+
-                        _ => return false,
+                        _ => unreachable!(),
                     }
                 };
             }
-            unpack_widths!(
-                1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-                26, 27, 28, 29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
-                48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63
-            );
+            unpack_widths!(1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15);
         }
+        17..=31 | 33..=63 => bp_decode_for_wide(src, bw, base, out),
+        _ => return false,
     }
     true
 }

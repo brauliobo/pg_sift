@@ -150,6 +150,19 @@ fn tag_code(codes: &[u8; 1024], tag: usize) -> u64 {
 }
 
 #[inline(always)]
+pub fn pg_ap_tables() -> (&'static [ApField], &'static [[u8; 3]], u8) {
+    // SAFETY: the immutable host layout arrays remain valid for the process lifetime.
+    unsafe {
+        let layout = &sift_ap_layout;
+        (
+            core::slice::from_raw_parts(layout.fields, layout.nfields),
+            core::slice::from_raw_parts(layout.tags, layout.ntags),
+            layout.invalid,
+        )
+    }
+}
+
+#[inline(always)]
 pub fn pg_ap_field(id: u16) -> ApField {
     // SAFETY: the immutable host table and length come from the same C array.
     let fields =
@@ -185,6 +198,21 @@ impl ApField {
             base
         } else {
             base.wrapping_byte_add(self.offset as usize)
+        }
+    }
+
+    /// # Safety
+    /// A non-null base must have an initialized pointer-sized field at this offset.
+    #[inline(always)]
+    pub unsafe fn read_ptr(self, base: *const c_void) -> u64 {
+        if base.is_null() {
+            return 0;
+        }
+        // SAFETY: caller guarantees this field is an initialized 8-byte pointer/u64.
+        unsafe {
+            base.wrapping_byte_add(self.offset as usize)
+                .cast::<u64>()
+                .read_unaligned()
         }
     }
 

@@ -334,9 +334,18 @@ pub(crate) enum InsertKey {
 unsafe fn eq_pair<T: Copy + PartialEq>(a: *const u8, b: *const u8, len: usize) -> bool {
     let sz = size_of::<T>();
     unsafe {
-        ptr::read_unaligned(a.cast::<T>()) == ptr::read_unaligned(b.cast::<T>())
-            && ptr::read_unaligned(a.add(len - sz).cast::<T>())
-                == ptr::read_unaligned(b.add(len - sz).cast::<T>())
+        (ptr::read_unaligned(a.cast::<T>()) == ptr::read_unaligned(b.cast::<T>()))
+            & (ptr::read_unaligned(a.add(len - sz).cast::<T>())
+                == ptr::read_unaligned(b.add(len - sz).cast::<T>()))
+    }
+}
+#[inline(always)]
+unsafe fn eq32(a: *const u8, b: *const u8) -> bool {
+    unsafe {
+        let x0 = ptr::read_unaligned(a.cast::<u128>()) ^ ptr::read_unaligned(b.cast::<u128>());
+        let x1 = ptr::read_unaligned(a.add(16).cast::<u128>())
+            ^ ptr::read_unaligned(b.add(16).cast::<u128>());
+        (x0 | x1) == 0
     }
 }
 #[inline(always)]
@@ -356,8 +365,20 @@ unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
         }
         match len {
             17..=32 => eq_pair::<u128>(a, b, len),
-            33..=64 => eq_pair::<[u8; 32]>(a, b, len),
-            _ => slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len),
+            33..=64 => eq32(a, b) && eq32(a.add(len - 32), b.add(len - 32)),
+            _ => {
+                let mut off = 0usize;
+                while off + 16 <= len {
+                    if ptr::read_unaligned(a.add(off).cast::<u128>())
+                        != ptr::read_unaligned(b.add(off).cast::<u128>())
+                    {
+                        return false;
+                    }
+                    off += 16;
+                }
+                ptr::read_unaligned(a.add(len - 16).cast::<u128>())
+                    == ptr::read_unaligned(b.add(len - 16).cast::<u128>())
+            }
         }
     }
 }
