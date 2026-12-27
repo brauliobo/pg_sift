@@ -202,3 +202,9 @@ pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(
 ) -> bool {
     unsafe { overlaps_impl(&*ds, lo, hi, bloom) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_compact_vacuum_vm: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_vm_dirty_free as *const ::core::ffi::c_void,
+        sift_vm_dirty_overlaps as *const ::core::ffi::c_void,
+    ]);

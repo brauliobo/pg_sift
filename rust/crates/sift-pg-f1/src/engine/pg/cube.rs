@@ -469,7 +469,6 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
     }
 }
 /* ---- Public C sink constructors & `f1_preagg_ops` callbacks ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_cube_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,
@@ -483,11 +482,9 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     }
     out.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSinkC, g: *mut c_void) {
     unsafe { sift_rs_f1_cube_set_group(sink.cast(), g) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_ktab_begin(
     a: *const SiftSrcFoldArgsC,
     cx: *mut HostMemCtx,
@@ -515,7 +512,6 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
     }
     out.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_dict_count_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,
@@ -530,7 +526,6 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
     }
     out.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_range_count_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,

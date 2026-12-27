@@ -7,12 +7,7 @@ use sift_f2_derived::schedule_exec::{
     schedule_skip_level0, schedule_visit_part, tail_attempt_budget_ok, tail_attempt_write_pages,
     tail_cut_precheck,
 };
-pub(crate) extern "C" fn sift_derived_record_order_cmp(
-    ak: u64,
-    gran_a: u32,
-    bk: u64,
-    gran_b: u32,
-) -> c_int {
+pub(crate) fn sift_derived_record_order_cmp(ak: u64, gran_a: u32, bk: u64, gran_b: u32) -> c_int {
     record_order_cmp(ak, gran_a, bk, gran_b)
 }
 pub(crate) fn sift_derived_schedule_skip_level0(level: u8, nrows: u64, flags: u32) -> bool {
@@ -235,7 +230,7 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) extern "C" fn sift_derived_tail_attempt_budget_ok(
+pub(crate) fn sift_derived_tail_attempt_budget_ok(
     want_meta: u32,
     meta_slab: u32,
     hw: u32,

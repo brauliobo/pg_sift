@@ -2,7 +2,7 @@ use core::ffi::c_int;
 use sift_abi::pg::{
     DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
-pub extern "C" fn sift_agg_table_elem_type(typid: u32) -> bool {
+pub fn sift_agg_table_elem_type(typid: u32) -> bool {
     matches!(typid, TEXTOID | INT2OID | INT4OID | INT8OID | FLOAT8OID)
 }
 pub unsafe fn sift_rs_two_i64_exact_f64(val: i64, out: *mut f64) -> bool {

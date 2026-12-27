@@ -672,7 +672,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
     }
 }
 /* ---- Direct C-ABI lifecycle/setter exports ---- */
-pub unsafe extern "C" fn sift_rs_r3_rank_drop(r: *mut Ranker) {
+pub unsafe fn sift_rs_r3_rank_drop(r: *mut Ranker) {
     unsafe {
         if !r.is_null() {
             let mut boxed = Box::from_raw(r);
@@ -683,7 +683,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_drop(r: *mut Ranker) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_end(r: *mut Ranker) {
+pub unsafe fn sift_rs_r3_rank_end(r: *mut Ranker) {
     if r.is_null() {
         return;
     }
@@ -706,12 +706,12 @@ pub unsafe extern "C" fn sift_rs_r3_rank_end(r: *mut Ranker) {
         sift_rs_r3_rank_drop(r);
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_ties(r: *mut Ranker) {
+pub unsafe fn sift_rs_r3_rank_ties(r: *mut Ranker) {
     unsafe { (*r).ties = true };
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_tied(r: *const Ranker) -> bool {
+pub unsafe fn sift_rs_r3_rank_tied(r: *const Ranker) -> bool {
     unsafe { (*r).ties }
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_group_floor(r: *mut Ranker, cell: *mut f32) {
+pub unsafe fn sift_rs_r3_rank_group_floor(r: *mut Ranker, cell: *mut f32) {
     unsafe { (*r).group_floor = cell };
 }

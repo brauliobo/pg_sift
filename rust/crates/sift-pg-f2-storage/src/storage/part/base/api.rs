@@ -11,7 +11,6 @@ use crate::f2::storage::part::base::wide::sift_r3_wide_read_bytes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_bytes(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -25,7 +24,6 @@ pub unsafe extern "C" fn sift_part_read_bytes(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_ranges(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -105,7 +103,6 @@ pub unsafe extern "C" fn sift_part_read_section_bytes(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_blocks(
     part: *const sift_pg_col::host::types::CSiftPart,
     n: *mut c_int,
@@ -188,3 +185,10 @@ pub unsafe fn sift_part_move_tail(
 ) -> super::format_abi::CPartMove {
     unsafe { sift_part_move_tail_guarded(rel, part, cut, to, nto, ptr::null_mut()) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_part_base_api: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_part_blocks as *const ::core::ffi::c_void,
+        sift_part_read_bytes as *const ::core::ffi::c_void,
+        sift_part_read_ranges as *const ::core::ffi::c_void,
+    ]);

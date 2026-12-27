@@ -564,7 +564,6 @@ pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut
     }
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -575,7 +574,6 @@ pub unsafe extern "C" fn sift_col_log(index: *mut HostRel) -> *mut c_void {
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -586,7 +584,6 @@ pub unsafe extern "C" fn sift_col_log_header(index: *mut HostRel) -> *mut c_void
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -597,11 +594,9 @@ pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_vo
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_log_create(index: *mut HostRel) {
     unsafe { pg_result(ptr::null_mut(), || col_log_create_impl(index)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn maint_bulkdelete_tomb(
     index: *mut HostRel,
     _e: *const c_void,

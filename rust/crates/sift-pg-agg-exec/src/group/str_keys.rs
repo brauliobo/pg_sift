@@ -41,12 +41,7 @@ pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut 
         c.tab.add(base)
     }
 }
-pub unsafe extern "C" fn sstr_batch(
-    c: *mut CSiftCompact,
-    g_raw: *mut c_void,
-    kv: *const CSiftVec,
-    n: u16,
-) {
+pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: *const CSiftVec, n: u16) {
     unsafe {
         let n_u = usize::from(n);
         let (t, vec, sel, hashes) = {

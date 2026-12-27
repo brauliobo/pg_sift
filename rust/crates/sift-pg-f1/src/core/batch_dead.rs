@@ -71,7 +71,7 @@ pub struct SiftColFoundViewC {
     pub vcol: *mut SiftCValsC,
     pub vdict: *mut *mut SiftCDictC,
 }
-pub unsafe extern "C" fn sift_cfound_create(
+pub unsafe fn sift_cfound_create(
     mcxt: *mut HostMemCtx,
     schema: *const SiftColSchema,
 ) -> *mut SiftColFoundViewC {
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_cfound_create(
         c
     }
 }
-pub unsafe extern "C" fn sift_cfound_view(
+pub unsafe fn sift_cfound_view(
     c: *mut SiftColFoundViewC,
     src: *const SiftColBatchC,
 ) -> *mut SiftColBatchC {
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_cfound_view(
         &raw mut cr.view
     }
 }
-pub unsafe extern "C" fn sift_cfound_done(c: *mut SiftColFoundViewC) {
+pub unsafe fn sift_cfound_done(c: *mut SiftColFoundViewC) {
     unsafe {
         if c.is_null() {
             return;

@@ -499,7 +499,6 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
     rel: *mut HostRel,
     live_rows_out: *mut u64,
@@ -634,7 +633,6 @@ unsafe fn build_col_synopsis(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     rel: *mut HostRel,
     is_table: bool,

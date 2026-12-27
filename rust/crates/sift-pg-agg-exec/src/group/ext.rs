@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_agg_ext_kind(
     }
 }
 use crate::group::gid_fold::fsum_fast_bin_ok;
-pub unsafe extern "C" fn group_sum_f64_batch(
+pub unsafe fn group_sum_f64_batch(
     acc: *mut CAggAcc,
     v: *const f64,
     mask: *const u64,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn group_ext_merge(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_ext_final(
+pub unsafe fn sift_rs_group_ext_final(
     a_raw: *const c_void,
     acc_raw: *const CAggAcc,
     i_out: *mut i64,

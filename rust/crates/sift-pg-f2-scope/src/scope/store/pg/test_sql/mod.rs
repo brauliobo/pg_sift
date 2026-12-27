@@ -536,7 +536,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 if nparts <= 0 || nparts > 65536 {
                     raise_err(TEST_INTERNAL_ERROR, c"nparts out of range".as_ptr());
                 }
-                let cur_cx = reads::sift_f2s_pg_current_memory_context();
+                let cur_cx = sift_pg_base::pg::mcxt::mcxt_current();
                 let mut cx = ptr::null_mut();
                 pg_rs_call(ptr::null_mut(), |eb| {
                     sift_pg_mcxt_create(

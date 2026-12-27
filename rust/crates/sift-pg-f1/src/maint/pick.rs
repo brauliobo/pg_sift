@@ -56,7 +56,7 @@ fn current_cut(work_mem_kb: c_int) -> SettledCut {
         segment_kb,
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_segs_settle(
+pub(crate) unsafe fn sift_rs_maint_segs_settle(
     index_oid: u32,
     work_mem_kb: c_int,
     out: *const SiftSegEntry,
@@ -66,7 +66,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_segs_settle(
     let slice = unsafe { crate::guard::opt_slice(out, nout.max(0) as usize) };
     with_settled_state(|st| st.settle(index_oid, cut, slice.iter().map(|e| e.seg_gen)));
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_merge_settled(
+pub(crate) unsafe fn sift_rs_maint_merge_settled(
     index_oid: u32,
     work_mem_kb: c_int,
     sel: *const SiftSegEntry,
@@ -76,7 +76,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_settled(
     let slice = unsafe { crate::guard::opt_slice(sel, n.max(0) as usize) };
     with_settled_state(|st| st.is_settled(index_oid, cut, slice.iter().map(|e| e.seg_gen)))
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_share_superblock(
+pub(crate) unsafe fn sift_rs_maint_share_superblock(
     a: *const SbSpansC,
     b: *const SbSpansC,
     allowed: c_int,
@@ -95,7 +95,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_share_superblock(
         share_superblock(&va, &vb, allowed.max(0) as u64)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_spans_apart(
+pub(crate) unsafe fn sift_rs_maint_spans_apart(
     spans: *const SbSpansC,
     n: c_int,
     allowed: c_int,
@@ -116,7 +116,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_spans_apart(
         spans_apart(iv, allowed.max(0) as u64)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_cheapest_window(
+pub(crate) unsafe fn sift_rs_maint_cheapest_window(
     sel: *mut SiftSegEntry,
     n: c_int,
     fan: c_int,
@@ -132,7 +132,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_cheapest_window(
     slice.copy_within(at..(at + fu), 0);
     fu as c_int
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_span_cover(sp: *mut KeySpanC, nspan: u64) -> f64 {
+pub(crate) unsafe fn sift_rs_maint_span_cover(sp: *mut KeySpanC, nspan: u64) -> f64 {
     if nspan == 0 || sp.is_null() {
         return 0.0;
     }

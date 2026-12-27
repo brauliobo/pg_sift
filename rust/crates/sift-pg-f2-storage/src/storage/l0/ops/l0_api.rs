@@ -11,11 +11,9 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::pg_result;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_xlog_redo(r)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut c_void, r: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_xlog_desc(buf, r)) };
 }
@@ -94,7 +92,6 @@ pub unsafe fn sift_href_rows(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_scan(
     io: *const CL0PageIO,
     anchor: u32,

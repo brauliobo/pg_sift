@@ -354,7 +354,6 @@ pub unsafe fn sift_col_shred_leaf(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) {
     unsafe {
         if let Some(a) = a.as_ref()
@@ -364,7 +363,6 @@ pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) 
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapter) {
     unsafe {
         if let Some(a) = a.as_mut() {

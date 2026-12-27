@@ -23,7 +23,7 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
-pub unsafe extern "C" fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
+pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
     unsafe {
         let f = (*(*it).plan).filter;
         if f.is_null() {
@@ -33,7 +33,7 @@ pub unsafe extern "C" fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSi
         }
     }
 }
-pub unsafe extern "C" fn filter_page_mask(
+pub unsafe fn filter_page_mask(
     f: *const CSiftFilter,
     fs: *const CSiftFilterSB,
     page: c_int,
@@ -634,7 +634,7 @@ pub(crate) unsafe fn iter_next_rs(
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_iter_begin(
+pub unsafe fn sift_rs_r3_iter_begin(
     plan: *mut CSiftPlan,
     zero: bool,
     out: *mut *mut CSiftMatchIter,
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_rs_r3_iter_begin(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_iter_find_sb(
+pub unsafe fn sift_rs_r3_iter_find_sb(
     it: *mut CSiftMatchIter,
     sbp: *mut u32,
     out_ok: *mut bool,
@@ -670,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_r3_iter_find_sb(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_iter_next(
+pub unsafe fn sift_rs_r3_iter_next(
     it: *mut CSiftMatchIter,
     out: *mut CSiftPageMatch,
     out_ok: *mut bool,

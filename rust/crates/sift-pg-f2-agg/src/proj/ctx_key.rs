@@ -171,7 +171,6 @@ pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
         finish_out(out, err, _res)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
     c: *const CSiftAggProjCtx,
     q: *const CSiftAggProjQuery,
@@ -253,7 +252,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_plan_rest_rows(
+pub(crate) unsafe fn sift_r3_rs_proj_plan_rest_rows(
     h_ptr: *const c_void,
     name: *const c_char,
     all: f64,
@@ -289,7 +288,6 @@ pub(crate) unsafe fn sift_r3_rs_proj_part_of(
         finish_out(out, err, _res)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_served_gens(
     c: *const CSiftAggProjCtx,
     s: *const CSiftAggProjSource,
@@ -325,7 +323,6 @@ pub(crate) unsafe fn sift_agg_proj_query_pred(p: *const CSiftProjPred) -> CSiftA
     }
 }
 /* ---- proj/key.c ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
     unsafe {
         match typid {
@@ -347,7 +344,7 @@ pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: boo
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
+pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
     store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
     sk: *const c_void,
@@ -464,7 +461,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
         finish_out(ret_out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_preds_of_keys(
+pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
     store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
     keys: *const c_void,

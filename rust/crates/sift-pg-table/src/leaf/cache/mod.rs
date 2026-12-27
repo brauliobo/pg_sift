@@ -241,7 +241,7 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
         }
     }
 }
-pub unsafe extern "C" fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
+pub unsafe fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
     unsafe {
         let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
         if let Some(p) = log.probe.as_mut() {
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_pend_del_log_newest(l: *const c_void, tid: u64) ->
         sift_rs_f2_rowix_newest(log.ix_rs, tid & SIFT_PD_TID_MASK)
     }
 }
-pub unsafe extern "C" fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
+pub unsafe fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
     unsafe {
         let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
         if let Some(p) = log.probe.as_mut() {
@@ -260,14 +260,14 @@ pub unsafe extern "C" fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c
         sift_rs_f2_rowix_prev(log.ix_rs, i)
     }
 }
-pub unsafe extern "C" fn sift_pend_del_log_count(l: *const c_void) -> c_int {
+pub unsafe fn sift_pend_del_log_count(l: *const c_void) -> c_int {
     let log = unsafe { &*l.cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_ref() {
         return p.nresult;
     }
     log.n
 }
-pub unsafe extern "C" fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendDelRec {
+pub unsafe fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendDelRec {
     unsafe {
         let log = &*l.cast::<PendDelLogRs>();
         if let Some(p) = log.probe.as_ref() {
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *c
         log.deletes.as_ptr().add(i as usize)
     }
 }
-pub unsafe extern "C" fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
+pub unsafe fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
         if log.n == 0 {
@@ -286,16 +286,13 @@ pub unsafe extern "C" fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -
         }
     }
 }
-pub unsafe extern "C" fn sift_col_delta_log_prev(l: *const c_void, i: c_int) -> c_int {
+pub unsafe fn sift_col_delta_log_prev(l: *const c_void, i: c_int) -> c_int {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
         sift_rs_f2_rowix_prev(log.ix_rs, i)
     }
 }
-pub unsafe extern "C" fn sift_col_delta_log_hdr(
-    l: *const c_void,
-    i: c_int,
-) -> *const CSiftColDeltaEntryHdr {
+pub unsafe fn sift_col_delta_log_hdr(l: *const c_void, i: c_int) -> *const CSiftColDeltaEntryHdr {
     unsafe {
         let log = &*l.cast::<ColDeltaLogRs>();
         log.headers.as_ptr().add(i as usize)

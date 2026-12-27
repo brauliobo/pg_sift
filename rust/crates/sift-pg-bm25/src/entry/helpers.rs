@@ -52,7 +52,7 @@ pub extern "C" fn sift_rs_est_cache_evict_all(_ctx: *mut c_void) {
 pub extern "C" fn sift_rs_est_cache_bytes(_ctx: *mut c_void) -> usize {
     with_est_cache(|c| c.total_bytes())
 }
-pub unsafe extern "C" fn sift_rs_est_cache_find(
+pub unsafe fn sift_rs_est_cache_find(
     key: *const u8,
     len: usize,
     tick: u64,
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_rs_est_cache_find(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_est_cache_store(
+pub unsafe fn sift_rs_est_cache_store(
     key: *const u8,
     len: usize,
     est: *const SiftEstimateC,
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_rs_est_cache_store(
     let (k, ev) = unsafe { (crate::guard::opt_slice(key, len), EstimateVal::from(*est)) };
     with_est_cache(|c| c.store(k, ev, limit_bytes, tick, stress))
 }
-pub unsafe extern "C" fn sift_rs_est_cache_drop_prefix(prefix: *const u8, len: usize) {
+pub unsafe fn sift_rs_est_cache_drop_prefix(prefix: *const u8, len: usize) {
     let p = unsafe { crate::guard::opt_slice(prefix, len) };
     let _ = with_est_cache(|c| c.drop_prefix(p));
 }

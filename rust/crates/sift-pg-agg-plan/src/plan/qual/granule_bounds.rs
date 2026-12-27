@@ -65,14 +65,12 @@ fn bind_param_node_res(n: *mut c_void, params: *mut c_void) -> Result<*mut c_voi
     a.execute()?;
     Ok(a.arg3)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bind_param_node(
     n: *mut c_void,
     params: *mut c_void,
 ) -> *mut c_void {
     rs_out(|| bind_param_node_res(n, params))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, params: *mut c_void) {
     unsafe {
         rs_void(|| {
@@ -370,7 +368,6 @@ fn bounds_of_res(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bounds_of(
     clause: *const c_void,
     relid: u32,
@@ -531,7 +528,6 @@ fn range_set_of(
     };
     ranges_of(&c, clause, out)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_or_ranges_of(
     keep: *mut c_void,
     clause: *const c_void,
@@ -546,7 +542,6 @@ pub unsafe extern "C" fn sift_agg_or_ranges_of(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_null_range_of(
     keep: *mut c_void,
     clause: *const c_void,
@@ -561,7 +556,6 @@ pub unsafe extern "C" fn sift_agg_null_range_of(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ranges_of(
     keep: *mut c_void,
     clause: *const c_void,
@@ -586,3 +580,13 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
         Ok(a.flag0)
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_qual_granule_bounds: sift_pg_base::FnTable<6> =
+    sift_pg_base::FnTable([
+        sift_agg_bind_param_node as *const ::core::ffi::c_void,
+        sift_agg_bind_params as *const ::core::ffi::c_void,
+        sift_agg_bounds_of as *const ::core::ffi::c_void,
+        sift_agg_null_range_of as *const ::core::ffi::c_void,
+        sift_agg_or_ranges_of as *const ::core::ffi::c_void,
+        sift_agg_ranges_of as *const ::core::ffi::c_void,
+    ]);

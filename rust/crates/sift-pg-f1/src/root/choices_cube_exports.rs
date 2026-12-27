@@ -23,7 +23,7 @@ unsafe fn opt_cstr<'a>(p: *const c_char) -> Option<&'a str> {
 pub(crate) unsafe extern "C" fn sift_rs_ch_kind_bit(kind: *const c_char) -> c_int {
     choice_kind_bit(unsafe { opt_cstr(kind) }.unwrap_or(""))
 }
-pub(crate) unsafe extern "C" fn sift_rs_ch_after_auto_off(opt: *const c_char) -> c_int {
+pub(crate) unsafe fn sift_rs_ch_after_auto_off(opt: *const c_char) -> c_int {
     let Some(s) = (unsafe { opt_cstr(opt) }) else {
         return -1;
     };
@@ -32,7 +32,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_after_auto_off(opt: *const c_char) ->
         None => -1,
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_ch_split_paths(
+pub(crate) unsafe fn sift_rs_ch_split_paths(
     paths: *const c_char,
     js_buf: *mut c_char,
     js_cap: usize,
@@ -48,7 +48,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_split_paths(
         *ar_need_out = write_cstr(&ar, ar_buf, ar_cap);
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_ch_filter_point_tid(
+pub(crate) unsafe fn sift_rs_ch_filter_point_tid(
     list: *const c_char,
     row_key: *const c_char,
     out: *mut c_char,
@@ -69,7 +69,7 @@ pub(crate) fn sift_rs_ch_order_minor(
     select_order_minor(has_seek, has_perm, has_compact, has_ends)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_ch_format_notice(
+pub(crate) unsafe fn sift_rs_ch_format_notice(
     name: *const c_char,
     kind_bits: *const c_int,
     choices: *const *const c_char,

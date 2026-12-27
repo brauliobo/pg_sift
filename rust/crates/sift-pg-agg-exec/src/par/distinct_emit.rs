@@ -187,7 +187,7 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
         true
     }
 }
-pub unsafe extern "C" fn sift_par_distinct_each_input(
+pub unsafe fn sift_par_distinct_each_input(
     d_raw: *const c_void,
     row_cb: EachRowFn,
     val_cb: EachValueFn,

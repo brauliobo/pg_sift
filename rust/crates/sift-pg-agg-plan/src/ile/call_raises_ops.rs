@@ -236,7 +236,6 @@ pub unsafe extern "C" fn agg_query_derives_raising(q: *const c_void) -> bool {
 pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {
     user_compared(typid, 0)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_type_user_compared(typid: u32) -> bool {
     ile_pg_entry!(true, { type_user_compared_impl(typid) })
 }
@@ -291,7 +290,6 @@ pub fn builtin_call_raises_queries_impl(
     }
     Ok(raises)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_builtin_call_raises_queries(
     name: *const c_char,
     src: *const c_char,

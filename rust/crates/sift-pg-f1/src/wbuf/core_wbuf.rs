@@ -35,12 +35,12 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
         detail: String::new(),
     }
 }
-pub unsafe extern "C" fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
+pub unsafe fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
     let kb = unsafe { write_buffer_limit_kb(index) };
     let pages = (kb * 1024) / (BLCKSZ as u64);
     pages.max((2 * SIFT_LANES) as u64) as u32
 }
-pub unsafe extern "C" fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostRel, hs: usize) {
+pub unsafe fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostRel, hs: usize) {
     unsafe {
         *c = PageCursorC {
             index,
@@ -51,7 +51,7 @@ pub unsafe extern "C" fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostR
         };
     }
 }
-pub unsafe extern "C" fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
+pub unsafe fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
     unsafe {
         (*c).page = page;
         (*c).pos = 0;
@@ -329,7 +329,7 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
 pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
     unsafe { wbuf_key_leaf_pg(index) }
 }
-pub unsafe extern "C" fn wbuf_new_format(index: *mut HostRel) -> u16 {
+pub unsafe fn wbuf_new_format(index: *mut HostRel) -> u16 {
     if unsafe { sift_cwbuf_key_leaf(index) } >= 0 {
         SIFT_COL_FORMAT_WBUFKEY as u16
     } else {
@@ -375,7 +375,7 @@ unsafe fn skip_value(def: &SiftColDef, p: *const u8) -> *const u8 {
         }
     }
 }
-pub unsafe extern "C" fn wbuf_payload_key(
+pub unsafe fn wbuf_payload_key(
     schema: *const SiftColSchema,
     leaf: c_int,
     flags: u16,

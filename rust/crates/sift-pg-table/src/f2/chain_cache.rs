@@ -72,7 +72,7 @@ fn touch_key(key: &ChainKey) {
     let tick = sift_cache_tick();
     CC.with(|c| c.borrow_mut().touch(key, tick));
 }
-pub extern "C" fn sift_rs_cc_uncached_gone(is_cd: bool) {
+pub fn sift_rs_cc_uncached_gone(is_cd: bool) {
     CC.with(|c| {
         let _ = c.borrow_mut().take_uncached(is_cd);
     });

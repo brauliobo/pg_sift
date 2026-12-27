@@ -28,7 +28,6 @@ use sift_pg_base::pg::frame::pg_rs_call;
 const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_input_states(node: *const PgCustomScanState) -> *mut c_void {
     unsafe { state_tail(node.cast_mut()).arms.cast() }
 }
@@ -74,7 +73,6 @@ pub unsafe fn two_open_fold_inner(
     st.group = unsafe { sift_two_fold_group(fold) };
     Ok(fold)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_open_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
     unsafe { two_pg_ptr_call(|eb| two_open_fold_inner(st_ptr, eb).map(|f| f.cast())) }.cast()
 }
@@ -431,3 +429,8 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_two_exec: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_agg_two_input_states as *const ::core::ffi::c_void,
+    sift_two_open_fold as *const ::core::ffi::c_void,
+]);

@@ -144,7 +144,7 @@ fn emit_one(
         sift_f2r_pg_emit_try(w.emit, w.ctx, kind, generation, start, nblocks)
     }
 }
-pub(crate) unsafe extern "C" fn bw_emit_blk_inner(
+pub(crate) unsafe fn bw_emit_blk_inner(
     ctx: *mut c_void,
     kind: u32,
     generation: u64,

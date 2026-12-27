@@ -284,11 +284,7 @@ pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int)
         d
     }
 }
-pub(crate) unsafe extern "C" fn sift_doc_term_tf(
-    d: *mut RsDoc,
-    term: *const c_char,
-    len: c_int,
-) -> c_int {
+pub(crate) unsafe fn sift_doc_term_tf(d: *mut RsDoc, term: *const c_char, len: c_int) -> c_int {
     unsafe { sift_rs_doc_term_tf(d, term, len, max_term_bytes()) }
 }
 pub(crate) unsafe extern "C" fn sift_doc_leaf_tf(d: *mut RsDoc, leaf: *const SiftQNode) -> c_int {

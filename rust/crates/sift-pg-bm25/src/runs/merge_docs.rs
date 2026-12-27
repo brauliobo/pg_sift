@@ -340,7 +340,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_merge_docs(
+pub unsafe fn sift_rs_r3_runs_merge_docs(
     mo: *mut CMergeOut,
     rd: *mut CRunReader,
     nruns: c_int,

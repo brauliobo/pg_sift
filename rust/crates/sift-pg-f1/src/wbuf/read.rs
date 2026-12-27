@@ -123,7 +123,7 @@ pub unsafe fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
         pg_free(r);
     }
 }
-pub unsafe extern "C" fn wbuf_reader_keys(r: *mut SiftCWbufReaderC, keys: *const SiftCWbufKeysC) {
+pub unsafe fn wbuf_reader_keys(r: *mut SiftCWbufReaderC, keys: *const SiftCWbufKeysC) {
     let rr = unsafe { &mut *r };
     if u16::from(rr.entry.format) < SIFT_COL_FORMAT_WBUFKEY as u16 {
         return;

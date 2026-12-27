@@ -15,11 +15,7 @@ fn touched_blocks(tuples: f64, rows: f64) -> f64 {
     let blocks = (tuples / MAX_HEAP_TUPLES_PER_PAGE as f64).ceil().max(1.0);
     blocks * (1.0 - (1.0 - 1.0 / blocks).powf(rows))
 }
-pub extern "C" fn sift_rs_f1_tbl_window_distinct(
-    stadistinct: f64,
-    tuples: f64,
-    has_stat: bool,
-) -> f64 {
+pub fn sift_rs_f1_tbl_window_distinct(stadistinct: f64, tuples: f64, has_stat: bool) -> f64 {
     let window = tuples.clamp(1.0, MAX_HEAP_TUPLES_PER_PAGE as f64);
     if !has_stat {
         return window;
@@ -35,7 +31,7 @@ pub extern "C" fn sift_rs_f1_tbl_window_distinct(
         nd * (1.0 - (1.0 - 1.0 / nd).powf(window))
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_tbl_add_col_price(
+pub unsafe fn sift_rs_f1_tbl_add_col_price(
     kind: u8,
     distinct: f64,
     block_us: *mut f64,
@@ -57,7 +53,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_add_col_price(
         *fetch_us += df;
     }
 }
-pub extern "C" fn sift_rs_f1_tbl_index_price(
+pub fn sift_rs_f1_tbl_index_price(
     is_ios: bool,
     allvisfrac: f64,
     tuples: f64,
@@ -77,14 +73,10 @@ pub extern "C" fn sift_rs_f1_tbl_index_price(
         + ordered * touched_blocks(tuples, rows) * block_us)
         / SIFT_TBL_COST_UNIT_US
 }
-pub extern "C" fn sift_rs_f1_tbl_bitmap_price(tuples: f64, rows: f64, block_us: f64) -> f64 {
+pub fn sift_rs_f1_tbl_bitmap_price(tuples: f64, rows: f64, block_us: f64) -> f64 {
     (touched_blocks(tuples, rows) * (SIFT_TBL_F1_BLOCK_US + block_us) + rows * SIFT_TBL_F1_BUILD_US)
         / SIFT_TBL_COST_UNIT_US
 }
-pub extern "C" fn sift_rs_f1_tbl_seq_cost_add(
-    rel_tuples: f64,
-    path_rows: f64,
-    rel_rows: f64,
-) -> f64 {
+pub fn sift_rs_f1_tbl_seq_cost_add(rel_tuples: f64, path_rows: f64, rel_rows: f64) -> f64 {
     rel_tuples * path_rows / rel_rows * SIFT_TBL_F1_SCAN_ROW_US / SIFT_TBL_COST_UNIT_US
 }

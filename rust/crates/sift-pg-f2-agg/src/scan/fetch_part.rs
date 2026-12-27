@@ -50,22 +50,13 @@ unsafe fn get_at<T: Copy>(base: *const u8, off: usize) -> T {
 }
 use crate::scan::bridge::sift_cdi_map_remaps;
 /* ---- 15 zero-hook direct F2Scan setter exports (`fetch.c`) ---- */
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_part_sink(
-    scan: *mut c_void,
-    part_sink: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_part_sink(scan: *mut c_void, part_sink: *const c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_PART_SINK, part_sink) };
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_part_dict_sink(
-    scan: *mut c_void,
-    sink: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_part_dict_sink(scan: *mut c_void, sink: *const c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_PART_DICT_SINK, sink) };
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_zone_sink(
-    scan: *mut c_void,
-    zone_sink: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_zone_sink(scan: *mut c_void, zone_sink: *const c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_ZONE_SINK, zone_sink) };
 }
 pub(crate) unsafe fn sift_f2_scan_set_bound(
@@ -79,7 +70,7 @@ pub(crate) unsafe fn sift_f2_scan_set_bound(
         set_at(s, OFF_S_BOUND_SINK_LEAF, sink_leaf);
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_gran_sink(
+pub(crate) unsafe fn sift_f2_scan_set_gran_sink(
     scan: *mut c_void,
     gran_sink: *const c_void,
     gran_arg: *mut c_void,
@@ -96,7 +87,7 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_count_granules(
 ) {
     unsafe { set_at(scan_opaque(scan), OFF_S_GRANS, counts) };
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_pin_win(scan: *mut c_void, win: *mut c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_pin_win(scan: *mut c_void, win: *mut c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_PINWIN, win) };
 }
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_dict_leaves(
@@ -105,7 +96,7 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_set_dict_leaves(
 ) {
     unsafe { set_at(scan_opaque(scan), OFF_S_SINK_DICT, dict_leaf) };
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_deferred(scan: *mut c_void, deferred: bool) {
+pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut c_void, deferred: bool) {
     unsafe { set_at(scan_opaque(scan), OFF_S_SINK_DEFERRED, deferred) };
 }
 pub unsafe extern "C" fn sift_f2_scan_set_bridge(
@@ -121,7 +112,7 @@ pub unsafe extern "C" fn sift_f2_scan_set_bridge(
         set_at(s, OFF_S_BRIDGE_SKIPPED, skipped);
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo: u64, hi: u64) {
+pub(crate) unsafe fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo: u64, hi: u64) {
     unsafe {
         let s = scan_opaque(scan);
         set_at(s, OFF_S_TID_RANGE, true);
@@ -129,11 +120,10 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo
         set_at(s, OFF_S_TID_HI, hi);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_ROUTER, router) };
 }
-pub(crate) unsafe extern "C" fn sift_f2_scan_set_row_mask(scan: *mut c_void, mask: *const c_void) {
+pub(crate) unsafe fn sift_f2_scan_set_row_mask(scan: *mut c_void, mask: *const c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_ROW_MASK, mask) };
 }
 pub unsafe extern "C" fn sift_f2_scan_skip_parts(
@@ -147,7 +137,6 @@ pub unsafe extern "C" fn sift_f2_scan_skip_parts(
         set_at(s, OFF_S_NSKIP_GENS, ngens);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c_void) {
     unsafe { set_at(scan_opaque(scan), OFF_S_PINNED_PLAN, plan) };
 }
@@ -234,7 +223,7 @@ pub unsafe fn sift_f2_scan_used_cols(
     }
 }
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
-pub(crate) unsafe extern "C" fn sift_r3_rs_ambeginscan(
+pub(crate) unsafe fn sift_r3_rs_ambeginscan(
     index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
@@ -246,7 +235,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_ambeginscan(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_amrescan(
+pub(crate) unsafe fn sift_r3_rs_amrescan(
     scan: *mut c_void,
     scankey: *mut c_void,
     nscankeys: c_int,
@@ -257,7 +246,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_amrescan(
     unsafe { scan_amrescan_impl(scan, scankey, nscankeys, orderbys, norderbys, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_scan_sink_run(
+pub(crate) unsafe fn sift_r3_rs_scan_sink_run(
     scan: *mut HostF2Scan,
     sink: *const c_void,
     arg: *mut c_void,
@@ -269,7 +258,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_sink_run(
     unsafe { scan_sink_run_impl(scan, sink, arg, leaves, nleaves, maybe, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_amgetbitmap(
+pub(crate) unsafe fn sift_r3_rs_amgetbitmap(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
     out: *mut i64,
@@ -280,14 +269,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_amgetbitmap(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_amendscan(
-    scan: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_amendscan(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { scan_amendscan_impl(scan, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_leaf_zone(
+pub(crate) unsafe fn sift_r3_rs_pa_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
     zone_out: *mut SiftZone,
@@ -300,7 +286,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_leaf_zone(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_load_elems(
+pub(crate) unsafe fn sift_r3_rs_pa_deferred_load_elems(
     ctx: *mut c_void,
     leaf: c_int,
     elems: *const u16,
@@ -310,7 +296,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_load_elems(
     unsafe { pa_deferred_load_elems_impl(ctx, leaf, elems, nelems, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
+pub(crate) unsafe fn sift_r3_rs_pa_prefetch_window(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
     pin: *mut c_void,
@@ -350,7 +336,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
     }
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
+pub(crate) unsafe fn sift_r3_rs_pa_part_dicts_answer(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
     has_col_delta: bool,
@@ -364,7 +350,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
+pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
     pin: *mut c_void,
@@ -420,3 +406,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
         finish_out(out, err, _res)
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_scan_fetch_part: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_f2_scan_set_plan as *const ::core::ffi::c_void,
+    sift_f2_scan_set_scope_router as *const ::core::ffi::c_void,
+]);

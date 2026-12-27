@@ -515,7 +515,7 @@ pub(crate) fn batch_row_begin_inner(b: &mut SiftColBatchC, key: u64) -> Result<(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_cbatch_set_ver(b: *mut SiftColBatchC, r: u32, xmin: u32, cmin: u32) {
+pub unsafe fn sift_cbatch_set_ver(b: *mut SiftColBatchC, r: u32, xmin: u32, cmin: u32) {
     unsafe {
         if b.is_null() {
             return;

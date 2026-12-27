@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_deadkeys_clear(
+pub(crate) unsafe fn sift_deadkeys_clear(
     seg: *const CSiftSegment,
     sb: u32,
     b: c_int,
@@ -316,10 +316,10 @@ pub(crate) unsafe extern "C" fn sift_deadkeys_clear(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_deadkeys_has_bounds(seg: *const CSiftSegment) -> bool {
+pub(crate) unsafe fn sift_deadkeys_has_bounds(seg: *const CSiftSegment) -> bool {
     unsafe { sift_rs_deadkeys_has_bounds(pg_rel_locator((*seg).index), (*seg).entry.seg_gen) }
 }
-pub(crate) unsafe extern "C" fn sift_deadkeys_apply_bounds(
+pub(crate) unsafe fn sift_deadkeys_apply_bounds(
     seg: *const CSiftSegment,
     term_off: u64,
     sb: u32,

@@ -39,6 +39,7 @@ struct CHostOpsReclaim {
 
 unsafe extern "C" {
 
+    #[link_name = "sift_pg_check_interrupts"]
     pub fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> sift_abi::SiftStatus;
 
 }

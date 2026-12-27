@@ -138,7 +138,6 @@ fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, S
     }
     Ok(false)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut c_void) -> bool {
     rs_out(|| {
         let a = crate::plan::node::snapshot::plan_state(arm, false)?;
@@ -761,7 +760,6 @@ fn make_plan_walker(w_ptr: *const CPlanRaiseWalk) -> (RsFusePlanHost, FusePlanWa
         FusePlanWalker::new(w.target_mask, w.reject_volatile, w.allow_cte_subplan),
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
     w_ptr: *mut CPlanRaiseWalk,
     plan: *const c_void,
@@ -772,7 +770,6 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
         walker.plan_may_raise(&mut host, PlanId(plan as usize as u64), target_raise_mask)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_lookup_skip_unsafe(
     state: *const c_void,
     probed: bool,
@@ -810,7 +807,6 @@ pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
         Ok(!walker.plan_may_raise(&mut host, PlanId(plan as usize as u64), 0)?)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
     w_ptr: *mut CPlanRaiseWalk,
     plan: *const c_void,
@@ -829,3 +825,11 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
         )
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_fuse_exec_safety: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        agg_lookup_skip_unsafe as *const ::core::ffi::c_void,
+        sift_agg_fuse_plan_exec_unconditional as *const ::core::ffi::c_void,
+        sift_agg_fuse_plan_may_raise as *const ::core::ffi::c_void,
+        sift_agg_fuse_session_dependent as *const ::core::ffi::c_void,
+    ]);

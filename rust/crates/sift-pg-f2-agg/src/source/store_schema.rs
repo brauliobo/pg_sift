@@ -28,7 +28,6 @@ const OFF_ST_SPEC_SORT_FLAGS: usize = 408 + 32; // spec.sort_flags
 const OFF_HOST_KIND: usize = 0;
 use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
 const OFF_ATT_TYPID: usize = 68;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) -> bool {
     unsafe {
         let typid: u32 = rd_off(att, OFF_ATT_TYPID);
@@ -42,7 +41,6 @@ pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) 
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_attr_leaves(s: *const c_void, att: c_int) -> c_int {
     unsafe {
         let ncols = (rd_off::<c_int>(s, OFF_ST_NCOLS)).max(0) as usize;
@@ -215,7 +213,7 @@ pub unsafe extern "C" fn sift_r3_rs_num64_datum(
         finish_out(out, err, res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_proj_am_base_index(
+pub unsafe fn sift_r3_rs_proj_am_base_index(
     rel: *const c_void,
     heap: *mut HostRel,
     base: *mut c_void,
@@ -231,7 +229,7 @@ pub unsafe extern "C" fn sift_r3_rs_proj_am_base_index(
         finish_out(out, err, res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_proj_am_indexes(
+pub unsafe fn sift_r3_rs_proj_am_indexes(
     rel: *const c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -242,7 +240,7 @@ pub unsafe extern "C" fn sift_r3_rs_proj_am_indexes(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_proj_am_pick(
+pub unsafe fn sift_r3_rs_proj_am_pick(
     index: *mut HostRel,
     base: *const c_void,
     cols: *const c_void,
@@ -257,7 +255,7 @@ pub unsafe extern "C" fn sift_r3_rs_proj_am_pick(
         finish_out(out, err, res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_proj_index_advice(
+pub unsafe fn sift_r3_rs_proj_index_advice(
     root: *mut c_void,
     rel: *mut sift_abi::HostRel,
     table: u32,
@@ -266,3 +264,9 @@ pub unsafe extern "C" fn sift_r3_rs_proj_index_advice(
     unsafe { sift_r3_pg_proj_index_advice(root, rel, table, err) };
     crate::common::err_status(err)
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_source_store_schema_ops: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_f2_attr_num64 as *const ::core::ffi::c_void,
+        sift_f2_store_attr_leaves as *const ::core::ffi::c_void,
+    ]);

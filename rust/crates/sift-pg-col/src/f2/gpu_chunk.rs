@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_gpu_chunk_key(
         granule,
     )
 }
-pub extern "C" fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
+pub fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
     if kind as u32 == SIFT_CELL_F8 {
         return hint == SIFT_CHINT_AUTO;
     }

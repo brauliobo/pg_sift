@@ -122,10 +122,7 @@ unsafe fn remove_active(v: &CMaintFullView, s: &CMaintSlot, index: *mut u16, cou
         (*v.slot.add(usize::from(last))).active_pos = s.active_pos;
     }
 }
-pub(crate) unsafe extern "C" fn sift_maint_dequeue(
-    m: *mut sift_abi::HostMaintTable,
-    s: *mut CMaintSlot,
-) {
+pub(crate) unsafe fn sift_maint_dequeue(m: *mut sift_abi::HostMaintTable, s: *mut CMaintSlot) {
     unsafe {
         let v = fetch_full_view(m);
         let idx = s.offset_from(v.slot) as usize;
@@ -155,7 +152,7 @@ pub unsafe fn sift_maint_unclaim(m: *mut sift_abi::HostMaintTable, s: *mut CMain
         *v.live.add(*v.nclaimed as usize) = CMaintLive::default();
     }
 }
-pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut sift_abi::HostMaintTable, i: i32) {
+pub(crate) unsafe fn sift_maint_slot_free(m: *mut sift_abi::HostMaintTable, i: i32) {
     let iu = i as usize;
     unsafe {
         let v = fetch_full_view(m);
@@ -261,7 +258,7 @@ unsafe fn refuse_req(
         };
     }
 }
-pub(crate) unsafe extern "C" fn sift_maint_requeue_refused(m: *mut sift_abi::HostMaintTable) {
+pub(crate) unsafe fn sift_maint_requeue_refused(m: *mut sift_abi::HostMaintTable) {
     unsafe {
         let v = fetch_full_view(m);
         while *v.nrefused > 0 && first_free(&v) >= 0 {

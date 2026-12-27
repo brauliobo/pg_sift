@@ -31,7 +31,6 @@ struct CSiftGjBits {
     own: *mut c_void,
     rs: *mut c_void,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
@@ -56,7 +55,6 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_get(b: *mut c_void, ord: u64) -> bool {
     unsafe {
         ile_pg_entry!(false, {
@@ -67,7 +65,6 @@ pub unsafe extern "C" fn sift_gj_bits_get(b: *mut c_void, ord: u64) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_set(b: *mut c_void, ord: u64) {
     unsafe {
         ile_pg_entry!((), {
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn sift_gj_bits_set(b: *mut c_void, ord: u64) {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
     unsafe {
         ile_pg_entry!((), {
@@ -93,7 +89,6 @@ pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
     }
 }
 /* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
     ile_pg_entry!((), {
         let w = native::path_cost_raw(p as *mut _)?;
@@ -182,14 +177,12 @@ pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut c_void, SiftEr
 pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     Ok(!store_ops_for_oid(relid, is_table)?.is_null())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_owned_impl(relid, is_table) })
 }
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { Ok(!store_order_ops(relid, is_table)?.is_null()) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_holds(
     inp: *const SiftAggInputC,
     att: c_int,
@@ -292,7 +285,6 @@ pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
         native::store_stats_f64(4, ptr_u64(ops), u64::from(indexoid), 0, 1, 0, 0)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
@@ -410,13 +402,11 @@ pub unsafe fn sift_list_hash(l: *const sift_abi::PgList) -> u64 {
     ile_pg_entry!(0, { list_hash_impl(l) })
 }
 /* ---- jsonb/jsonpath literal leaves ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonb_lit(v: *const c_void, lit: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         native::json_literal_bool(v as *mut _, lit as *mut _)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonpath_lit(
     v: *mut c_void,
     vars: *const c_void,
@@ -426,13 +416,11 @@ pub unsafe extern "C" fn jsonpath_lit(
         native::json_value_bool(v as *mut _, ptr_u64(vars), lit as *mut _)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonpath_key(v: *mut c_void) -> *mut c_char {
     ile_pg_entry!(ptr::null_mut(), {
         Ok(native::json_key_ptr(v as *mut _)?.cast::<c_char>())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonpath_vars(vars: *mut c_void, ok: *mut bool) -> *const c_void {
     ile_pg_entry!(ptr::null(), {
         let w = native::json_vars_raw(vars as *mut _)?;
@@ -525,11 +513,9 @@ fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, Sift
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut c_void) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, false) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut c_void) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, true) })
 }

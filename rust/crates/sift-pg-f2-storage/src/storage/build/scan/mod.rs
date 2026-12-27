@@ -170,7 +170,6 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
         pg_op(18, &mut op)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn compile_preds(
     s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
@@ -277,7 +276,6 @@ pub(crate) unsafe fn part_cfilt_impl(
     Ok(true)
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_cfilt(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -409,7 +407,6 @@ pub(crate) unsafe fn load_payload_chunks_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn load_rest(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -448,14 +445,12 @@ fn partition_search_plan(
         first_reaching_partition(n, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi)) as c_int
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_first_reaching(
     plan: *const CPlanSnapshotPrefix,
     lo: *const u8,
 ) -> c_int {
     partition_search_plan(plan, 0, lo, false)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_last_overlapping(
     plan: *const CPlanSnapshotPrefix,
     from: c_int,
@@ -463,7 +458,6 @@ pub unsafe extern "C" fn sift_f2_last_overlapping(
 ) -> c_int {
     partition_search_plan(plan, from, hi, true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_wanted(
     s: *mut sift_abi::HostF2Scan,
     tv: *const CSiftPartTailView,
@@ -480,7 +474,6 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
             && !sift_f2_scan_tid_part_skip(s, has_cd, d)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_select_entry(
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -498,7 +491,6 @@ pub unsafe extern "C" fn sift_f2_select_entry(
         sift_f2_entry_meets_keys(e.cast(), keys.cast())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut c_void) {
     run_pg(ptr::null_mut(), || {
         let mut op = CScanOp {
@@ -523,3 +515,25 @@ pub unsafe extern "C" fn sift_f2_scan_plan_get(
         Ok(op.p0.cast())
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_build_scan_mod: sift_pg_base::FnTable<9> =
+    sift_pg_base::FnTable([
+        compile_preds as *const ::core::ffi::c_void,
+        load_rest as *const ::core::ffi::c_void,
+        sift_f2_first_reaching as *const ::core::ffi::c_void,
+        sift_f2_last_overlapping as *const ::core::ffi::c_void,
+        sift_f2_part_cfilt as *const ::core::ffi::c_void,
+        sift_f2_part_wanted as *const ::core::ffi::c_void,
+        sift_f2_scan_count as *const ::core::ffi::c_void,
+        sift_f2_scan_plan_get as *const ::core::ffi::c_void,
+        sift_f2_select_entry as *const ::core::ffi::c_void,
+    ]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_build_scan: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        exec_gran::part_open as *const ::core::ffi::c_void,
+        exec_gran::part_open_slot as *const ::core::ffi::c_void,
+        exec_gran::scan_span as *const ::core::ffi::c_void,
+        exec_walk::scan_slab as *const ::core::ffi::c_void,
+        exec_walk::sift_f2_scan_collect as *const ::core::ffi::c_void,
+    ]);

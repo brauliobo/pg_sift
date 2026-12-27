@@ -155,7 +155,7 @@ pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f
         PART_OPEN_COST * cpu_op + extra
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
+pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     base: u32,
@@ -211,7 +211,7 @@ unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mu
         )
     }
 }
-pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
+pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
     ctxs: *const c_void,
     active: *const bool,
     narms: c_int,
@@ -353,7 +353,7 @@ unsafe fn widen_pull_array<T: Copy, K>(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_two_fanout_slab_batch(
+pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
     ctxs: *mut c_void,
     narms: c_int,
     lead_idx: c_int,
@@ -448,7 +448,7 @@ unsafe fn mvcc_entry_matches(
     }
     unsafe { cstr_opt_eq(e.where_ptr, info.where_ptr) }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
+pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
     cache: *mut *mut c_void,
     cache_cx: *mut HostMemCtx,
     dlp: *mut c_void,
@@ -579,7 +579,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
+pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
     mvcc_cache: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -620,7 +620,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
         err_status(err)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_preagg_probe_first_granule(
+pub unsafe fn sift_r3_rs_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut sift_abi::HostSnap,

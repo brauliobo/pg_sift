@@ -72,7 +72,6 @@ pub unsafe extern "C" fn sift_fsm_rehome_cut(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_check(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
     unsafe {
         pg_call_res(rel, || {
@@ -130,7 +129,7 @@ pub unsafe fn sift_fsm_quarantine_backpressure_min(
 ) -> bool {
     pg_call_res(rel, || quarantine_backpressure_inner(rel, min_blocks, 0))
 }
-pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure_for(
+pub(crate) unsafe fn sift_fsm_quarantine_backpressure_for(
     rel: *mut sift_abi::HostRel,
     extra_blocks: u64,
 ) -> bool {
@@ -138,9 +137,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure_for(
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, extra_blocks)
     })
 }
-pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure(
-    rel: *mut sift_abi::HostRel,
-) -> bool {
+pub(crate) unsafe fn sift_fsm_quarantine_backpressure(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || {
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, 0)
     })
@@ -270,7 +267,6 @@ pub unsafe extern "C" fn sift_fsm_release_unpublished(
         release_unpublished_inner(rel, false, ptr::null(), ext, n)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(
     rel: *mut sift_abi::HostRel,
     blocks: *const u32,
@@ -296,7 +292,6 @@ pub unsafe fn sift_fsm_release_unpublished_quiet(
         sift_r3_resume_interrupts();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks_quiet(
     rel: *mut sift_abi::HostRel,
     blocks: *const u32,

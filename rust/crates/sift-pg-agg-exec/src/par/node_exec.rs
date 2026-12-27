@@ -193,7 +193,6 @@ pub unsafe extern "C" fn sift_agg_par_launched(
 ) {
     unsafe { pwt_pg_entry(|| par_launched_inner(&mut *(o), cx, b)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_next(
     pn: *mut CSiftAggParNode,
     v: *mut u64,
@@ -249,7 +248,6 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_rows(
     pn: *mut CSiftAggParNode,
     rows: *mut c_void,
@@ -366,7 +364,6 @@ unsafe fn par_node_end_inner(pn: *mut CSiftAggParNode) -> Result<(), SiftError> 
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_end(pn: *mut CSiftAggParNode) {
     unsafe { pwt_pg_entry(|| par_node_end_inner(pn)) };
 }
@@ -461,3 +458,9 @@ pub unsafe fn sift_agg_par_node_explain(
         sift_rs_par_summary_to_explain(&raw const ps, ex);
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_par_node_exec: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_agg_par_node_end as *const ::core::ffi::c_void,
+    sift_agg_par_node_next as *const ::core::ffi::c_void,
+    sift_agg_par_node_rows as *const ::core::ffi::c_void,
+]);

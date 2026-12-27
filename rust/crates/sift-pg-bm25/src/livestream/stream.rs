@@ -394,7 +394,7 @@ unsafe fn flush_docs(
         ))
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_readers(
+pub unsafe fn sift_rs_r3_seg_readers(
     budget: usize,
     depth: c_int,
     out: *mut *mut CSiftSegReaders,

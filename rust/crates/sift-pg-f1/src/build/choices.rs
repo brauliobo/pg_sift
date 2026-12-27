@@ -2,7 +2,7 @@ use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FOR
 use crate::build::pg::spill::sift_r3_ch_scope_report;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostRel;
-pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
+pub unsafe fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
     if minor >= i32::from(SIFT_COL_FORMAT_SCOPE) {
         c"5.0".as_ptr()
     } else if minor >= i32::from(SIFT_COL_FORMAT_SEEKORD) {

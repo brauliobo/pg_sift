@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_ht::hash::hash1;
 use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
-pub unsafe extern "C" fn pgk_word_rec_size(sp: *const CSiftParGroupSpec, partial: bool) -> u32 {
+pub unsafe fn pgk_word_rec_size(sp: *const CSiftParGroupSpec, partial: bool) -> u32 {
     let s = unsafe { &*sp };
     let n = i32::from(s.nk) + i32::from(s.nsum);
     let words = if partial {
@@ -19,7 +19,7 @@ pub unsafe extern "C" fn pgk_word_rec_size(sp: *const CSiftParGroupSpec, partial
     };
     8 * words
 }
-pub unsafe extern "C" fn pgk_batch_bytes(
+pub unsafe fn pgk_batch_bytes(
     sp: *const CSiftParGroupSpec,
     b: *const CSiftParGroupBatch,
     strbytes: *mut usize,
@@ -144,7 +144,7 @@ unsafe fn put_mixed(
         true
     }
 }
-pub unsafe extern "C" fn pgk_put(
+pub unsafe fn pgk_put(
     c: *const CSiftCompact,
     sp: *const CSiftParGroupSpec,
     o: *mut c_void,
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn pgk_put(
         }
     }
 }
-pub unsafe extern "C" fn pgk_put_to(
+pub unsafe fn pgk_put_to(
     sp: *const CSiftParGroupSpec,
     o: *mut c_void,
     part: u32,
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn pgk_put_to(
         }
     }
 }
-pub unsafe extern "C" fn pgk_parse(
+pub unsafe fn pgk_parse(
     sp: *const CSiftParGroupSpec,
     partial: bool,
     b: *const u8,
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn pgk_parse(
         }
     }
 }
-pub unsafe extern "C" fn pgk_cmp(
+pub unsafe fn pgk_cmp(
     sp: *const CSiftParGroupSpec,
     a: CSiftParGroupKey,
     b: CSiftParGroupKey,

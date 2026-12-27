@@ -91,7 +91,7 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_partial_months(
+pub unsafe fn sift_agg_preagg_partial_months(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     cd: *const CSiftPreaggCubeDesc,
@@ -335,11 +335,7 @@ pub(crate) fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
     }
     cal_start_date_slow(tz, slot, d0, stride).then_some(d0)
 }
-pub unsafe extern "C" fn sift_agg_preagg_cal_start_date(
-    d0: i32,
-    stride: i64,
-    ok: *mut bool,
-) -> i32 {
+pub unsafe fn sift_agg_preagg_cal_start_date(d0: i32, stride: i64, ok: *mut bool) -> i32 {
     unsafe {
         match cal_start_date_inner(d0, stride) {
             Some(v) => {
@@ -432,7 +428,7 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_range_set_period_row(
+pub unsafe fn sift_agg_preagg_range_set_period_row(
     dim: *const c_void,
     row: u32,
     rpay: *const c_int,

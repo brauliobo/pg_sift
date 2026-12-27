@@ -29,7 +29,7 @@ use sift_pg_agg_exec::consts::{
 };
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const SIFT_VAL_CACHE_MAX_CAP: u32 = VAL_CACHE_MAX_CAP as u32;
-pub extern "C" fn sift_agg_jsonb_number_cast(funcid: u32) -> bool {
+pub fn sift_agg_jsonb_number_cast(funcid: u32) -> bool {
     matches!(
         funcid,
         F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB | F_FLOAT8_JSONB
@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const c_void) -> bool {
         false
     }
 }
-pub unsafe extern "C" fn sift_rs_coal_can_put_vec(
+pub unsafe fn sift_rs_coal_can_put_vec(
     res_native: bool,
     restype: u32,
     sv: *const CSiftVec,
@@ -106,7 +106,7 @@ unsafe fn scatter_vec<S: Copy, D>(
     };
     scatter_masked_slice(s, d, base_r, take, conv);
 }
-pub unsafe extern "C" fn sift_rs_coal_put_vec_native(
+pub unsafe fn sift_rs_coal_put_vec_native(
     sv: *const CSiftVec,
     take: u64,
     w: u16,
@@ -166,12 +166,7 @@ pub unsafe fn sift_rs_pgexpr_derive_end(
         typbyval: res_typbyval,
     };
 }
-pub unsafe extern "C" fn sift_rs_val_cache_hash(
-    is_text: bool,
-    ikey: i64,
-    sptr: *const u8,
-    slen: u32,
-) -> u64 {
+pub unsafe fn sift_rs_val_cache_hash(is_text: bool, ikey: i64, sptr: *const u8, slen: u32) -> u64 {
     if is_text {
         let p = if slen > 0 { sptr } else { b"".as_ptr() };
         unsafe { sift_host_hash_bytes_ext(p, slen as usize, 0) | 1 }
@@ -179,7 +174,7 @@ pub unsafe extern "C" fn sift_rs_val_cache_hash(
         murmurhash64(ikey as u64) | 1
     }
 }
-pub unsafe extern "C" fn sift_rs_val_cache_extract_text(
+pub unsafe fn sift_rs_val_cache_extract_text(
     v: *const CSiftVec,
     r: u16,
     ptr_out: *mut *const u8,
@@ -211,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_val_cache_extract_text(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_val_cache_lookup(
+pub unsafe fn sift_rs_val_cache_lookup(
     vc: *mut CSiftValCache,
     hash: u64,
     ikey: i64,
@@ -256,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_val_cache_lookup(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
+pub unsafe fn sift_rs_val_cache_prepare_insert(
     vc: *mut CSiftValCache,
     sptr: *const u8,
     slen: u32,
@@ -326,7 +321,7 @@ pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_val_cache_finish_insert(
+pub unsafe fn sift_rs_val_cache_finish_insert(
     vc: *mut CSiftValCache,
     hash: u64,
     ikey: i64,
@@ -359,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_val_cache_finish_insert(
     c.frozen =
         (c.n_entries as usize) >= VAL_CACHE_MAX_ENTRIES || c.mem_bytes >= VAL_CACHE_MAX_BYTES;
 }
-pub unsafe extern "C" fn sift_rs_val_cache_note_frozen_miss(vc: *mut CSiftValCache) {
+pub unsafe fn sift_rs_val_cache_note_frozen_miss(vc: *mut CSiftValCache) {
     let c = unsafe { &mut *vc };
     if val_cache_should_disable(c.probes, c.hits) {
         c.disabled = true;

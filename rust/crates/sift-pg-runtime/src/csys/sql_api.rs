@@ -81,12 +81,10 @@ fn zero_maintain_result() -> CMaintainResult {
 pub const fn api_am_is_derived(am: u32) -> bool {
     am >= SIFT_API_PROJ && am <= SIFT_API_SCOPE
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_api_am_name(am: u32) -> *const c_char {
     let idx = (am as usize).min(AM_NAMES.len() - 1);
     AM_NAMES[idx].as_ptr() as *const c_char
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> bool {
     unsafe {
         if amoid == 0 || am_out.is_null() {
@@ -106,7 +104,6 @@ pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> boo
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> bool {
     unsafe {
         if rel.is_null() {
@@ -116,7 +113,7 @@ pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> 
         sift_api_am_by_oid(amoid, am_out)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_api_check_desc(
+pub(crate) unsafe fn sift_rs_api_check_desc(
     natts: c_int,
     actual_types: *const u32,
     expected_types: *const u32,
@@ -159,27 +156,16 @@ pub fn format_hundredths(hundredths: i64, buf: &mut [u8]) {
         buf[copy_len] = 0;
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_api_percent_str(
-    part: u64,
-    whole: u64,
-    buf: *mut c_char,
-    cap: usize,
-) {
+pub(crate) unsafe fn sift_rs_api_percent_str(part: u64, whole: u64, buf: *mut c_char, cap: usize) {
     let h = (((part as i128) * 10000 + (whole / 2) as i128) / (whole as i128)) as i64;
     let out = unsafe { core::slice::from_raw_parts_mut(buf as *mut u8, cap) };
     format_hundredths(h, out);
 }
-pub(crate) unsafe extern "C" fn sift_rs_api_ratio_str(
-    num: u64,
-    den: u64,
-    buf: *mut c_char,
-    cap: usize,
-) {
+pub(crate) unsafe fn sift_rs_api_ratio_str(num: u64, den: u64, buf: *mut c_char, cap: usize) {
     let h = (((num as i128) * 100 + (den / 2) as i128) / (den as i128)) as i64;
     let out = unsafe { core::slice::from_raw_parts_mut(buf as *mut u8, cap) };
     format_hundredths(h, out);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char {
     if shrink_blocked == SIFT_SHRINK_OPEN {
         ptr::null()
@@ -197,7 +183,7 @@ pub unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {
         (*space).busy = known && busy;
     }
 }
-pub unsafe extern "C" fn sift_rs_api_space(
+pub unsafe fn sift_rs_api_space(
     r: *const CApiRel,
     out_space: *mut CApiSpace,
     err: *mut SiftErrBuf,
@@ -220,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_api_space(
         st
     }
 }
-pub(crate) extern "C" fn sift_rs_maintain_status_name(step: u32, busy: bool) -> *const c_char {
+pub(crate) fn sift_rs_maintain_status_name(step: u32, busy: bool) -> *const c_char {
     let s: &[u8] = if busy && step == SIFT_MSTEP_DONE {
         b"busy\0"
     } else {
@@ -235,7 +221,7 @@ pub(crate) extern "C" fn sift_rs_maintain_status_name(step: u32, busy: bool) -> 
     };
     s.as_ptr() as *const c_char
 }
-pub(crate) unsafe extern "C" fn sift_rs_index_format(
+pub(crate) unsafe fn sift_rs_index_format(
     relid: u32,
     values: *mut usize,
     nulls: *mut bool,
@@ -282,7 +268,7 @@ pub(crate) unsafe extern "C" fn sift_rs_index_format(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_parts_exec(
+pub(crate) unsafe fn sift_rs_parts_exec(
     relid: u32,
     row: *mut c_void,
     err: *mut SiftErrBuf,
@@ -305,7 +291,7 @@ pub(crate) unsafe extern "C" fn sift_rs_parts_exec(
         st
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_space_exec(
+pub(crate) unsafe fn sift_rs_space_exec(
     relid: u32,
     values: *mut usize,
     nulls: *mut bool,
@@ -370,7 +356,7 @@ pub(crate) unsafe extern "C" fn sift_rs_space_exec(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maintain_f2(
+pub(crate) unsafe fn sift_rs_maintain_f2(
     relid: u32,
     what: *const c_char,
     force: bool,
@@ -404,7 +390,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_f2(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
+pub(crate) unsafe fn sift_rs_maintain_exec(
     relid: u32,
     res_out: *mut CMaintainResult,
     err: *mut SiftErrBuf,

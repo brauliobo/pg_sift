@@ -1,6 +1,6 @@
 # FILE	FUNCTION	RULE	REASON: a site that scripts/check/null.sh flags and that cannot be NULL (or empty). A new site is read, then fixed or listed here with the reason.
-postgres/ast/pg_ast_05.c	sift_vx_inspect	null-result	The scalar-array operator name is an optional output when the operator has no negator.
-postgres/buf/pg_buf_13.c	f2r_seal_state	null-result	Rust returns MAINT_STEP_GONE for a missing heap
-postgres/buf/pg_buf_14.c	f2r_try_index_open	null-result	Rust checks the returned index before probing metadata or closing it
-postgres/plan/pg_plan_09.c	sift_table_pg_try_open_index	null-result	The table maintenance caller skips work and release when the index is absent.
-postgres/plan/pg_plan_09.c	sift_table_pg_try_open_table	null-result	The table maintenance caller returns before opening the index when the heap is absent.
+postgres/ast/inspect.c	sift_vx_inspect	null-result	The scalar-array operator name is an optional output when the operator has no negator.
+postgres/buf/wal/tail.c	f2r_seal_state	null-result	Rust returns MAINT_STEP_GONE for a missing heap
+postgres/buf/page/pin.c	f2r_try_index_open	null-result	Rust checks the returned index before probing metadata or closing it
+postgres/plan/path/table.c	sift_table_pg_try_open_index	null-result	The table maintenance caller skips work and release when the index is absent.
+postgres/plan/path/table.c	sift_table_pg_try_open_table	null-result	The table maintenance caller returns before opening the index when the heap is absent.

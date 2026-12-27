@@ -24,7 +24,6 @@ thread_local! {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_par_divisor(nworkers: i32) -> f64 {
     let mut divisor = f64::from(nworkers.max(1));
     if nworkers > 0 && sift_r3_host_par_leader_participation() {
@@ -106,7 +105,7 @@ pub unsafe extern "C" fn sift_par_barrier_leave(m: *mut CParMember) {
         sift_par_barrier_finish(m);
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_par_members_exit() {
+pub(crate) fn sift_rs_r3_par_members_exit() {
     loop {
         let head = PAR.with(|c| c.borrow().members);
         if head.is_null() {
@@ -129,7 +128,7 @@ unsafe fn raise_abort(m: *mut CParMember, err: *mut SiftErrBuf) -> SiftStatus {
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_await(
+pub(crate) unsafe fn sift_rs_r3_par_barrier_await(
     m: *mut CParMember,
     nparticipants: i32,
     wait_event: u32,
@@ -159,7 +158,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_await(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_arrive(
+pub(crate) unsafe fn sift_rs_r3_par_barrier_arrive(
     m: *mut CParMember,
     wait_event: u32,
     out_ok: *mut bool,
@@ -176,7 +175,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_arrive(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_lead(
+pub(crate) unsafe fn sift_rs_r3_par_barrier_lead(
     m: *mut CParMember,
     wait_event: u32,
     err: *mut SiftErrBuf,
@@ -190,7 +189,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_lead(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_par_launch(
+pub(crate) unsafe fn sift_rs_r3_par_launch(
     ldr: *mut sift_abi::HostParallelLeader,
     what: *const c_char,
     index: *mut HostRel,

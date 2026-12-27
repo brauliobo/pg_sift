@@ -552,7 +552,6 @@ pub unsafe fn sift_tbl_vm_orphan_prep(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
     itemptr: *mut c_void,
     prep: *const c_void,

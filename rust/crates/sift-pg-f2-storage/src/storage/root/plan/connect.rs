@@ -28,7 +28,6 @@ unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
@@ -36,7 +35,6 @@ pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut HostRel, index: *mut
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {

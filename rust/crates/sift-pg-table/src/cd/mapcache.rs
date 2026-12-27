@@ -450,7 +450,7 @@ pub extern "C" fn sift_rs_mc_invalidate(hashvalue: u32) {
         }
     });
 }
-pub extern "C" fn sift_rs_mc_xact_event(event: c_int, is_subxact: bool) {
+pub fn sift_rs_mc_xact_event(event: c_int, is_subxact: bool) {
     let commit = if is_subxact {
         if event != SUBXACT_EVENT_ABORT_SUB {
             return;

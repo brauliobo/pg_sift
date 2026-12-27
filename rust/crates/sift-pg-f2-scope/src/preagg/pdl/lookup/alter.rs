@@ -2,7 +2,6 @@
 
 use crate::preagg::pdl::lookup::*;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_journal_alter(
     index: *mut sift_abi::HostRel,
     before: u64,
@@ -58,7 +57,6 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_char) {
     pg_call(|| {
         f2c_phase_visit(166);

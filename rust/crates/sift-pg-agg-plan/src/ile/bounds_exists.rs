@@ -47,7 +47,6 @@ pub fn int_const_in_impl(
     let h = IleBoundsHost::new()?;
     run_int_const_in(&h, ptr_u64(n), lo, hi, null_ok)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_int_const_in(n: *mut c_void, lo: i64, hi: i64, null_ok: bool) -> bool {
     ile_pg_entry!(false, { int_const_in_impl(n, lo, hi, null_ok) })
 }
@@ -75,7 +74,6 @@ pub fn interval_day_bounds_impl(
     let h = IleBoundsHost::new()?;
     run_interval_day_bounds(&h, ptr_u64(n), ptr_u64(rtable), ptr_u64(queries))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_interval_day_bounds(
     n: *mut c_void,
     rtable: *mut sift_abi::PgList,
@@ -93,7 +91,6 @@ pub unsafe extern "C" fn agg_interval_day_bounds(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_date_in_range(
     n: *mut c_void,
     lo: i32,

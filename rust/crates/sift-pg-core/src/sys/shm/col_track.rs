@@ -142,12 +142,8 @@ pub extern "C" fn sift_rs_ioss_cur() -> *mut c_void {
 pub fn sift_rs_ioss_pending_len() -> i32 {
     IOSS.with(|cell| cell.borrow().pending.len() as i32)
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl16C([*const core::ffi::c_void; 6]);
-unsafe impl Sync for SiftFnTbl16C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_16_col_am_rest: SiftFnTbl16C = SiftFnTbl16C([
+pub static sift_fn_tbl_16_col_am_rest: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     sift_rs_col_track_bump_gen as *const core::ffi::c_void,
     sift_rs_col_track_end_xact as *const core::ffi::c_void,
     sift_rs_ioss_add as *const core::ffi::c_void,

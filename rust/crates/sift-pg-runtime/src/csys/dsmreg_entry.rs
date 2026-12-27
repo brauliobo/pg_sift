@@ -105,7 +105,6 @@ pub unsafe extern "C" fn sift_dsm_test_register(
     r.p1 = (init as *const ()).cast_mut().cast();
     unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_try_warm(
     name: *const c_char,
     size: usize,
@@ -137,7 +136,6 @@ pub unsafe fn sift_dsm_find_build(
     }
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_find(name: *const c_char, size: *mut usize) -> *mut c_void {
     unsafe {
         let build = dsm_host_code_id();

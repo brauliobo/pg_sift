@@ -3,7 +3,7 @@
 # scripts/focus/ and scripts/ci/focus-pins.tsv were made for the old file names: a function of a new file is looked up under the old file too (scripts/ci/affected.sh focus_regex),
 # with and without the prefix, and scripts/build/restructure-src.sh accepts the old path in those two files. A table made again by scripts/ci/focus-gen.sh names the new files and needs none of this.
 src/col/f1/maint/	src/col/maint.c	maint_
-postgres/plan/pg_plan_08.c	src/agg/plan/cte_read_body.c
+postgres/plan/path/cte.c	src/agg/plan/cte_read_body.c
 src/agg/plan/cte_read_body.c	src/agg/plan/cte.c	sift_cte_
 src/agg/plan/cte_read_body.c	src/agg/plan/cte_read_eval.c	sift_cte_
 src/agg/plan/cte_read_body.c	src/agg/plan/cte_read_series.c	sift_cte_
@@ -1374,7 +1374,7 @@ src/agg/vexpr/ext_pg.c	src/agg/vexpr/vexpr_ext_pg.c
 src/agg/vk/spv_host.c	src/agg/vk/r3_agv_vk_spv.c
 src/bm25/bridge/eval_host.c	src/bm25/bridge/r3_eval.c
 src/bm25/bridge/host_try.c	src/bm25/bridge/r3_host.c
-postgres/pg_bm25_rt.c	src/bm25/bridge/r3_host.h
+postgres/rt/text_host.c	src/bm25/bridge/r3_host.h
 src/bm25/bridge/rank_host.c	src/bm25/bridge/r3_rank.c
 src/bm25/bridge/seg_host.c	src/bm25/bridge/r3_seg.c
 src/col/am/meta_pg.c	src/col/am/r3_meta_pg.c
@@ -1563,8 +1563,8 @@ src/agg/expr/pg.h	src/agg/vexpr/ext.h
 test/unit/agg/vexpr/compile.c	src/agg/vexpr/test_parse.h
 test/unit/core/alloc_simd.c	src/bm25/analyze/memo.h
 src/bm25/segment/segment.h	src/bm25/attr.h
-postgres/pg_bm25_rt.c	src/bm25/bridge/host_try.h
-postgres/pg_bm25_rt.c	src/bm25/bridge/int.h
+postgres/rt/text_host.c	src/bm25/bridge/host_try.h
+postgres/rt/text_host.c	src/bm25/bridge/int.h
 postgres/pg_exec_group.h	src/bm25/cscan/int.h
 src/bm25/runs.h	src/bm25/hitspill.h
 src/bm25/segment/segment.h	src/bm25/prefix.h
@@ -1581,20 +1581,20 @@ src/col/f1/ffi.h	src/col/f1_engine/store_ops_unnest.h
 src/col/f2/agg/scan_int.h	src/col/f2/agg/unnest/int.h
 postgres/pg_storage.h	src/col/f2/build/int.h
 src/col/f2/ffi.h	src/col/f2/cost_model.h
-postgres/buf/pg_buf_05.c	src/col/f2/cube/ent_month_int.h
+postgres/buf/scope/cube.c	src/col/f2/cube/ent_month_int.h
 src/col/f2/del/pend.h	src/col/f2/cube/merge.h
 src/col/f2/del/pend.h	src/col/f2/cube/meta_refresh.h
 src/col/f2/preagg/ffi.h	src/col/f2/derived/derived.h
 src/col/f2/f2.h	src/col/f2/kll/kll.h
 postgres/pg_storage.h	src/col/f2/l0/hot/int.h
 src/col/f2/preagg/v2.h	src/col/f2/preagg/v2_read.h
-postgres/exec/pg_exec_04.c	src/col/f2/pred/prior.h
+postgres/exec/scan/delta.c	src/col/f2/pred/prior.h
 src/col/f2/portable.h	src/col/f2/prefetch/prefetch.h
-postgres/exec/pg_exec_04.c	src/col/f2/scan/bridge_core.h
-postgres/buf/pg_buf_01.c	src/col/f2/store/jsonb_path.h
-postgres/buf/pg_buf_04.c	src/col/f2/uniq/filter.h
-postgres/buf/pg_buf_07.c	src/col/f2/vacuum/tail.h
-postgres/exec/pg_exec_01.c	src/core/build_progress.h
+postgres/exec/scan/delta.c	src/col/f2/scan/bridge_core.h
+postgres/buf/scope/options.c	src/col/f2/store/jsonb_path.h
+postgres/buf/wal/xlog.c	src/col/f2/uniq/filter.h
+postgres/buf/tier/compact.c	src/col/f2/vacuum/tail.h
+postgres/exec/scan/index.c	src/core/build_progress.h
 test/unit/core/f1/tomb_dv_bounds.c	src/core/f1/tomb/int.h
 test/unit/core/simd_dispatch.c	src/core/fmv.h
 src/core/maint/ffi.h	src/core/maint/sched_step.h

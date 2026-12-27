@@ -43,10 +43,7 @@ pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const c_void) -> c_int {
     }
     find_covering_fold_set(masks).map_or(-1, |s| s as c_int)
 }
-pub unsafe extern "C" fn sift_rs_group_sets_plan(
-    g_raw: *const c_void,
-    limit_out: *mut u64,
-) -> bool {
+pub unsafe fn sift_rs_group_sets_plan(g_raw: *const c_void, limit_out: *mut u64) -> bool {
     unsafe {
         let (g, fine) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
@@ -71,7 +68,7 @@ pub unsafe extern "C" fn sift_rs_group_sets_plan(
         use_parts
     }
 }
-pub unsafe extern "C" fn sift_rs_group_sets_parent(
+pub unsafe fn sift_rs_group_sets_parent(
     g_raw: *const c_void,
     t: c_int,
     done: *const bool,
@@ -104,7 +101,7 @@ pub unsafe extern "C" fn sift_rs_group_sets_parent(
     };
     best.map_or(-1, |idx| idx as c_int)
 }
-pub unsafe extern "C" fn sift_rs_group_sets_pos(
+pub unsafe fn sift_rs_group_sets_pos(
     from_raw: *const c_void,
     to_raw: *const c_void,
     pos_out: *mut c_int,

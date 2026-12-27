@@ -2,7 +2,7 @@ use core::ffi::c_int;
 const KEYED_TUPLE_COST: f64 = 2.1;
 const KEYED_SAMPLE_KEYS: c_int = 16;
 const KEYED_SAMPLE_ENTRIES: f64 = 1024.0;
-pub unsafe extern "C" fn sift_rs_dim_sample_params(
+pub unsafe fn sift_rs_dim_sample_params(
     nkeys: c_int,
     cutoff: f64,
     samples_out: *mut c_int,
@@ -19,7 +19,7 @@ pub unsafe extern "C" fn sift_rs_dim_sample_params(
         *limit_out = limit;
     }
 }
-pub extern "C" fn sift_rs_dim_key_path_cost(
+pub fn sift_rs_dim_key_path_cost(
     startup: f64,
     orig_total: f64,
     entries: f64,
@@ -30,10 +30,10 @@ pub extern "C" fn sift_rs_dim_key_path_cost(
     let cpu = entries * (KEYED_TUPLE_COST * cpu_tuple_cost + baserestrict_per_tuple);
     startup + cpu + cold * (orig_total - startup - cpu).max(0.0)
 }
-pub extern "C" fn sift_rs_dim_sample_cutoff(tuples: f64) -> f64 {
+pub fn sift_rs_dim_sample_cutoff(tuples: f64) -> f64 {
     tuples / KEYED_TUPLE_COST
 }
-pub unsafe extern "C" fn sift_rs_table_spec_prune_adjust(
+pub unsafe fn sift_rs_table_spec_prune_adjust(
     tuples: f64,
     granules: f64,
     join_range_share: f64,

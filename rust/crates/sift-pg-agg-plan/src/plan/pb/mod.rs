@@ -288,3 +288,15 @@ pub unsafe fn sift_rs_pb_mut_step(
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_pb: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+    core::sift_agg_choose_workers as *const ::core::ffi::c_void,
+    core::sift_agg_cold_share as *const ::core::ffi::c_void,
+    core::sift_freg_add as *const ::core::ffi::c_void,
+    misc_plan::sift_has_agg_spec as *const ::core::ffi::c_void,
+    misc_plan::sift_is_agg_family_scan as *const ::core::ffi::c_void,
+    misc_plan::sift_is_agg_path as *const ::core::ffi::c_void,
+    misc_plan::sift_is_agg_scan as *const ::core::ffi::c_void,
+    misc_plan::sift_is_agg_scan_excl_join_filter as *const ::core::ffi::c_void,
+    misc_plan::sift_is_scope_scan as *const ::core::ffi::c_void,
+]);

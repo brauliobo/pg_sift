@@ -352,7 +352,6 @@ pub unsafe extern "C" fn sift_col_hear_read(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
@@ -360,7 +359,6 @@ pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_open_heap_briefly(
     index: *mut HostRel,
     mode: c_int,
@@ -431,7 +429,6 @@ pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_cha
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
@@ -454,7 +451,6 @@ pub unsafe extern "C" fn sift_col_swap_origin_evidence(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |out| {
@@ -462,7 +458,6 @@ pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_swap_origin(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -543,12 +538,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl8C([*const core::ffi::c_void; 7]);
-unsafe impl Sync for SiftFnTbl8C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_8_host: SiftFnTbl8C = SiftFnTbl8C([
+pub static sift_fn_tbl_8_host: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     sift_col_hear_create as *const core::ffi::c_void,
     sift_col_hear_drop_all as *const core::ffi::c_void,
     sift_col_hear_plan as *const core::ffi::c_void,

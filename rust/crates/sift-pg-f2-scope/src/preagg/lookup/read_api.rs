@@ -434,7 +434,6 @@ pub unsafe extern "C" fn sift_derived_list_open(
 ) -> *mut SiftDerivedListPart {
     unsafe { derived_list_open_impl(rel, part, true) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_open_query(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -514,7 +513,6 @@ pub unsafe fn sift_derived_list_open_plan(
         dlp
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_LOAD_DEPS);
     if dlp.is_null() {
@@ -584,7 +582,6 @@ pub unsafe fn sift_derived_list_raw_cube(
         (*mdlp).raw_cube.cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
     unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
@@ -609,7 +606,6 @@ pub unsafe extern "C" fn sift_derived_list_granule_dependent(
                 || ((*(*dlp).dependent.add((g / 8) as usize) >> (g % 8)) & 1) != 0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_matches_view(
     part: *const SiftDerivedListPart,
     view: *const CDerivedListBuildView,

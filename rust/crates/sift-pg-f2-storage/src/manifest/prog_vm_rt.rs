@@ -12,7 +12,7 @@ use crate::host::{
 };
 use crate::manifest::core_f2::{
     Cf2Allocset, Cf2MetaRead, Cf2OpenDesc, Cf2Options, Cf2QualifiedName, Cf2ReadGranule,
-    Cf2ScopeCount, PeekReport, PeekSwitchContext,
+    Cf2ScopeCount, PeekReport,
 };
 use crate::manifest::core_f2::{
     GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
@@ -90,7 +90,6 @@ fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const 
     unsafe { a.read() };
 }
 /* ---- Progress, Census & UX exports ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
     pg_call_res(index, || {
         let mut a = pg_leaf!(Cf2Options; p0: index);
@@ -106,7 +105,6 @@ pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
 pub unsafe extern "C" fn sift_f2_codec_class(ref_ptr: *const CSiftChunkRef) -> u32 {
     unsafe { sift_rs_f2_codec_class((*ref_ptr).enc) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
     unsafe {
         if !is_parallel_worker() {
@@ -117,7 +115,6 @@ pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
     unsafe {
         if sift_build_heap_total(heap) {
@@ -126,7 +123,6 @@ pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, parts: c_int) {
     unsafe {
         if rows != 0 {
@@ -168,7 +164,6 @@ pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
         (*t).pending = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
@@ -187,7 +182,6 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         if (cf2_rel_flags(heap).n0 & 256) == 0 {
@@ -250,15 +244,13 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
         }
         Ok(())
     })();
-    let mut sa = pg_leaf!(PeekSwitchContext; p0: old);
     unsafe {
-        sa.read();
+        sift_pg_base::pg::mcxt::mcxt_switch(old.cast());
         MemoryContextDelete(cx.cast());
     }
     res?;
     Ok(c)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_build(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -328,7 +320,6 @@ pub unsafe extern "C" fn sift_f2_say_build(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_begin(
     t: *mut CSiftF2Trace,
     index: *mut HostRel,
@@ -354,18 +345,15 @@ pub unsafe extern "C" fn sift_f2_trace_begin(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *const c_char) {
     unsafe { sift_progress_phase((*t).index, phase) };
 }
 pub unsafe fn sift_f2_trace_phase_total(t: *const CSiftF2Trace, phase: *const c_char, total: u64) {
     unsafe { sift_progress_phase_total((*t).index.cast(), phase, total) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_trace_step(done: i64, bytes: u64) {
     sift_progress_step(done, bytes);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
     unsafe {
         sift_progress_end((*t).began);
@@ -420,7 +408,6 @@ pub unsafe fn sift_f2_say_vacuum(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
     unsafe {
         let tr = &*t;
@@ -458,7 +445,6 @@ pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut HostRel) {
         pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr());
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vacuum_progress_total(rel: *mut HostRel) {
     pg_call_res(rel, || {
         let n = rel_nblocks(rel)?;
@@ -501,7 +487,6 @@ pub extern "C" fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_
 pub extern "C" fn sift_f2_vacuum_progress_end() {
     unsafe { pgstat_progress_end_command() };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, rel: *mut HostRel) {
     pg_call_res(rel, || unsafe {
         *t = CSiftF2TableTrace {
@@ -512,7 +497,6 @@ pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, re
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_table_vacuum(
     t: *const CSiftF2TableTrace,
     rel: *mut HostRel,

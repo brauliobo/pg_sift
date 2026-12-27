@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_f2b_range_resume_match(
     }
     true
 }
-pub(crate) extern "C" fn sift_rs_f2b_range_resume_invalidate() {
+pub(crate) fn sift_rs_f2b_range_resume_invalidate() {
     RANGE_RESUME.with(|r| r.borrow_mut().invalidate());
 }
 pub(crate) unsafe fn sift_rs_f2b_cur_filter_edits(

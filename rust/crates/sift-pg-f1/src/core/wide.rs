@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_col_numimg_to_text(
     };
     numimg_to_text(raw, dscale, dst)
 }
-pub unsafe extern "C" fn sift_col_numimg_digits(
+pub unsafe fn sift_col_numimg_digits(
     img: *const u8,
     len: u32,
     neg: *mut bool,

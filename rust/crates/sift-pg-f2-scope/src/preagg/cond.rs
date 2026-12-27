@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_preagg_cond_pred_equal(
         pa.pred_hash == pb.pred_hash && pred_to_safe(pa) == pred_to_safe(pb)
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_cond_eval_batch(
+pub(crate) unsafe fn sift_preagg_cond_eval_batch(
     pred: *const SiftPreaggCondPred,
     cols: *const SiftColIn,
     dicts: *const *const SiftDictEnc,

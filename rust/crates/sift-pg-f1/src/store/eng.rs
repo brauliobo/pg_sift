@@ -237,7 +237,6 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     *ng_out = ng;
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_parts_read(
     index: *mut sift_abi::HostRel,
     snap: *const CSiftDirSnapshot,
@@ -285,7 +284,6 @@ pub(crate) fn cseg_zone_rs(
         pg_leaf!(StoreCatalog; n0: 3, p0: seg, p1: ptr::from_mut(z), i0: i64::from(col), n1: u);
     unsafe { a.call(err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_segment_bound(
     seg: *mut c_void,
     last: bool,
@@ -327,7 +325,6 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
     }
     found
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_rows_within(
     seg: *mut c_void,
     lo: *const SiftBound,
@@ -355,7 +352,6 @@ pub unsafe extern "C" fn sift_colk_rows_within(
             }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_first_unit(
     ctx: *const OrderCtxC,
     seg: *mut c_void,
@@ -381,7 +377,6 @@ pub unsafe extern "C" fn sift_colk_first_unit(
         a
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_slice_bounds(
     ctx: *const OrderCtxC,
     segs: *const *mut c_void,
@@ -483,7 +478,6 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_unit_head(
     ctx: *const OrderCtxC,
     seg: *mut c_void,
@@ -524,7 +518,6 @@ pub unsafe extern "C" fn sift_colk_unit_head(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u32 {
     unsafe {
         let mut qa = InspectLimits::default();
@@ -549,7 +542,6 @@ pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u3
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_heap_sbs(index: *mut sift_abi::HostRel) -> u64 {
     unsafe {
         let mut qa = InspectLimits::default();
@@ -590,7 +582,6 @@ pub unsafe fn sift_colk_run_rows(
     }
 }
 /* ---- 4. Scope paid, col unit net, F1 rel open/close, table vblock/net (`f1_pg.c` section 6) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_paid(_index: *mut c_void, meta: *const u8, ord: c_int) -> u64 {
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
@@ -598,7 +589,6 @@ pub fn sift_scope_paid_pending(_index: u32) -> bool {
     false
 }
 pub extern "C" fn sift_scope_paid_flush(_index: *mut c_void) {}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
     let mut res = -1;
     unsafe {
@@ -636,7 +626,6 @@ pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     }
     nd
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     let mut owns = false;
     unsafe {
@@ -662,7 +651,6 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     }
     owns
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
     let mut r = SiftF1RelC {
         rel: ptr::null_mut(),
@@ -689,7 +677,6 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
     }
     r
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
     unsafe {
         let rr = *r;

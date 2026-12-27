@@ -22,7 +22,6 @@ use crate::scope::store::dj_rt::{
     sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info,
     sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
     crate::ffi_catch_or!((), {
         let old = UNNAMED.with(|cell| {
@@ -38,7 +37,6 @@ pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
     is_abort_sub: bool,
     is_commit_sub: bool,
@@ -209,7 +207,6 @@ use crate::scope::store::dj_rt::{
     sift_pg_xs_group as sift_f2b_hook_xs_group, sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text,
     sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_xs_add(
     into: *mut CSiftScopeExecStats,
     x: *const CSiftScopeExecStats,

@@ -32,11 +32,9 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_need(sc: *const CScopeHandle) -> SiftScopeNeedMaskC {
     unsafe { (*(*sc).entity.arg).need }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
     unsafe {
         let (heap, rel) = ((*sc).heap, (*sc).rel);
@@ -57,11 +55,9 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_rings(sc: *mut CScopeHandle) -> bool {
     unsafe { sift_scope_meta_ensure_topk(&raw mut (*sc).meta) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_ring_of(sc: *const CScopeHandle, col: i32) -> i32 {
     let s = unsafe { &*sc };
     for q in 0..(s.nrings.max(0) as usize).min(4) {
@@ -80,7 +76,6 @@ pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32
             && sift_f2s_ring_kind((*store.schema).cols.add(leaf as usize).cast()) != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col: i32) -> bool {
     unsafe {
         let store = &*open_store(rel);
@@ -376,7 +371,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
+pub(crate) unsafe fn sift_f2_scope_layout(
     rel: *mut HostRel,
     ord: i32,
     out: *mut CScopeLayoutFull,
@@ -390,7 +385,6 @@ pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
     };
     unsafe { sift_f2_scope_layout_storage(&st, ord, out) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
     rel: *mut HostRel,
     summary_oid: u32,
@@ -413,7 +407,6 @@ pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
         km
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_open_plan(
     rel: *mut HostRel,
@@ -473,3 +466,14 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
         sc
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_scope_store_scope_open_rt_scope_handle: sift_pg_base::FnTable<7> =
+    sift_pg_base::FnTable([
+        sift_f2_scope_close as *const ::core::ffi::c_void,
+        sift_f2_scope_excl_ok as *const ::core::ffi::c_void,
+        sift_f2_scope_need as *const ::core::ffi::c_void,
+        sift_f2_scope_open_plan as *const ::core::ffi::c_void,
+        sift_f2_scope_plan_keymap as *const ::core::ffi::c_void,
+        sift_f2_scope_ring_of as *const ::core::ffi::c_void,
+        sift_f2_scope_rings as *const ::core::ffi::c_void,
+    ]);

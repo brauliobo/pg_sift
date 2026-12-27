@@ -446,7 +446,7 @@ unsafe fn ends_collect(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_cgord_build(
+pub unsafe fn sift_rs_cgord_build(
     src: *mut c_void,
     read_fn: SiftEntSrcReadFn,
     mut nvals: u32,
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_cgord_build(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cgord_build_grouped(
+pub unsafe fn sift_cgord_build_grouped(
     key: *const i64,
     tid: *const u64,
     group: *const i64,
@@ -567,7 +567,7 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_cgord_build_text(
+pub unsafe fn sift_rs_cgord_build_text(
     src: *mut c_void,
     read_fn: SiftEntSrcReadFn,
     nvals: u32,

@@ -76,7 +76,7 @@ pub(crate) unsafe fn posctx_group(
         *(*c).wrank.add(i) = 0;
     }
 }
-pub(crate) unsafe extern "C" fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
+pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
     unsafe {
         let (mcxt, n) = ((*p).mcxt, (*p).nleaves.max(1) as usize);
         {
@@ -153,12 +153,7 @@ unsafe fn phrase_match_rs(
         })
     }
 }
-pub(crate) unsafe extern "C" fn phrases_hold(
-    c: *mut CPosCtx,
-    s: c_int,
-    page: c_int,
-    off: c_int,
-) -> bool {
+pub(crate) unsafe fn phrases_hold(c: *mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {
     let mut eb = SiftErrBuf::zeroed();
     unsafe {
         let p = (*c).plan;
@@ -298,7 +293,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
         ptr::null()
     }
 }
-pub(crate) unsafe extern "C" fn phrase_cursor(
+pub(crate) unsafe fn phrase_cursor(
     p: *mut CSiftPlan,
     s: c_int,
     ph: c_int,
@@ -385,11 +380,7 @@ unsafe fn doc_score(p: *mut CSiftPlan, d: *mut RsDoc) -> f32 {
         score
     }
 }
-pub(crate) unsafe extern "C" fn doc_pass(
-    p: *mut CSiftPlan,
-    doc: *mut c_void,
-    score: *mut f32,
-) -> bool {
+pub(crate) unsafe fn doc_pass(p: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {

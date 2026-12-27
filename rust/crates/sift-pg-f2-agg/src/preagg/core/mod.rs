@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -
     }
     preagg_dict_gen(unsafe { pg_rel_oid(host) }, part_gen)
 }
-pub unsafe extern "C" fn sift_preagg_note_miss(
+pub unsafe fn sift_preagg_note_miss(
     ms: *mut CSiftPreaggMisses,
     rel: *const c_void,
     slug: *const c_char,
@@ -334,7 +334,6 @@ pub(crate) unsafe fn preagg_begin_inner(
         pa
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_begin(
     spec: *const CSiftAggSpec,
     g: *mut c_void,
@@ -349,14 +348,12 @@ pub unsafe extern "C" fn sift_agg_preagg_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut c_void) {
     unsafe {
         (*pa).group = g;
         sift_agg_totals_set_group((*pa).totals.cast(), g);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_set_star(pa: *mut CSiftAggPreagg, star: *const c_void) {
     unsafe { (*pa).star = star };
 }
@@ -399,11 +396,9 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
         sift_host_pg_mcxt_delete(par.gcx, err);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
     unsafe { run_pg_ret(ptr::null_mut(), (), |eb| preagg_end_inner(pa, eb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_finish(
     pa: *mut CSiftAggPreagg,
     spec: *const CSiftAggSpec,
@@ -705,3 +700,36 @@ pub(crate) unsafe fn bind_cube(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_preagg_core_mod: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_agg_preagg_begin as *const ::core::ffi::c_void,
+    sift_agg_preagg_end as *const ::core::ffi::c_void,
+    sift_agg_preagg_finish as *const ::core::ffi::c_void,
+    sift_agg_preagg_set_group as *const ::core::ffi::c_void,
+    sift_agg_preagg_set_star as *const ::core::ffi::c_void,
+]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_preagg_core: sift_pg_base::FnTable<22> = sift_pg_base::FnTable([
+    plan::sift_agg_preagg_base_scan_rows as *const ::core::ffi::c_void,
+    plan::sift_agg_preagg_choose as *const ::core::ffi::c_void,
+    pred_vqual::sift_agg_preagg_map_vqual_bind as *const ::core::ffi::c_void,
+    pred_vqual::sift_agg_preagg_vqual_absence as *const ::core::ffi::c_void,
+    source::sift_agg_preagg_visible_parts as *const ::core::ffi::c_void,
+    source::sift_preagg_stored_can_open as *const ::core::ffi::c_void,
+    source::sift_preagg_stored_candidates as *const ::core::ffi::c_void,
+    source::sift_preagg_stored_open as *const ::core::ffi::c_void,
+    source::sift_preagg_stored_open_shared as *const ::core::ffi::c_void,
+    source_ledger::sift_preagg_stored_close as *const ::core::ffi::c_void,
+    source_ledger::sift_preagg_stored_close_list as *const ::core::ffi::c_void,
+    source_ledger::sift_preagg_stored_note_open as *const ::core::ffi::c_void,
+    source_ledger::sift_preagg_stored_part as *const ::core::ffi::c_void,
+    source_ledger::sift_preagg_stored_sort as *const ::core::ffi::c_void,
+    source_live::sift_preagg_elem_granule as *const ::core::ffi::c_void,
+    source_live::sift_preagg_gran_live_dirty as *const ::core::ffi::c_void,
+    source_live::sift_preagg_record_open as *const ::core::ffi::c_void,
+    source_live::sift_preagg_stored_scan as *const ::core::ffi::c_void,
+    stored::sift_agg_preagg_attach as *const ::core::ffi::c_void,
+    stored::sift_agg_preagg_cover as *const ::core::ffi::c_void,
+    stored::sift_agg_preagg_index_cover as *const ::core::ffi::c_void,
+    stored::sift_agg_preagg_try_part as *const ::core::ffi::c_void,
+]);

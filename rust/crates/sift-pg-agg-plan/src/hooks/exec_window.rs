@@ -5,7 +5,7 @@ pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{
     group_agg_datum, group_bulk_next, group_bulk_settle, group_compact_batch, group_compact_next,
     group_dist_init, group_gid_fold_slice, group_key_datums, group_sets_settle, group_tlht_next,
 };
-pub unsafe extern "C" fn sift_agg_first_new(
+pub unsafe fn sift_agg_first_new(
     a0: *mut sift_abi::HostMemCtx,
     a1: *mut core::ffi::c_void,
     a2: *const sift_pg_agg_abi::exec_first_exec::CSiftAggFirstKeys,
@@ -16,18 +16,12 @@ pub unsafe extern "C" fn sift_agg_first_new(
             .cast()
     }
 }
-pub unsafe extern "C" fn sift_agg_first_next(
-    a0: *mut core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
-) -> bool {
+pub unsafe fn sift_agg_first_next(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void) -> bool {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_next(a0.cast(), a1)
     }
 }
-pub unsafe extern "C" fn sift_agg_first_offer(
-    a0: *mut core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
-) {
+pub unsafe fn sift_agg_first_offer(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void) {
     unsafe {
         sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_offer(a0.cast(), a1)
     }
@@ -45,7 +39,7 @@ pub unsafe extern "C" fn sift_agg_rows_next(
         sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_rows_next(a0.cast(), a1, a2)
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_skip(a0: *mut core::ffi::c_void, a1: i64) {
+pub unsafe fn sift_agg_rows_skip(a0: *mut core::ffi::c_void, a1: i64) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_rows_skip(a0.cast(), a1) }
 }
 pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{

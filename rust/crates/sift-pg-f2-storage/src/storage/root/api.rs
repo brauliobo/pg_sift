@@ -242,7 +242,6 @@ pub unsafe extern "C" fn sift_dyn_builder_put_str(
         unsafe { sift_rs_dyn_builder_put_str(handle_rs(b), key, klen, s, slen) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_raw_json(
     b: *mut c_void,
     key: *const c_char,
@@ -255,7 +254,6 @@ pub unsafe extern "C" fn sift_dyn_builder_put_raw_json(
         unsafe { sift_rs_dyn_builder_put_raw_json(handle_rs(b), key, klen, tag, raw, rlen) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
     b: *mut c_void,
     ks: *const c_char,
@@ -297,7 +295,6 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_void) {
     unsafe {
         let (mut data_out, mut length_out) = (ptr::null_mut(), 0);
@@ -394,7 +391,6 @@ unsafe fn dyn_serialize_common(
 pub unsafe extern "C" fn sift_dyn_serialize(p: *const c_void, len_out: *mut u64) -> *mut c_void {
     unsafe { dyn_serialize_common(p, false, len_out) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_serialize_zones(
     p: *const c_void,
     len_out: *mut u64,
@@ -408,7 +404,6 @@ pub unsafe extern "C" fn sift_dyn_deserialize(buf: *const c_void, len: u64) -> *
         wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alp_put(
     s: *mut c_void,
     blob: *const c_void,

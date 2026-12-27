@@ -46,7 +46,6 @@ pub fn window_frame_raises_impl(
     }
     Ok(false)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_window_frame_raises(
     fo: c_int,
     s: *const c_void,
@@ -90,7 +89,6 @@ pub fn sort_raises_impl(
     }
     Ok(false)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_sort_raises(
     clauses: *mut sift_abi::PgList,
     tlist: *mut sift_abi::PgList,
@@ -135,7 +133,7 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         || sort_raises_impl(srt.cast(), tl.cast())?
         || set_op_sorts_raise(sop)?)
 }
-pub unsafe extern "C" fn agg_query_sorts_raise(q: *const c_void) -> bool {
+pub unsafe fn agg_query_sorts_raise(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_sorts_raise_impl(q) })
 }
 pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
@@ -186,7 +184,6 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(agg_fn_raises(fnoid))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_aggref_raises(a: *const c_void) -> bool {
     ile_pg_entry!(true, { aggref_raises_impl(a) })
 }
@@ -247,7 +244,7 @@ pub fn rte_has_rls_impl(
     }
     Ok(invoker_too && owner != 0 && leaf::row_security(rw[1], 0)? == RLS_ENABLED as u64)
 }
-pub unsafe extern "C" fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
+pub unsafe fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
     ile_pg_entry!(true, { rte_has_rls_impl(q, rte, false) })
 }
 pub fn root_rte_has_rls_impl(
@@ -263,7 +260,6 @@ pub fn root_rte_has_rls_impl(
     }
     rte_has_rls_impl(parse, rte, true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rte_has_rls(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *const c_void,
@@ -288,7 +284,6 @@ pub fn rel_security_ok_impl(
     }
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rel_security_ok(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -319,10 +314,9 @@ pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo)
 pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
     query_has_rls(&IleSafetyHost, ptr_u64(q))
 }
-pub unsafe extern "C" fn agg_query_reads_rls(q: *const c_void) -> bool {
+pub unsafe fn agg_query_reads_rls(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
     ile_pg_entry!(true, { relid_has_rls_impl(relid) })
 }
@@ -340,7 +334,6 @@ pub fn rinfos_may_raise_impl(rinfos: *const sift_abi::PgList) -> Result<bool, Si
     }
     Ok(r)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const sift_abi::PgList) -> bool {
     ile_pg_entry!(true, { rinfos_may_raise_impl(rinfos) })
 }

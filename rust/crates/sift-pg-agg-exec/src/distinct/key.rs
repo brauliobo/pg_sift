@@ -14,7 +14,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_ht::hash::canon_f64_bits;
-pub extern "C" fn sift_distinct_type_ok(typid: u32) -> bool {
+pub fn sift_distinct_type_ok(typid: u32) -> bool {
     matches!(
         typid,
         BOOLOID
@@ -36,13 +36,13 @@ pub extern "C" fn sift_distinct_type_ok(typid: u32) -> bool {
             | NUMERICOID
     )
 }
-pub extern "C" fn sift_dkey_datum_type(typid: u32) -> bool {
+pub fn sift_dkey_datum_type(typid: u32) -> bool {
     matches!(typid, NUMERICOID | UUIDOID | BYTEAOID)
 }
 pub extern "C" fn sift_distinct_f64_bits(v: f64) -> u64 {
     canon_f64_bits(v)
 }
-pub unsafe extern "C" fn sift_dkey_init(k: *mut CSiftBytes, cx: *mut sift_abi::HostMemCtx) {
+pub unsafe fn sift_dkey_init(k: *mut CSiftBytes, cx: *mut sift_abi::HostMemCtx) {
     unsafe {
         *k = CSiftBytes {
             cx,
@@ -52,10 +52,10 @@ pub unsafe extern "C" fn sift_dkey_init(k: *mut CSiftBytes, cx: *mut sift_abi::H
         };
     }
 }
-pub unsafe extern "C" fn sift_dkey_reset(k: *mut CSiftBytes) {
+pub unsafe fn sift_dkey_reset(k: *mut CSiftBytes) {
     unsafe { (*k).len = 0 };
 }
-pub unsafe extern "C" fn sift_dkey_free(k: *mut CSiftBytes) {
+pub unsafe fn sift_dkey_free(k: *mut CSiftBytes) {
     unsafe {
         let kb = &mut *k;
         if !kb.buf.is_null() {

@@ -151,7 +151,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_begin(
         .cast::<SiftPreaggCdDigestC>()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
     gm: *const c_void,
     att_bloom: u64,
@@ -160,7 +159,6 @@ pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
 ) -> SiftPreaggCdDigestC {
     unsafe { super::exec_read::cd_granule_digest_exec(gm.cast(), att_bloom, inputs, store.cast()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_read(
     index: *mut sift_abi::HostRel,
     record: *const SiftDerivedRecord,
@@ -474,7 +472,6 @@ pub(crate) unsafe fn sift_preagg_cd_load_part(
     unsafe { sift_host_preagg_cd_load_part(base, plan, part_id, part_gen, ngranules, att_bloom) }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
     base: *mut c_void,
     entry: *const c_void,
@@ -508,3 +505,10 @@ pub(crate) unsafe fn read_derived_part_section(
         (part, data)
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_api_cd_stamp_mod: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_preagg_cd_granule_digest as *const ::core::ffi::c_void,
+        sift_preagg_cd_prior_granule as *const ::core::ffi::c_void,
+        sift_preagg_cd_read as *const ::core::ffi::c_void,
+    ]);

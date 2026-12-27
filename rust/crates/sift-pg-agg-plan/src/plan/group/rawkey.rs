@@ -5,15 +5,15 @@ use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 pub use sift_pg_agg_exec::shared::plan::group_rawkey::SiftRsRawKeys;
 use sift_plan_ir::rawkey::RawKeysCore;
-pub extern "C" fn sift_rs_rawkeys_new() -> *mut SiftRsRawKeys {
+pub fn sift_rs_rawkeys_new() -> *mut SiftRsRawKeys {
     Box::into_raw(Box::new(SiftRsRawKeys(RawKeysCore::new())))
 }
-pub unsafe extern "C" fn sift_rs_rawkeys_drop(m: *mut c_void) {
+pub unsafe fn sift_rs_rawkeys_drop(m: *mut c_void) {
     if !m.is_null() {
         unsafe { drop(Box::from_raw(m.cast::<SiftRsRawKeys>())) };
     }
 }
-pub unsafe extern "C" fn sift_rs_rawkeys_presize(m: *mut SiftRsRawKeys, n: u32) {
+pub unsafe fn sift_rs_rawkeys_presize(m: *mut SiftRsRawKeys, n: u32) {
     if let Some(rk) = unsafe { m.as_mut() } {
         rk.0.presize(n);
     }
@@ -46,10 +46,10 @@ pub unsafe extern "C" fn sift_rs_rawkeys_code(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_rawkeys_bytes(m: *const SiftRsRawKeys) -> u64 {
+pub unsafe fn sift_rs_rawkeys_bytes(m: *const SiftRsRawKeys) -> u64 {
     unsafe { m.as_ref() }.map_or(0, |rk| rk.0.memory_bytes())
 }
-pub unsafe extern "C" fn sift_rs_rawkeys_reset(m: *mut SiftRsRawKeys) {
+pub unsafe fn sift_rs_rawkeys_reset(m: *mut SiftRsRawKeys) {
     if let Some(rk) = unsafe { m.as_mut() } {
         rk.0.reset();
     }

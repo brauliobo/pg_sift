@@ -287,7 +287,6 @@ pub fn route_share_summary(
         Ok(1.0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_share: f64) -> f64 {
     unsafe {
         scope_pg_call(1.0, || {
@@ -783,7 +782,6 @@ pub fn route_pack_inner(r: *const CSiftAggScopeRoute) -> Result<u64, SiftError> 
     }
     Ok(l)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_pack(r: *const CSiftAggScopeRoute) -> *mut c_void {
     unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(r)?))) }
 }
@@ -825,7 +823,13 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
     }
     Ok(r)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_unpack(l: *const c_void) -> *mut CSiftAggScopeRoute {
     unsafe { scope_pg_call(ptr::null_mut(), || route_unpack_inner(p2u(l))) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_scope_route_plan_plan: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_scope_plan_route_share as *const ::core::ffi::c_void,
+        sift_agg_scope_route_pack as *const ::core::ffi::c_void,
+        sift_agg_scope_route_unpack as *const ::core::ffi::c_void,
+    ]);

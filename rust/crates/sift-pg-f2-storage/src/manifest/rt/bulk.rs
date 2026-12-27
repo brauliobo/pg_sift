@@ -166,7 +166,6 @@ pub unsafe fn bulk_page_inner(
         Ok(slot)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_abort(w: *mut CSiftPartBulkWriter, holdoff: u32) {
     unsafe {
         let bw = &mut *w;
@@ -182,17 +181,14 @@ pub unsafe extern "C" fn sift_bulk_abort(w: *mut CSiftPartBulkWriter, holdoff: u
     }
 }
 /* ---- Fresh bulk runs (`bulk_run.h`) ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_bulk_run_set_building(relid: u32) -> u32 {
     BULK_BUILDING_RELID.with(|c| c.replace(relid))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_file_private(rel: *mut HostRel) -> bool {
     let (mut local, mut priv_f, mut relid) = (false, false, 0u32);
     unsafe { sift_f2r_pg_bulk_rel_flags(rel, &mut local, &mut priv_f, &mut relid) };
     priv_f
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_eligible(rel: *mut HostRel) -> bool {
     let (mut local, mut priv_f, mut relid) = (false, false, 0u32);
     unsafe { sift_f2r_pg_bulk_rel_flags(rel, &mut local, &mut priv_f, &mut relid) };
@@ -229,7 +225,6 @@ fn bulk_run_start_fresh_inner(
         Ok(run)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_start_fresh(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
@@ -333,7 +328,6 @@ pub unsafe extern "C" fn sift_fsm_alloc_bulk_extent(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_try_bulk_extent(
     rel: *mut HostRel,
     want_blocks: u32,
@@ -349,7 +343,6 @@ pub unsafe extern "C" fn sift_fsm_try_bulk_extent(
         )
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_begin(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
@@ -398,7 +391,6 @@ pub unsafe fn bulk_run_begin_inner(
         bulk_run_start_fresh_inner(rel, &fresh)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32) -> bool {
     unsafe {
         let r = &*run;
@@ -492,7 +484,6 @@ pub(crate) unsafe fn pages_write_inner(
         sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), n)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pages_write(
     rel: *mut HostRel,
     blks: *const u32,

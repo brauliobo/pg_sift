@@ -68,7 +68,7 @@ fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
     );
     (normal || diag, diag)
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_errctx_name(
+pub(crate) unsafe fn sift_rs_r3_errctx_name(
     relid: u32,
     out_ptr: *mut *mut c_char,
     err: *mut SiftErrBuf,
@@ -100,7 +100,6 @@ pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
         sift_r3_host_errctx_stack_set(&raw mut (*ctx).cb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u32) {
     unsafe {
         sift_errctx_push(ctx, relid);
@@ -192,7 +191,7 @@ thread_local! {
     };
 }
 static EXTEND_OWNER_MARKER: u8 = 0;
-pub(crate) unsafe extern "C" fn sift_rs_r3_extension_prepare(
+pub(crate) unsafe fn sift_rs_r3_extension_prepare(
     rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -216,12 +215,10 @@ pub unsafe extern "C" fn sift_rs_r3_extension_lock(
 pub(crate) unsafe fn sift_extension_held(rel: *mut HostRel) -> bool {
     unsafe { sift_r3_host_ext_held(sift_r3_host_rel_lock_id(rel)) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_extension_any_held() -> bool {
     let last = LAST_EXTENSION.with(Cell::get);
     last.rel_id != INVALID_OID && sift_r3_host_ext_held(last)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extension_unlock(rel: *mut HostRel) {
     unsafe {
         sift_r3_host_unlock_rel_ext(rel);
@@ -229,7 +226,6 @@ pub unsafe extern "C" fn sift_extension_unlock(rel: *mut HostRel) {
         sift_r3_host_dir_test_unlocked();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
     unsafe {
         if sift_extension_held(rel) {
@@ -239,7 +235,7 @@ pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to_bas(
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
     rel: *mut HostRel,
     nblocks: u32,
     bas: *mut c_void,
@@ -255,7 +251,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to_bas(
         st
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to(
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(
     rel: *mut HostRel,
     nblocks: u32,
     out_buf: *mut i32,
@@ -266,7 +262,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to(
         sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_locked_to(
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
     rel: *mut HostRel,
     mut eof: u32,
     nblocks: u32,
@@ -334,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_r3_check_step(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_check_relation(
+pub(crate) unsafe fn sift_rs_r3_check_relation(
     ck: *mut CCheck,
     relid: u32,
     heapallindexed: bool,
@@ -342,7 +338,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_check_relation(
 ) -> SiftStatus {
     unsafe { sift_r3_host_check_dispatch_rel(ck, relid, heapallindexed, err) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_check_validate_max(
+pub(crate) unsafe fn sift_rs_r3_check_validate_max(
     max_problems: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

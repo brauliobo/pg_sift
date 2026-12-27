@@ -40,7 +40,6 @@ pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
     }
     corrupt_other_err(detail)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const c_void) -> *const CSiftSegEntry {
     unsafe {
         if dir.is_null() {
@@ -107,7 +106,6 @@ pub unsafe fn tomb_reset(t: *mut CSiftTombLog, e: *const CSiftSegEntry) {
         log.fold_due = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_forget(t: *mut CSiftTombLog) {
     unsafe { tomb_reset(t, ptr::null()) };
 }

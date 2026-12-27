@@ -422,7 +422,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_fused_spill_next_emit(
+pub unsafe fn sift_rs_fused_spill_next_emit(
     p: *mut c_void,
     prefix_out: *mut *const u8,
     plen_out: *mut u32,
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_rs_fused_spill_next_emit(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_fused_spill_stats(
+pub unsafe fn sift_rs_fused_spill_stats(
     p: *const c_void,
     records: *mut u64,
     bytes: *mut u64,

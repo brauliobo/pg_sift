@@ -212,7 +212,6 @@ pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
 pub unsafe fn sift_f2_journal_flush() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, || flush_held_impl())) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -223,7 +222,6 @@ pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_take(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -258,7 +256,6 @@ pub unsafe extern "C" fn sift_f2_journal_take(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_unaffected(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -624,7 +621,6 @@ pub(crate) unsafe fn journal_enable_inner(
         res.map(|_| ())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -635,7 +631,6 @@ pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut H
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_enable(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -647,7 +642,7 @@ pub unsafe extern "C" fn sift_f2_journal_enable(
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
+pub unsafe fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
@@ -721,7 +716,6 @@ pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_check(index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {

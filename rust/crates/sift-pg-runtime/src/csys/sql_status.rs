@@ -244,7 +244,7 @@ fn state_of(busy: bool, failures: i64) -> *const c_char {
         c"ready".as_ptr()
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_status_one(
+pub(crate) unsafe fn sift_rs_status_one(
     cand: *const CStatusCandidate,
     row: *mut CStatusResult,
     out_emit: *mut bool,
@@ -423,7 +423,7 @@ fn close_derived_rels(base: *mut HostRel, heap: *mut HostRel) {
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_status_row_unreadable(
+pub(crate) unsafe fn sift_rs_status_row_unreadable(
     row: *mut CStatusResult,
     cand: *const CStatusCandidate,
     msg: *const c_char,
@@ -442,7 +442,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_row_unreadable(
         put_text_checked(row, ST_FORMAT_NOTE, text.as_ptr() as *const c_char, err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_status_run(
+pub(crate) unsafe fn sift_rs_status_run(
     has_relid: bool,
     relid: u32,
     with_health: bool,
@@ -525,7 +525,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
         ret_st
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_derived_lag(
+pub(crate) unsafe fn sift_rs_derived_lag(
     relid: u32,
     out_datum: *mut usize,
     out_isnull: *mut bool,
@@ -602,14 +602,14 @@ fn inspect_rel_flag(
         st
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_table_options_unapplied(
+pub(crate) unsafe fn sift_rs_table_options_unapplied(
     relid: u32,
     out_res: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     inspect_rel_flag(relid, 0, unsafe { &mut *(out_res) }, err)
 }
-pub(crate) unsafe extern "C" fn sift_rs_l0_backlog_due(
+pub(crate) unsafe fn sift_rs_l0_backlog_due(
     relid: u32,
     out_res: *mut bool,
     err: *mut SiftErrBuf,

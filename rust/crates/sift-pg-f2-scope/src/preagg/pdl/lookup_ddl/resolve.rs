@@ -538,11 +538,9 @@ pub unsafe extern "C" fn sift_rs_pdl_validate_list_lookup(value: *const c_char) 
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_option(index: *mut sift_abi::HostRel) -> *const c_char {
     list_lookup_option_ptr(index.cast())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_source(
     index: *mut sift_abi::HostRel,
 ) -> CListLookupSource {
@@ -558,7 +556,6 @@ pub unsafe extern "C" fn sift_list_lookup_source(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_parse(
     p: *const c_char,
     unnest: *const c_char,
@@ -574,7 +571,6 @@ pub unsafe extern "C" fn sift_list_lookup_validate(value: *const c_char) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_prepare_error(code: c_int) -> bool {
     list_lookup_prepare_error_rs(code)
 }

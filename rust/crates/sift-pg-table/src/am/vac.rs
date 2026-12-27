@@ -63,7 +63,6 @@ pub fn sift_tbl_vacuum_orphan_batch_init(batch: &mut CSiftVacOrphanBatch, limit:
         ptr::null_mut()
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
     batch: *mut CSiftVacOrphanBatch,
     itemptr: *const CItemPointerData,
@@ -119,7 +118,6 @@ pub unsafe fn fold_col_deltas_res(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(
     rel: *mut sift_abi::HostRel,
     operation: *const c_char,

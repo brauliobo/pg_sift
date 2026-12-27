@@ -312,7 +312,7 @@ unsafe fn runs_merge_terms_rs(
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_merge_terms(
+pub unsafe fn sift_rs_r3_runs_merge_terms(
     rd: *mut CRunReader,
     nruns: c_int,
     positions: bool,
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_merge_terms(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_merge_readers(
+pub unsafe fn sift_rs_r3_runs_merge_readers(
     rd: *mut CRunReader,
     nruns: c_int,
     positions: bool,

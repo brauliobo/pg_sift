@@ -27,7 +27,7 @@ pub unsafe fn sift_bound_push_i64(b: *mut SiftBound, v: i64) -> bool {
 pub unsafe extern "C" fn sift_bound_push_tid(b: *mut SiftBound, tid: u64) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_tid(tid))
 }
-pub unsafe extern "C" fn sift_bound_set_tid(b: *mut SiftBound, tid: u64) -> bool {
+pub unsafe fn sift_bound_set_tid(b: *mut SiftBound, tid: u64) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.set_tid(tid))
 }
 #[unsafe(no_mangle)]

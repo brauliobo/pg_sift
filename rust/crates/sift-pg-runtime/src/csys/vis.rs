@@ -68,7 +68,6 @@ unsafe extern "C" fn drop_vis_page_cache(ptr: *mut c_void) {
         unsafe { drop(Box::from_raw(ptr as *mut VisPageCache)) };
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_vis_scope(on: bool) {
     VM_MEMO.with(|c| {
         let mut m = c.borrow_mut();
@@ -76,7 +75,7 @@ pub extern "C" fn sift_vis_scope(on: bool) {
         m.len = 0;
     });
 }
-pub unsafe extern "C" fn sift_rs_vis_count(
+pub unsafe fn sift_rs_vis_count(
     heap: *mut HostRel,
     nblocks: u32,
     visible: *mut u32,
@@ -202,7 +201,6 @@ pub unsafe extern "C" fn sift_rs_vis_begin(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
     unsafe {
         if v.is_null() {
@@ -264,7 +262,7 @@ fn dir_current(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<bool, SiftStatu
     }
     Ok(!v.dir_moved)
 }
-pub unsafe extern "C" fn sift_rs_vis_sb_mask(
+pub unsafe fn sift_rs_vis_sb_mask(
     v: *mut CSiftVis,
     sb: u32,
     pagemask: *mut u64,
@@ -409,7 +407,7 @@ pub unsafe extern "C" fn sift_rs_vis_blocks_allvisible(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_vis_filter_mask(
+pub unsafe fn sift_rs_vis_filter_mask(
     blk: u32,
     offmask: *mut u64,
     test: SiftTidTestFn,
@@ -511,7 +509,6 @@ pub unsafe extern "C" fn sift_rs_vis_stream_begin(
         st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_stream_end(v: *mut CSiftVis) {
     unsafe {
         if v.is_null() {
@@ -672,7 +669,7 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_vis_fetch(
+pub unsafe fn sift_rs_vis_fetch(
     v: *mut CSiftVis,
     tid: *mut c_void,
     slot: *mut sift_abi::HostSlot,

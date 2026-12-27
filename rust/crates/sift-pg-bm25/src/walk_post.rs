@@ -12,7 +12,7 @@ use sift_bm25::walk_verify::{
 };
 /* ---- bm25/bridge/walk.c ---- */
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_walk_verify_live_legacy(
+pub unsafe fn sift_rs_walk_verify_live_legacy(
     nsb: u32,
     live_npages: u32,
     ndocs: u64,
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn sift_rs_walk_verify_live_legacy(
         }
     }
 }
-pub extern "C" fn sift_rs_walk_verify_pos_record(
+pub fn sift_rs_walk_verify_pos_record(
     ckpt: bool,
     tf: u8,
     dl: u16,
@@ -66,7 +66,7 @@ pub extern "C" fn sift_rs_walk_verify_pos_record(
     verify_pos_record_meta(ckpt, tf, dl, cnt, last, stops)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_walk_verify_group_bounds(
+pub unsafe fn sift_rs_walk_verify_group_bounds(
     k1: f32,
     b: f32,
     avgdl: f32,
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_rs_walk_verify_group_bounds(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_walk_finalize_parts(
+pub unsafe fn sift_rs_walk_finalize_parts(
     ps: *mut CPartStats,
     docmap_off: u64,
     docmap_len: u64,
@@ -134,19 +134,14 @@ pub unsafe extern "C" fn sift_rs_walk_finalize_parts(
     }
 }
 /* ---- bm25/bridge/posting.c ---- */
-pub unsafe extern "C" fn sift_rs_post_blob_len(
-    flags: u8,
-    post_len: u64,
-    pos_len: u64,
-    out: *mut u64,
-) -> bool {
+pub unsafe fn sift_rs_post_blob_len(flags: u8, post_len: u64, pos_len: u64, out: *mut u64) -> bool {
     let Some(len) = post_blob_len(flags, post_len, pos_len) else {
         return false;
     };
     unsafe { sift_pg_base::guard::write_opt(out, len) };
     true
 }
-pub extern "C" fn sift_rs_post_stream_preferred(
+pub fn sift_rs_post_stream_preferred(
     flags: u8,
     df: u32,
     blob_len: usize,
@@ -155,23 +150,19 @@ pub extern "C" fn sift_rs_post_stream_preferred(
 ) -> bool {
     post_stream_preferred(flags, df, blob_len, blob_keep_min, can_keep)
 }
-pub extern "C" fn sift_rs_post_cursor_buf_size(flags: u8, df: u32) -> usize {
+pub fn sift_rs_post_cursor_buf_size(flags: u8, df: u32) -> usize {
     post_cursor_buf_size(flags, df)
 }
-pub unsafe extern "C" fn sift_rs_post_validate_inline(
-    flags: u8,
-    df: u32,
-    inline_keys: *const u64,
-) -> bool {
+pub unsafe fn sift_rs_post_validate_inline(flags: u8, df: u32, inline_keys: *const u64) -> bool {
     let keys = unsafe { opt_slice(inline_keys, (df as usize).min(2)) };
     post_validate_inline(flags, df, keys)
 }
-pub unsafe extern "C" fn sift_rs_post_count_blkbound(gs: *const CGroupScore, ng: u32) -> u32 {
+pub unsafe fn sift_rs_post_count_blkbound(gs: *const CGroupScore, ng: u32) -> u32 {
     let slice = unsafe { opt_slice(gs, ng as usize) };
     post_count_blkbound_rows(slice)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_post_bmw128_ub_params(
+pub unsafe fn sift_rs_post_bmw128_ub_params(
     rank_lo: u32,
     rank_hi: u32,
     df: u32,
@@ -197,7 +188,7 @@ pub unsafe extern "C" fn sift_rs_post_bmw128_ub_params(
     }
     true
 }
-pub unsafe extern "C" fn sift_rs_post_bounds_span_plan(
+pub unsafe fn sift_rs_post_bounds_span_plan(
     has_blob: bool,
     df: u32,
     lo: u32,

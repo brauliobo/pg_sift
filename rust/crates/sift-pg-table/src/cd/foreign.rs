@@ -317,7 +317,7 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_foreign_prepare(
+pub unsafe fn sift_rs_foreign_prepare(
     loc: *const RelFileLocator,
     part_id: u64,
     part_gen: u64,
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_rs_foreign_prepare(
         });
     }
 }
-pub extern "C" fn sift_rs_foreign_begin_follow() {
+pub fn sift_rs_foreign_begin_follow() {
     FOREIGN.with(|cell| {
         let mut fc = cell.borrow_mut();
         if let Some(k) = fc.active
@@ -380,7 +380,7 @@ pub extern "C" fn sift_rs_foreign_begin_follow() {
         }
     });
 }
-pub unsafe extern "C" fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDeltaWatch) {
+pub unsafe fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDeltaWatch) {
     let host = FOREIGN_HOST.with(Cell::get);
     FOREIGN.with(|cell| {
         let mut fc = cell.borrow_mut();
@@ -402,7 +402,7 @@ pub fn sift_rs_foreign_advance_seq(delta: u64) {
         }
     });
 }
-pub unsafe extern "C" fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
+pub unsafe fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
     unsafe {
         let Some(hdr_ref) = h.as_ref() else {
             return;
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_foreign_finish(
+pub unsafe fn sift_rs_foreign_finish(
     followed: bool,
     sorted: c_int,
     watch: *const CSiftColDeltaWatch,
@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_rs_foreign_finish(
         }
     });
 }
-pub unsafe extern "C" fn sift_rs_foreign_scan_writers(
+pub unsafe fn sift_rs_foreign_scan_writers(
     tid: u64,
     emit: unsafe extern "C" fn(
         ctx: *mut core::ffi::c_void,
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_foreign_scan_writers(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
+pub unsafe fn sift_rs_foreign_visit_page_recs(
     page: *const core::ffi::c_char,
     from_used: u32,
     part_gen: u64,

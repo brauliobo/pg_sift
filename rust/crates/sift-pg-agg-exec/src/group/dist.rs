@@ -51,7 +51,7 @@ pub use crate::leaf::{
     sift_r3_dist_row_to_dist_pg,
 };
 #[inline]
-pub unsafe extern "C" fn sift_du64_count(d: *const c_void) -> u64 {
+pub unsafe fn sift_du64_count(d: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_du64_count(d.cast()) }
 }
 #[inline]
@@ -63,7 +63,7 @@ pub unsafe fn sift_dictseen_count(d: *const c_void) -> u64 {
     unsafe { crate::vexpr::host::sift_dictseen_count(d.cast()) }
 }
 #[inline]
-pub unsafe extern "C" fn sift_dictseen_free(d: *mut c_void) {
+pub unsafe fn sift_dictseen_free(d: *mut c_void) {
     unsafe { crate::vexpr::host::sift_dictseen_free(d.cast()) }
 }
 #[inline]
@@ -206,7 +206,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
     }
     Ok(())
 }
-pub unsafe extern "C" fn group_dist_key_hash(key: *const u8) -> u64 {
+pub unsafe fn group_dist_key_hash(key: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(key.cast::<DistKeyHdr>()).hash }
 }
 pub(crate) unsafe fn group_key_equal(

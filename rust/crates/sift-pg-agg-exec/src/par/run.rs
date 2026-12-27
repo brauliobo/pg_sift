@@ -199,7 +199,7 @@ pub unsafe fn par_nonnull_flags(
         fl
     }
 }
-pub unsafe extern "C" fn par_load(
+pub unsafe fn par_load(
     sh: *const CParShape,
     sl: *const c_void,
     sc: *mut CSiftArena,
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn par_load(
         par_quals_apply(sh, ld, sc, err)
     }
 }
-pub unsafe extern "C" fn par_fill_count_arg(
+pub unsafe fn par_fill_count_arg(
     src: *const CParSrc,
     ld: *const CParLoad,
     sc: *mut CSiftArena,
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn par_fill_count_arg(
         true
     }
 }
-pub unsafe extern "C" fn par_fill_sum_pair(
+pub unsafe fn par_fill_sum_pair(
     src: *const CParSrc,
     ld: *const CParLoad,
     sc: *mut CSiftArena,
@@ -433,7 +433,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
     }
 }
 /* ---- 3. Distinct shape (`threads_pg_ext.c`) ---- */
-pub unsafe extern "C" fn sift_rs_par_dist_shape(
+pub unsafe fn sift_rs_par_dist_shape(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,

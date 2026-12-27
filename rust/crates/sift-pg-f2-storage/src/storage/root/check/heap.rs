@@ -311,19 +311,20 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(index))) };
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl22C([*const core::ffi::c_void; 5]);
-unsafe impl Sync for SiftFnTbl22C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_22_heap: SiftFnTbl22C = SiftFnTbl22C([
+pub static sift_fn_tbl_22_heap: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     sift_f2s3_chk_run_units_rs as *const core::ffi::c_void,
     sift_f2s3_chk_heap_mark_rs as *const core::ffi::c_void,
     sift_f2s3_chk_heap_tid_step_rs as *const core::ffi::c_void,
     sift_f2s3_chk_heap_recheck_slice_rs as *const core::ffi::c_void,
     sift_f2s3_chk_heap_recheck_clear_rs as *const core::ffi::c_void,
 ]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_root_check_heap: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_f2_check_heap as *const ::core::ffi::c_void,
+        sift_f2_check_keys as *const ::core::ffi::c_void,
+    ]);

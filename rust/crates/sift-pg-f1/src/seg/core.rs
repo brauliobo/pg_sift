@@ -529,7 +529,7 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
     unsafe { seg_sec_ref(&*seg, SIFT_SEC_POSTINGS).len }
 }
-pub unsafe extern "C" fn sift_cseg_unit_head_span(
+pub unsafe fn sift_cseg_unit_head_span(
     seg: *const SiftColSegmentC,
     u: u32,
     off: *mut u64,

@@ -201,7 +201,7 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     }
     d[0] = (d[0] & !(FSUM_COUNT_MASK | FSUM_FLAG_MASK)) | count | flags;
 }
-pub unsafe extern "C" fn pgk_layout(
+pub unsafe fn pgk_layout(
     proto: *mut CSiftCompact,
     sp: *const CSiftParGroupSpec,
     rows_bound: u64,
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn pgk_layout(
         )
     }
 }
-pub unsafe extern "C" fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
+pub unsafe fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
     unsafe {
         let s = &*sp;
         let nkeys = i32::from(s.nk) - i32::from(s.has_knulls);
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec)
             && (s.order <= s.nsum || s.order == SIFT_PAR_GROUP_BY_KEY)
     }
 }
-pub unsafe extern "C" fn pgk_slot_row(
+pub unsafe fn pgk_slot_row(
     c: *const CSiftCompact,
     sp: *const CSiftParGroupSpec,
     s: *const u64,
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn pgk_slot_row(
         }
     }
 }
-pub unsafe extern "C" fn pgk_add(
+pub unsafe fn pgk_add(
     c: *mut CSiftCompact,
     sp: *const CSiftParGroupSpec,
     r: *const CSiftParGroupRow,

@@ -299,7 +299,7 @@ unsafe fn rows_key_hash(
         hash
     }
 }
-pub unsafe extern "C" fn sift_rs_group_rows_split(
+pub unsafe fn sift_rs_group_rows_split(
     g: *mut c_void,
     set: *mut c_void,
     keyvec: *const *const c_void,

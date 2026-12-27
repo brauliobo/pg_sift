@@ -362,7 +362,6 @@ pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftErro
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_index(
     es: *mut sift_abi::PgExplainState,
     relid: u32,
@@ -386,7 +385,6 @@ pub unsafe extern "C" fn sift_agg_explain_index(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_count(
     es: *mut sift_abi::PgExplainState,
     label: *const c_char,
@@ -401,7 +399,6 @@ pub unsafe extern "C" fn sift_agg_explain_count(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_add_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
@@ -432,7 +429,6 @@ pub unsafe extern "C" fn sift_agg_add_path(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_make_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
@@ -461,7 +457,6 @@ pub unsafe extern "C" fn sift_agg_make_path(
     })
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_make_parallel_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
@@ -493,7 +488,6 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stage_target(
     root: *mut sift_abi::HostPlannerInfo,
     stage: u32,
@@ -503,7 +497,6 @@ pub unsafe extern "C" fn sift_agg_stage_target(
     node_set(23, p2u(output_rel), 0, t, 0);
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_collect_params(n: *mut c_void, out: *mut *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -531,7 +524,6 @@ pub unsafe extern "C" fn sift_agg_spec_collect_params(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
@@ -560,7 +552,6 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_tlist(
     exprs: *const sift_abi::PgList,
     relid: u32,
@@ -609,7 +600,6 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_postgres_path(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -670,3 +660,17 @@ pub unsafe extern "C" fn sift_agg_price_distinct_sorts(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || price_distinct_sorts_impl(p2u(root), p2u(out))) };
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_rewrites_path_build: sift_pg_base::FnTable<10> =
+    sift_pg_base::FnTable([
+        sift_agg_add_path as *const ::core::ffi::c_void,
+        sift_agg_collect_params as *const ::core::ffi::c_void,
+        sift_agg_explain_count as *const ::core::ffi::c_void,
+        sift_agg_explain_index as *const ::core::ffi::c_void,
+        sift_agg_make_parallel_path as *const ::core::ffi::c_void,
+        sift_agg_make_path as *const ::core::ffi::c_void,
+        sift_agg_plan_scan as *const ::core::ffi::c_void,
+        sift_agg_postgres_path as *const ::core::ffi::c_void,
+        sift_agg_scan_tlist as *const ::core::ffi::c_void,
+        sift_agg_stage_target as *const ::core::ffi::c_void,
+    ]);

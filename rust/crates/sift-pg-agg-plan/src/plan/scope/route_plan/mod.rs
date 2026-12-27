@@ -81,7 +81,6 @@ pub fn route_keys_eval(
     let dedup = sort_dedup_i64(unsafe { crate::guard::opt_slice_mut(keys, n as usize) }) as i32;
     Ok((dedup, keys))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_route_keys(
     typid: u32,
     value: u64,
@@ -235,7 +234,6 @@ fn route_combine_step(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_begin(
     spec: *mut c_void,
     ps: *mut c_void,
@@ -287,7 +285,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_clear_star(
     spec: *mut c_void,
     sources: *mut c_void,
@@ -310,7 +307,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_clear_star(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
     spec: *mut c_void,
     sources: *mut c_void,
@@ -415,7 +411,6 @@ fn scope_router_inner(spec: *const c_void) -> Result<u64, SiftError> {
     }
     Ok(0)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_router(spec: *const c_void) -> *const c_void {
     unsafe { scope_pg_call(ptr::null(), || Ok(u2p(scope_router_inner(spec)?))) }
 }
@@ -792,3 +787,13 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
         })
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_scope_route_plan_mod: sift_pg_base::FnTable<6> =
+    sift_pg_base::FnTable([
+        sift_agg_route_keys as *const ::core::ffi::c_void,
+        sift_agg_scope_route_begin as *const ::core::ffi::c_void,
+        sift_agg_scope_route_bind_star as *const ::core::ffi::c_void,
+        sift_agg_scope_route_clear_star as *const ::core::ffi::c_void,
+        sift_agg_scope_route_same as *const ::core::ffi::c_void,
+        sift_agg_scope_router as *const ::core::ffi::c_void,
+    ]);

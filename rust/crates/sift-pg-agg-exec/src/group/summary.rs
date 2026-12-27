@@ -62,7 +62,7 @@ pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut c_void) -> *mut CSiftAggBud
         unsafe { (*g_raw.cast::<CSiftAggGroup>()).exec_budget }
     }
 }
-pub unsafe extern "C" fn group_note_peak(g_raw: *mut c_void) {
+pub unsafe fn group_note_peak(g_raw: *mut c_void) {
     unsafe {
         let mut grp = group_bulk_bytes(g_raw);
         let dist = group_dist_live_bytes(g_raw);
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn group_note_peak(g_raw: *mut c_void) {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, dist);
     }
 }
-pub unsafe extern "C" fn group_dist_note_peak(g_raw: *mut c_void) {
+pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
     unsafe {
         let cur = group_dist_live_bytes(g_raw);
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
@@ -148,7 +148,7 @@ pub unsafe fn sift_agg_group_mode(g_raw: *const c_void) -> *const c_char {
         c"Hash table".as_ptr()
     }
 }
-pub unsafe extern "C" fn sift_rs_group_tlht_next_slot(
+pub unsafe fn sift_rs_group_tlht_next_slot(
     set_raw: *mut c_void,
     bht_out: *mut *const CSiftSaltedHT,
     slot_out: *mut *const CSiftAggSlot64,

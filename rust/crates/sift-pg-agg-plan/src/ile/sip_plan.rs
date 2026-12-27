@@ -638,7 +638,6 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_plan_init(
     rel: *mut c_void,
     best: *mut c_void,
@@ -706,7 +705,6 @@ pub fn sip_read_attrs_impl(
     }
     Ok(n)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     heap: *mut sift_abi::HostRel,
     exprs: *const sift_abi::PgList,
@@ -715,7 +713,6 @@ pub unsafe extern "C" fn sift_agg_sip_read_attrs(
 ) -> c_int {
     ile_pg_entry!(0, { sip_read_attrs_impl(heap, exprs, relid, atts) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
     rel: *mut c_void,
     cs: *const c_void,

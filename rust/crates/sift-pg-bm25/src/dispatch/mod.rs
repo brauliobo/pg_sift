@@ -82,10 +82,23 @@ pub(crate) unsafe fn host_try_out<T>(
         st
     }
 }
-sift_pg_base::pg_leaf!(Bm25Context, sift_bm25_pg_context, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut HostMemCtx, out u0: u64);
+sift_pg_base::pg_leaf!(ContextReset, sift_host_context_reset, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
+sift_pg_base::pg_leaf!(ContextDelete, sift_host_context_delete, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
+sift_pg_base::pg_leaf!(ChunkContext, sift_host_chunk_context, call(err: *mut SiftErrBuf) -> SiftStatus, in ptr: *mut c_void, out context: *mut HostMemCtx);
+#[cfg(feature = "testing")]
+sift_pg_base::pg_leaf!(ContextAllocated, sift_host_context_allocated, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx, out bytes: usize);
+sift_pg_base::pg_leaf!(ChunkSpace, sift_host_chunk_space, call(err: *mut SiftErrBuf) -> SiftStatus, in ptr: *mut c_void, out bytes: usize);
 sift_pg_base::pg_leaf!(Bm25Free, sift_bm25_pg_free, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void);
-sift_pg_base::pg_leaf!(Bm25Budget, sift_bm25_pg_budget, call(err: *mut SiftErrBuf) -> SiftStatus, in u0: u64, in p0: *mut HostMemCtx, in u2: u64, in u1: u64);
-sift_pg_base::pg_leaf!(Bm25Stack, sift_bm25_pg_stack, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64);
+sift_pg_base::pg_leaf!(
+    StackCheck,
+    sift_host_stack_check,
+    call(err: *mut SiftErrBuf) -> SiftStatus,
+);
+sift_pg_base::pg_leaf!(
+    MemorySample,
+    sift_host_memory_sample,
+    call(err: *mut SiftErrBuf) -> SiftStatus,
+);
 sift_pg_base::pg_leaf!(Bm25Text, sift_bm25_pg_text, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut c_void, in p0: *mut c_void, out i0: i64);
 sift_pg_base::pg_leaf!(Bm25Float, sift_bm25_pg_float, call(err: *mut SiftErrBuf) -> SiftStatus, in f0: f64, in p0: *mut c_void);
 sift_pg_base::pg_leaf!(Bm25Regex, sift_bm25_pg_regex, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p0: *mut c_void, out p1: *mut c_void, out i2: i64, out b1: bool, in p2: *mut c_void, in u0: u64, out b0: bool, out i3: i64);
@@ -146,24 +159,45 @@ unsafe extern "C" {
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Context; i0: 3, p0: cx).run() };
+    let _ = unsafe { ContextReset { cx }.run() };
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Context; i0: 4, p0: cx).run() };
+    let _ = unsafe { ContextDelete { cx }.run() };
 }
 #[inline]
 pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut c_void) -> *mut HostMemCtx {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Context; i0: 5, p0: ptr).run() }.p0
+    unsafe {
+        ChunkContext {
+            ptr,
+            ..Default::default()
+        }
+        .run()
+    }
+    .context
 }
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut HostMemCtx) -> usize {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Context; i0: 6, p0: cx).run() }.u0 as usize
+    unsafe {
+        ContextAllocated {
+            cx,
+            ..Default::default()
+        }
+        .run()
+    }
+    .bytes
 }
 #[inline]
 pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut c_void) -> usize {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Context; i0: 7, p0: ptr).run() }.u0 as usize
+    unsafe {
+        ChunkSpace {
+            ptr,
+            ..Default::default()
+        }
+        .run()
+    }
+    .bytes
 }
 #[inline]
 pub(crate) unsafe fn pg_pfree<T>(ptr: *mut T) {
@@ -172,31 +206,12 @@ pub(crate) unsafe fn pg_pfree<T>(ptr: *mut T) {
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_inv_check_reserve(
-    parent: *mut HostMemCtx,
-    build_limit: usize,
-    bytes: usize,
-    rs_live: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::dispatch::Bm25Budget {
-            p0: parent,
-            u0: build_limit as u64,
-            u1: bytes as u64,
-            u2: rs_live as u64,
-        }
-        .with_status(err)
-        .0
-    }
-}
-#[inline]
 pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::dispatch::Bm25Stack { i0: 0 }.call(err) }
+    unsafe { StackCheck {}.call(err) }
 }
 #[inline]
 pub(crate) fn pg_mem_sample() {
-    let _ = unsafe { crate::dispatch::Bm25Stack { i0: 1 }.run() };
+    let _ = unsafe { MemorySample {}.run() };
 }
 /* ---- Text, float, regex, encoding, TS, options, callback wrappers (op 10..14) ---- */
 #[inline]

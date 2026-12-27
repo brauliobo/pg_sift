@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_cpagg_leaf_list(
         )
     }
 }
-pub unsafe extern "C" fn sift_cpagg_meas_ok(
+pub unsafe fn sift_cpagg_meas_ok(
     s: *const SiftColSchema,
     m: *const SiftColDef,
     dim: *const SiftColDef,
@@ -251,7 +251,7 @@ pub(crate) fn make_room(s: &SiftColSchema, spec: &mut SiftCPaggSpecC, n: usize) 
         }
     }
 }
-pub unsafe extern "C" fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int {
+pub unsafe fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int {
     unsafe {
         if s.is_null() {
             return 0;

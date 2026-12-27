@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_pick_big_overlays_view(
+pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(
     v: *const RewriteViewC,
     sel: *mut SiftSegEntry,
 ) -> c_int {
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_all_part(
+pub(crate) unsafe fn sift_rs_maint_all_part(
     sel: *const SiftSegEntry,
     n: c_int,
     ents: *const SiftSegEntry,

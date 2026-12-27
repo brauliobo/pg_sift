@@ -42,7 +42,6 @@ pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, 
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_zone(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -57,7 +56,6 @@ pub unsafe extern "C" fn sift_cseg_zone(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_live_dead(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -69,7 +67,6 @@ pub unsafe extern "C" fn sift_cseg_live_dead(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, ndead: u32) -> bool {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
@@ -77,7 +74,6 @@ pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, nd
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
@@ -85,7 +81,6 @@ pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut StringInfoDataC {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, ptr::null_mut(), |o| {
@@ -108,7 +103,6 @@ pub unsafe fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_unit_room(
     seg: *mut SiftColSegmentC,
     pv: *mut SegPrivC,
@@ -150,15 +144,12 @@ unsafe fn col_dir_read_mode(index: *mut HostRel, mode: c_int, scope: bool) -> *m
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dir_read(index: *mut HostRel, scope: bool) -> *mut c_void {
     unsafe { col_dir_read_mode(index, 0, scope) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dir_read_segs(index: *mut HostRel, scope: bool) -> *mut c_void {
     unsafe { col_dir_read_mode(index, 1, scope) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dir_read_families(
     index: *mut HostRel,
     entity: *mut *mut c_void,
@@ -170,7 +161,6 @@ pub unsafe extern "C" fn sift_col_dir_read_families(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> bool {
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
@@ -189,7 +179,6 @@ pub unsafe fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -217,7 +206,6 @@ pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut c_void) {
     unsafe {
         let idx = {

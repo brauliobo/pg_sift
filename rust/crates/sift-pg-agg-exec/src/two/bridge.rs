@@ -31,7 +31,7 @@ fn mask_to_sig(mask: u64) -> Vec<usize> {
     }
     sig
 }
-pub unsafe extern "C" fn sift_rs_two_partition_cohorts(
+pub unsafe fn sift_rs_two_partition_cohorts(
     arms: *const CTwoArmMeta,
     narms: c_int,
     all_rollable: bool,

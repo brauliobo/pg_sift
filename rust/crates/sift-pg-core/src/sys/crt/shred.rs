@@ -2,7 +2,6 @@ use core::ffi::{c_char, c_int};
 use sift_shred::host::{
     array_elem_is_int, array_elem_meta, recheck_input_fn_oid, recheck_save_sqlstate,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_shred_arr_elem_meta(
     elem_oid: u32,
     float8_byval: bool,
@@ -23,15 +22,20 @@ pub unsafe extern "C" fn sift_rs_shred_arr_elem_meta(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_shred_arr_is_int(elem_oid: u32) -> bool {
     array_elem_is_int(elem_oid)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_shred_recheck_input_fn(shred_ty: c_int) -> u32 {
     recheck_input_fn_oid(shred_ty)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_shred_save_sqlstate(code_tag: c_int) -> c_int {
     recheck_save_sqlstate(code_tag)
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_core_sys_crt_shred_host_ops: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        sift_rs_shred_arr_elem_meta as *const ::core::ffi::c_void,
+        sift_rs_shred_arr_is_int as *const ::core::ffi::c_void,
+        sift_rs_shred_recheck_input_fn as *const ::core::ffi::c_void,
+        sift_rs_shred_save_sqlstate as *const ::core::ffi::c_void,
+    ]);

@@ -88,7 +88,6 @@ thread_local! {
     };
 }
 /* ---- 1. Standby Sender Evaluation ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_standby_sender_active(w: *const c_void) -> bool {
     leaf_q(4, w, ptr::null(), 14) != 0
 }
@@ -153,7 +152,6 @@ pub unsafe fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
     unsafe { sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes) };
     r.found
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_standby_blocks_tail() -> bool {
     standby_eval(false, true).blocks_tail
 }
@@ -176,7 +174,6 @@ fn with_ring<R>(f: impl FnOnce(*mut CStandbyHorizon) -> R) -> R {
         f(ptr)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_standby_safe_horizon(
     index: *mut sift_abi::HostRel,
     urgent_freeze: bool,
@@ -372,7 +369,6 @@ pub fn sift_f2_pace_advance_wal(bytes: u64) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_fg_enter(wal_rate_kbps: c_int, bucket_rel: u32) -> bool {
     if wal_rate_kbps <= 0 || pace_active() {
         return false;
@@ -399,7 +395,6 @@ pub fn sift_f2_pace_fg_leave() {
         s.explicit_bucket_rel = 0;
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_begin() {
     if !pace_active() {
         return;

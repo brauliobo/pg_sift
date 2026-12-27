@@ -4,5 +4,5 @@
  */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-value"
-#include "postgres/pg_bm25_rt.c"
+#include "postgres/rt/text_host.c"
 #pragma GCC diagnostic pop

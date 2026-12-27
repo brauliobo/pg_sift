@@ -459,7 +459,6 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
     unsafe {
         let z: CSiftAggRel = MaybeUninit::zeroed().assume_init();
@@ -469,7 +468,6 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
 pub unsafe fn sift_agg_compile_agg_native(p: *mut CAggPlan, agg: *mut c_void) -> bool {
     unsafe { run_pg(false, || compile_agg_native_impl(p, p2u(agg))) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
     unsafe { run_pg(false, || index_owned_impl(p2u(ix))) }
 }
@@ -489,7 +487,6 @@ pub unsafe extern "C" fn sift_agg_compile_head(
 ) -> bool {
     unsafe { run_pg(false, || compile_head_impl(p, p2u(extra), p2u(group_exprs))) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_compile_on(
     p: *mut CAggPlan,
     extra: *mut c_void,
@@ -532,11 +529,9 @@ pub unsafe extern "C" fn sift_agg_add_group_path(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
     u2p(node_get(55, 0, 4)[0])
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -575,3 +570,12 @@ pub unsafe extern "C" fn sift_agg_upper_paths(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_rewrites_plan_core: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        sift_agg_compile_on as *const ::core::ffi::c_void,
+        sift_agg_group_methods as *const ::core::ffi::c_void,
+        sift_agg_index_owned as *const ::core::ffi::c_void,
+        sift_agg_plan_rel as *const ::core::ffi::c_void,
+        sift_agg_scan_paths as *const ::core::ffi::c_void,
+    ]);

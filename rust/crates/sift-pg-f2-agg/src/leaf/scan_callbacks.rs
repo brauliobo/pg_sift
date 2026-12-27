@@ -62,7 +62,6 @@ pub unsafe extern "C" fn sift_f2_amrescan(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_sink(
     scan: *mut sift_abi::HostF2Scan,
     sink: *const c_void,
@@ -228,7 +227,6 @@ pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_sort_put(
     s: *mut c_void,
     sc: *const CSiftColSchema,

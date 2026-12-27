@@ -858,3 +858,8 @@ pub unsafe fn sift_two_run_preagg_cohorts(
         res
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_two_cohorts: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_two_arm_star_open as *const ::core::ffi::c_void,
+    sift_two_bind_plan_hash as *const ::core::ffi::c_void,
+]);

@@ -347,7 +347,7 @@ unsafe fn emit_prefetch_spans(
         let _ = core::mem::size_of::<CSiftPartDesc>();
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_window(
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
     p: *mut c_void,
     cur_g: u32,
     err: *mut SiftErrBuf,
@@ -425,7 +425,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_window(
     })();
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
     p: *mut c_void,
     g_lo: u32,
     g_hi: u32,
@@ -468,7 +468,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
     })();
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_advance(
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(
     p: *mut c_void,
     cur_g: u32,
     err: *mut SiftErrBuf,
@@ -483,7 +483,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_advance(
     }
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_close(
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(
     p: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

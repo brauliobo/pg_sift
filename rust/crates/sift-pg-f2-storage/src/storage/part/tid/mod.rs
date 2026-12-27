@@ -103,7 +103,6 @@ pub unsafe fn sift_tid_hash_alloc(
         hdr
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build(
     rows: *const c_void,
     level: u16,
@@ -204,7 +203,6 @@ unsafe fn push_tid_slot(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_begin(
     b: *mut CTidHashBuild,
     nrows: u64,
@@ -235,7 +233,6 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
         (*b).pos = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *const u64, n: u32) {
     unsafe {
         if b.is_null() || tids.is_null() || n == 0 {
@@ -257,7 +254,6 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_end(
     b: *mut CTidHashBuild,
     dir: *const CGranuleDesc,
@@ -427,3 +423,11 @@ pub unsafe fn sift_rs_tid_hash_check(
 }
 mod hash_probe;
 pub use hash_probe::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_part_tid_mod: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        sift_tid_hash_build as *const ::core::ffi::c_void,
+        sift_tid_hash_build_add as *const ::core::ffi::c_void,
+        sift_tid_hash_build_begin as *const ::core::ffi::c_void,
+        sift_tid_hash_build_end as *const ::core::ffi::c_void,
+    ]);

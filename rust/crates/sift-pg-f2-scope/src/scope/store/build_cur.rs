@@ -244,13 +244,13 @@ thread_local! {
 pub(crate) fn sift_rs_f2b_bhold_has_room() -> bool {
     BRIDGE_HOLDS.with(|h| h.borrow().has_room())
 }
-pub(crate) extern "C" fn sift_rs_f2b_bhold_push(slot: i32) {
+pub(crate) fn sift_rs_f2b_bhold_push(slot: i32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().push(slot));
 }
-pub(crate) extern "C" fn sift_rs_f2b_bhold_defer(slot: i32, subxid: u32) {
+pub(crate) fn sift_rs_f2b_bhold_defer(slot: i32, subxid: u32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().defer(slot, subxid));
 }
-pub(crate) extern "C" fn sift_rs_f2b_bhold_remove(slot: i32) {
+pub(crate) fn sift_rs_f2b_bhold_remove(slot: i32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().remove(slot));
 }
 pub(crate) unsafe fn sift_rs_f2b_bhold_drain(out: *mut i32, cap: u32) -> u32 {

@@ -611,7 +611,6 @@ pub(crate) unsafe fn sift_r3_fold_due_set(
     unsafe { pg::fold_due(log_p, foldable, foldable_dv, due) };
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut DvSettleC {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
@@ -619,14 +618,12 @@ pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut D
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC) {
     unsafe {
         let idx = (*st).index;
         pg_rs_call(idx, |eb| dv_settle_end_rs(st, eb));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_settled(
     st: *mut DvSettleC,
     slots: *const SiftTombC,
@@ -658,7 +655,6 @@ pub unsafe extern "C" fn sift_col_dv_settled(
         !live
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_record_keys(
     st: *mut DvSettleC,
     slots: *const SiftTombC,
@@ -706,7 +702,6 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
         nk
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_net_write(
     wt: *mut c_void,
     seg: *mut SiftColSegmentC,

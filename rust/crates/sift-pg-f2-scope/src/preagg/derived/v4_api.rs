@@ -192,7 +192,6 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         root
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_quarantine_guard(
     index: *mut sift_abi::HostRel,
     fn_cb: SiftSubxactFn,
@@ -217,7 +216,6 @@ pub unsafe extern "C" fn sift_derived_quarantine_guard(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_predicate_end(p: *mut SiftDerivedPredicateC) {
     unsafe {
         if !(*p).estate.is_null() {

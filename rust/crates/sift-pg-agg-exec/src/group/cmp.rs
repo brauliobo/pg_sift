@@ -183,11 +183,7 @@ fn cmp_intern_bytes(intern: &CIntern) -> usize {
         + (intern.str_cap as usize) * size_of::<CIStr>()
         + intern.arena_cap
 }
-pub unsafe extern "C" fn cmp_layout(
-    c: *mut CSiftCompact,
-    key1_u32: bool,
-    max_words: c_int,
-) -> bool {
+pub unsafe fn cmp_layout(c: *mut CSiftCompact, key1_u32: bool, max_words: c_int) -> bool {
     let t = unsafe { &mut *c };
     let mut need = t.kw + 1 + t.nsum;
     if t.kw < 1 || t.nsum < 0 {
@@ -212,7 +208,7 @@ pub unsafe extern "C" fn cmp_layout(
     };
     true
 }
-pub unsafe extern "C" fn cmp_init(c: *mut CSiftCompact, cap: u64) -> bool {
+pub unsafe fn cmp_init(c: *mut CSiftCompact, cap: u64) -> bool {
     let t = unsafe { &mut *c };
     t.cap = cap;
     t.mask = cap.wrapping_sub(1);
@@ -221,7 +217,7 @@ pub unsafe extern "C" fn cmp_init(c: *mut CSiftCompact, cap: u64) -> bool {
     t.tab = cmp_alloc_raw(t, bytes, SIFT_ARENA_ALIGN, true).cast::<u64>();
     !t.tab.is_null()
 }
-pub unsafe extern "C" fn cmp_bytes(c: *const CSiftCompact) -> u64 {
+pub unsafe fn cmp_bytes(c: *const CSiftCompact) -> u64 {
     let t = unsafe { &*c };
     let code_elem = if t.strm {
         size_of::<u64>()
@@ -232,7 +228,7 @@ pub unsafe extern "C" fn cmp_bytes(c: *const CSiftCompact) -> u64 {
         + (cmp_intern_bytes(&t.intern) as u64)
         + ((t.code_cap as usize) * code_elem) as u64
 }
-pub unsafe extern "C" fn cmp_grow_peak(c: *const CSiftCompact, bytes: usize, n: u32) -> usize {
+pub unsafe fn cmp_grow_peak(c: *const CSiftCompact, bytes: usize, n: u32) -> usize {
     unsafe {
         let t = &*c;
         let intern = &t.intern;
@@ -345,15 +341,10 @@ fn cmp_intern_reserve_ref(t: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
         sstr_put_ref(t, ptr::null(), bytes as u32)
     }
 }
-pub unsafe extern "C" fn cmp_intern_reserve(c: *mut CSiftCompact, n: u32, bytes: usize) -> bool {
+pub unsafe fn cmp_intern_reserve(c: *mut CSiftCompact, n: u32, bytes: usize) -> bool {
     unsafe { cmp_intern_reserve_ref(&mut *c, n, bytes) }
 }
-pub unsafe extern "C" fn cmp_intern_h(
-    c: *mut CSiftCompact,
-    h: u64,
-    p: *const c_char,
-    len: u32,
-) -> u32 {
+pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: u32) -> u32 {
     unsafe {
         let t = &mut *c;
         if (t.intern.n as usize + 1) * 2 > t.intern.cap as usize {
@@ -484,7 +475,7 @@ fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
         true
     }
 }
-pub unsafe extern "C" fn cmp_reserve(c: *mut CSiftCompact, n: u64, budget: u64) -> bool {
+pub unsafe fn cmp_reserve(c: *mut CSiftCompact, n: u64, budget: u64) -> bool {
     let t = unsafe { &mut *c };
     while t.count.saturating_add(n).saturating_mul(8) > t.cap.saturating_mul(5) {
         if !cmp_grow(t, budget) {
@@ -493,7 +484,7 @@ pub unsafe extern "C" fn cmp_reserve(c: *mut CSiftCompact, n: u64, budget: u64) 
     }
     true
 }
-pub unsafe extern "C" fn cmp_free_all(c: *mut CSiftCompact) {
+pub unsafe fn cmp_free_all(c: *mut CSiftCompact) {
     unsafe {
         let t = &mut *c;
         if !t.intern.ht.is_null() {

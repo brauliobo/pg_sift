@@ -558,7 +558,6 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
     }
 }
 pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_schema_matches;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let mut snap = ptr::null_mut();
     unsafe {
@@ -568,7 +567,6 @@ pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     };
     snap
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {
     unsafe {
         let snap = sift_f2s_fresh_snapshot();
@@ -652,7 +650,6 @@ pub(crate) unsafe fn sift_derived_lock_inputs(
 pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut c_void) {
     unsafe { sift_pg_w5b_scope_tables_unlock(locks) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_current_nowait(
     rel: *mut HostRel,
     ord: i32,
@@ -668,7 +665,6 @@ pub unsafe extern "C" fn sift_f2_scope_current_nowait(
         locked
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_readiness(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -712,3 +708,11 @@ unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMe
             )
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_scope_store_cur_rt_pair_currency: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        sift_f2_scope_current as *const ::core::ffi::c_void,
+        sift_f2_scope_current_nowait as *const ::core::ffi::c_void,
+        sift_f2s_fresh_snapshot as *const ::core::ffi::c_void,
+        sift_f2s_readiness as *const ::core::ffi::c_void,
+    ]);

@@ -214,7 +214,6 @@ pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
     if rel.is_null() {
         return;

@@ -104,7 +104,7 @@ unsafe extern "C" fn retired_ovf_match_db(
 ) -> bool {
     unsafe { (*key.cast::<RelFileLocator>()).db_oid == *arg.cast::<u32>() }
 }
-pub(crate) unsafe extern "C" fn sift_retired_pool_put(
+pub(crate) unsafe fn sift_retired_pool_put(
     pools: *mut c_void,
     loc: *const RelFileLocator,
     pages: *const u32,
@@ -212,7 +212,7 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_put(
         has_discarded
     }
 }
-pub(crate) unsafe extern "C" fn sift_retired_pool_take(
+pub(crate) unsafe fn sift_retired_pool_take(
     pools: *mut c_void,
     loc: *const RelFileLocator,
     pages: *mut u32,
@@ -284,10 +284,7 @@ unsafe fn take_inline_retired(
         n
     }
 }
-pub(crate) unsafe extern "C" fn sift_retired_pool_forget(
-    pools: *mut c_void,
-    loc: *const RelFileLocator,
-) {
+pub(crate) unsafe fn sift_retired_pool_forget(pools: *mut c_void, loc: *const RelFileLocator) {
     unsafe {
         let v = pools_view(pools);
         let l = *loc;
@@ -302,7 +299,7 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_forget(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_retired_pool_forget_db(pools: *mut c_void, db: u32) {
+pub(crate) unsafe fn sift_retired_pool_forget_db(pools: *mut c_void, db: u32) {
     unsafe {
         let v = pools_view(pools);
         if (*v.count).load(Ordering::Relaxed) > 0 {

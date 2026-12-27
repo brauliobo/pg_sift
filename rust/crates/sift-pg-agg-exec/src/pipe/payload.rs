@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_agg_pipe_level_of(
 ) -> SiftStatus {
     unsafe { crate::common::status(level_of(p, l).map(|batch| *out = batch), err) }
 }
-pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
+pub unsafe fn sift_agg_pipe_gather_payload(
     p: *mut CSiftAggPipe,
     d: i32,
     dim: *const CSiftStarDim,
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_pipe_null_payload(
+pub unsafe fn sift_agg_pipe_null_payload(
     p: *mut CSiftAggPipe,
     d: i32,
     dim: *const CSiftStarDim,
@@ -173,7 +173,7 @@ pub unsafe fn sift_agg_pipe_pairs_of(
         own_sel.has_sel = false;
     }
 }
-pub unsafe extern "C" fn sift_agg_pipe_pairs_batch(
+pub unsafe fn sift_agg_pipe_pairs_batch(
     p: *mut CSiftAggPipe,
     d: i32,
     b: *const CSiftAggPipeBatch,

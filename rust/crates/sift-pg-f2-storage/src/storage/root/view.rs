@@ -484,7 +484,6 @@ unsafe fn decode_view(
         cv
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: c_int) -> usize {
     unsafe {
         let ru = r as usize;
@@ -661,7 +660,6 @@ pub unsafe extern "C" fn sift_f2_decode_keyp(v: *const c_void, c: c_int, n: c_in
         kp
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rowbuf_view(rb: *const CSiftRowBuf, col: c_int) -> CColView {
     unsafe {
         let cu = col as usize;

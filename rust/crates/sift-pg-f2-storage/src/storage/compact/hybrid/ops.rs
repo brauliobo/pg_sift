@@ -101,11 +101,7 @@ pub unsafe fn sift_compact_hybrid_parts_disjoint(
         hybrid_parts_disjoint(&flags, &los, &his)
     }
 }
-pub(crate) extern "C" fn sift_rs_hyb_should_freeze(
-    gd_flags: u32,
-    has_hc: bool,
-    xid_status: c_int,
-) -> bool {
+pub(crate) fn sift_rs_hyb_should_freeze(gd_flags: u32, has_hc: bool, xid_status: c_int) -> bool {
     hybrid_pass_should_freeze(gd_flags, has_hc, xid_status)
 }
 #[allow(clippy::too_many_arguments)]
@@ -385,7 +381,7 @@ pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
+pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
     grans: *const CSiftHybridOutGran,
     ng: u32,
     in_ngranules: *const u32,

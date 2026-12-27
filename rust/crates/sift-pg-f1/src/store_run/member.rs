@@ -83,16 +83,16 @@ fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
     }
     sv
 }
-pub unsafe extern "C" fn sift_f1_member_text(m: *const SiftF1MemberC) -> bool {
+pub unsafe fn sift_f1_member_text(m: *const SiftF1MemberC) -> bool {
     unsafe { (*m).text }
 }
-pub unsafe extern "C" fn sift_f1_member_leaf(m: *const SiftF1MemberC, part: c_int) -> c_int {
+pub unsafe fn sift_f1_member_leaf(m: *const SiftF1MemberC, part: c_int) -> c_int {
     unsafe { (*m).leaf[part as usize] }
 }
-pub unsafe extern "C" fn sift_f1_member_bind(m: *mut SiftF1MemberC, part: c_int, slot: c_int) {
+pub unsafe fn sift_f1_member_bind(m: *mut SiftF1MemberC, part: c_int, slot: c_int) {
     unsafe { (*m).slot[part as usize] = slot };
 }
-pub unsafe extern "C" fn sift_f1_member_batch(m: *mut SiftF1MemberC) {
+pub unsafe fn sift_f1_member_batch(m: *mut SiftF1MemberC) {
     unsafe { (*m).poison = [0; SIFT_VEC_WORDS] };
 }
 pub unsafe fn sift_f1_member_poison(m: *const SiftF1MemberC) -> *const u64 {

@@ -61,7 +61,7 @@ fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
         sift_r3_rb_ctx_reset(pg.patch_cx);
     }
 }
-pub unsafe extern "C" fn sift_rs_pg_push_row(
+pub unsafe fn sift_rs_pg_push_row(
     pg_ptr: *mut c_void,
     off: u16,
     row: u16,

@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_col_delta_stage_event(
+pub unsafe fn sift_rs_col_delta_stage_event(
     rel: *mut HostRel,
     st_ptr: *mut HostTransactionStage,
     ev: c_int,

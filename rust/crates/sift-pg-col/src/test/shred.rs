@@ -589,7 +589,7 @@ pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
 #[allow(dead_code)]
 fn _unused_mcxt(_: *mut HostMemCtx) {}
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
+pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
     rsi: *mut c_void,
     max_subcols: i32,
     gran_rows: i32,

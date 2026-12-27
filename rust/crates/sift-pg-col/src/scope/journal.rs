@@ -300,7 +300,6 @@ pub(super) fn journals_open(
     Ok(true)
 }
 /* ---- Groups memo cache callbacks ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_sj_groups_oldest() -> u64 {
     SJ.with(|s| {
         s.borrow()
@@ -312,7 +311,6 @@ pub extern "C" fn sift_rs_sj_groups_oldest() -> u64 {
             .unwrap_or(0)
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_sj_groups_evict_one() -> bool {
     SJ.with(|s| {
         let mut g = s.borrow_mut();
@@ -331,7 +329,6 @@ pub extern "C" fn sift_rs_sj_groups_evict_one() -> bool {
         }
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_sj_groups_evict_all() {
     SJ.with(|s| {
         for m in &mut s.borrow_mut().g_memo {
@@ -362,7 +359,6 @@ fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sj_groups_fill(
     tags: *mut c_void,
     arg: *mut c_void,
@@ -653,7 +649,6 @@ pub unsafe fn sift_rs_scope_two_paths(
     *out = c_joined;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
     SJ.with(|s| {
         let mut g = s.borrow_mut();
@@ -661,7 +656,6 @@ pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
         g.steps = 0;
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
     index: *mut HostRel,
     scope: c_int,

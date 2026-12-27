@@ -449,3 +449,17 @@ sift_pg_base::ptr_field_accessors! { val;
     pub fn st_dels(st: *const sift_abi::HostTransactionStage) -> *mut CStageDel = @504;
     pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int = @600;
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<10> =
+    sift_pg_base::FnTable([
+        l0_api::sift_l0_scan as *const ::core::ffi::c_void,
+        l0_api::sift_l0_slab_flush as *const ::core::ffi::c_void,
+        l0_api::sift_l0_xlog_desc as *const ::core::ffi::c_void,
+        l0_api::sift_l0_xlog_redo as *const ::core::ffi::c_void,
+        stage::api::sift_stage_dead as *const ::core::ffi::c_void,
+        stage::api::sift_stage_delete as *const ::core::ffi::c_void,
+        stage::api::sift_stage_flush as *const ::core::ffi::c_void,
+        stage::api::sift_stage_get as *const ::core::ffi::c_void,
+        stage::flush::sift_r3_sf_layout_on_subxact as *const ::core::ffi::c_void,
+        stage::flush::sift_r3_sf_layout_on_xact_end as *const ::core::ffi::c_void,
+    ]);

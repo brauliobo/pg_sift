@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_rs_cseg_net_blob(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
+pub(crate) unsafe fn sift_rs_cseg_net_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,

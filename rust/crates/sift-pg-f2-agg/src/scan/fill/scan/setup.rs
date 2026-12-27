@@ -790,7 +790,6 @@ pub(crate) unsafe fn scan_setup_impl(
         mcxt_switch(old);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_scan_setup(
     s: *mut CAggScan,
     defs: *const SiftColDef,
@@ -812,7 +811,6 @@ pub(crate) unsafe fn scan_end_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_scan_end(s: *mut CAggScan) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

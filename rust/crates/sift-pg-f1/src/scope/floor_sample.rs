@@ -55,7 +55,6 @@ unsafe fn lowered(
     let changed = out != now;
     (out, changed)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_floor_get(
     meta: *const c_void,
     scope: c_int,
@@ -63,7 +62,6 @@ pub unsafe extern "C" fn sift_scope_floor_get(
 ) {
     unsafe { sift_r3_meta_floor_get(meta, scope, out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
     meta: *mut c_void,
     dir: *const c_void,
@@ -85,7 +83,6 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
     meta: *mut c_void,
     fs: *const SiftScopeStampsC,
@@ -378,3 +375,9 @@ pub unsafe fn sift_rs_scope_precheck(
         res
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_scope_floor_sample: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_rs_scope_floor_lower_cb as *const ::core::ffi::c_void,
+    sift_rs_scope_floor_put_cb as *const ::core::ffi::c_void,
+    sift_scope_floor_get as *const ::core::ffi::c_void,
+]);

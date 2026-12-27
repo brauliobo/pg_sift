@@ -127,7 +127,7 @@ pub(crate) fn href_chain_read_impl(
         Ok(out)
     }
 }
-pub unsafe extern "C" fn sift_r3_l0_href_chain_read(
+pub unsafe fn sift_r3_l0_href_chain_read(
     io: *const CL0PageIO,
     tail: u32,
     n: *mut u32,
@@ -191,10 +191,10 @@ pub unsafe fn sift_r3_l0_href_submit(
     *out = SIFT_L0_GC_APPLIED;
     Ok(())
 }
-pub unsafe extern "C" fn sift_href_io_spare_fill(h: *mut c_void) {
+pub unsafe fn sift_href_io_spare_fill(h: *mut c_void) {
     unsafe { pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_fill(h)) };
 }
-pub unsafe extern "C" fn sift_href_io_spare_release(h: *mut c_void) {
+pub unsafe fn sift_href_io_spare_release(h: *mut c_void) {
     unsafe { pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_release(h)) };
 }
 pub(crate) unsafe fn sift_r3_href_io_spare_fill(h: *mut c_void) -> Result<(), SiftError> {

@@ -120,7 +120,6 @@ pub unsafe fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool {
     let val = match typid {
         INT2OID => (d as i16) as i64,
@@ -133,7 +132,6 @@ pub unsafe extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64)
     }
     true
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
     for &(oid, tag) in TAG_TYPES {
         if oid == typid {
@@ -147,7 +145,6 @@ pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
     }
     unsafe { sift_flip7_types_classify_extra(typid) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const SiftColDef) -> u32 {
     unsafe {
         let Some(d) = def.as_ref() else {
@@ -166,7 +163,6 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const Sif
         type_of_tag(d.col_type)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_path(
     desc: *const c_void,
     def: *const SiftColDef,
@@ -187,7 +183,6 @@ pub unsafe extern "C" fn sift_col_leaf_path(
         host_strdup_bytes(ptr::null_mut(), bytes)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_type(
     desc: *const c_void,
     def: *const SiftColDef,
@@ -209,7 +204,6 @@ pub(crate) unsafe fn sift_col_att_typmod(att: *const c_void) -> i32 {
     unsafe { sift_flip7_types_att_info(att, &mut base_oid, &mut typmod) };
     typmod
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool {
     unsafe {
         let tm = sift_col_att_typmod(att);
@@ -223,7 +217,6 @@ pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut 
         true
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_is_array_type(typid: u32) -> bool {
     unsafe { sift_flip7_types_is_array(typid) }
 }
@@ -400,7 +393,6 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
 pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool {
     unsafe { sift_flip7_types_numeric_fits(scale, value) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_leaf_key(
     scale: c_int,
     value: usize,
@@ -422,11 +414,9 @@ pub unsafe extern "C" fn sift_col_numeric_leaf_key(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_key_numeric(scale: c_int, key: i64) -> usize {
     unsafe { sift_flip7_types_key_numeric(scale, key) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_wide_key(
     scale: c_int,
     value: usize,
@@ -436,13 +426,11 @@ pub unsafe extern "C" fn sift_col_numeric_wide_key(
 ) -> c_int {
     unsafe { sift_flip7_types_numeric_wide_key(scale, value, round, hi, lo) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_w128_numeric(v: i128, scale: c_int) -> usize {
     let hi = (v >> 64) as i64;
     let lo = (v as u64) as i64;
     unsafe { sift_flip7_types_w128_numeric(hi, lo, scale) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_image(
     value: usize,
     len: *mut u32,
@@ -450,7 +438,6 @@ pub unsafe extern "C" fn sift_col_numeric_image(
 ) -> *mut u8 {
     unsafe { sift_flip7_types_numeric_image(value, len, dscale) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_nan_numeric() -> usize {
     unsafe { sift_flip7_types_nan_numeric() }
 }
@@ -468,7 +455,6 @@ pub unsafe extern "C" fn sift_col_numeric_exception(xp: *const c_char, xplen: u3
         dst as usize
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_interval_lanes(
     iv: *const PgInterval,
     hi: *mut i64,
@@ -483,7 +469,6 @@ pub unsafe extern "C" fn sift_col_interval_lanes(
         sift_flip7_types_interval_to_lanes(iv.time, iv.day, iv.month, hi, lo, md);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgInterval {
     unsafe {
         let iv = host_alloc_in(
@@ -523,7 +508,6 @@ unsafe fn set_numeric_exception(d: usize, v: *mut SiftColValue, lanes: usize) {
         (*v).xplen = len_out;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_datum_values_att(
     def: *const SiftColDef,
     attlen: i16,
@@ -610,7 +594,6 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_datum_values(
     def: *const SiftColDef,
     d: usize,
@@ -619,7 +602,6 @@ pub unsafe extern "C" fn sift_col_datum_values(
 ) {
     unsafe { sift_col_datum_values_att(def, 0, false, d, name, v) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_values_datum(
     def: *const SiftColDef,
     typid: u32,

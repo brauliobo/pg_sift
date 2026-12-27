@@ -481,7 +481,6 @@ pub unsafe extern "C" fn sift_tier_pf_open(
         pf
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
     unsafe {
         if pf.is_null() {
@@ -509,7 +508,6 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_enqueue(
     pf: *mut RustTierPrefetch,
     raw: *const CTierRawRange,
@@ -569,7 +567,6 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
         state.dispatch(owner);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_off: u64) {
     if pf.is_null() {
         return;
@@ -717,3 +714,10 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_tier_prefetch: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_tier_pf_advance as *const ::core::ffi::c_void,
+        sift_tier_pf_close as *const ::core::ffi::c_void,
+        sift_tier_pf_enqueue as *const ::core::ffi::c_void,
+    ]);

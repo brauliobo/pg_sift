@@ -104,7 +104,6 @@ pub unsafe extern "C" fn sift_f2_def_hint(d: *const c_void) -> u8 {
         info.is_present,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_key_order(
     index: *mut HostRel,
     r: *const c_void,
@@ -136,7 +135,6 @@ fn def_map_key_info(info: &CColDefInfo) -> bool {
     let p_bytes = unsafe { CStr::from_ptr(info.path) }.to_bytes();
     def_map_key(info.parent, p_bytes)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_def_top_key(
     d: *const c_void,
     key: *mut *const c_char,
@@ -406,7 +404,6 @@ unsafe fn copy_opt(
         Ok(dst)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_spec_clone_options(
     src: *const CSiftPartSpec,
     cx: *mut sift_abi::HostMemCtx,
@@ -456,7 +453,6 @@ pub unsafe extern "C" fn sift_f2_key_leaf(
         -1
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const c_void) -> CSiftCell {
     let mut cell = CSiftCell::default();
     unsafe { sift_f2s3_rel_val_info(v, kind, &mut cell) };
@@ -464,7 +460,6 @@ pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const c_void) -> CSif
     cell
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_of(
     r: *const c_void,
     f: *const CSiftF2Rel,
@@ -480,7 +475,6 @@ pub unsafe extern "C" fn sift_f2_key_of(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_overflow_large_groups(
     schema: *const c_void,
     ncols: c_int,
@@ -515,7 +509,6 @@ pub unsafe extern "C" fn sift_f2_overflow_large_groups(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
@@ -536,7 +529,6 @@ pub unsafe extern "C" fn sift_f2_row(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_write_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
@@ -556,7 +548,6 @@ pub unsafe extern "C" fn sift_f2_write_row(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_href_row_bounds(
     index: *mut HostRel,
     values: *const c_void,
@@ -580,7 +571,6 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -604,7 +594,6 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_row(
     index: *mut HostRel,
     values: *const c_void,
@@ -752,7 +741,6 @@ pub unsafe extern "C" fn sift_f2_stage_row(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {

@@ -707,7 +707,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_set_rows_bound(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_set_rows_bound(
     s: *const c_void,
     scan: *mut c_void,
     err: *mut SiftErrBuf,

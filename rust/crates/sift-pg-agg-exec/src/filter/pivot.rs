@@ -19,7 +19,7 @@ pub struct CSiftFilterMasks {
     pub base_bits: *mut u64,
     pub rows: *mut u64,
 }
-pub unsafe extern "C" fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u32 {
+pub unsafe fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u32 {
     if dst.is_null() || bs.is_null() {
         return 0;
     }
@@ -64,7 +64,7 @@ pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut C
         m
     }
 }
-pub unsafe extern "C" fn sift_fmasks_eval_begin(
+pub unsafe fn sift_fmasks_eval_begin(
     m: *mut CSiftFilterMasks,
     bs: *const CSiftBatchSel,
     nfilters_out: *mut c_int,
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_fmasks_eval_begin(
         sift_pg_base::guard::write_opt(bits_out, fm.bits);
     }
 }
-pub unsafe extern "C" fn sift_fmasks_eval_end(m: *mut CSiftFilterMasks) {
+pub unsafe fn sift_fmasks_eval_end(m: *mut CSiftFilterMasks) {
     if m.is_null() {
         return;
     }
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_fmasks_eval_end(m: *mut CSiftFilterMasks) {
     fm.sliced = false;
     fm.rows_valid = false;
 }
-pub unsafe extern "C" fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchSel) {
+pub unsafe fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchSel) {
     unsafe {
         if m.is_null() || bs.is_null() {
             return;
@@ -197,7 +197,7 @@ pub unsafe fn sift_fmasks_union_rows(
         dst.has_sel = false;
     }
 }
-pub unsafe extern "C" fn sift_fmasks_free(m: *mut CSiftFilterMasks) {
+pub unsafe fn sift_fmasks_free(m: *mut CSiftFilterMasks) {
     if m.is_null() {
         return;
     }

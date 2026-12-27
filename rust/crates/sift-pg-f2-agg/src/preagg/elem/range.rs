@@ -156,7 +156,7 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
+pub unsafe fn sift_agg_preagg_cell_range_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
     }
     true
 }
-pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
+pub unsafe fn sift_agg_preagg_load_range_zone(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     phys: c_int,
@@ -327,7 +327,7 @@ unsafe fn range_day_pairs_distinct_ok(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
+pub unsafe fn sift_agg_preagg_range_match_month(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_mapped_masks_pass(
+pub unsafe fn sift_agg_preagg_mapped_masks_pass(
     cdim: *const c_int,
     notnull_mask: u64,
     null_mask: u64,

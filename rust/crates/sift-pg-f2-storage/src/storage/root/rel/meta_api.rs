@@ -66,7 +66,6 @@ unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
         data.add(m.inline_off as usize).cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_shm(
     rel: *mut HostRel,
     m: *const SiftColMetaPageData,
@@ -112,7 +111,6 @@ pub unsafe extern "C" fn sift_col_meta_shm(
         vm_total_vblocks: mr.vm_total_vblocks,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
     let mut c = 0;
     let mut eb = SiftErrBuf::zeroed();
@@ -284,7 +282,6 @@ unsafe extern "C" fn edit_fail_cb(
     m.maint_errmsg = n.msg;
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const c_void) {
     let mut note = FailNote {
         errcode: 0,
@@ -325,7 +322,6 @@ pub(crate) unsafe fn copy_inline_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_copy_inline(
     page: *const u8,
     inline_entries: *mut *mut CSiftPartitionEntry,
@@ -542,7 +538,6 @@ pub unsafe extern "C" fn sift_col_meta_init(
         )
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init_fork(
     rel: *mut HostRel,
     am: i32,
@@ -565,7 +560,6 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     };
     check_pg(st, &eb);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init_smgr(
     srel: *mut c_void,
     fork: c_int,

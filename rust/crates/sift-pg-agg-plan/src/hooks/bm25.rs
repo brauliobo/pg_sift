@@ -1,7 +1,4 @@
-pub unsafe extern "C" fn sift_plan_set_tidbridge(
-    a0: *mut core::ffi::c_void,
-    a1: *const core::ffi::c_void,
-) {
+pub unsafe fn sift_plan_set_tidbridge(a0: *mut core::ffi::c_void, a1: *const core::ffi::c_void) {
     unsafe { sift_pg_bm25::eval::sift_plan_set_tidbridge(a0.cast(), a1.cast()) }
 }
 pub unsafe extern "C" fn sift_state_close(a0: *mut core::ffi::c_void) {

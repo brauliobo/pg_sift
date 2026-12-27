@@ -418,7 +418,6 @@ pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
         sift_r3_bld_set_col_building(outer);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_build_cb(
     bs: *mut c_void,
     tid: *const c_void,
@@ -519,7 +518,6 @@ unsafe fn push_shredded_row(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_build_sample_row(
     sample_ptr: *mut CBuildSample,
     tid: *const c_void,
@@ -567,3 +565,9 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
         Ok(())
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_build_core_build_run: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_r3_build_cb as *const ::core::ffi::c_void,
+        sift_r3_build_sample_row as *const ::core::ffi::c_void,
+    ]);

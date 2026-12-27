@@ -60,7 +60,7 @@ fn vq_preds_ok(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
+pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     cd: *const CSiftPreaggCubeDesc,
@@ -199,7 +199,7 @@ pub unsafe fn sift_agg_preagg_dim_keys_ok(
     unsafe { crate::abi_readers::star_dim_int_keys_ok(dim, fslots, slot) }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
+pub unsafe fn sift_agg_preagg_dim_filter_ok(
     dim: *const c_void,
     fslots: *const c_int,
     slot: c_int,
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
         sift_agg_preagg_add_filter_dim(dim, raw_leaf, fdims, nfdims)
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_elem_bind_fdims(
+pub unsafe fn sift_agg_preagg_elem_bind_fdims(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     fdims: *const CSiftPreaggFilterDim,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
+pub unsafe fn sift_agg_preagg_elem_cell_passes(
     o: *const CSiftF2GranOffer,
     preds: *const SiftColPred,
     npred: c_int,
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
+pub unsafe fn sift_agg_preagg_elem_verify_cells(
     o: *const CSiftF2GranOffer,
     preds: *const SiftColPred,
     npred: c_int,
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_dist_dvals_grow(
+pub unsafe fn sift_agg_preagg_dist_dvals_grow(
     cx: *mut HostMemCtx,
     dvals: *mut *mut i64,
     cap: *mut u32,
@@ -589,7 +589,7 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
         *valid.add(idx >> 6) |= 1u64 << (idx & 63);
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_pred_bind_alloc(
+pub unsafe fn sift_agg_preagg_pred_bind_alloc(
     pbind: *mut CSiftPreaggPredBind,
     npred: c_int,
     zones: bool,

@@ -129,7 +129,7 @@ pub(crate) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
                 )
             });
         }
-        let cur_cx = crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context();
+        let cur_cx = sift_pg_base::pg::mcxt::mcxt_current();
         let mut cx = ptr::null_mut();
         pg_rs_call(index, |eb| {
             sift_pg_mcxt_create(

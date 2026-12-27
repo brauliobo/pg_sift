@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut Sift
         }
     }
 }
-pub unsafe extern "C" fn sift_ktab_begin(
+pub unsafe fn sift_ktab_begin(
     s: *const SiftColSchema,
     key: *const bool,
     mcxt: *mut HostMemCtx,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_ktab_begin(
         if t.nleaf > 0 { t_ptr } else { ptr::null_mut() }
     }
 }
-pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows: u32) {
+pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows: u32) {
     unsafe {
         if t.is_null() || cols.is_null() {
             return;
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPagg
         }
     }
 }
-pub unsafe extern "C" fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut c_void) {
+pub unsafe fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut c_void) {
     unsafe {
         if t.is_null() || out.is_null() {
             return;
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: 
         }
     }
 }
-pub unsafe extern "C" fn sift_ktab_decode(
+pub unsafe fn sift_ktab_decode(
     s: *const SiftColSchema,
     p: *const u8,
     len: u32,
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn sift_ktab_decode(
         size as u32
     }
 }
-pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> bool {
+pub unsafe fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> bool {
     unsafe {
         if t.is_null() || d.is_null() {
             return false;

@@ -44,7 +44,7 @@ pub fn sift_rs_epq_scope_clear(scope_id: u64) {
 pub fn sift_rs_epq_scope_gone(scope_id: u64, prev_scope_id: u64) {
     EPQ.with(|cell| cell.borrow_mut().scope_gone(scope_id, prev_scope_id));
 }
-pub unsafe extern "C" fn sift_rs_epq_ack_record(
+pub unsafe fn sift_rs_epq_ack_record(
     loc: *const RelFileLocator,
     tid: u64,
     cid: u32,

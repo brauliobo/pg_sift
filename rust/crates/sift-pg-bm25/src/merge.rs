@@ -67,7 +67,7 @@ fn update_reducible(q: &mut SiftMergeQueue) {
         q.irreducible = irreducible as c_int;
     }
 }
-pub unsafe extern "C" fn sift_rs_merge_irreducible(
+pub unsafe fn sift_rs_merge_irreducible(
     segs: *const SiftSegEntry,
     nsegs: c_int,
     max_merge_bytes: u64,
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_rs_merge_irreducible(
         .collect();
     merge_irreducible_count(&mut sizes, max_merge_bytes) as c_int
 }
-pub unsafe extern "C" fn sift_rs_merge_immutables(
+pub unsafe fn sift_rs_merge_immutables(
     segs: *const SiftSegEntry,
     nsegs: c_int,
     max_merge_bytes: u64,
@@ -128,7 +128,7 @@ pub unsafe fn sift_merge_exclude(q: *mut SiftMergeQueue, i: c_int) {
         update_reducible(qr);
     }
 }
-pub unsafe extern "C" fn sift_rs_merge_replace(
+pub unsafe fn sift_rs_merge_replace(
     q: *mut SiftMergeQueue,
     segs: *mut SiftSegEntry,
     n: c_int,
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_merge_replace(
         sift_pg_base::guard::write_opt(comps_out, comps);
     }
 }
-pub unsafe extern "C" fn sift_rs_merge_pick_plan(
+pub unsafe fn sift_rs_merge_pick_plan(
     pol: *const SiftMergePolicy,
     q: *mut SiftMergeQueue,
     force: bool,

@@ -89,7 +89,7 @@ impl Drop for BsortGuard {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_distinct_create(
+pub unsafe fn sift_rs_distinct_create(
     cx: *mut HostMemCtx,
     budget: u64,
     has_emit: bool,
@@ -113,10 +113,10 @@ pub unsafe extern "C" fn sift_rs_distinct_drop_mem(p: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_distinct_set_budget(p: *mut c_void, budget: u64) {
+pub unsafe fn sift_rs_distinct_set_budget(p: *mut c_void, budget: u64) {
     unsafe { (*p.cast::<RsDistinct>()).budget = budget.max(DIST_MIN_BUDGET) };
 }
-pub unsafe extern "C" fn sift_rs_distinct_visit_values(
+pub unsafe fn sift_rs_distinct_visit_values(
     p: *mut c_void,
     slots: *const u64,
     nwords: u32,
@@ -148,7 +148,7 @@ pub(crate) unsafe fn distinct_add(
         d.add_key(slot, bytes)
     }
 }
-pub unsafe extern "C" fn sift_rs_distinct_reset(p: *mut c_void) {
+pub unsafe fn sift_rs_distinct_reset(p: *mut c_void) {
     unsafe {
         let d = &mut *p.cast::<RsDistinct>();
         if !d.spill.is_null() {
@@ -184,7 +184,7 @@ pub(crate) unsafe fn distinct_finish(p: *mut c_void) -> Result<(), sift_host::Si
     let d = unsafe { &mut *p.cast::<RsDistinct>() };
     d.finish_all()
 }
-pub unsafe extern "C" fn sift_rs_distinct_next_group(
+pub unsafe fn sift_rs_distinct_next_group(
     p: *mut c_void,
     slot_out: *mut u32,
     prefix_out: *mut *const u8,
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_rs_distinct_next_group(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_distinct_next_value(
+pub unsafe fn sift_rs_distinct_next_value(
     p: *mut c_void,
     slot_out: *mut u32,
     key_out: *mut *const u8,
@@ -220,14 +220,14 @@ pub unsafe extern "C" fn sift_rs_distinct_next_value(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_distinct_count(p: *const c_void, slot: u32) -> u64 {
+pub unsafe fn sift_rs_distinct_count(p: *const c_void, slot: u32) -> u64 {
     let d = unsafe { &*p.cast::<RsDistinct>() };
     d.count.get(slot as usize).copied().unwrap_or(0)
 }
-pub unsafe extern "C" fn sift_rs_distinct_bytes(p: *const c_void) -> u64 {
+pub unsafe fn sift_rs_distinct_bytes(p: *const c_void) -> u64 {
     unsafe { (*p.cast::<RsDistinct>()).bytes_used() }
 }
-pub unsafe extern "C" fn sift_rs_distinct_stats(p: *const c_void) -> *const CSiftDistinctFullStats {
+pub unsafe fn sift_rs_distinct_stats(p: *const c_void) -> *const CSiftDistinctFullStats {
     unsafe { &(*p.cast::<RsDistinct>()).st }
 }
 pub unsafe extern "C" fn dist_packed_cmp(

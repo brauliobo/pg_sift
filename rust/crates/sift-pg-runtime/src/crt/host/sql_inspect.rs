@@ -68,11 +68,9 @@ pub(crate) unsafe fn inspect_require_ready_inner(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| inspect_require_ready_inner(index, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     unsafe {
         pg_rs_call_out(
@@ -88,11 +86,9 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
     crate::crt::host::leaf::q::may_read_stats() != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
     unsafe {
         if !sift_may_read_stats() {
@@ -110,7 +106,6 @@ pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -134,7 +129,6 @@ pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_open_listed(
     relid: u32,
     lock: c_int,
@@ -155,7 +149,6 @@ pub unsafe extern "C" fn sift_try_open_listed(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_index_open_nowait(
     relid: u32,
     lock: c_int,
@@ -176,7 +169,6 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -184,7 +176,6 @@ pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
     unsafe {
         pg_rs_call_out(
@@ -246,11 +237,9 @@ pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: *mut SiftErrBuf) -> Sif
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_inspect(relid: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| check_inspect_inner(relid, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: *const c_char) {
     unsafe {
         if partitioned {
@@ -423,7 +412,6 @@ pub(crate) unsafe fn sift_crt_require_select(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_catalog_trigger(
     fcinfo: *mut HostCallInfo,
     fn_name: *const c_char,
@@ -457,7 +445,6 @@ pub unsafe fn sift_json_build_object_calls(q: *mut c_void) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_json_swap(q, eb)) };
 }
@@ -720,7 +707,6 @@ pub(crate) unsafe fn sift_crt_tokenize(
 ) -> SiftStatus {
     unsafe { actions::tokenize_exec(fcinfo.cast(), err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_facet_recheck_begin(
     r: *mut c_void,
     heap: *mut HostRel,
@@ -755,11 +741,9 @@ pub unsafe fn sift_facet_recheck_verify(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_facet_recheck_end(r: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_facet_end(r, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -772,7 +756,6 @@ pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *cons
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

@@ -20,7 +20,7 @@ const fn encode_opts_from_c(opts: SiftEncOpts) -> EncodeOpts {
         poff64: opts.poff64 != 0,
     }
 }
-pub extern "C" fn sift_w_for(maxoff: u32) -> u32 {
+pub fn sift_w_for(maxoff: u32) -> u32 {
     w_for(maxoff) as u32
 }
 #[unsafe(no_mangle)]
@@ -31,7 +31,7 @@ pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
 pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
     c_int::from(unsafe { *blob } & 0x0f)
 }
-pub unsafe extern "C" fn sift_rs_blob_n(blob: *const u8, err_out: *mut *const c_char) -> u32 {
+pub unsafe fn sift_rs_blob_n(blob: *const u8, err_out: *mut *const c_char) -> u32 {
     unsafe {
         *err_out = ptr::null();
         if sift_blob_kind(blob) == SIFT_GROUPED {

@@ -20,7 +20,6 @@ fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>
 pub unsafe extern "C" fn sift_card_estimate(s: *mut c_void, q: *mut c_void, o: *mut c_void) {
     planner_entry(|| crate::plan::pb::core::card_estimate_rs(s.cast(), q.cast(), o.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_freg_create(cx: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::core::freg_create_rs(cx))
 }
@@ -33,14 +32,12 @@ pub unsafe extern "C" fn sift_agg_plan_fact_ok(
 ) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_fact_ok_rs(r.cast(), l))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_base_relids(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
 ) -> *mut c_void {
     planner_entry(|| crate::plan::pb::core::plan_base_relids_rs(r.cast(), l))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_shape(
     r: *mut c_void,
     i: *mut c_void,
@@ -48,24 +45,19 @@ pub unsafe extern "C" fn sift_agg_plan_shape(
 ) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_shape_rs(r.cast(), i.cast(), o.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_exprs_of(r: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::core::group_exprs_of_rs(r.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_parse(t: *mut c_void, e: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::core::scope_parse_rs(t.cast(), e.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_specs(ix: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::core::scope_specs_rs(ix.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_legs(ix: *mut c_void, sc: c_int, l: *mut c_void) -> c_int {
     (planner_entry(|| crate::plan::pb::core::scope_legs_rs(ix.cast(), sc, l).map(i64::from)))
         as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_explain_begin() {
     planner_entry(|| crate::plan::pb::refuse::export_explain_begin())
 }
@@ -77,7 +69,6 @@ pub unsafe extern "C" fn agg_refusals_begin() {
 pub unsafe extern "C" fn agg_explain_planned(ps: *mut c_void) {
     planner_entry(|| crate::plan::pb::refuse::export_explain_planned(ps))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_explain_take() -> *mut c_void {
     planner_entry(|| crate::plan::pb::refuse::export_explain_take())
 }
@@ -90,7 +81,6 @@ pub unsafe extern "C" fn sift_agg_refuse(
 ) {
     planner_entry(|| crate::plan::pb::refuse::export_agg_refuse(ar, dt, w, sc, nm))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_candidate_priced(
     ar: *mut c_void,
     c: *mut c_void,
@@ -99,7 +89,6 @@ pub unsafe extern "C" fn sift_agg_arm_candidate_priced(
 ) {
     planner_entry(|| crate::plan::pb::refuse::export_arm_cand_priced(ar, c, sc, nm))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_candidate_refused(
     ar: *mut c_void,
     c: *mut c_void,
@@ -124,7 +113,6 @@ pub unsafe extern "C" fn sift_agg_arm_priced(ar: *mut c_void, sc: f64, nm: f64) 
         crate::plan::pb::refuse::arm_priced_spill(ar, 0.0, sc, nm, 0.0, ptr::null_mut())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut c_void) {
     planner_entry(|| crate::plan::pb::refuse::export_arm_used(ar, lv))
 }
@@ -139,7 +127,6 @@ pub unsafe extern "C" fn sift_agg_arm_refused_rows(
 ) {
     planner_entry(|| crate::plan::pb::refuse::export_arm_refused_rows(ar, dt, w, rw))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_refused_cat(
     ar: *mut c_void,
     w: u32,
@@ -148,11 +135,9 @@ pub unsafe extern "C" fn sift_agg_arm_refused_cat(
 ) {
     planner_entry(|| crate::plan::pb::refuse::export_arm_refused_cat(ar, dt, w, ct))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arms_save() -> *mut c_void {
     planner_entry(|| Ok(crate::plan::pb::refuse::arms_save_rs()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arms_restore(
     sv: *mut c_void,
     ca: *mut c_void,
@@ -165,7 +150,6 @@ pub unsafe extern "C" fn sift_agg_arms_restore(
 pub unsafe fn sift_agg_refuse_init() {
     planner_entry(|| crate::plan::pb::refuse::export_refuse_init())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
     planner_entry(|| crate::plan::pb::refuse::export_note_preagg_used(oid))
 }
@@ -175,7 +159,6 @@ pub unsafe extern "C" fn sift_agg_slice_cuts(e: *mut c_void, h: *mut c_void) -> 
 pub unsafe extern "C" fn sift_agg_cut_find(c: *mut c_void, a: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::misc_plan::export_cut_find(c, a))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut c_void, a: *mut c_void) {
     planner_entry(|| crate::plan::pb::misc_plan::export_cut_desc(b, a))
 }
@@ -212,7 +195,6 @@ pub unsafe extern "C" fn sift_hybrid_par_add_partial(
 ) {
     planner_entry(|| crate::plan::pb::misc_plan::export_hybrid_par_add_partial(r, l, t, s, c, w))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_text_qual_of(
     cl: *mut c_void,
     ri: u32,
@@ -221,7 +203,6 @@ pub unsafe extern "C" fn sift_text_qual_of(
 ) -> bool {
     (planner_entry(|| crate::plan::pb::misc_plan::export_text_qual_of(cl, q, co, ri))) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_publish(s: *mut c_void, cx: *mut c_void) -> bool {
     (planner_entry(|| crate::plan::pb::misc_plan::export_scope_memo_publish(s, cx))) != 0
 }
@@ -233,7 +214,6 @@ pub unsafe extern "C" fn sift_scope_memo_oldest(ctx: *mut c_void) -> u64 {
 pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: *mut c_void) -> bool {
     (planner_entry(|| crate::plan::pb::misc_plan::export_scope_memo_evict(ctx))) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut c_void, k: *mut c_void) {
     planner_entry(|| crate::plan::pb::misc_plan::export_scope_memo_register(reg, k))
 }
@@ -278,7 +258,6 @@ pub unsafe fn sift_cte_window_subquery_props(
 pub unsafe extern "C" fn sift_agg_note_normal(l: *mut sift_abi::HostRelOptInfo) {
     planner_entry(|| crate::plan::pb::rules_cte::export_note_normal(l))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> f64 {
     planner_entry(|| crate::plan::pb::rules_cte::export_normal_cost(l, k))
 }
@@ -332,7 +311,6 @@ pub unsafe extern "C" fn sift_shared_flatten_join_vars(
 ) -> *mut c_void {
     planner_entry(|| crate::plan::pb::rules_cte::export_shared_flatten_vars(n, rt))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_const_array_len(e: *mut c_void) -> u32 {
     (planner_entry(|| crate::plan::pb::card_prune::export_const_array_len(e))) as u32
 }
@@ -354,7 +332,6 @@ pub unsafe extern "C" fn sift_agg_card_rel(
 ) -> bool {
     planner_entry(|| crate::plan::pb::card_prune::card_rel_rs(r.cast(), l, ix, v.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_card_groups(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -392,3 +369,35 @@ pub unsafe extern "C" fn sift_agg_lookup_keys_guess(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::cost_share::export_lookup_keys_guess(r, l, lk, a))
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_pb_exports_mod: sift_pg_base::FnTable<28> =
+    sift_pg_base::FnTable([
+        agg_explain_begin as *const ::core::ffi::c_void,
+        agg_explain_planned as *const ::core::ffi::c_void,
+        agg_explain_take as *const ::core::ffi::c_void,
+        agg_refusals_begin as *const ::core::ffi::c_void,
+        sift_agg_agg_kind as *const ::core::ffi::c_void,
+        sift_agg_arm_candidate_priced as *const ::core::ffi::c_void,
+        sift_agg_arm_candidate_refused as *const ::core::ffi::c_void,
+        sift_agg_arm_refused_cat as *const ::core::ffi::c_void,
+        sift_agg_arm_used as *const ::core::ffi::c_void,
+        sift_agg_arms_restore as *const ::core::ffi::c_void,
+        sift_agg_arms_save as *const ::core::ffi::c_void,
+        sift_agg_card_groups as *const ::core::ffi::c_void,
+        sift_agg_card_query as *const ::core::ffi::c_void,
+        sift_agg_card_rel as *const ::core::ffi::c_void,
+        sift_agg_const_array_len as *const ::core::ffi::c_void,
+        sift_agg_cut_desc as *const ::core::ffi::c_void,
+        sift_agg_group_exprs_of as *const ::core::ffi::c_void,
+        sift_agg_normal_cost as *const ::core::ffi::c_void,
+        sift_agg_note_preagg_used as *const ::core::ffi::c_void,
+        sift_agg_plan_base_relids as *const ::core::ffi::c_void,
+        sift_agg_plan_shape as *const ::core::ffi::c_void,
+        sift_freg_create as *const ::core::ffi::c_void,
+        sift_scope_legs as *const ::core::ffi::c_void,
+        sift_scope_memo_publish as *const ::core::ffi::c_void,
+        sift_scope_memo_register as *const ::core::ffi::c_void,
+        sift_scope_parse as *const ::core::ffi::c_void,
+        sift_scope_specs as *const ::core::ffi::c_void,
+        sift_text_qual_of as *const ::core::ffi::c_void,
+    ]);

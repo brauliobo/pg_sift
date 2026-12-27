@@ -449,14 +449,12 @@ pub(super) fn sync_table_partition(name: *mut c_void, attaching: bool) -> Result
 pub unsafe extern "C" fn sift_derived_kind(am: u32) -> c_int {
     derived_kind_rs(am)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_am_oid_is_derived(am: u32) -> bool {
     matches!(
         derived_kind_rs(am),
         PDL_AM_PROJ | PDL_AM_PREAGG | PDL_AM_SCOPE
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32 {
     pg_call_val(|| derived_base_oid_rs(heap, indexoid))
 }
@@ -483,7 +481,6 @@ pub unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool {
         Ok(found)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_plan_base_oid(
     heap: *mut sift_abi::HostRel,
     indexoid: u32,
@@ -503,7 +500,6 @@ pub unsafe extern "C" fn sift_derived_plan_base_oid(
         Ok(base)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_base_of(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -522,7 +518,6 @@ pub unsafe extern "C" fn sift_derived_base_of(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_bound(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -540,7 +535,6 @@ pub unsafe extern "C" fn sift_derived_bound(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_bind(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

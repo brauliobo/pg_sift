@@ -53,7 +53,7 @@ const MUST_BE_POSITIVE: [&str; 37] = [
     "shred_groups",
     "drop_events",
 ];
-pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
+pub(crate) unsafe fn sift_rs_r3_limits_parse(
     newval: *const c_char,
     rows: *const CLimitRow,
     defaults: *const i64,
@@ -152,7 +152,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_limits_assign(
+pub(crate) unsafe fn sift_rs_r3_limits_assign(
     ov: *const i64,
     defaults: *const i64,
     eff: *mut i64,
@@ -345,7 +345,7 @@ fn emit_census_line(
         sift_r3_host_census_log(cbuf.as_ptr());
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_census_stmt_begin() {
+pub(crate) fn sift_rs_r3_census_stmt_begin() {
     let threshold = sift_r3_host_census_kb();
     let need_start = CENSUS.with(|c| {
         let mut s = c.borrow_mut();
@@ -376,10 +376,10 @@ pub(crate) extern "C" fn sift_rs_r3_census_stmt_begin() {
         s.start.at = mark.at;
     });
 }
-pub(crate) extern "C" fn sift_rs_r3_census_stmt_abort() {
+pub(crate) fn sift_rs_r3_census_stmt_abort() {
     CENSUS.with(|c| c.borrow_mut().depth -= 1);
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_census_stmt_end(query: *const c_char) {
+pub(crate) unsafe fn sift_rs_r3_census_stmt_end(query: *const c_char) {
     let threshold = sift_r3_host_census_kb();
     let do_end = CENSUS.with(|c| {
         let mut s = c.borrow_mut();
@@ -414,7 +414,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_census_stmt_end(query: *const c_char)
         emit_census_line("stmt", pid, &dbname, start, now, q);
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_census_at_exit(has_top_mcxt: bool) {
+pub(crate) fn sift_rs_r3_census_at_exit(has_top_mcxt: bool) {
     if sift_r3_host_census_kb() < 0 || !has_top_mcxt {
         return;
     }

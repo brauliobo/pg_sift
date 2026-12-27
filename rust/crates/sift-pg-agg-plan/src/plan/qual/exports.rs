@@ -32,7 +32,6 @@ fn call_jb(entry: u32, a: [u64; 6], i0: i64) -> [u64; 4] {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
     inp: *const c_void,
@@ -40,7 +39,6 @@ pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
 ) -> bool {
     call_q(90, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgqual_prepare(
     cx: *mut c_void,
     ps: *mut c_void,
@@ -54,7 +52,6 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
         0,
     )[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_plan_stage(
     root: *mut sift_abi::HostPlannerInfo,
     inp: *const c_void,
@@ -62,7 +59,6 @@ pub unsafe extern "C" fn sift_agg_bq_plan_stage(
 ) -> c_int {
     call_q(94, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
     inp: *const c_void,
@@ -70,22 +66,18 @@ pub unsafe extern "C" fn sift_agg_bq_plan_ok(
 ) -> bool {
     call_q(95, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_step(clause: *const c_void) -> i64 {
     call_q(96, [p2u(clause), 0, 0, 0, 0, 0], 0, 0)[0] as i64
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_clause_stage(
     inp: *const c_void,
     clause: *const c_void,
 ) -> c_int {
     call_q(97, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const c_void, quals: *const c_void) -> bool {
     call_q(98, [p2u(inp), p2u(quals), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_runs_pg(inp: *const c_void, clause: *const c_void) -> bool {
     call_q(99, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] != 0
 }
@@ -95,7 +87,6 @@ pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
 ) -> *mut c_void {
     call_q(100, [p2u(ix), p2u(vqual), 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_open(
     cx: *mut c_void,
     q: *const c_void,
@@ -112,11 +103,9 @@ pub unsafe extern "C" fn sift_agg_bq_open(
         0,
     )[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const c_void) -> *mut c_void {
     call_q(102, [p2u(quals), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_open_uncast(
     cx: *mut c_void,
     q: *const c_void,
@@ -133,11 +122,9 @@ pub unsafe extern "C" fn sift_agg_bq_open_uncast(
         0,
     )[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_filter(bq: *mut c_void, bs: *mut c_void) {
     let _ = call_q(104, [p2u(bq), p2u(bs), 0, 0, 0, 0], 0, 0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(
     bq: *mut c_void,
     safe_prefix: c_int,
@@ -157,7 +144,6 @@ pub unsafe fn sift_agg_bq_text(
 ) -> *const c_void {
     call_q(106, [p2u(bq), p2u(next), p2u(attno), 0, 0, 0], 0, 0)[0] as usize as *const c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
     call_q(
         107,
@@ -217,7 +203,6 @@ pub unsafe extern "C" fn sift_agg_qual_optional_param(
     }
     out[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     spec: *const c_void,
     index: *mut sift_abi::HostRel,
@@ -236,7 +221,6 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
     spec: *mut c_void,
     index: *mut sift_abi::HostRel,
@@ -311,11 +295,9 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
         r[0] != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const c_void) -> *const c_void {
     call_jb(122, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] as usize as *const c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_doc_att(
     rel: *const c_void,
     e: *const c_void,
@@ -329,7 +311,6 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
 pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut c_void) -> bool {
     call_jb(124, [p2u(n), 0, 0, 0, 0, 0], 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_member(
     e: *const c_void,
     as_text: bool,
@@ -346,7 +327,6 @@ pub unsafe extern "C" fn sift_agg_json_member(
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_doc_chain(
     e: *const c_void,
     path: *mut *mut c_void,
@@ -361,7 +341,6 @@ pub unsafe extern "C" fn sift_agg_json_qual(
 ) -> *mut c_void {
     call_jb(127, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_presence(
     rel: *const c_void,
     clause: *const c_void,
@@ -378,7 +357,6 @@ pub unsafe extern "C" fn sift_agg_json_group(
 ) -> bool {
     call_jb(130, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_read(
     rel: *const c_void,
     e: *const c_void,
@@ -386,7 +364,6 @@ pub unsafe extern "C" fn sift_agg_json_read(
 ) -> bool {
     call_jb(131, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_map_member(
     rel: *const c_void,
     e: *const c_void,
@@ -397,7 +374,6 @@ pub unsafe extern "C" fn sift_agg_json_map_member(
     unsafe { *path = r[1] as usize as *mut c_void };
     r[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_vars(
     rel: *const c_void,
     e: *const c_void,
@@ -412,7 +388,6 @@ pub unsafe extern "C" fn sift_agg_json_vars(
         i64::from(values) | (i64::from(truth) << 1),
     )[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_type_col(
     rel: *const c_void,
     v: *const c_void,
@@ -423,7 +398,6 @@ pub unsafe extern "C" fn sift_agg_json_type_col(
 pub unsafe extern "C" fn sift_agg_json_type_clash(s: *const c_void) -> bool {
     call_jb(135, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_text_unambiguous(s: *const c_char) -> bool {
     call_jb(136, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0
 }
@@ -433,7 +407,6 @@ pub unsafe extern "C" fn sift_agg_json_text_qual(
 ) -> *mut c_void {
     call_jb(137, [p2u(rel), p2u(op), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_append_scankeys(
     jsonqual: *mut c_void,
     reloid: u32,
@@ -454,3 +427,35 @@ pub unsafe extern "C" fn sift_agg_json_append_scankeys(
         i64::from(is_table),
     );
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_qual_exports: sift_pg_base::FnTable<28> =
+    sift_pg_base::FnTable([
+        sift_agg_bq_clause_stage as *const ::core::ffi::c_void,
+        sift_agg_bq_filter as *const ::core::ffi::c_void,
+        sift_agg_bq_limit_text_pruning as *const ::core::ffi::c_void,
+        sift_agg_bq_open as *const ::core::ffi::c_void,
+        sift_agg_bq_open_uncast as *const ::core::ffi::c_void,
+        sift_agg_bq_plan_ok as *const ::core::ffi::c_void,
+        sift_agg_bq_plan_stage as *const ::core::ffi::c_void,
+        sift_agg_bq_runs_pg as *const ::core::ffi::c_void,
+        sift_agg_bq_step as *const ::core::ffi::c_void,
+        sift_agg_bq_uncast as *const ::core::ffi::c_void,
+        sift_agg_bq_vx_stable as *const ::core::ffi::c_void,
+        sift_agg_doc_chain as *const ::core::ffi::c_void,
+        sift_agg_json_append_scankeys as *const ::core::ffi::c_void,
+        sift_agg_json_doc_att as *const ::core::ffi::c_void,
+        sift_agg_json_map_member as *const ::core::ffi::c_void,
+        sift_agg_json_member as *const ::core::ffi::c_void,
+        sift_agg_json_payload_member as *const ::core::ffi::c_void,
+        sift_agg_json_presence as *const ::core::ffi::c_void,
+        sift_agg_json_read as *const ::core::ffi::c_void,
+        sift_agg_json_text_unambiguous as *const ::core::ffi::c_void,
+        sift_agg_json_type_col as *const ::core::ffi::c_void,
+        sift_agg_json_vars as *const ::core::ffi::c_void,
+        sift_agg_pgqual_plan_ok as *const ::core::ffi::c_void,
+        sift_agg_pgqual_prepare as *const ::core::ffi::c_void,
+        sift_agg_qual_plan_optional as *const ::core::ffi::c_void,
+        sift_agg_qual_private_strategy as *const ::core::ffi::c_void,
+        sift_agg_qual_specialize_optional as *const ::core::ffi::c_void,
+        sift_agg_rel_leaves as *const ::core::ffi::c_void,
+    ]);

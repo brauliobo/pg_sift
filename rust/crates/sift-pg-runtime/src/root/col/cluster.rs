@@ -6,7 +6,6 @@ use core::ptr;
 pub use sift_col_am::cluster::SiftClusterZone;
 use sift_col_am::cluster::{ClusterVerdict, compute_leaf_clustering};
 pub use sift_pg_col::host::types::SiftLeafClust;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_clustering(
     za: *mut SiftClusterZone,
     n: i64,
@@ -38,7 +37,6 @@ pub unsafe extern "C" fn sift_col_leaf_clustering(
         };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_emit_clustering_row(
     rsi: *mut c_void,
     index: *mut sift_abi::HostRel,

@@ -47,7 +47,9 @@ read!(sift_pdl_my_database() -> u32);
 read!(sift_pdl_parallel_mode() -> u64);
 read!(sift_pdl_parallel_worker() -> u64);
 read!(sift_pdl_worker_number() -> i32);
-read!(sift_pdl_current_context() -> *mut sift_abi::HostMemCtx);
+pub(super) fn sift_pdl_current_context() -> *mut sift_abi::HostMemCtx {
+    unsafe { sift_pg_base::pg::mcxt::mcxt_current() }
+}
 read!(sift_pdl_invalidations() -> u64);
 read!(sift_pdl_command_id() -> u32);
 read!(sift_pdl_subxid() -> u32);

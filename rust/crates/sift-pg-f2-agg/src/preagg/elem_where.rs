@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_vec::VEC_WORDS;
-pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
+pub unsafe fn sift_agg_preagg_elem_where_passes(
     grp: *const CSiftPreaggGroupHdr,
     cdim: *const c_int,
     dict: *const CSiftKeyDict,

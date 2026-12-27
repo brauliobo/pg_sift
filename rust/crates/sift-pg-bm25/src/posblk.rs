@@ -280,12 +280,12 @@ pub unsafe extern "C" fn sift_rs_posblk_encode(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_rs_vec_u8_free(ptr: *mut u8, len: usize, cap: usize) {
+pub unsafe fn sift_rs_vec_u8_free(ptr: *mut u8, len: usize, cap: usize) {
     if !ptr.is_null() {
         let _ = unsafe { Vec::from_raw_parts(ptr, len, cap) };
     }
 }
-pub unsafe extern "C" fn sift_rs_posblk_record_vec(
+pub unsafe fn sift_rs_posblk_record_vec(
     bk: *mut SiftPosBlk,
     i: u32,
     out_vec: *mut *mut u8,

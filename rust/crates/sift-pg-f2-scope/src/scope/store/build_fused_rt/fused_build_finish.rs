@@ -140,7 +140,6 @@ pub(super) fn builders_close(fz: &mut CF2ScopeFuse, unwind: bool) {
         pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(bcx, eb));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
     unsafe {
         let fz = &mut *fz_ptr;
@@ -416,7 +415,6 @@ pub(super) unsafe fn manifest_parts(
         p
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> u32 {
     unsafe {
         let fz = &mut *fz_ptr;
@@ -647,11 +645,18 @@ pub(super) fn fuse_close(fz: &mut CF2ScopeFuse, unwind: bool) {
         sift_pg_w6b_unreg_snap_owner(fz.snap, fz.snap_owner);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_end(fz: *mut CF2ScopeFuse) {
     unsafe { fuse_close(&mut *fz, false) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_abort(fz: *mut CF2ScopeFuse) {
     unsafe { fuse_close(&mut *fz, true) };
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_scope_store_build_fused_rt_fused_build_finish: sift_pg_base::FnTable<
+    4,
+> = sift_pg_base::FnTable([
+    sift_f2_scope_fuse_abort as *const ::core::ffi::c_void,
+    sift_f2_scope_fuse_end as *const ::core::ffi::c_void,
+    sift_f2_scope_fuse_finish as *const ::core::ffi::c_void,
+    sift_f2_scope_fuse_flush as *const ::core::ffi::c_void,
+]);

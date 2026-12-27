@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_scan_view_load(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) -> usize {
+pub unsafe fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) -> usize {
     unsafe {
         let dir = (*(src as *const SiftColSourceC)).dir.cast::<c_void>();
         COLVIEW_DIR_OFF + dir_bytes(dir)

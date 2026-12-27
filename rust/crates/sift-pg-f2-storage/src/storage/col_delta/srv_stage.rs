@@ -367,7 +367,6 @@ pub unsafe fn sift_cdi_locate_published(
         locate_published_impl(index, store, tid, loc, tail, range)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
     index: *mut HostRel,
     st: *mut HostTransactionStage,
@@ -688,7 +687,6 @@ unsafe fn stage_update_impl(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_stage_update(
     queued: bool,
     env: *const c_void,

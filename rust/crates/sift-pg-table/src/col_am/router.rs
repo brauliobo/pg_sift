@@ -286,11 +286,9 @@ pub unsafe fn sift_rs_col_route_amcanreturn(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_translatestrategy(strategy: u16) -> c_int {
     translate_strategy(strategy) as c_int
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_translatecmptype(cmptype: c_int) -> u16 {
     let ct = match cmptype {
         1 => CompareType::Lt,
@@ -302,11 +300,9 @@ pub extern "C" fn sift_rs_col_translatecmptype(cmptype: c_int) -> u16 {
     };
     translate_cmptype(ct).unwrap_or(0)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_default_class_inval() {
     DEFAULT_CLASS_PRESENT.store(-1, Ordering::Relaxed);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_offers_order(
     creating_extension: bool,
     out: *mut bool,

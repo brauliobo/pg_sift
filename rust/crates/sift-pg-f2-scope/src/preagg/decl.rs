@@ -122,14 +122,12 @@ fn copy_slice_to_arr(src: &[i32], dst: &mut [c_int], count_out: &mut c_int) {
     dst[..n].copy_from_slice(&src[..n]);
     *count_out = n as c_int;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_disabled(opt: *const c_char) -> bool {
     if opt.is_null() {
         return false;
     }
     decl_disabled(unsafe { cstr_bytes(opt) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_parse(
     opt: *const c_char,
     schema: *const SiftColSchema,

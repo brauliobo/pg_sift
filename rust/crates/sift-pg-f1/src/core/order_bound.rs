@@ -251,7 +251,7 @@ pub unsafe fn sift_colk_bound_order(a: *const c_void, b: *const c_void) -> c_int
         Ordering::Greater => 1,
     }
 }
-pub unsafe extern "C" fn sift_colk_slice_bound(
+pub unsafe fn sift_colk_slice_bound(
     bk: *const BoundKeyC,
     n: u64,
     j: c_int,

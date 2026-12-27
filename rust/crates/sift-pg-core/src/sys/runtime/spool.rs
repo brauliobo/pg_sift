@@ -227,11 +227,9 @@ pub unsafe fn spool_read_try(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_spool_arena_size(budget: usize) -> usize {
     spool_arena_size(unsafe { sift_util_spool_arena_data_off() }, budget)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_arena_init(arena: *mut c_void, budget: usize) {
     unsafe {
         sift_util_spool_spin_init(arena);
@@ -242,7 +240,6 @@ pub unsafe extern "C" fn sift_spool_arena_init(arena: *mut c_void, budget: usize
         tail.nblocks = budget / SPOOL_BLOCK_BYTES;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_arena_used(arena: *mut c_void) -> usize {
     unsafe { arena_tail(arena).live.load(Ordering::Acquire) as usize }
 }
@@ -305,7 +302,6 @@ pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_vo
         raw
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_shared(
     arena: *mut c_void,
     fs: *mut c_void,
@@ -339,7 +335,6 @@ pub unsafe extern "C" fn sift_spool_shared(
         raw
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_open(
     arena: *mut c_void,
     fs: *mut c_void,
@@ -380,7 +375,6 @@ pub unsafe fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
         sref
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_delete(
     arena: *mut c_void,
     fs: *mut c_void,
@@ -534,13 +528,10 @@ pub unsafe extern "C" fn sift_spool_close(sp: *mut c_void) {
 pub(crate) extern "C" fn sift_rs_cpu_pdep_slow(cpuid_eax: u32) -> bool {
     cpu_pdep_is_slow(cpuid_eax)
 }
-pub(crate) extern "C" fn sift_rs_cpu_level_from_flags(flags: u32, have_neon: bool) -> c_int {
+pub(crate) fn sift_rs_cpu_level_from_flags(flags: u32, have_neon: bool) -> c_int {
     cpu_level_from_flags(flags, have_neon)
 }
-pub(crate) unsafe extern "C" fn sift_rs_cpu_parse_level(
-    name: *const c_char,
-    have_neon: bool,
-) -> c_int {
+pub(crate) unsafe fn sift_rs_cpu_parse_level(name: *const c_char, have_neon: bool) -> c_int {
     let opt = if name.is_null() {
         None
     } else {
@@ -548,3 +539,13 @@ pub(crate) unsafe extern "C" fn sift_rs_cpu_parse_level(
     };
     cpu_parse_level(opt, have_neon)
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_core_sys_runtime_spool: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
+    sift_spool_arena_init as *const ::core::ffi::c_void,
+    sift_spool_arena_size as *const ::core::ffi::c_void,
+    sift_spool_arena_used as *const ::core::ffi::c_void,
+    sift_spool_begin as *const ::core::ffi::c_void,
+    sift_spool_delete as *const ::core::ffi::c_void,
+    sift_spool_open as *const ::core::ffi::c_void,
+    sift_spool_shared as *const ::core::ffi::c_void,
+]);

@@ -136,7 +136,6 @@ pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_tid: *const c_void) {
     unsafe {
         let (mut on, mut loc) = (false, CRelFileLocator::default());
@@ -190,7 +189,6 @@ pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallIn
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_install(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -202,7 +200,6 @@ pub unsafe extern "C" fn sift_f2_track_install(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_swap_witness(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -227,7 +224,6 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_seal_try(heap, index, eb)) };
 }
@@ -407,7 +403,6 @@ pub(crate) unsafe fn track_readiness_ver(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_readiness(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -440,7 +435,6 @@ pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deletes_heard(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -467,7 +461,6 @@ unsafe fn read_track_state(
     check_eb(st, &ceb)?;
     Ok((heap.cast(), valid, state_flags, track_witness))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_state(
     index: *mut HostRel,
     triggers: *mut bool,
@@ -493,3 +486,15 @@ pub unsafe extern "C" fn sift_f2_track_state(
 pub unsafe extern "C" fn sift_f2_track_reconcile(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_reconcile_try(index, eb)) };
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_root_dml_track: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_f2_deletes_heard as *const ::core::ffi::c_void,
+        sift_f2_deletes_heard_ver as *const ::core::ffi::c_void,
+        sift_f2_track_install as *const ::core::ffi::c_void,
+        sift_f2_track_note_unchanged as *const ::core::ffi::c_void,
+        sift_f2_track_readiness as *const ::core::ffi::c_void,
+        sift_f2_track_seal as *const ::core::ffi::c_void,
+        sift_f2_track_state as *const ::core::ffi::c_void,
+        sift_f2_track_swap_witness as *const ::core::ffi::c_void,
+    ]);

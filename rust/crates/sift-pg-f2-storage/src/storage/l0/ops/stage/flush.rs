@@ -42,11 +42,9 @@ pub unsafe fn sift_r3_sf_layout_uncommitted(rel: *mut HostRel) -> bool {
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     UNCOMMITTED_LAYOUTS.with(|c| c.borrow().iter().any(|(l, _)| *l == loc))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_sf_layout_on_xact_end() {
     UNCOMMITTED_LAYOUTS.with(|c| c.borrow_mut().clear());
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(
     is_commit: bool,
     my_subid: u32,

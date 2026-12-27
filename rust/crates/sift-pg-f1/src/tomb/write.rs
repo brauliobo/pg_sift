@@ -87,7 +87,7 @@ pub unsafe fn tomb_journal_make_summary(
     let sl = unsafe { opt_slice(entries, n as usize) };
     CPairJournalPageSummaryV1::from_rs(build_journal_summary(block, next, as_tomb_slice(sl)))
 }
-pub unsafe extern "C" fn sift_rs_f1_tomb_chan_same(
+pub unsafe fn sift_rs_f1_tomb_chan_same(
     old: *const CSiftTombChan,
     neu: *const CSiftTombChan,
 ) -> bool {
@@ -284,7 +284,6 @@ fn call_rewrite_dv(
     };
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_rewrite_dv(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
@@ -294,7 +293,6 @@ pub unsafe extern "C" fn sift_tomb_rewrite_dv(
 ) -> u64 {
     call_rewrite_dv(rel, t, keep, keep_dv, arg)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_rewrite(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,

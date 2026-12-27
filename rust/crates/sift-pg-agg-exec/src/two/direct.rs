@@ -208,7 +208,6 @@ fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, Sift
     }
     strip_relabel(host_op(17, when, 0, 5)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_direct_inputs(
     inputs: *mut c_void,
     natts: c_int,
@@ -305,7 +304,6 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
     }
 }
 /* ---- 2. sift_two_fold_arm_projection_raises ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -> bool {
     unsafe {
         pwt_pg_entry(|| {
@@ -374,7 +372,6 @@ pub unsafe extern "C" fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool)
     unsafe { pwt_pg_entry(|| agg_pct_of(a, F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false, desc)) }
 }
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_void) -> u32 {
     unsafe {
         pwt_pg_entry(|| {
@@ -402,7 +399,6 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_totals_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
@@ -704,3 +700,11 @@ pub(super) unsafe fn new_fold(
         res
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_two_direct: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_agg_rows_given_k as *const ::core::ffi::c_void,
+    sift_agg_rows_totals_new as *const ::core::ffi::c_void,
+    sift_two_fold_arm_projection_raises as *const ::core::ffi::c_void,
+    sift_two_fold_direct_inputs as *const ::core::ffi::c_void,
+    sift_two_fold_new as *const ::core::ffi::c_void,
+]);

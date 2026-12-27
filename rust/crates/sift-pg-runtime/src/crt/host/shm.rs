@@ -208,7 +208,6 @@ pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut HostRel) {
         sift_crt_struct_epoch_leave_loc(&loc);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
@@ -410,7 +409,6 @@ pub(crate) unsafe fn sift_shm_host_dhash_shard_view(
 ) {
     unsafe { crate::crt::host::leaf::queries::shm_dhash_sh_v(ctrl, out.cast(), i64::from(s)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
     ctrl: *mut c_void,
     tranche: c_int,
@@ -426,7 +424,6 @@ pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_dhash_attach(
     loc: *mut c_void,
     ctrl: *mut c_void,
@@ -481,7 +478,6 @@ pub(crate) fn sift_crt_comb_lead_exit() {
 pub unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int) {
     unsafe { crate::crt::host::leaf::queries::shm_comb_qinit(q, i64::from(tranche_id)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_comb_submit(
     a: *const CCombArena,
     q: *mut c_void,
@@ -582,7 +578,6 @@ pub(crate) fn sift_crt_lease_fill_exit() {
     sift_rs_lease_fill_exit();
 }
 pub type SiftLeaseGrowFn = unsafe extern "C" fn(*mut c_void, u64, *mut u64) -> u64;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lease_take(
     kind: u32,
     loc: *const RelFileLocator,

@@ -53,7 +53,7 @@ pub unsafe fn sift_distinct_set_budget(d: *mut c_void, b: u64) {
 pub unsafe fn sift_distinct_reset(d: *mut c_void) {
     unsafe { sift_rs_distinct_reset((*d.cast::<DistinctWrap>()).rs) }
 }
-pub unsafe extern "C" fn sift_distinct_free(d: *mut c_void) {
+pub unsafe fn sift_distinct_free(d: *mut c_void) {
     unsafe {
         if d.is_null() {
             return;

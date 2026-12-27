@@ -519,7 +519,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     }
     handled
 }
-pub unsafe extern "C" fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan) -> c_int {
+pub unsafe fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan) -> c_int {
     if s.is_null() {
         return -1;
     }

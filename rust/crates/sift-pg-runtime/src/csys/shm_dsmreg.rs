@@ -324,7 +324,7 @@ pub unsafe fn sift_rs_dsm_try(
     };
     dsm_try_impl(name, size, init, first_size, retention, out_ptr, err)
 }
-pub unsafe extern "C" fn sift_rs_dsm_unmap(
+pub unsafe fn sift_rs_dsm_unmap(
     name: *const c_char,
     size: usize,
     err: *mut SiftErrBuf,
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_rs_dsm_list(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_dsm_attach(
+pub unsafe fn sift_rs_dsm_attach(
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_dsm_entry(
+pub unsafe fn sift_rs_dsm_entry(
     i: c_int,
     others_only: bool,
     name_out: *mut *const c_char,

@@ -16,7 +16,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub unsafe extern "C" fn sift_rs_cseg_super_fan(
+pub unsafe fn sift_rs_cseg_super_fan(
     seg: *mut SiftColSegmentC,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_cseg_super_cube(
+pub(crate) unsafe fn sift_rs_cseg_super_cube(
     seg: *mut SiftColSegmentC,
     k: u32,
     len: *mut u32,
@@ -290,7 +290,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_super_cube(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_cseg_super_extra(
+pub(crate) unsafe fn sift_rs_cseg_super_extra(
     seg: *mut SiftColSegmentC,
     k: u32,
     len: *mut u32,

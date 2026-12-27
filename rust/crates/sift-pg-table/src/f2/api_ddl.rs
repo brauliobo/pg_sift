@@ -34,7 +34,6 @@ pub unsafe extern "C" fn sift_tbl_f2_key_leaf_c(
 ) -> c_int {
     unsafe { crate::am::ops_upgrade::sift_rs_tbl_f2_key_leaf(st, att, key, len) }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_v2_init() {
     crate::am::ops_upgrade::sift_rs_tbl_v2_init();
 }
@@ -82,7 +81,6 @@ pub unsafe fn sift_tbl_f2_paths_check_opt(rel: *mut sift_abi::HostRel, value: *c
 pub unsafe extern "C" fn sift_tbl_f2_paths_changed(rel: *mut sift_abi::HostRel) {
     unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::aux::pth_changed_try(rel)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_paths_ready(
     rel: *mut sift_abi::HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -220,7 +218,6 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut sift_abi::HostRel) {
     unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::ddl::ddl_flush_all_slabs_try(rel)) }
 }

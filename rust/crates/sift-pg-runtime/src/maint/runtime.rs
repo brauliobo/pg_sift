@@ -412,7 +412,6 @@ pub extern "C" fn sift_maint_active_workers() -> c_int {
         unsafe { (*fetch_shmem_ptrs(m)[3].cast::<AtomicU32>()).load(Ordering::Relaxed) as c_int }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_diag() -> CMaintDiag {
     let m = sift_maint_table();
     let (async_on, cfg_max) = RT.with(|r| {
@@ -449,7 +448,6 @@ pub extern "C" fn sift_maint_diag() -> CMaintDiag {
         _pad: [0; 3],
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_here_available() -> bool {
     maint_mode_of(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC
 }
@@ -504,7 +502,6 @@ pub fn sift_maint_last_run(rel: u32, kind: u32) -> i64 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_record_build(rel: u32) {
     let m = sift_maint_table();
     if m.is_null() {

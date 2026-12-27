@@ -39,11 +39,9 @@ use sift_pg_col::am::predicate_values::{
     sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try, sift_r3_pred_or_consts_try,
     sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn xtime_pair(coltype: u32, argtype: u32) -> bool {
     is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_int {
     if def.is_null() {
         return 0;
@@ -76,7 +74,6 @@ pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c
     }
     n as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) -> c_int {
     if preds.is_null() || n <= 0 {
         return 0;
@@ -148,7 +145,6 @@ pub unsafe fn sift_rs_col_handed_sel(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
     pat: *const c_char,
     len: c_int,

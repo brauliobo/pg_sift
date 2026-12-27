@@ -96,7 +96,7 @@ pub unsafe fn sift_fst_builder_add(
 pub unsafe fn sift_fst_builder_bytes(b: *const CSiftFstBuilder) -> u64 {
     unsafe { sift_rs_fst_builder_bytes((*b).rs) }
 }
-pub(crate) unsafe extern "C" fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
+pub(crate) unsafe fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
     unsafe {
         if !(*b).spool.is_null() {
             pg_spool_close((*b).spool);

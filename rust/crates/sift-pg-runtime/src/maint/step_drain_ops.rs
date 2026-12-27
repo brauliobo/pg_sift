@@ -101,7 +101,6 @@ pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool {
     if relid == 0 || recovery_in_progress() || leaf_q(1, ptr::null(), ptr::null(), 8) != 0 {
         return false;
@@ -159,7 +158,6 @@ pub unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void) 
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool) {
     let mut seq = 0u64;
     let db = my_db_id();
@@ -377,7 +375,6 @@ pub extern "C" fn sift_rs_maint_startup_rescan_main() {
 }
 #[repr(C, align(8))]
 struct ErrCtxScratch([u8; 256]);
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_sql_promote(
     ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -407,7 +404,6 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
     });
     n as isize as usize
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_sql_merge(
     ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,

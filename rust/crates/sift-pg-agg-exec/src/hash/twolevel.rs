@@ -253,7 +253,7 @@ pub(crate) fn plan_evict(
     }
     Ok(planned)
 }
-pub unsafe extern "C" fn sift_rs_tlht_finish_evict_bucket(
+pub unsafe fn sift_rs_tlht_finish_evict_bucket(
     tl: *mut CSiftTwoLevelHT,
     b: u32,
     count_eviction: bool,

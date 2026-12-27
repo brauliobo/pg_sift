@@ -56,7 +56,6 @@ unsafe fn finish_cc_buf(
         wrote
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_put_tids(
     s: *mut c_void,
     tid: *const u64,
@@ -84,7 +83,6 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
         finish_cc_buf(append_chunk, s, st, ptr, len, cap, true, &eb, true);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_int, out: *mut u64) {
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
@@ -100,7 +98,6 @@ pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_i
     };
     check_granule_st(st, &eb);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_join(
     rel: *mut HostRel,
     src: *const *mut c_void,
@@ -220,7 +217,6 @@ pub unsafe extern "C" fn sift_slc_merge(
         finish_cc_buf(f2e_append_string, out, st, ptr, len, cap, wrote, &eb, false)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_slc_read_header(
     sec: *const c_void,
     hdr: *mut CListCubeHdr,
@@ -235,7 +231,6 @@ pub unsafe extern "C" fn sift_slc_read_header(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_slc_read_dict(
     sec: *const c_void,
     _hdr: *const CListCubeHdr,
@@ -251,7 +246,6 @@ pub unsafe extern "C" fn sift_slc_read_dict(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_slc_read_key(
     sec: *const c_void,
     _hdr: *const CListCubeHdr,
@@ -380,7 +374,6 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_prefix_put_head(s: *mut c_void, cx: *const CSiftPromoPrefix) {
     unsafe {
         let h: [u8; 8] = [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0];
@@ -388,7 +381,6 @@ pub unsafe extern "C" fn sift_prefix_put_head(s: *mut c_void, cx: *const CSiftPr
         append_bytes(s, (*cx).prefix.as_ptr(), usize::from((*cx).plen), true);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_prefix_get_head(
     b: *const c_char,
     end: *const c_char,
@@ -474,7 +466,6 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_opt_stream_verify_v2(
     pay_sec: *const c_void,
     opt_dir: *const c_void,
@@ -535,12 +526,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl2C([*const core::ffi::c_void; 9]);
-unsafe impl Sync for SiftFnTbl2C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_2_scope_api: SiftFnTbl2C = SiftFnTbl2C([
+pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
     sift_slc_merge as *const core::ffi::c_void,
     sift_scope_map_meas_write as *const core::ffi::c_void,
     sift_scope_map_meas_read as *const core::ffi::c_void,

@@ -50,7 +50,6 @@ pub(crate) fn type_equal_image_impl(typid: u32, coll: u32) -> Result<bool, SiftE
     let proc = leaf::family_proc(w[0], w[1], w[1], BTEQUALIMAGE_PROC)?;
     Ok(proc != 0 && native::predicate_bool(proc, u64::from(coll), w[1])?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
     ile_pg_entry!(0, {
         let opf = native::type_cache_raw(u64::from(typid))?[0];
@@ -97,7 +96,6 @@ pub(crate) fn query_has_extern_param_impl(n: *const c_void) -> Result<bool, Sift
         },
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_has_exec_param(n: *const c_void) -> bool {
     ile_pg_entry!(false, { node_has_exec_param_impl(n) })
 }
@@ -110,7 +108,6 @@ pub(crate) fn node_has_exec_param_impl(n: *const c_void) -> Result<bool, SiftErr
         },
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_alone(n: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         Ok(pg_op(8, ptr_u64(n), 0, 0)? == 0
@@ -127,20 +124,18 @@ pub unsafe extern "C" fn agg_node_alone(n: *mut c_void) -> bool {
 pub fn has_any_param_impl(n: *const c_void) -> Result<bool, SiftError> {
     contains_seek(n, Seek::AnyParam)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
     ile_pg_entry!(false, { has_any_param_impl(n) })
 }
 pub(crate) fn node_nonstrict_impl(n: *mut c_void) -> Result<bool, SiftError> {
     Ok(native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
 }
-pub unsafe extern "C" fn agg_node_nonstrict(n: *mut c_void) -> bool {
+pub unsafe fn agg_node_nonstrict(n: *mut c_void) -> bool {
     ile_pg_entry!(true, { node_nonstrict_impl(n) })
 }
 pub(crate) fn node_null_on_null_impl(n: *mut c_void) -> Result<bool, SiftError> {
     Ok(contains_seek(n, Seek::LocalVar)? && !node_nonstrict_impl(n)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_null_on_null(n: *mut c_void) -> bool {
     ile_pg_entry!(false, { node_null_on_null_impl(n) })
 }
@@ -189,7 +184,7 @@ fn outer_refs_impl(
 pub fn outer_refs_node_impl(n: *const c_void, d: c_int) -> Result<bool, SiftError> {
     outer_refs_impl(ptr::null_mut(), d, n, false)
 }
-pub unsafe extern "C" fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
+pub unsafe fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
     ile_pg_entry!(false, { outer_refs_node_impl(n, d) })
 }
 pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
@@ -437,7 +432,7 @@ pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         n,
     )
 }
-pub unsafe extern "C" fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+pub unsafe fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { query_expr_may_raise_impl(q, n) })
 }
 pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
@@ -655,7 +650,6 @@ pub fn planned_query_may_raise_impl(
         u64_ptr(rw[1]),
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { planned_query_may_raise_impl(root) })
 }
@@ -697,7 +691,6 @@ pub fn node_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
 pub unsafe extern "C" fn agg_node_may_raise(n: *mut c_void) -> bool {
     ile_pg_entry!(true, { node_may_raise_impl(n) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut c_void) -> bool {
     ile_pg_entry!(true, {
         run_raises(

@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_ht_upsert_batch(
         )
     }
 }
-pub unsafe extern "C" fn sift_rec_flush_ht(
+pub unsafe fn sift_rec_flush_ht(
     a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT,
     a1: *const sift_pg_agg_abi::group::CSiftRadixShape,
     a2: *mut core::ffi::c_void,

@@ -306,7 +306,6 @@ pub(crate) unsafe fn sift_r3_host_repalloc(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_immutable_extents(
     index: *mut HostRel,
     s: *const CSegEntry,
@@ -318,7 +317,6 @@ pub unsafe extern "C" fn sift_store_immutable_extents(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_extent_map(
     index: *mut HostRel,
     visit: CExtentVisitFn,
@@ -600,7 +598,6 @@ pub(crate) unsafe fn sift_r3_host_f2_quarantine_info(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_peek_format(rel: *mut HostRel) -> CMetaPeek {
     let mut peek = CMetaPeek {
         status: SIFT_FMT_EMPTY,
@@ -633,11 +630,9 @@ pub unsafe extern "C" fn sift_meta_resolve_minor(rel: *mut HostRel) -> u16 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_storage_failed(rel: *mut HostRel, ed: *const c_void) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_maint_storage_failed(rel, ed, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_storage_step(rel: *mut HostRel, claim: *const c_void) -> c_int {
     unsafe {
         let is_ts = pg::sift_crt_pg_track_seal(claim);
@@ -646,7 +641,6 @@ pub unsafe extern "C" fn sift_maint_storage_step(rel: *mut HostRel, claim: *cons
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quar_meta_info(
     index: *mut HostRel,
     code: *mut c_int,
@@ -659,7 +653,6 @@ pub unsafe extern "C" fn sift_quar_meta_info(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rescan_db() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

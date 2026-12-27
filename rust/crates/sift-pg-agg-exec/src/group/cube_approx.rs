@@ -53,7 +53,6 @@ unsafe extern "C" {
     fn sift_host_approx_ensure_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll;
     fn sift_host_approx_arg0_typid(ga: *const c_void) -> u32;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stats_index_advice(
     rel: u32,
     slug: *const c_char,
@@ -110,7 +109,6 @@ fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_linear_fits(
     lin: *const CSiftAggLinear,
     lo: i64,
@@ -121,7 +119,6 @@ pub unsafe extern "C" fn sift_agg_linear_fits(
     };
     linear_fits_type(l.mul, l.add, l.r#type, lo, hi)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_linear_sum(
     lin: *const CSiftAggLinear,
     sum: CSiftI128,
@@ -162,7 +159,7 @@ pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -
     };
     call.arg.jleaf > 0 && call.arg.typid == FLOAT8OID && agg_kind_base(call.kind) == SAGG_AVG
 }
-pub unsafe extern "C" fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
+pub unsafe fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return 0;
@@ -501,3 +498,10 @@ pub unsafe fn sift_approx_fold_vec_plain(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_group_cube_approx: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_linear_fits as *const ::core::ffi::c_void,
+        sift_agg_linear_sum as *const ::core::ffi::c_void,
+        sift_stats_index_advice as *const ::core::ffi::c_void,
+    ]);

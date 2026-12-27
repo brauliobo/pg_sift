@@ -651,7 +651,7 @@ unsafe fn gorder_by_group(
         Ok(-1)
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_open(
+pub unsafe fn sift_rs_col_gorder_open(
     src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
     rows: c_int,

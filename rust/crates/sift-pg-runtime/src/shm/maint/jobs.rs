@@ -122,7 +122,7 @@ const PHASE_NAMES: [&CStr; 16] = [
     c"finish",
     c"publish",
 ];
-pub extern "C" fn sift_maint_kind_tier(kind: u32) -> u32 {
+pub fn sift_maint_kind_tier(kind: u32) -> u32 {
     JOB_KINDS
         .get(kind as usize)
         .map_or(SIFT_TIER_P2, |k| k.tier)
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_maint_request_tier(r: *const CMaintReq) -> u32 {
         req.tier as u32
     }
 }
-pub extern "C" fn sift_maint_score(tier: u32, urgency: u32) -> u32 {
+pub fn sift_maint_score(tier: u32, urgency: u32) -> u32 {
     let tr = &TIER_RANGE[(tier as usize).min(TIER_RANGE.len() - 1)];
     tr.floor + urgency.min(tr.width - 1)
 }

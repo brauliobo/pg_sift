@@ -585,7 +585,7 @@ pub(crate) fn leaves_inner(
     }
     true
 }
-pub unsafe extern "C" fn sift_cpagg_leaves(
+pub unsafe fn sift_cpagg_leaves(
     s: *const SiftColSchema,
     blob: *const u8,
     len: u32,
@@ -735,7 +735,7 @@ unsafe fn open_check_ctx<'a>(
         Some((sr, cslice, cb, eb, spec))
     }
 }
-pub unsafe extern "C" fn sift_cpagg_cube_like(
+pub unsafe fn sift_cpagg_cube_like(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
     nrows: u32,
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn sift_cpagg_cube_like(
         true
     }
 }
-pub unsafe extern "C" fn sift_cpagg_check(
+pub unsafe fn sift_cpagg_check(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
     nrows: u32,
@@ -786,7 +786,7 @@ pub unsafe extern "C" fn sift_cpagg_check(
     let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0);
     again.as_slice() == cb && eagain.as_slice() == eb
 }
-pub unsafe extern "C" fn sift_cpagg_check_excepts(
+pub unsafe fn sift_cpagg_check_excepts(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
     eoff: *const *const u32,

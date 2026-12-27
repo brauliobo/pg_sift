@@ -138,6 +138,7 @@ unsafe extern "C" {
         out_value: *mut *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_command_counter_increment"]
     pub fn sift_table_pg_command_increment(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_range_oid(
         rangevar: *mut c_void,
@@ -203,16 +204,19 @@ unsafe extern "C" {
         out_value: *mut *mut sift_abi::HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_relation_close"]
     pub fn sift_table_pg_close_relation(
         in_relation: *mut sift_abi::HostRel,
         in_mode: i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_table_close"]
     pub fn sift_table_pg_close_table(
         in_relation: *mut sift_abi::HostRel,
         in_mode: i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_index_close"]
     pub fn sift_table_pg_close_index(
         in_relation: *mut sift_abi::HostRel,
         in_mode: i32,

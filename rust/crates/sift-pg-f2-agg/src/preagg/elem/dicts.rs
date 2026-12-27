@@ -80,7 +80,7 @@ unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_rebind_list_dicts(
+pub unsafe fn sift_agg_preagg_rebind_list_dicts(
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
     derived: *const c_void,
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_agg_preagg_rebind_list_dicts(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
+pub unsafe fn sift_agg_preagg_dim_dicts(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
+pub unsafe fn sift_agg_preagg_dist_cells_ok(
     cd: *const CSiftPreaggCubeDesc,
     gran: *const CSiftPreaggGranPrefix,
     cells: *const u32,
@@ -326,7 +326,7 @@ fn is_nullflag_pred(
     let phys = unsafe { o.offer_leaf(p.col) };
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys
 }
-pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
+pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     preds: *const SiftColPred,

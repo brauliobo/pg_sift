@@ -139,7 +139,6 @@ pub use crate::f2::storage::build::hooks::sift_f2d_page_seal_used as sift_r3_del
 pub unsafe fn sift_r3_del_part_lock_held(rel: *mut HostRel, part_id: u64) -> bool {
     unsafe { crate::host::sift_part_lock_mode_held(rel, part_id as u32, 20986, 7) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pd_apply(
     page: *mut u8,
     rec: *const CXlPdAppend,
@@ -210,7 +209,6 @@ pub(crate) unsafe fn sift_l0_slab_due(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_read_live(
     rel: *mut HostRel,
     part_id: u64,
@@ -348,3 +346,9 @@ pub(crate) unsafe fn sift_r3_del_next_forced_blocker_try(
         )
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_l0_del_ops_mod: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_pd_apply as *const ::core::ffi::c_void,
+        sift_pend_del_read_live as *const ::core::ffi::c_void,
+    ]);

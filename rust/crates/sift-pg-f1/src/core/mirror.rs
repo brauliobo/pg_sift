@@ -65,7 +65,7 @@ pub unsafe extern "C" fn seg_mirror_sum(data: *const c_void, len: usize) -> u64 
 /// Validates a mirror block attached to a segment header page.
 /// - `0`: no mirror present (`room < 24` or magic mismatch)
 /// - `1`: valid mirror attached
-pub unsafe extern "C" fn sift_rs_mirror_validate(
+pub unsafe fn sift_rs_mirror_validate(
     blk: *const u8,
     room: usize,
     stream_size: u64,
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_rs_mirror_validate(
 }
 /// Binary-searches the mirror block for a range covering `[off, off + len)`.
 /// `blk` must be a previously validated mirror block; `out_at` must be writable.
-pub unsafe extern "C" fn sift_rs_mirror_find(
+pub unsafe fn sift_rs_mirror_find(
     blk: *const u8,
     off: u64,
     len: usize,

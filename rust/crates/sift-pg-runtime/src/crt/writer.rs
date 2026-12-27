@@ -24,7 +24,7 @@ const RUN_BIG: u32 = 8192;
 const EXTENT_TARGET: u64 = 256;
 use crate::abi::consts::SIFT_PT_DATA;
 pub use sift_pg_base::abi::engine::{CExtentList, CStreamWriter, CWriteBytesFn, SW_BATCH_PAGES};
-pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
+pub(crate) unsafe fn sift_rs_r3_extents_subtract(
     wt: *mut sift_abi::HostWriteTarget,
     a: *mut CExtent,
     na: *mut i32,
@@ -93,7 +93,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_bulk_trim_spare(
+pub(crate) unsafe fn sift_rs_r3_bulk_trim_spare(
     spare: *mut CExtent,
     nspare: *mut i32,
     next_blk: *mut u32,
@@ -156,7 +156,7 @@ fn wt_take(
         Ok(start)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_wt_reserve(
+pub(crate) unsafe fn sift_rs_r3_wt_reserve(
     wt: *mut sift_abi::HostWriteTarget,
     nblocks: u32,
     out_blk: *mut u32,

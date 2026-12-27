@@ -16,18 +16,18 @@ use crate::consts::{SQ_FUZZY, SQ_REGEX};
 use sift_pg_base::abi::consts::SQ_PREFIX;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_WILDCARD;
-pub extern "C" fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
+pub fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
     Box::into_raw(Box::new(RsFstBuilder {
         inner: FstBuilder::new(),
         hash_fn: None,
     }))
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
+pub unsafe fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
     if !b.is_null() {
         let _ = unsafe { Box::from_raw(b) };
     }
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_set_hash(b: *mut RsFstBuilder, fn_ptr: SiftFstHashFn) {
+pub unsafe fn sift_rs_fst_builder_set_hash(b: *mut RsFstBuilder, fn_ptr: SiftFstHashFn) {
     if let Some(builder) = { unsafe { b.as_mut() } } {
         builder.hash_fn = fn_ptr;
     }
@@ -56,16 +56,16 @@ pub unsafe fn sift_rs_fst_builder_add(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_buffered(b: *const RsFstBuilder) -> usize {
+pub unsafe fn sift_rs_fst_builder_buffered(b: *const RsFstBuilder) -> usize {
     unsafe { b.as_ref() }.map_or(0, |builder| builder.inner.buffered_len())
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_written(b: *const RsFstBuilder) -> u64 {
+pub unsafe fn sift_rs_fst_builder_written(b: *const RsFstBuilder) -> u64 {
     unsafe { b.as_ref() }.map_or(0, |builder| builder.inner.written_bytes())
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_bytes(b: *const RsFstBuilder) -> u64 {
+pub unsafe fn sift_rs_fst_builder_bytes(b: *const RsFstBuilder) -> u64 {
     unsafe { b.as_ref() }.map_or(0, |builder| builder.inner.estimated_bytes())
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
+pub unsafe fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
     unsafe {
         let Some(builder) = b.as_mut() else {
             return;
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_fst_builder_take_chunk(
+pub unsafe fn sift_rs_fst_builder_take_chunk(
     b: *mut RsFstBuilder,
     out_ptr: *mut *mut u8,
     out_len: *mut usize,

@@ -428,7 +428,7 @@ fn eset_write_raw(s: &mut SiftEntSetC) {
         s.n = 0;
     }
 }
-pub unsafe extern "C" fn sift_eset_init(
+pub unsafe fn sift_eset_init(
     s: *mut SiftEntSetC,
     cxt: *mut HostMemCtx,
     presort: bool,
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_eset_init(
         sr.maxrows = maxrows.min(lim);
     }
 }
-pub unsafe extern "C" fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
+pub unsafe fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
     unsafe {
         if s.is_null() {
             return;
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
+pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
     unsafe {
         if s.is_null() {
             return;
@@ -591,7 +591,7 @@ pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64)
         sr.sealed = true;
     }
 }
-pub unsafe extern "C" fn sift_eset_free(s: *mut SiftEntSetC) {
+pub unsafe fn sift_eset_free(s: *mut SiftEntSetC) {
     unsafe {
         if s.is_null() {
             return;
@@ -617,7 +617,7 @@ pub unsafe extern "C" fn sift_eset_free(s: *mut SiftEntSetC) {
         sr.presort = presort;
     }
 }
-pub unsafe extern "C" fn sift_esrc_open(
+pub unsafe fn sift_esrc_open(
     r: *mut SiftEntSrcC,
     vals: *const SiftEntSetC,
     nulls: *const SiftEntSetC,
@@ -633,7 +633,7 @@ pub unsafe extern "C" fn sift_esrc_open(
         ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed);
     }
 }
-pub unsafe extern "C" fn sift_esrc_read(r: *mut SiftEntSrcC, out: *mut SiftEntC, m: u32) -> u32 {
+pub unsafe fn sift_esrc_read(r: *mut SiftEntSrcC, out: *mut SiftEntC, m: u32) -> u32 {
     unsafe {
         if r.is_null() || out.is_null() || m == 0 {
             return 0;
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_esrc_read(r: *mut SiftEntSrcC, out: *mut SiftEntC,
         got
     }
 }
-pub unsafe extern "C" fn sift_esrc_close(r: *mut SiftEntSrcC) {
+pub unsafe fn sift_esrc_close(r: *mut SiftEntSrcC) {
     if !r.is_null() {
         ecur_close(unsafe { &raw mut (*r).cur });
     }

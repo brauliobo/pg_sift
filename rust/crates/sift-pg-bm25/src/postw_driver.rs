@@ -353,7 +353,7 @@ impl PostwHost for PwHost {
         Ok(got)
     }
 }
-pub unsafe extern "C" fn sift_rs_pw_new(
+pub unsafe fn sift_rs_pw_new(
     has_sw: bool,
     k1: f32,
     b: f32,
@@ -372,12 +372,12 @@ pub unsafe extern "C" fn sift_rs_pw_new(
         grouped_min,
     ))))
 }
-pub unsafe extern "C" fn sift_rs_pw_drop(w: *mut RsPostw) {
+pub unsafe fn sift_rs_pw_drop(w: *mut RsPostw) {
     if !w.is_null() {
         drop(unsafe { Box::from_raw(w) });
     }
 }
-pub unsafe extern "C" fn sift_rs_pw_set_field(w: *mut RsPostw, field: c_int) {
+pub unsafe fn sift_rs_pw_set_field(w: *mut RsPostw, field: c_int) {
     unsafe { (*w).0.set_field(field) };
 }
 pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
@@ -440,7 +440,7 @@ pub unsafe fn sift_rs_pw_add_source(
     let mut host = PwHost { ctx, ops: ops_v };
     d.add_source(&mut host, key, tf, dl, pfx)
 }
-pub unsafe extern "C" fn sift_rs_pw_end_term(
+pub unsafe fn sift_rs_pw_end_term(
     w: *mut RsPostw,
     ctx: *mut c_void,
     ops: *const SiftPostwHostOps,

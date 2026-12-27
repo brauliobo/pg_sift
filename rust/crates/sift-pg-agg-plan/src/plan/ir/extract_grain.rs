@@ -214,7 +214,6 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
     });
     stop
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_calendar_grains(e: *const c_void, relid: u32) -> c_int {
     let mut c = GrainWalkCtx {
         relid,
@@ -265,7 +264,6 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
     });
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_date_trunc_source(
     expr: *const c_void,
     stride_us: *mut i64,
@@ -324,7 +322,6 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
     out
 }
 /* ---- 4. Fact, Distinct & Semi-Scope Helpers ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_compile_fact_source(
     p: *mut c_void,
     extra: *mut c_void,
@@ -588,3 +585,10 @@ pub unsafe extern "C" fn sift_agg_distinct_semi_scope(q: *mut c_void) -> bool {
     let _ = unsafe { sift_rs_plan_distinct_walker_node(q, (&raw mut w).cast()) };
     w.found
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_ir_extract_grain: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_calendar_grains as *const ::core::ffi::c_void,
+        sift_agg_compile_fact_source as *const ::core::ffi::c_void,
+        sift_agg_date_trunc_source as *const ::core::ffi::c_void,
+    ]);

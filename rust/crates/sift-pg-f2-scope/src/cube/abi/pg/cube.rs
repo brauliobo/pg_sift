@@ -67,7 +67,6 @@ sift_pg_base::pg_leaf_calls! {
         (14, 5) => sift_pg_cube_scope_spill_read_block(p_0, p_1, p_2, p_3, n_1, n_2),
         (14, 6) => sift_pg_cube_read(p_0, p_1, u_0, u_1),
         (14, 7) => sift_pg_cube_nblks(p_0, p_1 out, u_0 out, n_1 out, n_2 out, n_3 out),
-        (14, 8) => sift_pg_cube_check_for_interrupts(),
         (15, 0) => sift_pg_cube_value_15_0(p_0, p_1),
         (15, 1) => sift_pg_cube_fn(p_0, i_0, i_1, u_0, n_1, b_0 out),
         (15, 2) => sift_pg_cube_sift_scope_gran_ref(p_0, p_1, p_2, p_3 out),

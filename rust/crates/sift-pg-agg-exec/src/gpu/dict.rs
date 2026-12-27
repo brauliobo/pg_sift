@@ -112,7 +112,6 @@ fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     }
     -1
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_units(
     q_raw: *const c_void,
     p_raw: *const c_void,
@@ -194,7 +193,6 @@ pub unsafe extern "C" fn sift_gpu_units(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_key_strings(
     q_raw: *const c_void,
     p_raw: *const c_void,
@@ -246,3 +244,8 @@ const _: () = {
     assert!(offset_of!(CSiftGpuUnits, n) == 0);
     assert!(offset_of!(CSiftGpuUnits, unit) == 8);
 };
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_gpu_dict: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_gpu_key_strings as *const ::core::ffi::c_void,
+    sift_gpu_units as *const ::core::ffi::c_void,
+]);

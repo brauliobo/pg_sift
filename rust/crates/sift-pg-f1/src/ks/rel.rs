@@ -318,7 +318,6 @@ thread_local! {
     static REL_STATE: RefCell<RelBackendState> = RefCell::new(RelBackendState::default());
 }
 use crate::abi::consts::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
     REL_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -335,7 +334,6 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         {
@@ -448,7 +446,6 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         {

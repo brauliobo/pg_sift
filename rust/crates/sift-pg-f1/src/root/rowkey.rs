@@ -282,7 +282,6 @@ pub(crate) fn dead_share_finish_impl(
     }
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool {
     row_key_on_impl(index)
 }
@@ -295,7 +294,6 @@ pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> boo
         row_key_on_impl(index) || { sift_col_track_ctid(index) }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
     let mut att = 0i16;
     unsafe {
@@ -308,7 +306,6 @@ pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut b
     }
     att
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, att: i16) -> bool {
     let mut ok = false;
     unsafe {
@@ -319,7 +316,6 @@ pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, 
     }
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, att: i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
@@ -330,7 +326,6 @@ pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, a
     }
     oid
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: *mut i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
@@ -436,7 +431,6 @@ pub(crate) unsafe fn row_key_prepare_impl(
         rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_attno_in(
     index: *mut sift_abi::HostRel,
     att: c_int,
@@ -451,7 +445,6 @@ pub unsafe extern "C" fn sift_col_index_attno_in(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_attno(
     index: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -465,7 +458,6 @@ pub unsafe extern "C" fn sift_col_row_key_attno(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_old_keys(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,

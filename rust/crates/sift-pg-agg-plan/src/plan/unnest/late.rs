@@ -447,7 +447,6 @@ pub struct SiftAggLateProbe {
     member: *mut c_void,
     r#where: *mut c_void,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_late_probe_open(
     items: *const c_void,
     r#where: *const c_void,
@@ -577,7 +576,6 @@ pub unsafe fn late_probe_check_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_late_keep(
     lp_ptr: *mut c_void,
     ee: *mut c_void,
@@ -652,3 +650,8 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         Ok(keep)
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_unnest_late: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_agg_late_keep as *const ::core::ffi::c_void,
+    sift_agg_late_probe_open as *const ::core::ffi::c_void,
+]);

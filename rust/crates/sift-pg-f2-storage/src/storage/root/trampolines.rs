@@ -86,7 +86,6 @@ pub unsafe extern "C" fn sift_pack_read(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_prefer_extents(
     rel: *mut HostRel,
     ext: *const CExtent,
@@ -94,11 +93,9 @@ pub unsafe extern "C" fn sift_part_prefer_extents(
 ) {
     unsafe { pg_result(rel, || sift_rs_part_prefer_extents(rel, ext, n)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut HostRel) {
     unsafe { pg_result(rel, || sift_rs_part_release_preferred(rel)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_inserts_visible(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -184,7 +181,6 @@ pub unsafe extern "C" fn sift_f2_pin_zones(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_point(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_point(rel, pin, out)) }
 }
@@ -205,7 +201,6 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
 pub unsafe fn sift_f2_pin_dyn(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_dyn(rel, pin, out)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {

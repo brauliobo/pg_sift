@@ -166,7 +166,6 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_next(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
     unsafe {
         if let Some(wk) = w.as_mut()
@@ -374,7 +373,6 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next_rec(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_end(w: *mut CSiftTombWalk) {
     unsafe {
         let Some(wk) = w.as_mut() else {
@@ -457,7 +455,6 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_each_end(e: *mut CSiftTombEach) {
     unsafe {
         if let Some(it) = e.as_mut()

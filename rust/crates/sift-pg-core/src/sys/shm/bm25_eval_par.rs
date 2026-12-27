@@ -11,19 +11,15 @@ pub struct CEstimate {
     pub terms: f64,
     pub range_terms: f64,
 }
-pub extern "C" fn sift_rs_par_morsel_size(n: i64, nparticipants: i32) -> u32 {
+pub fn sift_rs_par_morsel_size(n: i64, nparticipants: i32) -> u32 {
     let denom = MORSELS_PER_PARTICIPANT.saturating_mul(i64::from(nparticipants.max(1)));
     let raw = n / denom;
     raw.clamp(1, MORSEL_MAX) as u32
 }
-pub extern "C" fn sift_rs_par_estimate(
-    slot_offset: usize,
-    slot_size: usize,
-    nworkers: i32,
-) -> usize {
+pub fn sift_rs_par_estimate(slot_offset: usize, slot_size: usize, nworkers: i32) -> usize {
     slot_offset.saturating_add(((nworkers + 1).max(1) as usize).saturating_mul(slot_size))
 }
-pub unsafe extern "C" fn sift_rs_par_next_range(
+pub unsafe fn sift_rs_par_next_range(
     next: *const AtomicU64,
     morsel: u32,
     nsb: u32,
@@ -41,7 +37,7 @@ pub unsafe extern "C" fn sift_rs_par_next_range(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_par_cas_claim(state: *const AtomicU32) -> bool {
+pub unsafe fn sift_rs_par_cas_claim(state: *const AtomicU32) -> bool {
     unsafe {
         (*state)
             .compare_exchange(
@@ -53,7 +49,7 @@ pub unsafe extern "C" fn sift_rs_par_cas_claim(state: *const AtomicU32) -> bool 
             .is_ok()
     }
 }
-pub unsafe extern "C" fn sift_rs_par_next_units(
+pub unsafe fn sift_rs_par_next_units(
     next: *const AtomicU64,
     nplanned: i32,
     nunit: i64,
@@ -72,11 +68,7 @@ pub unsafe extern "C" fn sift_rs_par_next_units(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_par_next_task(
-    next: *const AtomicU64,
-    ntasks: i64,
-    task: *mut i64,
-) -> bool {
+pub unsafe fn sift_rs_par_next_task(next: *const AtomicU64, ntasks: i64, task: *mut i64) -> bool {
     unsafe {
         let m = (*next).fetch_add(1, Ordering::AcqRel) as i64;
         if m >= ntasks {
@@ -86,17 +78,13 @@ pub unsafe extern "C" fn sift_rs_par_next_task(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_par_units_claimed(
-    next: *const AtomicU64,
-    nplanned: i32,
-    nunit: i64,
-) -> i64 {
+pub unsafe fn sift_rs_par_units_claimed(next: *const AtomicU64, nplanned: i32, nunit: i64) -> i64 {
     let size = i64::from(sift_rs_par_morsel_size(nunit, nplanned));
     let m = unsafe { (*next).load(Ordering::Relaxed) } as i64;
     m.saturating_mul(size).min(nunit)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eval_leaf_prob(
+pub unsafe fn sift_rs_eval_leaf_prob(
     ndocs: f64,
     seg_nterms: *const i32,
     nsegs: i32,
@@ -138,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_eval_leaf_prob(
         1.0 - none * tail_none
     }
 }
-pub unsafe extern "C" fn sift_rs_eval_field_avgs(
+pub unsafe fn sift_rs_eval_field_avgs(
     seg_fdocs: u64,
     wbuf_fdocs: u64,
     nfields: i32,

@@ -286,12 +286,8 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
         )
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl18C([*const core::ffi::c_void; 5]);
-unsafe impl Sync for SiftFnTbl18C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_18_cd_helpers: SiftFnTbl18C = SiftFnTbl18C([
+pub static sift_fn_tbl_18_cd_helpers: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     sift_rs_cd_touched_foreign_install as *const core::ffi::c_void,
     sift_rs_cdxl_apply as *const core::ffi::c_void,
     sift_rs_cddir_apply_tail as *const core::ffi::c_void,

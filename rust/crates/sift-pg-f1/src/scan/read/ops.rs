@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_group_offsets(
+pub unsafe fn sift_rs_col_group_offsets(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut *const u32,

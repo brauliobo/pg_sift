@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub unsafe extern "C" fn sift_rs_r3_segw_begin_term(
+pub unsafe fn sift_rs_r3_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
     len: c_int,
@@ -59,7 +59,7 @@ unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTer
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_end_term(
+pub unsafe fn sift_rs_r3_segw_end_term(
     w: *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_end_term(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
+pub unsafe fn sift_rs_r3_segw_begin_range(
     post: *mut sift_pg_base::abi::engine::CStreamWriter,
     ent: *mut c_void,
     emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
     SiftStatus::Ok
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_segw_receive_term(
+pub unsafe fn sift_rs_r3_segw_receive_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
     len: c_int,
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_receive_term(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_adopt_fst(
+pub unsafe fn sift_rs_r3_segw_adopt_fst(
     w: *mut CSiftSegmentWriter,
     sp: *mut c_void,
     estimate: u64,
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_adopt_fst(
 ) -> SiftStatus {
     unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate, err) }
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_range_entry(
+pub unsafe fn sift_rs_r3_segw_range_entry(
     ent: *mut c_void,
     term: *mut u8,
     info: *mut SiftTermInfo,
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_range_entry(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_adopt_range(
+pub unsafe fn sift_rs_r3_segw_adopt_range(
     w: *mut CSiftSegmentWriter,
     post: *mut c_void,
     ent: *mut c_void,
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_adopt_range(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_finish(
+pub unsafe fn sift_rs_r3_segw_finish(
     w: *mut CSiftSegmentWriter,
     entry: *mut SiftSegEntry,
     err: *mut SiftErrBuf,

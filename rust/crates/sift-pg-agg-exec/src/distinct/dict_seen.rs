@@ -50,7 +50,7 @@ unsafe fn to_dict_src<'a>(src: *const CSiftDictSrc) -> Option<DictSrc<'a>> {
         })
     }
 }
-pub extern "C" fn sift_rs_dictseen_create(cap_bytes: u64) -> *mut SiftRsDictSeen {
+pub fn sift_rs_dictseen_create(cap_bytes: u64) -> *mut SiftRsDictSeen {
     let clamped = (cap_bytes as usize).clamp(DICTSEEN_MIN_CAP_PG, DICTSEEN_MAX_CAP_PG);
     let state = Box::new(SiftRsDictSeen {
         inner: DictSeen::with_exact_cap(clamped),
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_dictseen_drop(p: *mut c_void) {
         unsafe { drop(Box::from_raw(p.cast::<SiftRsDictSeen>())) };
     }
 }
-pub unsafe extern "C" fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
+pub unsafe fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
     unsafe {
         let Some(s) = src.as_ref() else {
             return false;
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
         n <= DICTSEEN_MAX_CODES && total <= DICTSEEN_MAX_BYTES
     }
 }
-pub unsafe extern "C" fn sift_rs_dictseen_batch(
+pub unsafe fn sift_rs_dictseen_batch(
     d: *mut SiftRsDictSeen,
     src: *const CSiftDictSrc,
     code: *const u32,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_rs_dictseen_batch(
         ok
     }
 }
-pub unsafe extern "C" fn sift_rs_dictseen_part(d: *mut SiftRsDictSeen, src: *const CSiftDictSrc) {
+pub unsafe fn sift_rs_dictseen_part(d: *mut SiftRsDictSeen, src: *const CSiftDictSrc) {
     unsafe {
         let Some(st) = d.as_mut() else {
             return;
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_dictseen_part(d: *mut SiftRsDictSeen, src: *con
         st.pending_lens = tmp_lens;
     }
 }
-pub unsafe extern "C" fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: *mut u64) -> bool {
+pub unsafe fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: *mut u64) -> bool {
     unsafe {
         let Some(st) = d.as_mut() else {
             return false;
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: *
         exact.is_some()
     }
 }
-pub unsafe extern "C" fn sift_rs_dictseen_drain(d: *mut SiftRsDictSeen) {
+pub unsafe fn sift_rs_dictseen_drain(d: *mut SiftRsDictSeen) {
     let Some(st) = (unsafe { d.as_mut() }) else {
         return;
     };
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_rs_dictseen_drain(d: *mut SiftRsDictSeen) {
     st.pending_data = tmp_data;
     st.pending_lens = tmp_lens;
 }
-pub unsafe extern "C" fn sift_rs_dictseen_next_emit(
+pub unsafe fn sift_rs_dictseen_next_emit(
     d: *mut SiftRsDictSeen,
     bytes_out: *mut *const u8,
     len_out: *mut u32,
@@ -201,9 +201,9 @@ pub unsafe extern "C" fn sift_rs_dictseen_next_emit(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_dictseen_count(d: *const SiftRsDictSeen) -> u64 {
+pub unsafe fn sift_rs_dictseen_count(d: *const SiftRsDictSeen) -> u64 {
     unsafe { d.as_ref() }.map_or(0, |st| st.inner.count())
 }
-pub unsafe extern "C" fn sift_rs_dictseen_bytes(d: *const SiftRsDictSeen) -> u64 {
+pub unsafe fn sift_rs_dictseen_bytes(d: *const SiftRsDictSeen) -> u64 {
     unsafe { d.as_ref() }.map_or(0, |st| st.inner.memory_bytes() as u64)
 }

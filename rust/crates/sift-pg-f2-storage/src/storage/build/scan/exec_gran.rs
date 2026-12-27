@@ -608,7 +608,6 @@ pub(crate) unsafe fn scan_span_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_span(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -783,7 +782,6 @@ pub(crate) unsafe fn part_open_slot_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open_slot(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -802,7 +800,6 @@ pub unsafe extern "C" fn part_open_slot(
     })
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,

@@ -330,22 +330,18 @@ pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
     jpg(105, quals, 0, 0)?;
     Ok(quals)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool {
     pg_call_ret(false, || join_key_types_agree(f, d, c))
 }
 pub extern "C" fn sift_agg_key_type_ok(t: u32) -> bool {
     pg_call_ret(false, || Ok(call_join(2, &[u64::from(t)])? != 0))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_ec_equates(ec: *const c_void) -> bool {
     pg_call_ret(false, || join_ec_equates(u64_p(ec)))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_std_ec_ops(ec: *const c_void) -> bool {
     pg_call_ret(false, || join_std_ec_ops(u64_p(ec)))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_dim_rel_ok(
     r: *mut c_void,
     rel: *mut sift_abi::HostRel,
@@ -377,7 +373,6 @@ pub unsafe extern "C" fn sift_agg_join_for_clauses(
         Ok(ov[0] != 0)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_key_op(
     ri: *const c_void,
     null_safe: *mut bool,
@@ -578,7 +573,6 @@ pub fn sift_agg_materialize_inner(
 ) {
     run_joinrel_entry(110, root, joinrel, outerrel, innerrel, jointype, extra);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_path_info(
     cp: *const c_void,
     jointype: *mut c_int,
@@ -651,7 +645,6 @@ pub extern "C" fn sift_agg_pair_expr(p: *mut c_void, e: *mut c_void) -> *mut c_v
         Ok(p_u64(pairs::pair_expr(u64_pm(p), u64_pm(e))?))
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_whole_input(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || Ok(p_u64(jpg(21, u64_pm(p), 0, 0)?)))
 }
@@ -716,3 +709,15 @@ pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut
         Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?))
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_runtime_shm_agg_join_exports: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_agg_dim_rel_ok as *const ::core::ffi::c_void,
+        sift_agg_ec_equates as *const ::core::ffi::c_void,
+        sift_agg_join_key_op as *const ::core::ffi::c_void,
+        sift_agg_join_path_info as *const ::core::ffi::c_void,
+        sift_agg_join_test_try_fact_calls as *const ::core::ffi::c_void,
+        sift_agg_join_whole_input as *const ::core::ffi::c_void,
+        sift_agg_key_types_agree as *const ::core::ffi::c_void,
+        sift_agg_std_ec_ops as *const ::core::ffi::c_void,
+    ]);

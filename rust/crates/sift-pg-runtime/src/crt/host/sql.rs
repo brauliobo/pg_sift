@@ -612,7 +612,6 @@ pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
     let mut out = CApiRel::default();
     unsafe {
@@ -622,7 +621,6 @@ pub unsafe extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
     };
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_close(r: *mut CApiRel, lock: c_int) {
     unsafe { sift_sql_host_api_close(r, lock) };
 }
@@ -653,7 +651,6 @@ pub(super) unsafe fn check_desc_inner(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_check_desc(
     desc: *mut c_void,
     types: *const u32,
@@ -675,7 +672,6 @@ pub unsafe extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
@@ -683,7 +679,6 @@ pub unsafe extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -698,7 +693,6 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -706,7 +700,6 @@ pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maintain_f2(
     relid: u32,
     what: *const c_char,

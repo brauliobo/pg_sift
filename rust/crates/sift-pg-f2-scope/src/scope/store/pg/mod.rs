@@ -34,6 +34,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
+    #[link_name = "sift_pg_try_call"]
     pub(crate) fn sift_f2s_host_try(
         f: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,
@@ -59,7 +60,7 @@ pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: *mut SiftErrBuf) -> Si
 }
 #[inline]
 pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context() }
+    unsafe { sift_pg_base::pg::mcxt::mcxt_current() }
 }
 #[inline]
 pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {

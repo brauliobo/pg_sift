@@ -561,7 +561,6 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
         0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_damage_caught(e: *const sift_abi::PgErrorData) -> bool {
     let sqlerrcode = unsafe { ptr::read_unaligned(e.byte_add(48).cast::<c_int>()) };
     sift_rs_quar_consume_damage(sqlerrcode)
@@ -582,7 +581,6 @@ pub unsafe extern "C" fn sift_quarantine_require(index: *mut HostRel, what: *con
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u32) {
     unsafe {
         let dec = sift_rs_quar_guard_decision(
@@ -634,3 +632,9 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
         );
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_quarantine_pg_ops: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_damage_caught as *const ::core::ffi::c_void,
+        sift_quarantine_net as *const ::core::ffi::c_void,
+    ]);

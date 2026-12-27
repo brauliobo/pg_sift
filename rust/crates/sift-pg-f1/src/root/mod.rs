@@ -70,3 +70,27 @@ impl Default for SiftLeafClustC {
 }
 const _: () = assert!(size_of::<SiftClusterZoneC>() == 24);
 const _: () = assert!(size_of::<SiftLeafClustC>() == 72);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_root: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
+    am::sift_col_stmt_cid as *const ::core::ffi::c_void,
+    am::sift_col_stmt_finish as *const ::core::ffi::c_void,
+    am::sift_col_stmt_loaded as *const ::core::ffi::c_void,
+    am::sift_col_stmt_start as *const ::core::ffi::c_void,
+    am::sift_col_updates_supersede as *const ::core::ffi::c_void,
+    rel_cache_api::sift_col_index_meta as *const ::core::ffi::c_void,
+    rel_cache_api::sift_col_leaf_stats as *const ::core::ffi::c_void,
+    rel_cache_api::sift_col_zones as *const ::core::ffi::c_void,
+    rowkey::sift_col_index_attno_in as *const ::core::ffi::c_void,
+    rowkey::sift_col_primary_key as *const ::core::ffi::c_void,
+    rowkey::sift_col_row_key_attno as *const ::core::ffi::c_void,
+    rowkey::sift_col_row_key_notnull as *const ::core::ffi::c_void,
+    rowkey::sift_col_row_key_on as *const ::core::ffi::c_void,
+    rowkey::sift_col_row_key_unique as *const ::core::ffi::c_void,
+    rowkey::sift_col_track_old_keys as *const ::core::ffi::c_void,
+    rowkey::sift_col_unique_key_att as *const ::core::ffi::c_void,
+    tomblog::maint_bulkdelete_tomb as *const ::core::ffi::c_void,
+    tomblog::sift_col_log as *const ::core::ffi::c_void,
+    tomblog::sift_col_log_appender as *const ::core::ffi::c_void,
+    tomblog::sift_col_log_create as *const ::core::ffi::c_void,
+    tomblog::sift_col_log_header as *const ::core::ffi::c_void,
+]);

@@ -114,7 +114,6 @@ pub fn vqual_absent_leaf_inner(clause: *const c_void) -> Result<c_int, SiftError
         Ok(-1)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_vqual_absent_leaf(clause: *const c_void) -> c_int {
     pg_call_ret(-1, || vqual_absent_leaf_inner(clause))
 }
@@ -550,7 +549,6 @@ pub unsafe fn elem_cells_ok_f2_inner(
         Ok(ok && (!allow_month || spec.nbins == 0 || has_month))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,
     ee: *const c_void,
@@ -562,7 +560,6 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
         elem_cells_ok_f2_inner(spec, ee, &mut *dims, allow_vqual, allow_month)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_cells_ok(
     spec: *const CSiftAggSpec,
     ee: *const c_void,
@@ -572,3 +569,10 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok(
         elem_cells_ok_f2_inner(spec, ee, &mut *dims, false, false)
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_unnest_cells_vqual: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_cells_vqual_absent_leaf as *const ::core::ffi::c_void,
+        sift_agg_elem_cells_ok as *const ::core::ffi::c_void,
+        sift_agg_elem_cells_ok_f2 as *const ::core::ffi::c_void,
+    ]);

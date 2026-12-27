@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_spill_part_bytes(p: *const c_void, part: u32) -> u64 {
     let s = unsafe { &*p.cast::<RsSpillSet>() };
     s.nbytes[part as usize]
 }
-pub unsafe extern "C" fn sift_rs_spill_total_records(p: *const c_void) -> u64 {
+pub unsafe fn sift_rs_spill_total_records(p: *const c_void) -> u64 {
     unsafe { (*p.cast::<RsSpillSet>()).nrec.iter().sum() }
 }
 pub unsafe fn sift_rs_spill_total_bytes(p: *const c_void) -> u64 {
@@ -378,7 +378,7 @@ pub unsafe fn sift_rs_spill_stage_bytes(p: *const c_void) -> u64 {
     let active = s.stage.iter().filter(|st| st.is_some()).count() as u64;
     active * (8 + SPILL_STAGE_BYTES as u64)
 }
-pub unsafe extern "C" fn sift_rs_spill_mem_bytes(p: *const c_void) -> u64 {
+pub unsafe fn sift_rs_spill_mem_bytes(p: *const c_void) -> u64 {
     unsafe {
         if p.is_null() {
             return 0;

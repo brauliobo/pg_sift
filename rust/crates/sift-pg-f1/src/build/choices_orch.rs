@@ -56,7 +56,7 @@ fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
         dst.cast::<c_char>()
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_ch_find_msg_row(
+pub(crate) unsafe fn sift_rs_ch_find_msg_row(
     rows: *const SiftMsgRowC,
     nrows: c_int,
     id: *const c_char,
@@ -73,7 +73,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_find_msg_row(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
+pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
     mcxt: *mut HostMemCtx,
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -167,7 +167,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
+pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
     mcxt: *mut HostMemCtx,
     index: *mut HostRel,
     defs: *const SiftColDef,
@@ -223,7 +223,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
+pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
     mcxt: *mut HostMemCtx,
     defs: *const SiftColDef,
     ncols: c_int,

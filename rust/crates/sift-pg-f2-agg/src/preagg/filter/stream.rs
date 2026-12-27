@@ -40,10 +40,7 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     }
     info
 }
-pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
-    f: *mut SiftPreaggFcols,
-    pb: *const HostPreaggBlock,
-) {
+pub unsafe fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb: *const HostPreaggBlock) {
     unsafe {
         let fr = &mut *f;
         let info = read_pb_fcols_info(pb);
@@ -88,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
+pub unsafe fn sift_agg_preagg_fcols_put(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
     grp: *const CSiftPreaggGroupHdr,
@@ -217,7 +214,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         );
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_dist_to(
+pub unsafe fn sift_agg_preagg_dist_to(
     g: *mut c_void,
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,

@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_col_hear_all_ok(
     *ok_out = ok;
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_col_hear_read(
+pub unsafe fn sift_rs_col_hear_read(
     heapoid: u32,
     index: *mut HostRel,
     trigs: *const c_void,
@@ -497,7 +497,7 @@ pub unsafe fn sift_rs_col_hear_drop_all(index: *mut HostRel) -> Result<(), SiftE
     let trigs = extract_trigs(tlist)?;
     drop_triggers_and_cci(index, &trigs)
 }
-pub unsafe extern "C" fn sift_rs_col_hear_plan(
+pub unsafe fn sift_rs_col_hear_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
     trigs: *const c_void,

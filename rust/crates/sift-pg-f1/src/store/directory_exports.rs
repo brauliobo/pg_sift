@@ -8,7 +8,6 @@ use crate::store::ops::{
 };
 use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_publish(
     index: *mut sift_abi::HostRel,
     chg: *const CSiftDirChange,
@@ -58,7 +57,6 @@ pub(crate) unsafe fn dir_pin_rs(
     }
     st
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_pin(index: *mut sift_abi::HostRel) -> i32 {
     let mut b = INVALID_BUFFER;
     let mut _p = ptr::null_mut();
@@ -80,7 +78,6 @@ pub unsafe extern "C" fn sift_dir_pin(index: *mut sift_abi::HostRel) -> i32 {
     }
     b
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
     let mut ba = pg_leaf!(InspectRuntime; n0: 2);
     unsafe {
@@ -113,7 +110,6 @@ pub unsafe extern "C" fn sift_store_meta_flags(index: *mut sift_abi::HostRel) ->
     }
     f
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_meta_has_flag(
     index: *mut sift_abi::HostRel,
     flag: u32,
@@ -178,7 +174,6 @@ pub unsafe extern "C" fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CS
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_free(snap: *mut CSiftDirSnapshot) {
     if !snap.is_null() {
         unsafe {
@@ -189,7 +184,6 @@ pub unsafe extern "C" fn sift_dir_free(snap: *mut CSiftDirSnapshot) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_freelist_walk(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -223,7 +217,6 @@ pub unsafe extern "C" fn sift_freelist_walk(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_free_stats(index: *mut sift_abi::HostRel) -> CFreeStats {
     unsafe {
         pg_rs_call_out(index, CFreeStats::default(), |out, eb| {
@@ -238,7 +231,6 @@ pub unsafe fn sift_store_space_exclusive(index: *mut sift_abi::HostRel, on: bool
         space_limit.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_removable(index: *mut sift_abi::HostRel, xid: u64) -> bool {
     store_removable_rs(index, xid)
 }

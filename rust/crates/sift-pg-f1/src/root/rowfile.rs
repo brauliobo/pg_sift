@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_rowfile_put(
         f.driver.put_row(&mut host, bytes, xmin, cmin)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_rowfile_bytes(rf: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_rs_rowfile_bytes(rf: *const c_void) -> u64 {
     unsafe { (*rf.cast::<SiftRowFileRs>()).driver.bytes }
 }
 pub(crate) unsafe fn sift_rs_rowfile_seal(rf: *mut c_void) -> Result<(), SiftError> {

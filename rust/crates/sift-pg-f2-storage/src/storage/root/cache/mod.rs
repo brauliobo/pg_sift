@@ -400,7 +400,6 @@ pub unsafe extern "C" fn sift_plan_cache_evict_all() {
         unsafe { leaf::f2r_cache_delete_context(cx.cast()) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator) {
     if locator.is_null() {
         return;
@@ -411,7 +410,6 @@ pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator)
         unsafe { retire_snap(s) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, CShmIndexMeta::default(), |out| {
@@ -522,12 +520,10 @@ pub unsafe fn sift_plan_cache_l0_count(rel: *mut HostRel, npartitions: &mut u32)
     *npartitions = meta.npartitions;
     meta.l0_count_plus_one - 1
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_open_cached(rel: *mut HostRel) -> bool {
     let meta = unsafe { sift_f2_manifest_meta_plan(rel) };
     unsafe { sift_plan_cache_matches(rel, &meta) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_matches(
     rel: *mut HostRel,
     meta: *const CShmIndexMeta,
@@ -543,7 +539,6 @@ pub unsafe extern "C" fn sift_plan_cache_matches(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_peek_route(
     rel: *mut HostRel,
     key_bytes: *const u8,
@@ -620,7 +615,6 @@ pub unsafe fn sift_plan_cache_nparts(
     };
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_get_meta(
     rel: *mut HostRel,
     meta: *const CShmIndexMeta,
@@ -666,7 +660,6 @@ pub unsafe extern "C" fn sift_plan_cache_get(
     let meta = unsafe { sift_f2_manifest_meta(rel) };
     unsafe { sift_plan_cache_get_meta(rel, &meta, mcxt) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const CSiftPlanSnapshot {
     let mut env: F2CacheEnv = unsafe { zeroed() };
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
@@ -713,3 +706,16 @@ pub unsafe fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_root_cache_mod: sift_pg_base::FnTable<9> =
+    sift_pg_base::FnTable([
+        sift_f2_manifest_meta as *const ::core::ffi::c_void,
+        sift_plan_cache_evict_all as *const ::core::ffi::c_void,
+        sift_plan_cache_forget as *const ::core::ffi::c_void,
+        sift_plan_cache_get as *const ::core::ffi::c_void,
+        sift_plan_cache_get_meta as *const ::core::ffi::c_void,
+        sift_plan_cache_get_plan as *const ::core::ffi::c_void,
+        sift_plan_cache_matches as *const ::core::ffi::c_void,
+        sift_plan_cache_open_cached as *const ::core::ffi::c_void,
+        sift_plan_cache_peek_route as *const ::core::ffi::c_void,
+    ]);

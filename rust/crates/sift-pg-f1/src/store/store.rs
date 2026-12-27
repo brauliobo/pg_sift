@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_f1_check_meta_payload(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
+pub unsafe fn sift_rs_f1_check_dir_payload(
     index: *mut HostRel,
     page: *const u8,
     used: u32,

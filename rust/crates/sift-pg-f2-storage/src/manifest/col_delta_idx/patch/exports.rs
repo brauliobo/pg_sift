@@ -53,7 +53,7 @@ unsafe fn for_each_gran_patch(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
+pub(crate) unsafe fn sift_cdi_gran_group_leaves(
     gm: *const CSiftColDeltaGranMap,
     parent: *const i16,
     ncols: c_int,

@@ -91,11 +91,9 @@ static STAT_SLOTS_PTR: AtomicPtr<StatEnt> = AtomicPtr::new(ptr::null_mut());
 static STAT_CX: AtomicPtr<sift_abi::HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 static STAT_TICK: AtomicU64 = AtomicU64::new(0);
 static STAT_REGISTERED: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_init(m: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
     unsafe { sift_f2e_pg_vis_init(m, cx) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_fence(
     m: *mut c_void,
     index: *mut HostRel,
@@ -112,7 +110,6 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
         )
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index: *mut HostRel) {
     let (mut heap, mut snap, mut cur_cx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     unsafe {
@@ -130,29 +127,24 @@ pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_part(m: *mut c_void, d: *const c_void) {
     unsafe { sift_f2e_pg_vis_part(m, d, SiftErrBuf::uninit_header().as_mut_ptr()) };
 }
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
     unsafe { sift_f2e_pg_vis_trusted(arg, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut c_void, sparse: bool) {
     unsafe { sift_f2e_pg_vis_set_sparse(m, sparse) };
 }
-pub unsafe extern "C" fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut HostRel) {
+pub unsafe fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut HostRel) {
     unsafe { sift_f2e_pg_vis_ask_index(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut c_void, index: *mut HostRel) -> u64 {
     unsafe { sift_f2e_pg_vis_ask_index_ver(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_part_settled(v: *const c_void, d: *const c_void) -> bool {
     unsafe { sift_f2e_pg_vis_part_settled(v, d) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vet_f2_row(
     v: *mut c_void,
     guard: *mut c_void,
@@ -171,7 +163,6 @@ pub unsafe extern "C" fn sift_agg_vet_f2_row(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     m: *mut c_void,
     heap: *mut HostRel,
@@ -192,7 +183,6 @@ pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
     m: *mut c_void,
     heap: *mut HostRel,
@@ -220,7 +210,6 @@ pub unsafe extern "C" fn sift_agg_vis_part_visible(
         sift_agg_vis_part_all_visible(m, heap.cast(), d)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_free(m: *mut c_void) {
     unsafe { sift_f2e_pg_vis_free(m) };
 }
@@ -299,7 +288,6 @@ fn stat_is(e: &StatEnt, rel: &CRelFileLocator, pi: &ColstatPartInfo, leaf: c_int
         && e.nrows == pi.nrows
         && e.rel == *rel
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_colstat_forget(rel: *const CRelFileLocator) {
     let base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
     if base.is_null() || rel.is_null() {
@@ -511,7 +499,7 @@ pub(crate) unsafe fn colstat_offer_impl(
         false
     }
 }
-pub unsafe extern "C" fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u64 {
+pub unsafe fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u64 {
     unsafe {
         let cs = &mut *cs;
         if !cs.whole {

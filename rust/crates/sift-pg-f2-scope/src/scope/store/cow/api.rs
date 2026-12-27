@@ -51,7 +51,6 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_needs_repack(
     };
     need
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
     rel: *mut HostRel,
     root: *const c_void,
@@ -91,7 +90,6 @@ pub(crate) unsafe fn sift_scope_cow_link(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_open_part(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -218,7 +216,6 @@ pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const c_vo
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
     let mut out = MaybeUninit::<CSiftHandoffLen>::zeroed();
     unsafe {
@@ -228,7 +225,6 @@ pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSif
         out.assume_init()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_reader_open(
     r: *mut CSiftHandoffReader,
     shm: *mut c_char,

@@ -79,7 +79,6 @@ pub(crate) unsafe fn col_index_ref_impl(index: *mut HostRel) -> Result<*const c_
 }
 
 /// Public C entrypoint `sift_col_final_name`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_final_name(index: *mut HostRel) -> *const c_char {
     let mut out = ptr::null();
     unsafe {
@@ -92,7 +91,6 @@ pub unsafe extern "C" fn sift_col_final_name(index: *mut HostRel) -> *const c_ch
 }
 
 /// Public C entrypoint `sift_col_index_ref`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_char {
     let mut out = ptr::null();
     unsafe {
@@ -683,7 +681,6 @@ crate::col::build_request!(ExplainOptions {
 });
 
 /// Public C entrypoint `sift_col_choices_say`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_choices_say(
     heap: *mut HostRel,
     index: *mut HostRel,

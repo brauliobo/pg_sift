@@ -15,7 +15,7 @@ pub struct CF1DirSummary {
     pub l1_parts: i32,
     pub maint_failures: u32,
 }
-pub unsafe extern "C" fn sift_rs_f1_inspect_dir_summary(
+pub unsafe fn sift_rs_f1_inspect_dir_summary(
     segs: *const CSiftSegEntry,
     nsegs: i32,
     meta_flags: u32,
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_rs_f1_inspect_dir_summary(
         *out = sum;
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_inspect_progress_total(
+pub unsafe fn sift_rs_f1_inspect_progress_total(
     segs: *const CSiftSegEntry,
     nsegs: i32,
     promote: bool,
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_f1_inspect_progress_total(
     let slice = unsafe { slice::from_raw_parts(segs, nsegs as usize) };
     slice.iter().filter(|e| e.kind == want).count() as i64
 }
-pub unsafe extern "C" fn sift_rs_f1_inspect_status_bytes(
+pub unsafe fn sift_rs_f1_inspect_status_bytes(
     relation_blocks: i64,
     free_blocks: i64,
     data_bytes: i64,

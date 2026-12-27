@@ -236,7 +236,6 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     }
     reusable
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_packed_dv(
     index: *mut HostRel,
     record: *const SiftDerivedRecord,
@@ -679,7 +678,6 @@ pub(super) unsafe fn read_optional_sec(
         sift_part_read_section(rel, part.cast(), tag, len_out)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cell_counts_read(
     rel: *mut HostRel,
     part: *const c_void,
@@ -747,3 +745,10 @@ pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: *mut HostRel) 
 }
 mod cond;
 pub use crate::preagg::api::am::cond::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_api_am_bridge_mod: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_preagg_cell_counts_read as *const ::core::ffi::c_void,
+        sift_preagg_family_meta_read as *const ::core::ffi::c_void,
+        sift_preagg_packed_dv as *const ::core::ffi::c_void,
+    ]);

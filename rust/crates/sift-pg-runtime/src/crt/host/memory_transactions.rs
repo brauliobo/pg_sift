@@ -103,14 +103,12 @@ pub unsafe extern "C" fn sift_mem_allocset_exact_create(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_generation_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut HostMemCtx {
     unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_generation) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_init(
     t: *mut CMemTracker,
     name: *const c_char,
@@ -126,7 +124,6 @@ pub unsafe extern "C" fn sift_mem_init(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMemCtx, bytes: usize) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -134,7 +131,6 @@ pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMem
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_alloc(
     t: *mut CMemTracker,
     cx: *mut c_void,
@@ -180,7 +176,6 @@ pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf
         ptr::null_mut()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -265,11 +260,9 @@ pub(crate) unsafe fn sift_r3_host_extend_by_batch(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extension_prepare(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_prepare(rel, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_lock(rel, eb)) };
 }
@@ -293,7 +286,6 @@ pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_extend_zeroed_locked_to(
     rel: *mut HostRel,
     eof: u32,
@@ -370,7 +362,6 @@ pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_step(
     ck: *mut CCheck,
     segment: u64,

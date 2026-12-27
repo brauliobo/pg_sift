@@ -136,7 +136,6 @@ unsafe fn elem_eval_open_exec(
         Ok(ee)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_open(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
@@ -225,7 +224,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
     ee_ptr: *const c_void,
     col: c_int,
@@ -388,7 +386,6 @@ pub unsafe fn elem_eval_inner(
         ))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval(
     ee: *mut c_void,
     ev: *const CSiftVec,
@@ -399,7 +396,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval(
 ) {
     pg_call(|| unsafe { elem_eval_inner(ee.cast(), ev, lo, hi, rows, keep) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
     cx: *mut sift_abi::HostMemCtx,
     spec: *const CSiftAggSpec,
@@ -470,7 +466,6 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
         Ok(t.cast())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
     t_ptr: *mut c_void,
     star: *const c_void,
@@ -584,7 +579,6 @@ unsafe extern "C" fn eval_dim_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
     t_ptr: *mut c_void,
     input: *const CSiftAggStreamIn,
@@ -616,7 +610,6 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
         ))
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_eval(
     t: *mut c_void,
     input: *const CSiftAggStreamIn,
@@ -628,7 +621,6 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval(
 ) {
     unsafe { sift_agg_row_tests_eval_mask(t, input, col, outer, rows, !0u32, yes, known) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_test_one(
     t_ptr: *mut c_void,
     k: c_int,
@@ -726,7 +718,6 @@ fn part_equalities(quals: *const c_void, mut eqs: *mut c_void) -> Result<*mut c_
     }
     Ok(eqs)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ext_required_elems(
     x_ptr: *const CSiftAggExt,
     s: c_int,
@@ -753,7 +744,6 @@ pub unsafe extern "C" fn sift_agg_ext_required_elems(
         Ok(eqs)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
     el_ptr: *const CSiftAggXElem,
     eq: *const c_void,
@@ -777,3 +767,17 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
         Ok(r.execute()?.u64s[0] != 0)
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_unnest_test_eval: sift_pg_base::FnTable<10> =
+    sift_pg_base::FnTable([
+        sift_agg_elem_eval as *const ::core::ffi::c_void,
+        sift_agg_elem_eval_open as *const ::core::ffi::c_void,
+        sift_agg_elem_eval_where_eq_str as *const ::core::ffi::c_void,
+        sift_agg_elem_leaf_pred as *const ::core::ffi::c_void,
+        sift_agg_ext_required_elems as *const ::core::ffi::c_void,
+        sift_agg_row_test_one as *const ::core::ffi::c_void,
+        sift_agg_row_tests_bind_dims as *const ::core::ffi::c_void,
+        sift_agg_row_tests_eval as *const ::core::ffi::c_void,
+        sift_agg_row_tests_eval_mask as *const ::core::ffi::c_void,
+        sift_agg_row_tests_open_exec as *const ::core::ffi::c_void,
+    ]);

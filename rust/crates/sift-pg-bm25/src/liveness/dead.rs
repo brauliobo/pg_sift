@@ -288,7 +288,7 @@ unsafe fn scan_dead_rs(
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_delete_key(
+pub unsafe fn sift_rs_r3_seg_delete_key(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut bool,
@@ -399,7 +399,7 @@ unsafe fn save_dead_count(
     unsafe { *arg.cast::<u32>().add(slot as usize) = count };
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_r3_count_dead(
+pub unsafe fn sift_rs_r3_count_dead(
     seg: *mut CSiftSegment,
     h: *const CSiftLive2HeaderData,
     dead: *mut u32,

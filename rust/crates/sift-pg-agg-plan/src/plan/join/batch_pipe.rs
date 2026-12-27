@@ -163,7 +163,6 @@ pub fn batch_register(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_register(
     estate: *mut sift_abi::PgExecutorState,
     ps: *mut c_void,
@@ -364,7 +363,6 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), S
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pipe_batch_append_slot(
     b: *mut CSiftPipeBatch,
     slot: *mut sift_abi::HostSlot,
@@ -694,3 +692,9 @@ pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftEr
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_join_batch_pipe: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_batch_register as *const ::core::ffi::c_void,
+        sift_pipe_batch_append_slot as *const ::core::ffi::c_void,
+    ]);

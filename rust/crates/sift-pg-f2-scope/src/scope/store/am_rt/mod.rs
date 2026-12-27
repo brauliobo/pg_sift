@@ -390,7 +390,6 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_am_ref(
     storage_ptr: *const CScopeStorageFull,
     ref_out: *mut CSiftManifestScopeRef,
@@ -410,7 +409,6 @@ pub unsafe extern "C" fn sift_scope_am_ref(
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_f2_stamps(
     user: *mut c_void,
     scope: i32,
@@ -445,7 +443,6 @@ pub unsafe extern "C" fn sift_scope_f2_stamps(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_am_stamps(
     summary: *mut c_void,
     stamps: *mut c_void,
@@ -520,7 +517,6 @@ pub(crate) unsafe fn sift_scope_am_delta_only(
         cur
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_am_current(
     base: *mut c_void,
     summary: *mut c_void,

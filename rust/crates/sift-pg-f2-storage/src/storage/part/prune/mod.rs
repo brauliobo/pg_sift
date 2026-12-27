@@ -267,7 +267,6 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_set(
     p_0: *mut HostRel,
     p_1: *const c_void,
@@ -318,7 +317,6 @@ pub unsafe fn sift_rs_f2_key_set(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_set_union(
     f: *const c_void,
     ranges: *const CScanSpans,
@@ -535,7 +533,6 @@ pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> 
         overlaps && (ksr.trusted_gen != 0 || key_bounds_overlap(elo, ehi, ksr))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2KeySet) -> bool {
     unsafe {
         let (ksr, dr) = (&*ks, &*d.cast::<CSiftPartDesc>());
@@ -559,3 +556,10 @@ pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2K
 pub mod time_bounds;
 pub use time_bounds as ext;
 pub use time_bounds::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_part_prune_mod: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_f2_key_set as *const ::core::ffi::c_void,
+        sift_f2_key_set_union as *const ::core::ffi::c_void,
+        sift_f2_part_overlaps as *const ::core::ffi::c_void,
+    ]);

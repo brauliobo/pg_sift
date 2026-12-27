@@ -155,7 +155,6 @@ fn set_unique_stats_locked(bs: &mut BuildStats, stage: *const c_void, failed: bo
     };
 }
 /* ---- C-ABI hooks for build_stats and compact_stats ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_stats_reset() {
     *lock_build() = BuildStats::default();
     unsafe {
@@ -164,11 +163,9 @@ pub unsafe extern "C" fn sift_f2_build_stats_reset() {
         sift_test_derived_entity_batches = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_stats_monotonic() {
     lock_build().sample_monotonic = true;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_unique_stats_error(stage: *const c_void) {
     let mut bs = lock_build();
     set_unique_stats_locked(&mut bs, stage, true);
@@ -178,7 +175,6 @@ pub fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
     bs.partitions = partitions;
     bs.parts_written = parts_written;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
     let mut bs = lock_build();
     bs.ambuild_temp_bytes += bytes as i64;
@@ -187,7 +183,6 @@ pub unsafe extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
 pub fn sift_f2_build_set_derived_workers(workers_launched: i32) {
     lock_build().workers_launched = workers_launched;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_set_stats(
     stage: *const c_void,
     partitions: i32,

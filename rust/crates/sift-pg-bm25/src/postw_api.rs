@@ -559,7 +559,7 @@ pub unsafe extern "C" fn sift_postw_begin(
         w
     }
 }
-pub(crate) unsafe extern "C" fn sift_postw_field(w: *mut CSiftPostingWriter, field: c_int) {
+pub(crate) unsafe fn sift_postw_field(w: *mut CSiftPostingWriter, field: c_int) {
     unsafe { sift_rs_pw_set_field((*w).rs, field) };
 }
 pub(crate) unsafe fn sift_postw_posblk(w: *mut CSiftPostingWriter) {

@@ -96,7 +96,7 @@ pub struct CSiftSegCursor {
     pub(super) group_rank: u32,
 }
 /* ---- Direct infallible C-ABI exports ---- */
-pub unsafe extern "C" fn doccache_release(dc: *mut CDocCache) {
+pub unsafe fn doccache_release(dc: *mut CDocCache) {
     unsafe {
         if !(*dc).spare.is_null() {
             pg_pfree((*dc).spare);

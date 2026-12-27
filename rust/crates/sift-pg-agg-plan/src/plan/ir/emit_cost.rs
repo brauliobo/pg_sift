@@ -199,7 +199,6 @@ pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *
     });
     rows
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
     let mut pi = [0u64; 16];
     let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
@@ -220,7 +219,6 @@ pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_vo
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f64) -> f64 {
     unsafe {
         let mut pi = [0u64; 16];
@@ -590,3 +588,10 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
         Ok(())
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_ir_emit_cost: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_plan_bound_scan as *const ::core::ffi::c_void,
+        sift_agg_plan_read_share as *const ::core::ffi::c_void,
+        sift_agg_rank_sorts as *const ::core::ffi::c_void,
+    ]);

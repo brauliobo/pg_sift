@@ -229,7 +229,6 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_void) {
     unsafe {
         let mut single = false;
@@ -390,7 +389,6 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_xlog_append_desc(buf: *mut c_void, r: *mut c_void) {
     unsafe {
         let mut dummy = false;

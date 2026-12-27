@@ -9,7 +9,7 @@ const fn qset_slot(loc: RelFileLocator, mask: usize) -> usize {
         ^ (loc.rel_number as u64).wrapping_mul(0x1656_67b1_9e37_79f9);
     ((x >> 40) as usize) & mask
 }
-pub unsafe extern "C" fn sift_rs_qset_inline_find(
+pub unsafe fn sift_rs_qset_inline_find(
     inline_rel: *const RelFileLocator,
     n: u32,
     loc: *const RelFileLocator,
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_rs_qset_inline_find(
             .map_or(-1, |idx| idx as i32)
     }
 }
-pub unsafe extern "C" fn sift_rs_qset_hash_rebuild(
+pub unsafe fn sift_rs_qset_hash_rebuild(
     rel: *const RelFileLocator,
     n: u32,
     at: *mut u32,
@@ -68,7 +68,7 @@ fn qset_hash_find_inner(
     }
     None
 }
-pub unsafe extern "C" fn sift_rs_qset_hash_add(
+pub unsafe fn sift_rs_qset_hash_add(
     rel: *mut RelFileLocator,
     at: *mut u32,
     n_ptr: *mut u32,
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_rs_qset_hash_add(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_qset_hash_remove(
+pub unsafe fn sift_rs_qset_hash_remove(
     rel: *mut RelFileLocator,
     at: *mut u32,
     n_ptr: *mut u32,
@@ -155,18 +155,14 @@ thread_local! {
         members: HashSet::new(),
     });
 }
-pub extern "C" fn sift_rs_qset_mirror_gen() -> u64 {
+pub fn sift_rs_qset_mirror_gen() -> u64 {
     QSET_MIRROR.with(|m| m.borrow().generation)
 }
-pub extern "C" fn sift_rs_qset_mirror_count() -> i32 {
+pub fn sift_rs_qset_mirror_count() -> i32 {
     QSET_MIRROR.with(|m| m.borrow().members.len() as i32)
 }
 /// Replace backend-local mirror snapshot with `rel[0..n]` at generation `generation`.
-pub unsafe extern "C" fn sift_rs_qset_mirror_replace(
-    generation: u64,
-    rel: *const RelFileLocator,
-    n: u32,
-) {
+pub unsafe fn sift_rs_qset_mirror_replace(generation: u64, rel: *const RelFileLocator, n: u32) {
     let items: &[RelFileLocator] = { unsafe { crate::guard::opt_slice(rel, n as usize) } };
     QSET_MIRROR.with(|cell| {
         let mut mirror = cell.borrow_mut();
@@ -175,7 +171,7 @@ pub unsafe extern "C" fn sift_rs_qset_mirror_replace(
         mirror.generation = generation;
     });
 }
-pub unsafe extern "C" fn sift_rs_qset_mirror_has(loc: *const RelFileLocator) -> bool {
+pub unsafe fn sift_rs_qset_mirror_has(loc: *const RelFileLocator) -> bool {
     if loc.is_null() {
         return false;
     }

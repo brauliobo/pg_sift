@@ -45,7 +45,7 @@ use crate::f2::cube::cube::floor_div as floor_div64;
 pub extern "C" fn sift_scope_day_of(ts: i64) -> i32 {
     floor_div64(ts, SIFT_AGG_USECS_PER_DAY) as i32
 }
-pub(crate) extern "C" fn sift_scope_day_start(day_id: i32) -> i64 {
+pub(crate) fn sift_scope_day_start(day_id: i32) -> i64 {
     if day_id <= sift_scope_day_of(i64::MIN) {
         return i64::MIN;
     }
@@ -54,7 +54,7 @@ pub(crate) extern "C" fn sift_scope_day_start(day_id: i32) -> i64 {
     }
     i64::from(day_id) * SIFT_AGG_USECS_PER_DAY
 }
-pub(crate) extern "C" fn sift_scope_day_end(day_id: i32) -> i64 {
+pub(crate) fn sift_scope_day_end(day_id: i32) -> i64 {
     if day_id < sift_scope_day_of(i64::MIN) {
         return i64::MIN;
     }
@@ -70,7 +70,7 @@ const fn day_time_in_range(ts: i64) -> bool {
 pub fn sift_day_time_ok(ts: i64) -> bool {
     day_time_in_range(ts)
 }
-pub(crate) extern "C" fn sift_scope_year_of(month_id: i32) -> i32 {
+pub(crate) fn sift_scope_year_of(month_id: i32) -> i32 {
     2000 + floor_div64(i64::from(month_id), 12) as i32
 }
 #[unsafe(no_mangle)]

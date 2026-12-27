@@ -292,7 +292,6 @@ unsafe fn aminsert_impl(
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
     unsafe { pg_result(ptr::null_mut(), || flush_held_impl()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_loaded() {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -307,11 +306,9 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || stmt_note_pg_rs(qd, false)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -323,7 +320,6 @@ pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_cid() -> u32 {
     let mut cid = 0u32;
     unsafe {
@@ -360,7 +356,6 @@ pub unsafe fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.0.get() };
     b.inserting || b.writes > 0 || b.updates > 0 || b.stmts > 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_updates_supersede() -> bool {
     unsafe { (*BATCH.0.get()).updates > 0 }
 }

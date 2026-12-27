@@ -131,6 +131,7 @@ unsafe extern "C" {
         out_tuple: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_tuplesort_end"]
     pub fn sift_table_pg_end_sort(in_sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_begin_index_scan(
         in_relation: *mut sift_abi::HostRel,

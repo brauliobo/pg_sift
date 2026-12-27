@@ -58,7 +58,7 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_query_leaf_match(
+pub unsafe fn sift_rs_query_leaf_match(
     leaf: *const SiftQNode,
     term: *const c_char,
     len: c_int,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_query_leaf_match(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_query_leaf_dead_prefix(
+pub unsafe fn sift_rs_query_leaf_dead_prefix(
     leaf: *const SiftQNode,
     term: *const c_char,
     len: c_int,
@@ -356,10 +356,10 @@ pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
         let _ = unsafe { Box::from_raw(d.cast::<RsDoc>()) };
     }
 }
-pub unsafe extern "C" fn sift_doc_ntokens(d: *const RsDoc) -> c_int {
+pub unsafe fn sift_doc_ntokens(d: *const RsDoc) -> c_int {
     unsafe { d.as_ref() }.map_or(0, |doc| doc.toks.len() as c_int)
 }
-pub unsafe extern "C" fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
+pub unsafe fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
     let Some(doc) = (unsafe { d.as_mut() }) else {
         return 0;
     };
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int
     }
     dl
 }
-pub unsafe extern "C" fn sift_rs_doc_term_tf(
+pub unsafe fn sift_rs_doc_term_tf(
     d: *mut RsDoc,
     term: *const c_char,
     len: c_int,
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_doc_term_tf(
     }
     0
 }
-pub unsafe extern "C" fn sift_rs_doc_leaf_tf(
+pub unsafe fn sift_rs_doc_leaf_tf(
     d: *mut RsDoc,
     leaf: *const SiftQNode,
     max_term_bytes: c_int,
@@ -517,7 +517,7 @@ unsafe fn run_doc_bool<T>(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-pub unsafe extern "C" fn sift_rs_doc_match(
+pub unsafe fn sift_rs_doc_match(
     d: *mut RsDoc,
     n: *const SiftQNode,
     max_term_bytes: c_int,
@@ -536,7 +536,7 @@ pub unsafe extern "C" fn sift_rs_doc_match(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_doc_recheck(
+pub unsafe fn sift_rs_doc_recheck(
     q: *const SiftQuery,
     d: *mut RsDoc,
     max_term_bytes: c_int,

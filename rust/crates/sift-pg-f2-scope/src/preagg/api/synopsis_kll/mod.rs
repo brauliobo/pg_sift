@@ -581,7 +581,6 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cost_synopsis_read_meta(
     index: *mut sift_abi::HostRel,
     syn_out: *mut SiftPreaggCostSynopsisC,
@@ -768,7 +767,6 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
         sift_horizon_read_unguard(ctx.index, guarded);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_kll(
     heap: *mut sift_abi::HostRel,
     indexoid: u32,
@@ -812,3 +810,11 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
         ok
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_api_synopsis_kll_mod: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        sift_preagg_cost_synopsis_read_meta as *const ::core::ffi::c_void,
+        sift_preagg_index_kll as *const ::core::ffi::c_void,
+        sift_preagg_sample_soa_cube as *const ::core::ffi::c_void,
+        sift_preagg_summary_open as *const ::core::ffi::c_void,
+    ]);

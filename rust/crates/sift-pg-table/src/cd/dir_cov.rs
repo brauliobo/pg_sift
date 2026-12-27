@@ -130,7 +130,7 @@ pub unsafe fn sift_cddir_cov_page_room(
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     dir_cov::cov_page_room(buf, add_entries, add_cov)
 }
-pub unsafe extern "C" fn sift_rs_cddir_cov_can_widen_last(
+pub unsafe fn sift_rs_cddir_cov_can_widen_last(
     page: *const c_char,
     batch_bytes: *const u8,
     nbytes: u32,
@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_rs_cddir_cov_can_widen_last(
     };
     dir_cov::cov_can_widen_last(buf, batch)
 }
-pub unsafe extern "C" fn sift_rs_cddir_cov_page_widen_last(
+pub unsafe fn sift_rs_cddir_cov_page_widen_last(
     page: *mut c_char,
     batch_bytes: *const u8,
     nbytes: u32,
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_cddir_cov_page_widen_last(
     };
     dir_cov::cov_page_widen_last(buf, batch)
 }
-pub unsafe extern "C" fn sift_rs_cddir_cov_page_append(
+pub unsafe fn sift_rs_cddir_cov_page_append(
     page: *mut c_char,
     ents: *const CSiftColDeltaDirEntry,
     n: c_int,
@@ -229,7 +229,7 @@ pub unsafe fn sift_cddir_cov_mark_pages(
     };
     dir_cov::cov_mark_pages(slice, part_gen, by_granule, granule_lo, granule_hi, wanted) as c_int
 }
-pub unsafe extern "C" fn sift_rs_par_cdview_append(
+pub unsafe fn sift_rs_par_cdview_append(
     shared: *mut c_void,
     entries: *const CSiftColDeltaDirEntry,
     nentries: c_int,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_rs_par_cdview_append(
         off
     }
 }
-pub unsafe extern "C" fn sift_rs_par_cdview_decode(
+pub unsafe fn sift_rs_par_cdview_decode(
     base: *const c_void,
     off: u32,
     entries_out: *mut *const CSiftColDeltaDirEntry,

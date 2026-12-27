@@ -1,7 +1,7 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
 use sift_agg_exec::star_lazy_index::{lazy_const_op_matches, match_index_keys_at};
-pub unsafe extern "C" fn sift_rs_star_lazy_match_index_keys_at(
+pub unsafe fn sift_rs_star_lazy_match_index_keys_at(
     indnkeyatts: c_int,
     offset: c_int,
     nkeys: c_int,
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_rs_star_lazy_match_index_keys_at(
         )
     }
 }
-pub extern "C" fn sift_rs_star_lazy_const_op_ok(
+pub fn sift_rs_star_lazy_const_op_ok(
     opno: u32,
     strategy: c_int,
     bt_equal_strategy: c_int,

@@ -617,7 +617,7 @@ unsafe fn seg_head(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_groups_open(
+pub unsafe fn sift_rs_col_gorder_groups_open(
     src: *mut crate::abi::src::SiftColSourceC,
     gcol: c_int,
     kcol: c_int,
@@ -748,7 +748,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_groups_open(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_groups_next(
+pub unsafe fn sift_rs_col_gorder_groups_next(
     c: *mut SiftColGroupsC,
     group: *mut i64,
     out: *mut bool,

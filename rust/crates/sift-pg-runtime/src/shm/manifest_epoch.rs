@@ -141,7 +141,7 @@ unsafe fn reader_index(slots: *const CStructReader, count: u32, loc: RelFileLoca
     }
     count
 }
-pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_clear(mine: *const CBackendReaderView) {
+pub(crate) unsafe fn sift_rs_struct_epoch_clear(mine: *const CBackendReaderView) {
     if mine.is_null() {
         return;
     }
@@ -156,7 +156,7 @@ pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_clear(mine: *const CBackend
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_enter(
+pub(crate) unsafe fn sift_rs_struct_epoch_enter(
     mine: *const CBackendReaderView,
     clock: *const AtomicU64,
     stats: *mut CStructEpochStats,
@@ -205,7 +205,7 @@ pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_enter(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_leave(
+pub(crate) unsafe fn sift_rs_struct_epoch_leave(
     mine: *const CBackendReaderView,
     loc: *const RelFileLocator,
 ) -> bool {
@@ -238,10 +238,7 @@ pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_leave(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_advance(
-    clock: *const AtomicU64,
-    persisted: u64,
-) -> u64 {
+pub(crate) unsafe fn sift_rs_struct_epoch_advance(clock: *const AtomicU64, persisted: u64) -> u64 {
     let c = unsafe { &*clock };
     let mut old = c.load(Ordering::Relaxed);
     loop {
@@ -257,7 +254,7 @@ pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_advance(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_floor(
+pub(crate) unsafe fn sift_rs_struct_epoch_floor(
     epochs_raw: *mut c_void,
     max_backends: i32,
     loc: *const RelFileLocator,

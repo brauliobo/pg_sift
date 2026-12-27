@@ -379,7 +379,6 @@ pub unsafe extern "C" fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *con
         call_sink(s, &mut r, sift_f2as_consume);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_call_part_sink(
     s: *mut sift_abi::HostF2Scan,
     d: *const CSiftPartDesc,
@@ -444,7 +443,6 @@ fn spec_int_keys_rs(sp: &CSiftPartSpec) -> c_int {
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_lead_range(
     index: *mut HostRel,
     keys: *const c_void,
@@ -545,7 +543,6 @@ pub unsafe extern "C" fn sift_f2_amcanreturn(index: *mut HostRel, attno: c_int) 
     }
     r
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_returned_tuple(scan: *mut c_void, s: *mut c_void) -> *mut c_void {
     unsafe {
         let nret: c_int = rd_off(s, 2076);

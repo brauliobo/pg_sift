@@ -11,15 +11,15 @@ use sift_pg_base::host_result;
 thread_local! {
     static TELEMETRY: RefCell<MemTelemetry> = RefCell::new(MemTelemetry::default());
 }
-pub extern "C" fn sift_rs_memt_kinds_new() -> *mut c_void {
+pub fn sift_rs_memt_kinds_new() -> *mut c_void {
     Box::into_raw(Box::new(MemKinds::default())).cast::<c_void>()
 }
-pub unsafe extern "C" fn sift_rs_memt_kinds_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_memt_kinds_drop(ptr: *mut c_void) {
     if !ptr.is_null() {
         let _ = unsafe { Box::from_raw(ptr.cast::<MemKinds>()) };
     }
 }
-pub unsafe extern "C" fn sift_rs_memt_kinds_add(k: *mut c_void, name: *const c_char, bytes: u64) {
+pub unsafe fn sift_rs_memt_kinds_add(k: *mut c_void, name: *const c_char, bytes: u64) {
     unsafe {
         if let Some(mk) = k.cast::<MemKinds>().as_mut() {
             let s = cstr_or_empty(name);
@@ -27,7 +27,7 @@ pub unsafe extern "C" fn sift_rs_memt_kinds_add(k: *mut c_void, name: *const c_c
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_memt_kinds_top(k: *const c_void, buf: *mut c_char, cap: usize) {
+pub unsafe fn sift_rs_memt_kinds_top(k: *const c_void, buf: *mut c_char, cap: usize) {
     unsafe {
         let dst = opt_slice_mut(buf, cap);
         if let Some(mk) = k.cast::<MemKinds>().as_ref() {
@@ -37,11 +37,7 @@ pub unsafe extern "C" fn sift_rs_memt_kinds_top(k: *const c_void, buf: *mut c_ch
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_memt_begin(
-    name: *const c_char,
-    budget: u64,
-    parent: *const c_char,
-) {
+pub unsafe fn sift_rs_memt_begin(name: *const c_char, budget: u64, parent: *const c_char) {
     unsafe {
         let n = cstr_or_empty(name);
         let p = if parent.is_null() {
@@ -52,7 +48,7 @@ pub unsafe extern "C" fn sift_rs_memt_begin(
         TELEMETRY.with(|t| t.borrow_mut().record_begin(n, budget, p));
     }
 }
-pub unsafe extern "C" fn sift_rs_memt_note(
+pub unsafe fn sift_rs_memt_note(
     name: *const c_char,
     used: u64,
     budget: u64,
@@ -76,10 +72,10 @@ pub unsafe extern "C" fn sift_rs_memt_note(
         });
     }
 }
-pub extern "C" fn sift_rs_memt_mark_count() -> c_int {
+pub fn sift_rs_memt_mark_count() -> c_int {
     TELEMETRY.with(|t| t.borrow().marks.len() as c_int)
 }
-pub unsafe extern "C" fn sift_rs_memt_mark_get(
+pub unsafe fn sift_rs_memt_mark_get(
     idx: c_int,
     name_buf: *mut c_char,
     name_cap: usize,
@@ -124,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_memt_mark_get(
         true
     })
 }
-pub extern "C" fn sift_rs_memt_reset() {
+pub fn sift_rs_memt_reset() {
     TELEMETRY.with(|t| t.borrow_mut().reset_counters());
 }
 fn mark_rows<T>(rows: impl Fn(&MemMark) -> Vec<T>) -> Vec<T> {
@@ -140,7 +136,7 @@ fn emit_named(
     k.push(0);
     host_result!(emit(s.as_ptr().cast(), k.as_ptr().cast()))
 }
-pub unsafe extern "C" fn sift_rs_memt_dump_trace(
+pub unsafe fn sift_rs_memt_dump_trace(
     ctx: *mut c_void,
     emit_cb: unsafe extern "C" fn(
         *mut c_void,
@@ -174,7 +170,7 @@ pub unsafe extern "C" fn sift_rs_memt_dump_trace(
         run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_rs_memt_dump_kinds(
+pub unsafe fn sift_rs_memt_dump_kinds(
     ctx: *mut c_void,
     emit_cb: unsafe extern "C" fn(
         *mut c_void,

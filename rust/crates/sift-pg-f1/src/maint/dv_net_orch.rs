@@ -287,7 +287,6 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
         net: *mut StringInfoDataC,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    switch_cb: unsafe extern "C" fn(cx: *mut HostMemCtx) -> *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         let n = nsegs.max(0) as usize;
@@ -304,7 +303,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             {
                 continue;
             }
-            let old = switch_cb(scx);
+            let old = sift_pg_base::pg::mcxt::mcxt_switch(scx);
             let step = (|| -> Result<(), SiftError> {
                 let seg = cseg_open_impl(index, e, scx)?;
                 let (mut due, mut net) = (false, ptr::null_mut());
@@ -323,7 +322,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
                 }
                 Ok(())
             })();
-            let _ = switch_cb(old);
+            let _ = sift_pg_base::pg::mcxt::mcxt_switch(old);
             host_mcxt_reset(scx)?;
             step?;
         }
@@ -331,7 +330,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_dv_rekey_plan(
+pub(crate) unsafe fn sift_rs_dv_rekey_plan(
     old_gens: *const u64,
     nold: c_int,
     moves: *const SiftDvMoveC,

@@ -237,7 +237,6 @@ thread_local! {
     static PENDING_JOURNALS: RefCell<PendingJournalState> =
         const { RefCell::new(PendingJournalState::new()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_managed_journal_comment(comment: *const c_char) -> bool {
     let s = if comment.is_null() {
         None
@@ -246,18 +245,15 @@ pub unsafe extern "C" fn sift_rs_f2b_managed_journal_comment(comment: *const c_c
     };
     is_managed_journal_comment(s)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_add(index_oid: u32, subxid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().add(index_oid, subxid));
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_forget(index_oid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().forget(index_oid));
 }
 pub extern "C" fn sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool {
     PENDING_JOURNALS.with(|p| p.borrow().contains(index_oid))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_subxact(
     is_abort: bool,
     subxid: u32,
@@ -339,7 +335,6 @@ pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
         *work_kb_out = plan.work_kb;
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_journal_range_start(blocks: u32, workers: i32, worker: i32) -> u32 {
     journal_worker_range_start(blocks, workers, worker)
 }

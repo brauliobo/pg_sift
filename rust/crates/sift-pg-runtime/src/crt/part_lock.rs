@@ -23,7 +23,6 @@ pub const fn part_shard_hash(loc: &CRelFileLocator, part_id: u64, shard: u32) ->
     let h = sift_fold64(h, ((loc.rel_number as u64) << 32) | (shard as u64));
     sift_fmix64(sift_fold64(h, part_id))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_shard_stripe(
     locator: *const CRelFileLocator,
     part_id: u64,
@@ -32,14 +31,13 @@ pub unsafe extern "C" fn sift_part_shard_stripe(
     let loc = unsafe { &*locator };
     (part_shard_hash(loc, part_id, shard) as u32) & ((SIFT_PART_LOCK_STRIPES as u32) - 1)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_stripe(
     locator: *const CRelFileLocator,
     part_id: u32,
 ) -> u32 {
     unsafe { sift_part_shard_stripe(locator, u64::from(part_id), 0) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_conditional(
+pub(crate) unsafe fn sift_rs_r3_part_lock_conditional(
     locator: *const CRelFileLocator,
     part_id: u32,
     mode: i32,
@@ -57,7 +55,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_conditional(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_unlock(
+pub(crate) unsafe fn sift_rs_r3_part_unlock(
     locator: *const CRelFileLocator,
     part_id: u32,
     err: *mut SiftErrBuf,
@@ -93,7 +91,7 @@ unsafe fn resolve_stripe_pair(
 unsafe fn stripe_ptr(base: *mut c_void, idx: usize) -> *mut c_void {
     unsafe { base.byte_add(idx * STRIPE_SIZE) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_pair(
+pub(crate) unsafe fn sift_rs_r3_part_lock_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
@@ -120,7 +118,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock_pair(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_unlock_pair(
+pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
@@ -149,7 +147,6 @@ pub unsafe extern "C" fn sift_rs_r3_part_lock_acquire(
 ) -> SiftStatus {
     unsafe { sift_r3_host_part_lock_acquire(rel, part_id, kind, mode, nowait, out_ok, err) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_release(
     rel: *mut HostRel,
     part_id: u32,
@@ -158,7 +155,6 @@ pub unsafe extern "C" fn sift_part_lock_release(
 ) {
     unsafe { sift_r3_host_part_lock_release(rel, part_id, kind, mode) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_mode_held(
     rel: *mut HostRel,
     part_id: u32,
@@ -167,7 +163,7 @@ pub unsafe extern "C" fn sift_part_lock_mode_held(
 ) -> bool {
     unsafe { sift_r3_host_part_lock_mode_held(rel, part_id, kind, mode) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_append_counter(
+pub(crate) unsafe fn sift_rs_r3_part_append_counter(
     locator: *const CRelFileLocator,
     part_id: u32,
     cd: bool,
@@ -190,7 +186,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_append_counter(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_appends_read(
+pub(crate) unsafe fn sift_rs_r3_part_appends_read(
     locator: *const CRelFileLocator,
     part_id: u32,
     cd: bool,

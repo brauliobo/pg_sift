@@ -414,7 +414,7 @@ pub(crate) unsafe fn count_only_reader_impl(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_f1_zone_tests_preds(
+pub unsafe fn sift_f1_zone_tests_preds(
     t: *const SiftF1ZoneTestsC,
     n: *mut c_int,
 ) -> *const SiftF1PredC {

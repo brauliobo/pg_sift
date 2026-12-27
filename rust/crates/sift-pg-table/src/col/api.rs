@@ -536,7 +536,7 @@ fn elem_type_ok(kind: u32, oid: u32) -> bool {
         oid == ARR_OID_INT8
     }
 }
-pub unsafe extern "C" fn sift_arr_img_open(
+pub unsafe fn sift_arr_img_open(
     a: *mut SiftArrImg,
     kind: u32,
     img: *const u8,
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_arr_img_open(
         true
     }
 }
-pub unsafe extern "C" fn sift_arr_img_next(
+pub unsafe fn sift_arr_img_next(
     a: *mut SiftArrImg,
     p: *mut *const u8,
     len: *mut u32,

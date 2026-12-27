@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_rs_mw_rows(
     };
     Ok(())
 }
-pub(crate) unsafe extern "C" fn sift_rs_mw_written(w: *mut c_void) {
+pub(crate) unsafe fn sift_rs_mw_written(w: *mut c_void) {
     let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
     wr.peak = wr.peak.max(wr.bytes());
     let old = core::mem::take(&mut wr.used);
@@ -144,11 +144,11 @@ pub(crate) unsafe extern "C" fn sift_rs_mw_written(w: *mut c_void) {
         wr.give(b);
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_mw_discard(w: *mut c_void, b: *mut SiftColBatchC) {
+pub(crate) unsafe fn sift_rs_mw_discard(w: *mut c_void, b: *mut SiftColBatchC) {
     let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
     wr.give(b);
 }
-pub(crate) unsafe extern "C" fn sift_rs_mw_peak(w: *const c_void) -> usize {
+pub(crate) unsafe fn sift_rs_mw_peak(w: *const c_void) -> usize {
     unsafe { (*w.cast::<MergeWindowRs>()).peak }
 }
 pub(crate) unsafe fn sift_rs_mw_context(w: *const c_void) -> *mut HostMemCtx {
@@ -417,10 +417,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_keep_overlays(
-    segs: *mut SiftSegEntry,
-    nsegs_io: *mut c_int,
-) {
+pub(crate) unsafe fn sift_rs_maint_keep_overlays(segs: *mut SiftSegEntry, nsegs_io: *mut c_int) {
     unsafe {
         let n = (*nsegs_io).max(0) as usize;
         let mut k = 0usize;
@@ -434,7 +431,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_keep_overlays(
         *nsegs_io = k as c_int;
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_merge_filter_snap(
+pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
     segs: *mut SiftSegEntry,
     nsegs_io: *mut c_int,
     force: bool,
@@ -457,7 +454,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_filter_snap(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_merge_par_plan(
+pub(crate) unsafe fn sift_rs_maint_merge_par_plan(
     sel: *const SiftSegEntry,
     n: c_int,
     cut: bool,

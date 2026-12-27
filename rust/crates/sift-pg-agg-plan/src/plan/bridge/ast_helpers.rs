@@ -591,7 +591,6 @@ pub(super) fn collect_node_tag(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plain_var(n: *const c_void) -> *const c_void {
     u2p(plain_var_impl(p2u(n)))
 }
@@ -607,7 +606,6 @@ pub unsafe extern "C" fn sift_agg_case_when(cond: *mut c_void, e: *mut c_void) -
     u2p(unsafe { run_pg(0u64, || case_when_impl(p2u(cond), p2u(e))) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_make_query(
     rtable: *mut sift_abi::PgList,
     perminfos: *mut c_void,
@@ -629,7 +627,6 @@ pub unsafe extern "C" fn sift_agg_make_query(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_single_rel_query(
     rte: *mut c_void,
     perminfos: *mut c_void,
@@ -644,13 +641,11 @@ pub unsafe extern "C" fn sift_agg_single_rel_query(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sort_clause(q: *mut c_void, tle: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || sort_clause_impl(p2u(q), p2u(tle))) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_add_sort_clause(
     tle: *mut c_void,
     tlist: *mut sift_abi::PgList,
@@ -767,7 +762,7 @@ pub fn collect_sublinks_impl(n: u64, mode: i32) -> Result<u64, SiftError> {
     Ok(out)
 }
 
-pub unsafe extern "C" fn sift_agg_collect_sublinks(node: *mut c_void, mode: c_int) -> *mut c_void {
+pub unsafe fn sift_agg_collect_sublinks(node: *mut c_void, mode: c_int) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || collect_sublinks_impl(p2u(node), mode)) })
 }
@@ -782,7 +777,7 @@ pub fn ptrs_to_list_impl(ptrs: *const *const c_void, n: u32) -> Result<u64, Sift
     Ok(l)
 }
 
-pub unsafe extern "C" fn sift_agg_ptrs_to_list(ptrs: *const *const c_void, n: u32) -> *mut c_void {
+pub unsafe fn sift_agg_ptrs_to_list(ptrs: *const *const c_void, n: u32) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || ptrs_to_list_impl(ptrs, n)) })
 }
@@ -833,3 +828,13 @@ pub unsafe fn sift_agg_mapped_distinct_cells(p: *const CAggPlan) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || mapped_distinct_cells_impl(p)) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_bridge_ast_helpers: sift_pg_base::FnTable<6> =
+    sift_pg_base::FnTable([
+        sift_agg_add_sort_clause as *const ::core::ffi::c_void,
+        sift_agg_case_when as *const ::core::ffi::c_void,
+        sift_agg_make_query as *const ::core::ffi::c_void,
+        sift_agg_plain_var as *const ::core::ffi::c_void,
+        sift_agg_single_rel_query as *const ::core::ffi::c_void,
+        sift_agg_sort_clause as *const ::core::ffi::c_void,
+    ]);

@@ -301,7 +301,7 @@ pub unsafe fn vqual_compile_inner(
         if lf < 0 { ptr::null_mut() } else { vq }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_vqual_compile(
+pub unsafe fn sift_agg_preagg_vqual_compile(
     spec: *const CSiftAggSpec,
     o: *const CSiftF2GranOffer,
 ) -> *mut CSiftPreaggVqual {
@@ -342,7 +342,6 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
     eb: *mut CSiftPreaggElemBind,
     spec: *const CSiftAggSpec,
@@ -412,7 +411,6 @@ const fn u32_to_zv(v: u32) -> ZoneVerdict {
         _ => ZoneVerdict::ZMaybe,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
     vq: *const CSiftPreaggVqual,
     o: *const CSiftF2GranOffer,

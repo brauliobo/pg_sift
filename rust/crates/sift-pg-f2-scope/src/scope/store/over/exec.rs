@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     *n_out = months.len() as u32;
     Ok(())
 }
-pub(crate) extern "C" fn sift_rs_f2b_overlay_rows(object_rows: u64) -> u64 {
+pub(crate) fn sift_rs_f2b_overlay_rows(object_rows: u64) -> u64 {
     overlay_row_cap(object_rows)
 }
 pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
@@ -129,7 +129,7 @@ pub(crate) fn sift_rs_f2b_span_meets_scaled(
 ) -> bool {
     span_meets_scaled(to_span(span), time_min, time_max, unit)
 }
-pub(crate) extern "C" fn sift_rs_f2b_slab_meas_null(is_null: bool, has_tag: bool, tag: u8) -> u8 {
+pub(crate) fn sift_rs_f2b_slab_meas_null(is_null: bool, has_tag: bool, tag: u8) -> u8 {
     slab_meas_null_code(is_null, has_tag.then_some(tag))
 }
 pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_dv_sig(stamps: *const DvSigStampFfi, n: u3
     compute_live_dv_sig(&tuples)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) extern "C" fn sift_rs_f2b_slab_bounds_meets_span(
+pub(crate) fn sift_rs_f2b_slab_bounds_meets_span(
     span: CSiftScopeSpan,
     time_leaf: i32,
     time_unit: i64,

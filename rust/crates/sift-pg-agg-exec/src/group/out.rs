@@ -25,7 +25,7 @@ const fn kind_base(kind: u32) -> u32 {
         kind
     }
 }
-pub unsafe extern "C" fn group_call_may_overflow(a_raw: *const c_void) -> bool {
+pub unsafe fn group_call_may_overflow(a_raw: *const c_void) -> bool {
     let a = unsafe { &*a_raw.cast::<CSiftAggCall>() };
     let (kind, typid) = (a.kind, a.arg.typid);
     let base = kind_base(kind);
@@ -124,11 +124,7 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
         *out_buf.add(len) = 0;
     }
 }
-pub unsafe extern "C" fn sift_rs_grouping_value(
-    spec_raw: *const c_void,
-    func_idx: c_int,
-    mask: u32,
-) -> i32 {
+pub unsafe fn sift_rs_grouping_value(spec_raw: *const c_void, func_idx: c_int, mask: u32) -> i32 {
     let f = unsafe {
         &*(*spec_raw.cast::<CSiftAggSpec>())
             .func
@@ -154,7 +150,7 @@ pub struct CGroupKeyCol {
     pub ival: i64,
     pub sptr: *const c_char,
 }
-pub unsafe extern "C" fn sift_rs_group_decode_keys(
+pub unsafe fn sift_rs_group_decode_keys(
     g_raw: *const c_void,
     set_raw: *const c_void,
     ht: *const CSiftSaltedHT,

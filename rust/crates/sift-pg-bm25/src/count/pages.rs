@@ -441,7 +441,7 @@ unsafe fn count_visible_rs(
 }
 /* ---- C-ABI entrypoints ---- */
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_eval_pages(
+pub unsafe fn sift_rs_r3_eval_pages(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     verify: VerifyFn,
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_pages(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_eval_count_ranges(
+pub unsafe fn sift_rs_r3_eval_count_ranges(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     verify: VerifyFn,

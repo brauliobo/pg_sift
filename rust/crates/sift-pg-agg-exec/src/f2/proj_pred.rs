@@ -26,7 +26,7 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     }
     a.i.cmp(&b.i)
 }
-pub unsafe extern "C" fn sift_agg_in_seek_values(
+pub unsafe fn sift_agg_in_seek_values(
     in_pred: *const CSiftProjPred,
     out: *mut CSiftProjConst,
 ) -> c_int {
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_agg_in_seek_values(
         n as c_int
     }
 }
-pub unsafe extern "C" fn sift_agg_in_seek_preds(
+pub unsafe fn sift_agg_in_seek_preds(
     preds: *const CSiftProjPred,
     n: c_int,
     in_idx: c_int,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_agg_in_seek_preds(
         dst[idx].vals = val;
     }
 }
-pub unsafe extern "C" fn sift_agg_in_seek_pred_index(
+pub unsafe fn sift_agg_in_seek_pred_index(
     order: *const CSiftProjSpec,
     use_info: *const CSiftAggSortUse,
     preds: *const CSiftProjPred,
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_agg_in_seek_pred_index(
         -1
     }
 }
-pub unsafe extern "C" fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> CSiftProjSpec {
+pub unsafe fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> CSiftProjSpec {
     let mut s = CSiftProjSpec {
         nkeys: 0,
         key: [CSiftProjKey::default(); SIFT_PROJ_MAX_COLS],
@@ -156,10 +156,7 @@ const fn op_holds(op: u8, cmp: i32) -> bool {
         _ => cmp != 0,
     }
 }
-pub unsafe extern "C" fn sift_proj_pred_pass(
-    p: *const CSiftProjPred,
-    row: *const CSiftCell,
-) -> bool {
+pub unsafe fn sift_proj_pred_pass(p: *const CSiftProjPred, row: *const CSiftCell) -> bool {
     unsafe {
         if p.is_null() || row.is_null() {
             return false;
@@ -199,7 +196,7 @@ pub unsafe fn sift_proj_preds_pass(
     }
     true
 }
-pub unsafe extern "C" fn sift_proj_preds_decidable(
+pub unsafe fn sift_proj_preds_decidable(
     p: *const CSiftProjPred,
     n: c_int,
     row: *const CSiftCell,
@@ -261,7 +258,7 @@ unsafe fn pred_past_end(
         false
     }
 }
-pub unsafe extern "C" fn sift_proj_row_verdict(
+pub unsafe fn sift_proj_row_verdict(
     first: *const CSiftProjKey,
     p: *const CSiftProjPred,
     n: c_int,
@@ -417,7 +414,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
         nkp as c_int
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_lead_range(
+pub unsafe fn sift_f2_agg_lead_range(
     lo: *const u8,
     hi: *const u8,
     flags: c_uint,

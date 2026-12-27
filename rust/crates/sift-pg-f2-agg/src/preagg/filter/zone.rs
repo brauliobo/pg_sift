@@ -7,7 +7,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
     sift_f2_zone_verdict,
 };
-pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
+pub unsafe fn sift_agg_filter_pred_zone_leaf(
     spec: *const c_void,
     first: *const c_int,
     defs: *const SiftColDef,
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
+pub unsafe fn sift_agg_filter_pred_zone_match(
     def: *const SiftColDef,
     leaf: c_int,
     pred: *const c_void,

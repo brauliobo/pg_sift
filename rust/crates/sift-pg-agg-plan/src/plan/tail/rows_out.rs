@@ -635,11 +635,11 @@ pub unsafe extern "C" fn sift_agg_nulled_placeholder(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_placeholder_below_join(n: *const c_void) -> bool {
+pub unsafe fn sift_agg_placeholder_below_join(n: *const c_void) -> bool {
     ph_below_join(p2u(n))
 }
 
-pub unsafe extern "C" fn sift_agg_placeholder_strip(n: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_agg_placeholder_strip(n: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || below_join_strip_mut(p2u(n))) })
 }

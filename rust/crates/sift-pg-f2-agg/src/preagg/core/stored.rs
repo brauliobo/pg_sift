@@ -66,7 +66,6 @@ pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_attach(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
@@ -210,7 +209,6 @@ unsafe fn tracked_part_visible(
         !has_err(err) && vis
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_try_part(
     pa: *mut CSiftAggPreagg,
     part: *const SiftPartDesc,
@@ -803,7 +801,6 @@ pub(crate) unsafe fn preagg_cover_inner(
         plan
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
@@ -821,7 +818,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cover(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_index_cover(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,

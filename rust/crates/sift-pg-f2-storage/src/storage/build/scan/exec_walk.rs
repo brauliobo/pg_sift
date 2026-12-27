@@ -372,7 +372,6 @@ pub(crate) unsafe fn scan_slab_impl(
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_slab(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -619,7 +618,6 @@ unsafe extern "C" fn collect_unit_cb(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2Scan) {
     unsafe {
         let mut meta = CScanOp {

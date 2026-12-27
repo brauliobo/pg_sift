@@ -9,7 +9,7 @@ pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 const _: () = {
     assert!(core::mem::size_of::<CSiftPageMatch>() == 208);
 };
-pub unsafe extern "C" fn sift_rs_agg_text_cost_calc(
+pub unsafe fn sift_rs_agg_text_cost_calc(
     tuples: f64,
     granule_rows: f64,
     sel: f64,
@@ -21,10 +21,10 @@ pub unsafe extern "C" fn sift_rs_agg_text_cost_calc(
     unsafe { sift_pg_base::guard::write_opt(touch_out, touch) };
     cost
 }
-pub extern "C" fn sift_rs_agg_search_key_first_cmp(tuples: f64, sel: f64, postings: f64) -> bool {
+pub fn sift_rs_agg_search_key_first_cmp(tuples: f64, sel: f64, postings: f64) -> bool {
     search_key_first(tuples, sel, postings)
 }
-pub unsafe extern "C" fn sift_rs_text_recheck_page(
+pub unsafe fn sift_rs_text_recheck_page(
     pm: *mut CSiftPageMatch,
     recheck_ctx: *mut c_void,
     recheck_fn: unsafe extern "C" fn(
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_rs_text_recheck_page(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_text_union_pick(
+pub unsafe fn sift_rs_text_union_pick(
     narms: c_int,
     has: *const bool,
     pms: *const CSiftPageMatch,

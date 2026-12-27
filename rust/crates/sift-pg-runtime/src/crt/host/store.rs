@@ -479,7 +479,6 @@ pub unsafe extern "C" fn sift_store_table_operand_exact(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_commute_opexpr(
     q: *mut PgNode,
     lp: *mut *mut PgNode,
@@ -491,7 +490,6 @@ pub unsafe extern "C" fn sift_store_commute_opexpr(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_deconstruct_array(
     arr: *mut c_void,
     elemtype: u32,
@@ -531,7 +529,6 @@ pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut PgNode) -> *mut PgNod
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_table_qual(
     t: *const c_void,
     clause: *mut PgNode,

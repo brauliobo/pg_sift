@@ -464,7 +464,6 @@ pub(crate) unsafe fn fold_prepare_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
     s: *mut CAggScan,
     views: *const CColView,
@@ -511,7 +510,6 @@ pub(crate) unsafe fn refuse_nans_impl(s: *const CAggScan, err: *mut SiftErrBuf) 
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_refuse_nans(s: *const CAggScan) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

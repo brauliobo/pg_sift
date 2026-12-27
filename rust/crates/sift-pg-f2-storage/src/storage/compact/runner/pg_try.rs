@@ -161,6 +161,7 @@ const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
 const _: () = assert!(core::mem::size_of::<CSiftCompactSlice>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftCompactChunk>() == 296);
 unsafe extern "C" {
+    #[link_name = "sift_pg_try_call"]
     fn sift_f2c_call_try(
         func: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,

@@ -45,7 +45,7 @@ struct CSiftF2Pull {
 /* -------------------------------------------------------------------------
  * 1. col/f2/scan/bridge_core.h
  * ------------------------------------------------------------------------- */
-pub unsafe extern "C" fn sift_f2_bridge_part_excluded(
+pub unsafe fn sift_f2_bridge_part_excluded(
     br: *const c_void,
     part_tid_min: u64,
     part_tid_max: u64,
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_f2_bridge_part_excluded(
         && part_tid_max != 0
         && (part_tid_max < bridge.min_tid || part_tid_min > bridge.max_tid)
 }
-pub extern "C" fn sift_f2_tid_range_excludes(
+pub fn sift_f2_tid_range_excludes(
     lo: u64,
     hi: u64,
     remapped: bool,
@@ -68,7 +68,7 @@ pub extern "C" fn sift_f2_tid_range_excludes(
     }
     lo >= hi || (tid_max >> 16) < (lo >> 16) || (tid_min >> 16) > ((hi - 1) >> 16)
 }
-pub unsafe extern "C" fn sift_f2_bridge_granule_excluded(
+pub unsafe fn sift_f2_bridge_granule_excluded(
     br: *const c_void,
     remapped: bool,
     tid_min: u64,
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_f2_bridge_granule_excluded(
         && !remapped
         && !unsafe { sift_tidbridge_granule_may_match(br.cast(), tid_min, tid_max, blk_bloom) }
 }
-pub unsafe extern "C" fn sift_f2_bridge_probe_rows(
+pub unsafe fn sift_f2_bridge_probe_rows(
     br: *const c_void,
     tids: *const u64,
     n: c_int,
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_f2_bridge_probe_rows(
         kept
     }
 }
-pub unsafe extern "C" fn sift_f2_bridge_slab_rows(
+pub unsafe fn sift_f2_bridge_slab_rows(
     br: *const c_void,
     tids: *const u64,
     n: c_int,
@@ -240,7 +240,7 @@ pub unsafe fn sift_f2_stream_rewind(s_raw: *mut c_void) {
 /* -------------------------------------------------------------------------
  * 3. col/f2/sink/ext_int.h NaN bitmap helpers (`ext_nan.c`)
  * ------------------------------------------------------------------------- */
-pub unsafe extern "C" fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
+pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
     let idx = i as usize;
     unsafe {
         let p = &*p_raw.cast::<CSiftF2Pull>();

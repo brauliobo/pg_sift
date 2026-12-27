@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_tbl_f2_vacuum_run(ctx: *mut c_void) -> Result<(), sift_hos
     run_vac_full(&mut host)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_vac_select_dead(
+pub unsafe fn sift_rs_f2_vac_select_dead(
     nrows: u16,
     frz: bool,
     sgl: bool,
@@ -562,7 +562,7 @@ pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
         mxid_precedes,
     )
 }
-pub extern "C" fn sift_rs_f2_vac_should_flush_l0(
+pub fn sift_rs_f2_vac_should_flush_l0(
     has_l0: bool,
     aggressive: bool,
     has_pd: bool,

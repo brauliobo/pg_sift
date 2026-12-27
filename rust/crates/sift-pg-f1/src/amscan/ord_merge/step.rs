@@ -327,7 +327,7 @@ pub(crate) unsafe fn ordm_state_impl(
         Ok(ex)
     }
 }
-pub unsafe extern "C" fn sift_rs_ordm_open_from(
+pub unsafe fn sift_rs_ordm_open_from(
     prev: *mut SiftOrdMergeC,
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_rs_ordm_open_from(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_ordm_next(
+pub unsafe fn sift_rs_ordm_next(
     g: *mut SiftOrdMergeC,
     key: *mut i64,
     isnull: *mut bool,
@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_ordm_next(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_ordm_state(
+pub unsafe fn sift_rs_ordm_state(
     g: *const SiftOrdMergeC,
     tid: *const CItemPointerData,
     out: *mut c_int,
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_rs_ordm_state(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_ordm_values(
+pub unsafe fn sift_rs_ordm_values(
     g: *const SiftOrdMergeC,
     leaf: c_int,
     seg: *const c_int,
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_rs_ordm_values(
 ) -> SiftStatus {
     unsafe { sift_rs_col_gorder_values((*g).src, leaf, seg, tid, n, val, st_arr, err) }
 }
-pub unsafe extern "C" fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
+pub unsafe fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
     unsafe {
         for i in 0..(*g).ncur as usize {
             if sift_col_gorder_compact((*g).src, (*(*(*g).cur.add(i))).src, (*g).leaf) {
@@ -432,7 +432,7 @@ pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: &mut u32) -> *const c_
         (*g).last_str.as_ptr() as *const c_char
     }
 }
-pub unsafe extern "C" fn sift_ordm_ends(g: *const SiftOrdMergeC) -> bool {
+pub unsafe fn sift_ordm_ends(g: *const SiftOrdMergeC) -> bool {
     unsafe { (*g).ends }
 }
 pub unsafe fn sift_ordm_group(g: *const SiftOrdMergeC) -> c_int {

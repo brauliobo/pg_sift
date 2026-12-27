@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch)
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_new(
+pub unsafe fn sift_rs_fold_idx_new(
     gens: *const u64,
     ngens: c_int,
     npages: c_int,
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_drop(ptr: *mut c_void) {
         let _ = unsafe { Box::from_raw(ptr.cast::<SiftRsFoldIdx>()) };
     }
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_add(
+pub unsafe fn sift_rs_fold_idx_add(
     x: *mut SiftRsFoldIdx,
     gen_idx: c_int,
     page: c_int,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_add(
 pub unsafe fn sift_col_delta_fold_idx_has_part(x: *const SiftRsFoldIdx, gen_idx: c_int) -> bool {
     unsafe { x.as_ref() }.is_some_and(|idx| idx.inner.has_part(gen_idx as usize))
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_info(
+pub unsafe fn sift_rs_fold_idx_info(
     x: *const SiftRsFoldIdx,
     gen_idx: c_int,
     ngranules_out: *mut u32,
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_info(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_win_probe(
+pub unsafe fn sift_rs_fold_idx_win_probe(
     x: *mut SiftRsFoldIdx,
     gen_idx: c_int,
     granule_id: u32,
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_win_probe(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_win_set(
+pub unsafe fn sift_rs_fold_idx_win_set(
     x: *mut SiftRsFoldIdx,
     has_win: bool,
     gen_idx: c_int,
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_gran_digest(
+pub unsafe fn sift_rs_fold_idx_gran_digest(
     granule_id: u32,
     gm: *const CSiftColDeltaGranMap,
 ) -> u64 {
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_digest(
     }
     digest
 }
-pub unsafe extern "C" fn sift_rs_fold_idx_gran_state_from_gm(
+pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(
     gm: *const CSiftColDeltaGranMap,
     delta_cut: *mut u64,
     hash_lo: *mut u64,
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_fold_apply_row_tids(gm: *const CSiftColDeltaGranMap, tids:
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fold_idx_gran_build(
+pub unsafe fn sift_rs_fold_idx_gran_build(
     x: *mut SiftRsFoldIdx,
     gen_idx: c_int,
     granule_id: u32,

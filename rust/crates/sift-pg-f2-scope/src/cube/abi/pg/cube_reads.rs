@@ -2,7 +2,6 @@ use crate::cube::abi::pg::SiftF2aPgArgs;
 use core::ffi::c_void;
 unsafe extern "C" {
     fn sift_pg_cube_read_f2a_phase_visit(n_0: u32);
-    fn sift_pg_cube_read_memory_context_switch_to(p_0: *mut c_void, p_1: *mut *mut c_void);
     fn sift_pg_cube_read_quiet(
         p_0: *mut c_void,
         i_0: *mut i64,
@@ -63,7 +62,7 @@ pub(super) fn invoke(op: u32, a: &mut SiftF2aPgArgs) {
     unsafe {
         match op {
             0 => sift_pg_cube_read_f2a_phase_visit(a.n[0]),
-            1 => sift_pg_cube_read_memory_context_switch_to(a.p[0], &raw mut a.p[1]),
+            1 => a.p[1] = sift_pg_base::pg::mcxt::mcxt_switch(a.p[0].cast()).cast(),
             3 => sift_pg_cube_read_quiet(
                 a.p[0],
                 &raw mut a.i[0],

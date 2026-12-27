@@ -192,7 +192,6 @@ unsafe fn col_index_meta_impl(
         Ok(meta)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_stats(
     index: *mut HostRel,
     scope: bool,
@@ -202,14 +201,12 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
         Ok(if scope { ls1 } else { ls0 })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *const c_void {
     cache_value(|| {
         let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
         Ok(if scope { z1 } else { z0 })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_meta(
     index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,

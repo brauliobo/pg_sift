@@ -417,7 +417,7 @@ unsafe fn verify_and_count_group_tid(
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
+pub unsafe fn sift_rs_r3_eval_count_grouped(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     gcols_ptr: *const c_int,

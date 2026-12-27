@@ -123,3 +123,11 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_gb_patch_try,
 };
 pub(crate) use crate::pg::externs::sift_r3_host_cache_create_child;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        dv::sift_f2_pin_dv as *const ::core::ffi::c_void,
+        dv::sift_f2_pin_dv_granule as *const ::core::ffi::c_void,
+        pin_cache::sift_f2_pin_release as *const ::core::ffi::c_void,
+        pin_cache::sift_f2_pin_uncache as *const ::core::ffi::c_void,
+    ]);

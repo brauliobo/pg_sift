@@ -597,7 +597,6 @@ pub(crate) unsafe fn sift_plan_hydrate_tails_matching(
         )
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_hydrate_tails(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
@@ -623,7 +622,6 @@ fn plan_manifest_matches_shm(rel: *mut sift_abi::HostRel, ver: u64) -> Result<bo
     })?;
     Ok(m.manifest_version == ver)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_tail_stats(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
@@ -703,7 +701,6 @@ pub unsafe extern "C" fn sift_plan_has_l0(
 ) -> bool {
     unsafe { sift_plan_tail_stats(rel, plan_p, mcxt) }.has_l0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -718,7 +715,6 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_hydrated_get(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -766,7 +762,6 @@ pub unsafe fn sift_plan_ensure_inputs(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
@@ -827,7 +822,6 @@ pub(crate) fn update_in_place_inner(
         sift_mf_pg_write_part_tail_xlog_try(rel, raw_buf, c_rec_ptr)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,

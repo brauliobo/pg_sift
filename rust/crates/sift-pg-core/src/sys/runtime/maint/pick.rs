@@ -636,7 +636,7 @@ impl PickCtx<'_> {
         if aged >= 0 { aged } else { best }
     }
 }
-pub unsafe extern "C" fn sift_maint_runnable(
+pub unsafe fn sift_maint_runnable(
     s: *const CMaintSlot,
     db: u32,
     allow_cold: bool,

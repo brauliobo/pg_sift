@@ -141,7 +141,6 @@ pub unsafe extern "C" fn sift_wbuf_has_docs(
 ) -> bool {
     unsafe { call_val(index, false, || wread::wbuf_has_docs(index, &*entry)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_bulkdelete(
     index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntry,
@@ -259,7 +258,6 @@ pub unsafe extern "C" fn sift_read_promote_worker_main(main_arg: usize) {
 pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool {
     unsafe { call_val(index, false, || step::claim(index, seg_gen, wait)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) {
     unsafe { call_void(index, || step::unclaim(index, seg_gen)) };
 }
@@ -280,7 +278,6 @@ pub unsafe extern "C" fn promote_next(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_report_exhaustion(index: *mut sift_abi::HostRel) {
     unsafe { call_void(index, || step::report_exhaustion(index)) };
 }
@@ -416,3 +413,11 @@ unsafe extern "C" fn bm25_join_paths(
         })
     }
 }
+#[cfg(not(feature = "host-embed"))]
+#[unsafe(no_mangle)]
+pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_bm25_report_exhaustion as *const ::core::ffi::c_void,
+        sift_wbuf_bulkdelete as *const ::core::ffi::c_void,
+        unclaim as *const ::core::ffi::c_void,
+    ]);

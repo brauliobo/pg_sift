@@ -71,7 +71,6 @@ unsafe fn first_true(
     Ok(lo)
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_granule_spans(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -264,7 +263,6 @@ pub unsafe fn sift_rs_f2_granule_spans(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_time_window_leaf(
     col: c_int,
     preds: *const CColPred,
@@ -297,7 +295,6 @@ pub unsafe extern "C" fn sift_f2_time_window_leaf(
         !(r.null_only && r.ints_only) && r.lo <= r.hi
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_time_window(
     f: *const c_void,
     preds: *const CColPred,
@@ -344,7 +341,6 @@ fn bounds_meet_time(
     }
     true
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_entry_meets_time(e: *const c_void, w: *const CF2TimeWin) -> bool {
     let (wr, er) = unsafe { (&*w, &*e.cast::<CSiftPartitionEntry>()) };
     bounds_meet_time(
@@ -355,7 +351,6 @@ pub unsafe extern "C" fn sift_f2_entry_meets_time(e: *const c_void, w: *const CF
         wr,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_meets_time(d: *const c_void, w: *const CF2TimeWin) -> bool {
     let (wr, dr) = unsafe { (&*w, &*d.cast::<CSiftPartDesc>()) };
     bounds_meet_time(
@@ -366,7 +361,6 @@ pub unsafe extern "C" fn sift_f2_part_meets_time(d: *const c_void, w: *const CF2
         wr,
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
     tv: *const c_void,
     keys: *const CF2KeySet,
@@ -449,7 +443,6 @@ pub unsafe extern "C" fn sift_f2_rel_cut(f: *const c_void) -> CCompactCut {
         time_unit: tu,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_cut(s: *const c_void) -> CCompactCut {
     unsafe {
         let sr = &*s.cast::<CSiftF2Store>();
@@ -472,3 +465,15 @@ pub unsafe extern "C" fn sift_f2_store_cut(s: *const c_void) -> CCompactCut {
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_part_prune_time_bounds: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_f2_entry_meets_time as *const ::core::ffi::c_void,
+        sift_f2_granule_spans as *const ::core::ffi::c_void,
+        sift_f2_hot_cut as *const ::core::ffi::c_void,
+        sift_f2_l0_bounds_wanted as *const ::core::ffi::c_void,
+        sift_f2_part_meets_time as *const ::core::ffi::c_void,
+        sift_f2_store_cut as *const ::core::ffi::c_void,
+        sift_f2_time_window as *const ::core::ffi::c_void,
+        sift_f2_time_window_leaf as *const ::core::ffi::c_void,
+    ]);

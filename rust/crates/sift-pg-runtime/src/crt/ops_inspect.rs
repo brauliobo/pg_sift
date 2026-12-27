@@ -70,7 +70,6 @@ pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
         due
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_maint(
     index: *mut HostRel,
     what: *const c_char,
@@ -105,7 +104,6 @@ pub unsafe extern "C" fn sift_log_maint(
         sift_r3_host_ops_emit_log(cbuf.as_ptr(), core::ptr::null());
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_stall(index: *mut HostRel, start: i64) {
     unsafe {
         let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
@@ -155,7 +153,7 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_ops_xact_files_end(is_abort: bool) {
+pub(crate) fn sift_rs_r3_ops_xact_files_end(is_abort: bool) {
     let files = OPS.with(|cell| core::mem::take(&mut cell.borrow_mut().xact_files));
     if is_abort {
         for f in files {
@@ -163,11 +161,7 @@ pub(crate) extern "C" fn sift_rs_r3_ops_xact_files_end(is_abort: bool) {
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_ops_subxact_files(
-    is_abort: bool,
-    my_subid: u32,
-    parent_subid: u32,
-) {
+pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent_subid: u32) {
     if !is_abort {
         OPS.with(|cell| {
             let mut s = cell.borrow_mut();
@@ -197,7 +191,7 @@ pub(crate) extern "C" fn sift_rs_r3_ops_subxact_files(
     }
 }
 /* ---- inspect.c classification & error formatting helpers ---- */
-pub(crate) unsafe extern "C" fn sift_rs_r3_inspect_expect_check(
+pub(crate) unsafe fn sift_rs_r3_inspect_expect_check(
     name: *const c_char,
     am: *const c_char,
     is_index: bool,

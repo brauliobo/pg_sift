@@ -693,7 +693,6 @@ unsafe fn read_tid(tid: *const c_void) -> (u32, u16) {
     }
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_doc_keys(
     index: *mut HostRel,
     keys: *mut c_void,
@@ -717,7 +716,6 @@ pub unsafe extern "C" fn sift_bm25_keys_doc(
     let idx = unsafe { bm25a_doc_keys_index(keys) };
     pg_call(idx, || keys_doc_impl(keys, values, isnull, cx))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_assemble_doc(
     index: *mut HostRel,
     values: *const u64,
@@ -739,7 +737,6 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_slot_doc(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -856,3 +853,10 @@ pub unsafe fn sift_doctext_terms(
         doctext_terms_impl(dt, blk, off, terms_out, nterms_out, dl_out, len_out)
     })
 }
+#[cfg(not(feature = "host-embed"))]
+#[unsafe(no_mangle)]
+pub static sift_vtbl_bm25_index_access_doc: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_bm25_assemble_doc as *const ::core::ffi::c_void,
+    sift_bm25_doc_keys as *const ::core::ffi::c_void,
+    sift_bm25_slot_doc as *const ::core::ffi::c_void,
+]);

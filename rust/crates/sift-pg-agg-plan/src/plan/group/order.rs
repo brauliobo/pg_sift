@@ -152,7 +152,6 @@ unsafe fn sort_groups(
         sift_rs_bsort_finish(o.sort, eb)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_run(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
@@ -199,7 +198,6 @@ pub unsafe extern "C" fn sift_agg_order_run(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_void) -> bool {
     let mut got = false;
     unsafe {
@@ -268,7 +266,6 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
     }
     got
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
     if o.is_null() {
         return;
@@ -288,7 +285,6 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_sweep(
     spec: *const CSiftAggSpec,
     src: *const c_void,
@@ -444,7 +440,6 @@ unsafe fn explain_groups_inner(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_groups(
     spec: *const CSiftAggSpec,
     o: *const SiftAggOrder,
@@ -457,3 +452,11 @@ pub unsafe extern "C" fn sift_agg_explain_groups(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_group_order: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_agg_explain_groups as *const ::core::ffi::c_void,
+    sift_agg_order_end as *const ::core::ffi::c_void,
+    sift_agg_order_next as *const ::core::ffi::c_void,
+    sift_agg_order_run as *const ::core::ffi::c_void,
+    sift_agg_order_sweep as *const ::core::ffi::c_void,
+]);

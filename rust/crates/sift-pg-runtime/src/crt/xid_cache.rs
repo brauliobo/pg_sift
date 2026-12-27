@@ -54,7 +54,6 @@ pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_
         (*c).has_own_xid = sift_r3_host_has_own_xid();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i32 {
     unsafe {
         let c = &mut *c;

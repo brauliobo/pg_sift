@@ -282,7 +282,6 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     }
     out
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_bsort_begin_tuple(
     parent: *mut c_void,
@@ -330,7 +329,6 @@ pub unsafe extern "C" fn sift_bsort_put_raw(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut HostSlot) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
@@ -360,7 +358,6 @@ pub unsafe extern "C" fn sift_bsort_next_raw(
     }
     has
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_get_slot(
     s: *mut CSiftBlockSort,
     forward: bool,
@@ -390,3 +387,10 @@ pub unsafe extern "C" fn sift_bsort_rescan(s: *mut CSiftBlockSort) {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_rs_bsort_rescan(s, eb));
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_order_bsort_cursor: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_bsort_begin_tuple as *const ::core::ffi::c_void,
+        sift_bsort_get_slot as *const ::core::ffi::c_void,
+        sift_bsort_put_slot as *const ::core::ffi::c_void,
+    ]);

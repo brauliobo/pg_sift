@@ -202,7 +202,6 @@ pub unsafe extern "C" fn sift_col_delta_part_map_merge(
     };
     m
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_build_part_map(
     chain: *mut CSiftColDeltaChain,
     part_gen: u64,
@@ -219,7 +218,6 @@ pub unsafe extern "C" fn sift_col_delta_build_part_map(
     };
     m
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
     chain: *mut CSiftColDeltaChain,
     part_gen: u64,
@@ -281,7 +279,6 @@ pub unsafe extern "C" fn sift_col_delta_apply_cells(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_walk_group(
     p: *const CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,
@@ -293,7 +290,6 @@ pub unsafe extern "C" fn sift_cdi_walk_group(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
@@ -362,7 +358,6 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
         })
     };
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cdi_patch_granule(
     gm: *const CSiftColDeltaGranMap,
@@ -435,7 +430,6 @@ pub unsafe extern "C" fn sift_extlist_read(
     };
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_f2_part(
     g: *mut CSiftVisF2Guard,
     e: *const SiftPartitionEntry,

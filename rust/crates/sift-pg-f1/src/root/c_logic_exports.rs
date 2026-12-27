@@ -131,7 +131,7 @@ fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMerge
         *t.nmeas = to as c_int;
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_hist_subtract(
+pub(crate) unsafe fn sift_rs_col_hist_subtract(
     h: *mut SiftCHistDimC,
     x: *const SiftCHistDimC,
 ) -> bool {
@@ -204,7 +204,7 @@ unsafe fn rollup_dims_from_c<'a>(
         dims
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_rollup_subtract(
+pub(crate) unsafe fn sift_rs_col_rollup_subtract(
     r: *mut SiftCRollupC,
     x: *const SiftCRollupC,
 ) -> bool {
@@ -278,7 +278,7 @@ pub struct RollupReqC {
     pub _pad: [u8; 7],
     pub at: i64,
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_rollup_is_done(
+pub(crate) unsafe fn sift_rs_col_rollup_is_done(
     done: *const RollupDoneC,
     ndone: c_int,
     index: u32,
@@ -289,7 +289,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_is_done(
     let tuples: Vec<(u32, u64, u32)> = s.iter().map(|d| (d.index, d.seg_gen, d.hash)).collect();
     rollup_is_done(&tuples, index, seg_gen, hash)
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_rollup_find_pop(
+pub(crate) unsafe fn sift_rs_col_rollup_find_pop(
     reqs: *const RollupReqC,
     nreq: c_int,
     db: u32,
@@ -299,7 +299,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_find_pop(
     let tuples: Vec<(u32, u32, bool)> = s.iter().map(|r| (r.db, r.index, r.busy)).collect();
     rollup_find_pop(&tuples, db, index).map_or(-1, |i| i as c_int)
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_rollup_find_finish(
+pub(crate) unsafe fn sift_rs_col_rollup_find_finish(
     reqs: *const RollupReqC,
     nreq: c_int,
     db: u32,

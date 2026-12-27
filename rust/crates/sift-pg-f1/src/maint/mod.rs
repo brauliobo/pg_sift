@@ -109,7 +109,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_part_kb_for(
     }
     kb
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_is_partition(e: *const SiftSegEntry) -> bool {
+pub(crate) unsafe fn sift_rs_maint_is_partition(e: *const SiftSegEntry) -> bool {
     let kb = maint_part_kb.load(Ordering::Relaxed);
     kb > 0 && unsafe { (*e).bytes } >= (kb as u64) * 512
 }
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_maint_overlay_rows(
         rows
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_part_count(
+pub(crate) unsafe fn sift_rs_maint_part_count(
     live_bytes: u64,
     part_bytes: u64,
     key_cut: bool,
@@ -163,7 +163,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_part_count(
         live_bytes.saturating_add(part_bytes / 2) / part_bytes
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_merge_parts(
+pub(crate) unsafe fn sift_rs_maint_merge_parts(
     live_bytes: u64,
     live_rows: u64,
     part_bytes: u64,
@@ -195,10 +195,7 @@ pub fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool 
     }
     sbs >= least && sift_rs_maint_rows_sparse(rows, sbs, unit)
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_segs_roots(
-    in_segs: *const SiftSegEntry,
-    n: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_rs_maint_segs_roots(in_segs: *const SiftSegEntry, n: c_int) -> bool {
     if n <= 0 || in_segs.is_null() {
         return true;
     }
@@ -211,14 +208,14 @@ pub unsafe fn sift_rs_maint_rewrite_all(why: *const c_char) -> bool {
     }
     unsafe { CStr::from_ptr(why) }.to_bytes() != b"write buffer rows"
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_reindex_wanted(why: *const c_char) -> bool {
+pub(crate) unsafe fn sift_rs_maint_reindex_wanted(why: *const c_char) -> bool {
     if why.is_null() {
         return false;
     }
     let b = unsafe { CStr::from_ptr(why) }.to_bytes();
     b != b"write buffer rows" && b != b"overlay units" && b != b"scope segments"
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_overlay_worth(
+pub(crate) unsafe fn sift_rs_maint_overlay_worth(
     scans: f64,
     forced: bool,
     n: c_int,
@@ -236,3 +233,27 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_overlay_worth(
         && scans * (spared * unit + f64::from(n - 1) * SEG_PRICE)
             >= MAINT_HALF * ROW_PRICE * (rows as f64)
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
+    fold_hooks::sift_col_dv_record_keys as *const ::core::ffi::c_void,
+    fold_hooks::sift_col_dv_settle_begin as *const ::core::ffi::c_void,
+    fold_hooks::sift_col_dv_settle_end as *const ::core::ffi::c_void,
+    fold_hooks::sift_col_dv_settled as *const ::core::ffi::c_void,
+    fold_hooks::sift_col_net_write as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_dv_fold as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_f1_track_step as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_fold_tick as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_maint_after_seal as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_merge_from as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_merge_segments as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_merge_slice as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_merge_writer_budget as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_open_index as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_open_inspect as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_promote_tick as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_reads_flush as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_scan_note as *const ::core::ffi::c_void,
+    maintenance_exports::sift_col_stats as *const ::core::ffi::c_void,
+    ops::sift_rs_col_maint_sql as *const ::core::ffi::c_void,
+    ops::sift_rs_maint_worker_step as *const ::core::ffi::c_void,
+]);

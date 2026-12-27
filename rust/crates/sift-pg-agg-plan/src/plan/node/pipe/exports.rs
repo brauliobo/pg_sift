@@ -16,7 +16,6 @@ pub unsafe extern "C" fn sift_agg_pipe_dim_slot(
 ) -> c_int {
     unsafe { (*p).pay_slot[dim as usize] + pay }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_take_emit(
     p: *mut CSiftAggPipe,
     emit: *mut *const c_void,
@@ -28,7 +27,6 @@ pub unsafe extern "C" fn sift_agg_pipe_take_emit(
         *emit = ptr::null();
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_semi_reset(p: *mut CSiftAggPipe) {
     unsafe {
         if !(*p).semi_seen.is_null() {
@@ -134,10 +132,7 @@ pub unsafe fn sift_rs_pipe_run_pg(
     let mut host = PipeBridge::new(pipe, true);
     run_pipe(&mut host, fact as usize, bs as usize)
 }
-pub unsafe extern "C" fn sift_rs_pipe_finish(
-    pipe: *mut CSiftAggPipe,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_pipe_finish(pipe: *mut CSiftAggPipe, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let mut host = PipeBridge::new(pipe, true);
@@ -167,9 +162,13 @@ pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const c_void) -> bool {
     }
     true
 }
-pub unsafe extern "C" fn sift_rs_pipe_is_pure(
-    p: *const CSiftAggPipe,
-    no_gate: *const c_void,
-) -> bool {
+pub unsafe fn sift_rs_pipe_is_pure(p: *const CSiftAggPipe, no_gate: *const c_void) -> bool {
     unsafe { p.as_ref() }.is_some_and(|pr| pipe_is_pure(pr, no_gate))
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_node_pipe_exports: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_pipe_semi_reset as *const ::core::ffi::c_void,
+        sift_agg_pipe_take_emit as *const ::core::ffi::c_void,
+        sift_agg_vec_fclause as *const ::core::ffi::c_void,
+    ]);

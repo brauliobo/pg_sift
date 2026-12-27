@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_rs_prefix_cache_pin(
         })
     }
 }
-pub extern "C" fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
+pub fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
     let mut cache = match PREFIX_CACHE.lock() {
         Ok(g) => g,
         Err(e) => e.into_inner(),
@@ -310,7 +310,7 @@ pub extern "C" fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_prefix_cache_put(
+pub unsafe fn sift_rs_prefix_cache_put(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     header_blk: u32,

@@ -412,7 +412,7 @@ fn dsets_type_ok(d: &SiftColDef) -> bool {
         && d.parent < 0
         && (d.col_type == SIFT_COLT_INT2 || d.col_type == SIFT_COLT_INT4)
 }
-pub unsafe extern "C" fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int {
+pub unsafe fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int {
     unsafe {
         if s.is_null() || leaf < 0 {
             return -1;
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_in
 pub unsafe fn sift_cdsets_leaf_ok(s: *const SiftColSchema, leaf: c_int) -> bool {
     unsafe { sift_cdsets_ordinal(s, leaf) >= 0 }
 }
-pub unsafe extern "C" fn sift_cdsets_build(
+pub unsafe fn sift_cdsets_build(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
     nrows: u32,
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_cdsets_build(
         }
     }
 }
-pub unsafe extern "C" fn sift_cdsets_leaves(
+pub unsafe fn sift_cdsets_leaves(
     s: *const SiftColSchema,
     b: *const u8,
     len: u32,

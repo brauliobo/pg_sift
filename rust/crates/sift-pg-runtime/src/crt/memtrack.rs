@@ -81,7 +81,7 @@ pub extern "C" fn sift_mem_note_freed(freed: usize) {
         sift_r3_host_xact_touch();
     }
 }
-pub(crate) extern "C" fn sift_mem_idle_trim_due() -> bool {
+pub(crate) fn sift_mem_idle_trim_due() -> bool {
     if IDLE_FREED.with(Cell::get) < TRIM_ACCUM_BYTES {
         return false;
     }
@@ -106,7 +106,6 @@ pub fn sift_maint_set_slice_kb(kb: i32) -> i32 {
         prev
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_maint_kb() -> i32 {
     let slice = MAINT_SLICE_KB.with(Cell::get);
     if slice > 0 {
@@ -124,7 +123,6 @@ pub extern "C" fn sift_mem_maint_kb() -> i32 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_raw_bytes(cls: i32) -> usize {
     unsafe {
         match cls {
@@ -149,7 +147,6 @@ pub extern "C" fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators
     };
     share(raw, nparticipants, noperators).max(raw.min(floor))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_init_slice(
     t: *mut CMemTracker,
     name: *const c_char,
@@ -241,7 +238,7 @@ unsafe extern "C" fn release_grant_cb(arg: *mut c_void) {
         grant.held = 0;
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mem_commit(
+pub(crate) unsafe fn sift_rs_r3_mem_commit(
     grant: *mut CMemGrant,
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
@@ -351,7 +348,6 @@ pub unsafe extern "C" fn sift_mem_pressure(t: *mut CMemTracker, exact: bool) -> 
 fn server_denies(extra: usize) -> bool {
     sift_r3_host_guc_max_server_mem_kb() > 0 && sift_shm_mem_pressure(extra) == SIFT_ADMIT_DENY
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_would_exceed(t: *mut CMemTracker, extra: usize) -> bool {
     unsafe {
         let used = sift_mem_used(t);
@@ -366,7 +362,7 @@ pub fn sift_mem_sort_kb(want_kb: i32) -> i32 {
         want_kb.max(SIFT_MEM_MIN_SORT_KB)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
+pub(crate) unsafe fn sift_rs_r3_mem_alloc(
     t: *mut CMemTracker,
     cx: *mut c_void,
     bytes: usize,
@@ -475,7 +471,6 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
         sift_mem_release_os(freed);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_os() {
     {
         sift_r3_host_malloc_trim();

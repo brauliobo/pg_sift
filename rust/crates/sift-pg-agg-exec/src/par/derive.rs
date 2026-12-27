@@ -214,11 +214,7 @@ pub unsafe extern "C" fn par_src_strs(
         );
     }
 }
-pub unsafe extern "C" fn par_fill_str_src(
-    s_raw: *const c_void,
-    ld_raw: *const c_void,
-    out: *mut CSiftStrRef,
-) {
+pub unsafe fn par_fill_str_src(s_raw: *const c_void, ld_raw: *const c_void, out: *mut CSiftStrRef) {
     unsafe {
         fill_strs_impl(
             &*s_raw.cast::<CParSrc>(),
@@ -229,7 +225,7 @@ pub unsafe extern "C" fn par_fill_str_src(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn par_fill_int_src(
+pub unsafe fn par_fill_int_src(
     s_raw: *const c_void,
     ld_raw: *const c_void,
     xor_mask: u64,

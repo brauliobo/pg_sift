@@ -121,7 +121,7 @@ pub unsafe fn sift_tbl_f2_store_locked_row(
     }
 }
 /* ---- vacuum & vacuum runs ---- */
-pub unsafe extern "C" fn sift_vac_needs_compaction(
+pub unsafe fn sift_vac_needs_compaction(
     d: *const c_void,
     target: CFullTransactionId,
     dead_scale: f64,
@@ -131,10 +131,10 @@ pub unsafe extern "C" fn sift_vac_needs_compaction(
         crate::f2::vacuum::sift_rs_vac_needs_compaction(d, target.value, dead_scale, keep_dead)
     }
 }
-pub unsafe extern "C" fn sift_vac_part_mem(d: *const c_void) -> u64 {
+pub unsafe fn sift_vac_part_mem(d: *const c_void) -> u64 {
     unsafe { crate::f2::vacuum::sift_rs_vac_part_mem(d) }
 }
-pub extern "C" fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFullTransactionId {
+pub fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFullTransactionId {
     CFullTransactionId {
         value: crate::f2::vacuum::sift_rs_vac_cutoff_fx(next.value, xid),
     }
@@ -180,7 +180,7 @@ pub unsafe fn sift_vac_compact_chunks(
         })
     }
 }
-pub unsafe extern "C" fn sift_vac_stage_run_c(
+pub unsafe fn sift_vac_stage_run_c(
     rel: *mut sift_abi::HostRel,
     ctx: *mut c_void,
     left: *mut u64,
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_vac_stage_run_c(
         })
     }
 }
-pub unsafe extern "C" fn sift_vac_settle_run_c(
+pub unsafe fn sift_vac_settle_run_c(
     rel: *mut sift_abi::HostRel,
     ctx: *mut c_void,
     keep_dead: bool,
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_vac_settle_run_c(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_vacuum_run_c(rel: *mut sift_abi::HostRel, ctx: *mut c_void) {
+pub unsafe fn sift_tbl_f2_vacuum_run_c(rel: *mut sift_abi::HostRel, ctx: *mut c_void) {
     unsafe { crate::common::tbl_pg_void(rel, || crate::f2::vacuum::sift_rs_tbl_f2_vacuum_run(ctx)) }
 }
 #[allow(clippy::too_many_arguments)]

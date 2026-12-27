@@ -43,7 +43,6 @@ pub unsafe extern "C" fn sift_scope_validate_measures(value: *const c_char) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_cfg_options(
     base: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -83,7 +82,6 @@ pub(crate) unsafe fn sift_f2s_route_attrs(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_index_attrs(
     base: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,

@@ -110,7 +110,6 @@ fn step_progress_current() {
     };
     step_progress(phase);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     if !sift_rs_maint_acct_set_stage(phase, done, total) {
         return;
@@ -186,7 +185,6 @@ pub extern "C" fn sift_maint_step_end() {
     sift_maint_step_lock_reset();
     sift_pacer_reset_options();
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_active() -> bool {
     sift_rs_maint_acct_active()
 }
@@ -225,7 +223,6 @@ pub extern "C" fn sift_maint_step_can_write_est(
         true,
     )
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_can_write_since(
     budget: u64,
     bytes: u64,

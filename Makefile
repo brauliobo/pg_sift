@@ -11,7 +11,7 @@ SIFT_BUILD_INPUTS := Makefile pg_sift.control BUILD_ID META.json include postgre
 # SIFT_HARDEN, the PostgreSQL major...) built in the same checkout never rebuilds or overwrites them; unset, everything stays beside the sources. make clean removes DIR/postgres and DIR/gen alone.
 SIFT_OUT := $(if $(SIFT_BUILD_DIR),$(abspath $(SIFT_BUILD_DIR)))
 SIFT_OBJ := $(if $(SIFT_OUT),$(SIFT_OUT)/)
-OBJS = $(patsubst %.c,$(SIFT_OBJ)%.o,$(wildcard $(PG)/*.c $(PG)/*/*.c))
+OBJS = $(patsubst %.c,$(SIFT_OBJ)%.o,$(wildcard $(PG)/*.c $(PG)/*/*.c $(PG)/*/*/*.c))
 # The update script of the release in progress is built from sql/<version>/NN-<context>.sql (scripts/build/sql-parts.sh): edit a part, never the generated file.
 SIFT_UPDATE_SQL := $(sort $(shell $(dir $(SIFT_MK))scripts/build/sql-parts.sh targets))
 DATA = $(sort $(wildcard sql/pg_sift--*.sql) $(SIFT_UPDATE_SQL))
@@ -50,7 +50,7 @@ ifneq ($(or $(VULKAN),$(SIFT_VULKAN)),)
 PG_CPPFLAGS += -DSIFT_VULKAN
 SHLIB_LINK += -ldl
 endif
-EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(PG) $(SIFT_OUT)/gen $(SIFT_OUT)/cargo .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp postgres/*.d postgres/*/*.d .build-flavor test/results test/regression.diffs test/regression.out rust/target)
+EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(PG) $(SIFT_OUT)/gen $(SIFT_OUT)/cargo .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp postgres/*.d postgres/*/*.d postgres/*/*/*.d .build-flavor test/results test/regression.diffs test/regression.out rust/target)
 ifdef SANITIZE
 # no fake stack frames (detect_stack_use_after_return) under gcc, which lays out an ASan frame for a base 32 bytes off the 64-byte boundary these frames
 # have: an aligned AVX-512 access to a local then faults (gcc PR110027, seen in 13 to 15; test/common/rules.mk does the same for the harnesses)
@@ -197,15 +197,15 @@ SIFT_BUILD_ID ?= $(shell $(SIFT_SRCDIR)/scripts/build/id.sh $(SIFT_SRCDIR))
 SIFT_GEN := $(if $(SIFT_OUT),$(SIFT_OUT)/gen,include)
 $(SIFT_GEN)/core/build_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_BUILD_ID "$(SIFT_BUILD_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
-$(SIFT_OBJ)$(PG)/pg_hooks.o: $(SIFT_GEN)/core/build_id.h $(SIFT_GEN)/core/code_id.h
+$(SIFT_OBJ)$(PG)/rt/hooks.o: $(SIFT_GEN)/core/build_id.h $(SIFT_GEN)/core/code_id.h
 $(SIFT_OBJ)$(PG)/%.o: override CFLAGS += -Wno-missing-prototypes
-# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (postgres/pg_hooks.c); rewritten only when it changes, so that only pg_hooks.o is rebuilt then.
+# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (postgres/rt/hooks.c); rewritten only when it changes, so that only rt/hooks.o is rebuilt then.
 SIFT_CODE_ID = $(shell $(SIFT_SRCDIR)/scripts/build/code-id.sh $(SIFT_SRCDIR) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 # the file that includes them looks in the build directory first: a header another build left in include/core is never read
 ifneq ($(SIFT_OUT),)
-$(SIFT_OBJ)$(PG)/pg_hooks.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
+$(SIFT_OBJ)$(PG)/rt/hooks.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
 endif
 .PHONY: FORCE
 FORCE:

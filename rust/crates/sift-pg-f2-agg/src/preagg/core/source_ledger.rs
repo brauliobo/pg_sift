@@ -38,7 +38,6 @@ use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 use sift_pg_table::col::api::SiftColSchema;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggStored) {
     if stored.is_null() {
         return;
@@ -359,7 +358,6 @@ unsafe fn stored_cov_misses(
         best
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_sort(
     stored: *mut c_void,
     preferred: u32,
@@ -493,7 +491,6 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mu
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_close(stored: *mut CSiftPreaggStored) {
     unsafe { run_pg_ret(ptr::null_mut(), (), |eb| stored_close_inner(stored, eb)) }
 }
@@ -505,7 +502,6 @@ pub(crate) unsafe fn stored_close_list_inner(stored: *mut c_void, err: *mut Sift
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_close_list(stored: *mut c_void) {
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |eb| {
@@ -575,7 +571,6 @@ pub(crate) unsafe fn stored_part_inner(
         rec
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_part(
     stored: *mut CSiftPreaggStored,
     desc: *const SiftPartDesc,

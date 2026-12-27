@@ -79,10 +79,7 @@ pub(crate) unsafe fn group_dist_enter_spill(
     }
     Ok(())
 }
-pub unsafe extern "C" fn group_dist_groups_in_pairs(
-    g: *const CSiftAggGroup,
-    set: *const CAggSet,
-) -> bool {
+pub unsafe fn group_dist_groups_in_pairs(g: *const CSiftAggGroup, set: *const CAggSet) -> bool {
     unsafe {
         let g = &*g;
         g.dist_only && !g.dist_done && g.dist_put.is_none() && (*set).cmp.is_null()
@@ -532,7 +529,7 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: *mut SiftErr
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn group_dist_free(g: *mut CSiftAggGroup) {
+pub unsafe fn group_dist_free(g: *mut CSiftAggGroup) {
     unsafe {
         let (nsets, sets) = ((*g).nsets as usize, (*g).set);
         for s in 0..nsets {

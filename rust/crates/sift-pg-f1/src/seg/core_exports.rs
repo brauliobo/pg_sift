@@ -258,7 +258,7 @@ pub unsafe fn sift_rs_unit_dirty(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_cseg_dirty_any(
+pub unsafe fn sift_rs_cseg_dirty_any(
     seg: *mut SiftColSegmentC,
     first: u32,
     n: u32,

@@ -34,7 +34,7 @@ fn cmp_ordering_to_c(ord: core::cmp::Ordering) -> c_int {
         core::cmp::Ordering::Greater => 1,
     }
 }
-pub unsafe extern "C" fn sift_vac_by_age(a: *const c_void, b: *const c_void) -> c_int {
+pub unsafe fn sift_vac_by_age(a: *const c_void, b: *const c_void) -> c_int {
     let (x, y) = unsafe {
         let xp = *(a.cast::<*const CSiftPartDesc>());
         let yp = *(b.cast::<*const CSiftPartDesc>());

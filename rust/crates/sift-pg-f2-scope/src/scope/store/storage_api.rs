@@ -132,7 +132,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_worker(
     fuse_shm: *mut c_void,
     sfs: *mut sift_abi::PgSharedFileSet,
@@ -237,7 +236,6 @@ pub(crate) unsafe fn sift_scope_storage_ref(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_storage_open(
     storage: *const CSiftScopeStorage,
     ord: i32,
@@ -504,7 +502,6 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_root_read(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -520,7 +517,6 @@ pub unsafe extern "C" fn sift_scope_root_read(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_extent_open(
     rel: *mut sift_abi::HostRel,
     ext: *const CScopeChunkExtent,
@@ -533,7 +529,6 @@ pub unsafe extern "C" fn sift_scope_extent_open(
     }
     ret_val
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     rel: *mut sift_abi::HostRel,

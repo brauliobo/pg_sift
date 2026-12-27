@@ -392,7 +392,7 @@ pub unsafe fn sift_arr_query_add(
         true
     }
 }
-pub unsafe extern "C" fn sift_f2_arr_match(
+pub unsafe fn sift_f2_arr_match(
     q: *mut CSiftArrQuery,
     img: *const u8,
     img_len: u32,

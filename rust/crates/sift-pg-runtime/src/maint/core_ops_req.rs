@@ -240,7 +240,6 @@ pub unsafe extern "C" fn sift_maint_promote_n(
         ptr::null(),
     );
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace(
     index: *mut sift_abi::HostRel,
@@ -273,7 +272,6 @@ pub unsafe extern "C" fn sift_maint_replace(
     );
 }
 /* ---- Backoff helpers ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, p0: bool) -> i64 {
     let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
     let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
@@ -293,7 +291,6 @@ pub unsafe fn sift_maint_in_kind_backoff(meta: *const CMetaPageHead, p0: bool) -
 pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
     unsafe { sift_maint_in_kind_backoff(meta, false) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel) -> bool {
     let mut has = false;
     pg_call(|| {
@@ -335,7 +332,6 @@ fn open_index_table_first(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel {
     let mut out = ptr::null_mut();
     pg_call(|| {
@@ -344,7 +340,6 @@ pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_open_index_under(
     indexoid: u32,
     table_lock: c_int,
@@ -393,7 +388,6 @@ pub unsafe extern "C" fn sift_mops_open(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_open_maintain(
     ops: *const sift_abi::HostMaintOps,
     indexoid: u32,
@@ -573,7 +567,6 @@ pub(super) fn request_worker_impl(
         Ok(ra.value0 != 0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request_worker(
     index: *mut sift_abi::HostRel,
     kind: u32,
@@ -588,7 +581,6 @@ pub unsafe extern "C" fn sift_maint_request_worker(
 pub fn sift_maint_busy(max_active: c_int) -> bool {
     max_active > 0 && sift_pacer_running_backends(my_db_id()) > max_active
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
     let oid = main_arg as u32;
     unsafe { sift_maint_context(errctx, oid) };

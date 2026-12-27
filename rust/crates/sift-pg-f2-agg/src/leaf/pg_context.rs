@@ -43,7 +43,7 @@ pub unsafe fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
 pub unsafe fn sift_r3_pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { MemoryContextGetParent(cx) }
 }
-pub(crate) unsafe extern "C" fn sift_r3_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+pub(crate) unsafe fn sift_r3_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { f2_mcxt_switch(cx) }
 }
 pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut c_void) -> usize {
@@ -75,7 +75,7 @@ pub unsafe fn sift_r3_pg_cache_delete_context(cx: *mut HostMemCtx, err: *mut Sif
 pub unsafe fn sift_r3_pg_cache_adopt_in(child: *mut HostMemCtx, parent: *mut HostMemCtx) {
     unsafe { (crate::host().sift_cache_adopt_in)(child, parent) };
 }
-pub(crate) unsafe extern "C" fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
+pub(crate) unsafe fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { f2_op1(2, 6, rel.cast(), &mut eb) };
 }

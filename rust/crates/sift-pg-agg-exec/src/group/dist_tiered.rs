@@ -596,7 +596,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
         fail
     }
 }
-pub unsafe extern "C" fn group_dist_tiered_free_set(set: *mut CAggSet) {
+pub unsafe fn group_dist_tiered_free_set(set: *mut CAggSet) {
     unsafe {
         let owner = &*(*set).owner;
         let (nd, nf) = (owner.ndist as usize, owner.nfused as usize);
@@ -618,7 +618,7 @@ pub unsafe extern "C" fn group_dist_tiered_free_set(set: *mut CAggSet) {
         ds.fused_moved = ptr::null_mut();
     }
 }
-pub unsafe extern "C" fn group_dist_gflat_free(set: *mut CAggSet) {
+pub unsafe fn group_dist_gflat_free(set: *mut CAggSet) {
     unsafe {
         let nd = (*(*set).owner).ndist as usize;
         let ds = &mut (*set).dstate;
@@ -632,10 +632,7 @@ pub unsafe extern "C" fn group_dist_gflat_free(set: *mut CAggSet) {
         ds.tier = ptr::null_mut();
     }
 }
-pub unsafe extern "C" fn group_dist_tiered_live_bytes(
-    g: *const CSiftAggGroup,
-    set: *const CAggSet,
-) -> u64 {
+pub unsafe fn group_dist_tiered_live_bytes(g: *const CSiftAggGroup, set: *const CAggSet) -> u64 {
     unsafe {
         let (nd, nf) = ((*g).ndist as usize, (*g).nfused as usize);
         let ds = &(*set).dstate;

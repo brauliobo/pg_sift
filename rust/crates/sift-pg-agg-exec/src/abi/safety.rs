@@ -16,13 +16,13 @@ const WIDEN_F8_FNS: [u32; 4] = [235, 316, 482, 311];
 pub extern "C" fn agg_eflags_rescannable(eflags: c_int) -> bool {
     (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)) != 0
 }
-pub extern "C" fn agg_fn_raises(fid: u32) -> bool {
+pub fn agg_fn_raises(fid: u32) -> bool {
     !SAFE_AGG_FNS.contains(&fid)
 }
-pub extern "C" fn sift_rs_agg_winfunc_always_safe(fid: u32) -> bool {
+pub fn sift_rs_agg_winfunc_always_safe(fid: u32) -> bool {
     SAFE_WINFNS.contains(&fid)
 }
-pub extern "C" fn sift_rs_agg_float8_widened_fn(fid: u32) -> bool {
+pub fn sift_rs_agg_float8_widened_fn(fid: u32) -> bool {
     WIDEN_F8_FNS.contains(&fid)
 }
 #[derive(Copy, Clone, Default)]
@@ -43,7 +43,7 @@ thread_local! {
         })
     };
 }
-pub unsafe extern "C" fn sift_rs_rls_memo_get(
+pub unsafe fn sift_rs_rls_memo_get(
     root: *const c_void,
     parse: *const c_void,
     out: *mut bool,
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_rs_rls_memo_get(
         false
     })
 }
-pub extern "C" fn sift_rs_rls_memo_put(root: *const c_void, parse: *const c_void, has_rls: bool) {
+pub fn sift_rs_rls_memo_put(root: *const c_void, parse: *const c_void, has_rls: bool) {
     let (r, p) = (root as usize, parse as usize);
     RLS_MEMO.with(|cell| {
         let mut m = cell.borrow_mut();
@@ -73,7 +73,7 @@ pub extern "C" fn sift_rs_rls_memo_put(root: *const c_void, parse: *const c_void
         };
     });
 }
-pub extern "C" fn sift_rs_rls_memo_evict(root: *const c_void) {
+pub fn sift_rs_rls_memo_evict(root: *const c_void) {
     let r = root as usize;
     RLS_MEMO.with(|cell| {
         let mut m = cell.borrow_mut();

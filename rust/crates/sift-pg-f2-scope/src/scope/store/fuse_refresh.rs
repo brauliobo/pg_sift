@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
         true
     }
 }
-pub(crate) extern "C" fn sift_rs_f2b_fuse_builder_budget(
+pub(crate) fn sift_rs_f2b_fuse_builder_budget(
     total: u64,
     header: usize,
     nparticipants: i32,
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_flush_order(nkeys: *const u32, n: u32, ord
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_f2b_fuse_part_align(
+pub(crate) fn sift_rs_f2b_fuse_part_align(
     ngranules: u32,
     part_align_grans: u32,
     legacy_f2: bool,

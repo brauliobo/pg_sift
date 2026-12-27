@@ -62,10 +62,7 @@ unsafe fn is_wide_int(d: *const SiftColDef) -> bool {
 fn is_numeric_wide(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_NUMERIC && d.store == SIFT_COLS_INT && d.lanes == 2
 }
-pub unsafe extern "C" fn sift_colw_is_wide_pred(
-    d: *const SiftColDef,
-    p: *const SiftColPredC,
-) -> bool {
+pub unsafe fn sift_colw_is_wide_pred(d: *const SiftColDef, p: *const SiftColPredC) -> bool {
     unsafe { ((*p).op as u32) == SIFT_COL_CMP_SHAPE || is_wide_int(d) }
 }
 #[inline]

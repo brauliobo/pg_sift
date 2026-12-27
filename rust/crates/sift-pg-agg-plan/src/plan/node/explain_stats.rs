@@ -79,7 +79,6 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_heap_checks(
     es: *mut sift_abi::PgExplainState,
     blocks: u64,
@@ -161,3 +160,9 @@ pub unsafe extern "C" fn sift_agg_explain(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_node_explain_stats: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_agg_explain as *const ::core::ffi::c_void,
+        sift_agg_explain_heap_checks as *const ::core::ffi::c_void,
+    ]);

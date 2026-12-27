@@ -122,7 +122,6 @@ fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_cursor_init(
     d_ptr: *const CSiftStarDim,
     cur_ptr: *mut CSiftStarCursor,
@@ -137,7 +136,6 @@ pub unsafe extern "C" fn sift_star_cursor_init(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
     unsafe {
         let cur = &mut *cur_ptr;
@@ -516,7 +514,6 @@ pub unsafe fn sift_rs_star_probe(
         hits
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_expand(
     d_ptr: *const CSiftStarDim,
     p_ptr: *const CSiftStarProbe,
@@ -561,6 +558,13 @@ pub unsafe extern "C" fn sift_star_expand(
         out
     }
 }
-pub unsafe extern "C" fn sift_star_cursor_done(cur_ptr: *const CSiftStarCursor, n: u16) -> bool {
+pub unsafe fn sift_star_cursor_done(cur_ptr: *const CSiftStarCursor, n: u16) -> bool {
     unsafe { (*cur_ptr).row >= u32::from(n) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_star_probe_batch: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_star_cursor_free as *const ::core::ffi::c_void,
+        sift_star_cursor_init as *const ::core::ffi::c_void,
+        sift_star_expand as *const ::core::ffi::c_void,
+    ]);

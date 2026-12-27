@@ -105,10 +105,7 @@ pub unsafe extern "C" fn sift_cgord_leaf_ok(s: *const SiftColSchema, d: *const S
         )
     }
 }
-pub unsafe extern "C" fn sift_cgord_leaf_numeric(
-    s: *const SiftColSchema,
-    d: *const SiftColDef,
-) -> bool {
+pub unsafe fn sift_cgord_leaf_numeric(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
@@ -145,7 +142,7 @@ pub unsafe fn sift_cgord_leaf_time(d: *const SiftColDef) -> bool {
         SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ
     )
 }
-pub extern "C" fn sift_cgord_layout_pick(want: u8, _nvals: u32) -> c_int {
+pub fn sift_cgord_layout_pick(want: u8, _nvals: u32) -> c_int {
     if want == SIFT_CGORD_OL_WHOLE {
         SIFT_CGORD_L_WHOLE
     } else if want == SIFT_CGORD_OL_COMPACT {
@@ -284,7 +281,7 @@ pub unsafe extern "C" fn sift_cgord_str_order(
         if c != 0 { c } else { cmp_bytes(sa, sb) }
     }
 }
-pub unsafe extern "C" fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u32 {
+pub unsafe fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u32 {
     unsafe {
         if d.is_null() {
             return ptr::null_mut();
@@ -409,7 +406,7 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
         complete: saved > bytes,
     };
 }
-pub extern "C" fn sift_cgord_ends() -> u32 {
+pub fn sift_cgord_ends() -> u32 {
     #[cfg(feature = "testing")]
     {
         let v = sift_test_col_gorder_ends.load(core::sync::atomic::Ordering::Relaxed);
@@ -419,7 +416,7 @@ pub extern "C" fn sift_cgord_ends() -> u32 {
     }
     SIFT_CGORD_ENDS
 }
-pub extern "C" fn sift_cgord_rows() -> u32 {
+pub fn sift_cgord_rows() -> u32 {
     #[cfg(feature = "testing")]
     {
         if sift_test_col_gorder_rows.load(core::sync::atomic::Ordering::Relaxed)

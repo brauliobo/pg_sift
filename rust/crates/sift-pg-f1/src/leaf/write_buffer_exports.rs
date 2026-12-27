@@ -12,7 +12,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result_out;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_append(
     index: *mut HostRel,
     h: *mut SiftCWbufHintC,
@@ -27,7 +26,6 @@ pub unsafe extern "C" fn sift_cwbuf_append(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_summary(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
@@ -40,16 +38,13 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
     unsafe { pg_result_out(ptr::null_mut(), false, |o| sift_rs_cwbuf_pending(index, o)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index, o)) }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_pend(
     index: *mut HostRel,
     h: *mut SiftCWbufHintC,
@@ -76,7 +71,6 @@ pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
 pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cwbuf_arena_gc()) };
 }

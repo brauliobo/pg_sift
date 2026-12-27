@@ -10,11 +10,9 @@ use super::*;
 pub unsafe fn sift_stage_define_gucs() {
     unsafe { sift_r3_stg_define_gucs() };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
     STAGE_EPOCH.load(Ordering::Relaxed)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut c_void) {
     let g = SPEC_LAST_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     unsafe { *spec.byte_add(168).cast::<u64>() = g };
@@ -94,7 +92,6 @@ pub unsafe extern "C" fn sift_stage_peek(
 ) -> *const sift_abi::HostTransactionStage {
     stage_of(rel).cast_const()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut sift_abi::HostRel) -> u64 {
     let st = stage_of(rel);
     if st.is_null() {
@@ -103,12 +100,10 @@ pub unsafe extern "C" fn sift_stage_rows(rel: *mut sift_abi::HostRel) -> u64 {
         unsafe { *st_total_rows_mut(st) }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool {
     let st = stage_of(rel);
     !st.is_null() && stage_holds(st)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         {
@@ -178,7 +173,6 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
     is_commit: bool,
     my_subid: u32,
@@ -354,3 +348,13 @@ pub unsafe extern "C" fn sift_r3_stage_add(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_l0_ops_stage_exports_mod: sift_pg_base::FnTable<6> =
+    sift_pg_base::FnTable([
+        sift_part_spec_stamp as *const ::core::ffi::c_void,
+        sift_r3_stage_subxact_cb as *const ::core::ffi::c_void,
+        sift_r3_stage_xact_cb as *const ::core::ffi::c_void,
+        sift_stage_epoch as *const ::core::ffi::c_void,
+        sift_stage_has_pending as *const ::core::ffi::c_void,
+        sift_stage_rows as *const ::core::ffi::c_void,
+    ]);

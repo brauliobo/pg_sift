@@ -379,7 +379,6 @@ pub unsafe fn sift_maint_rel_held_locked(
         held
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_claimed(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -718,3 +717,8 @@ pub unsafe fn sift_maint_db_dir_release(m: *mut sift_abi::HostMaintTable, idx: i
         *v.db_dir_free.add(uidx / 64) |= 1u64 << (uidx % 64);
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_runtime_shm_maint_db: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_maint_db_mark_rescan as *const ::core::ffi::c_void,
+    sift_maint_rel_claimed as *const ::core::ffi::c_void,
+]);

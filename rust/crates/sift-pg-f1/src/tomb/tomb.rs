@@ -74,7 +74,7 @@ pub fn sift_tomb_over(entries: u64) -> bool {
 pub fn sift_tomb_pressure(entries: u64) -> bool {
     entries >= SIFT_TOMB_PRESSURE_ENTRIES
 }
-pub unsafe extern "C" fn sift_rs_f1_tomb_fit_whole(
+pub unsafe fn sift_rs_f1_tomb_fit_whole(
     ents: *const CSiftTomb,
     n: i32,
     room: i32,

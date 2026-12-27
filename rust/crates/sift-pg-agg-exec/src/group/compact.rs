@@ -190,10 +190,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
     let slot_bytes = (c.sw as u64) * 8;
     CMP_FIRST_CAP * slot_bytes <= avail && groups_est * slot_bytes * 12 / 5 <= avail
 }
-pub unsafe extern "C" fn group_compact_eligible(
-    g_raw: *const c_void,
-    set_raw: *const c_void,
-) -> bool {
+pub unsafe fn group_compact_eligible(g_raw: *const c_void, set_raw: *const c_void) -> bool {
     let mut c: CSiftCompact = unsafe { core::mem::zeroed() };
     unsafe {
         compact_plan(
@@ -467,7 +464,7 @@ unsafe fn key_rows(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_compact_batch(
+pub unsafe fn sift_rs_group_compact_batch(
     g_raw: *mut c_void,
     set_raw: *mut c_void,
     bs: *const CSiftBatchSel,

@@ -157,11 +157,9 @@ pub fn sift_rs_sched_cfg_set_worker(db: u32, session_launched: bool) {
 pub fn sift_maint_launcher_preloaded() -> bool {
     SERVER_CFG.with(|c| c.borrow().launcher_registered)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_workers_disabled() -> bool {
     SERVER_CFG.with(|c| c.borrow().workers_disabled())
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_async_enabled() -> bool {
     SERVER_CFG.with(|c| c.borrow().async_enabled())
 }
@@ -248,3 +246,9 @@ pub fn sift_rs_sched_should_dispatch_enq(
     };
     MaintServerCfg::should_dispatch_after_enqueue(m, coalesced, session_bumped)
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_maint_scheduler: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_maint_async_enabled as *const ::core::ffi::c_void,
+        sift_maint_workers_disabled as *const ::core::ffi::c_void,
+    ]);

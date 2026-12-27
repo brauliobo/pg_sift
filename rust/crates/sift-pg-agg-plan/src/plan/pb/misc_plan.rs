@@ -47,27 +47,21 @@ pub fn is_agg_scan_rs(cs: *const c_void) -> bool {
 pub fn plan_arm_rs(cs: *const c_void) -> u32 {
     id_check(6, cs) as u32
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_is_agg_path(cp: *const c_void) -> bool {
     is_agg_path_rs(cp)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_is_scope_scan(cs: *const c_void) -> bool {
     is_scope_scan_rs(cs)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_has_agg_spec(cs: *const c_void) -> bool {
     has_agg_spec_rs(cs)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_is_agg_scan_excl_join_filter(cs: *const c_void) -> bool {
     is_agg_scan_excl_join_filter_rs(cs)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_is_agg_family_scan(cs: *const c_void) -> bool {
     is_agg_family_scan_rs(cs)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_is_agg_scan(cs: *const c_void) -> bool {
     is_agg_scan_rs(cs)
 }

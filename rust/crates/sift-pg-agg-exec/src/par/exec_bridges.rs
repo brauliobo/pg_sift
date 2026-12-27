@@ -36,7 +36,7 @@ pub struct CRadixOutRec {
     pub dist: u64,
     pub key_ok: bool,
 }
-pub unsafe extern "C" fn sift_rs_radix_test_gen_row(
+pub unsafe fn sift_rs_radix_test_gen_row(
     seed: u64,
     groups: u32,
     mode: u32,
@@ -52,11 +52,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_gen_row(
         sift_pg_base::guard::write_opt(d_out, row.d);
     }
 }
-pub unsafe extern "C" fn sift_rs_radix_test_wide_key(
-    id: u64,
-    buf_out: *mut u8,
-    nulls_out: *mut u64,
-) {
+pub unsafe fn sift_rs_radix_test_wide_key(id: u64, buf_out: *mut u8, nulls_out: *mut u64) {
     let (buf, nulls) = radix_test_wide_key(id);
     unsafe {
         if !buf_out.is_null() {
@@ -65,7 +61,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_wide_key(
         sift_pg_base::guard::write_opt(nulls_out, nulls);
     }
 }
-pub unsafe extern "C" fn sift_rs_radix_test_verify(
+pub unsafe fn sift_rs_radix_test_verify(
     seed: u64,
     groups: u32,
     mode: u32,

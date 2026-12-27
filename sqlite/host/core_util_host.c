@@ -56,7 +56,7 @@ util_capture_sq_err(SiftErrBuf *err)
 		SQ_END(); \
 	} while (0)
 
-#include "postgres/pg_util.c"
+#include "postgres/rt/util.c"
 
 extern SiftStatus sift_util_embed_stream_op(int op, void *target, const void *buf, size_t len, uint64 *u_io, SiftErrBuf *err);
 

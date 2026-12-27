@@ -49,10 +49,7 @@ const fn to_wire(c: SiftDerivedResumeCursor) -> WireResume {
         flags: c.flags,
     }
 }
-pub(crate) extern "C" fn sift_derived_refresh_trigger(
-    current: c_int,
-    rebuild_reasons: u16,
-) -> c_int {
+pub(crate) fn sift_derived_refresh_trigger(current: c_int, rebuild_reasons: u16) -> c_int {
     refresh_trigger(current as u32, rebuild_reasons) as c_int
 }
 pub(crate) unsafe fn sift_derived_parallel_admission(
@@ -154,7 +151,7 @@ pub(crate) unsafe fn sift_derived_schedule_due(
     .granule_links();
     schedule_due(populate, current, creating, granule, &previous)
 }
-pub(crate) extern "C" fn sift_derived_needs_by_state(
+pub(crate) fn sift_derived_needs_by_state(
     state: u8,
     async_build: bool,
     async_mode: bool,
@@ -207,7 +204,7 @@ pub(crate) fn sift_derived_should_run_finish(
 ) -> bool {
     should_run_ops_finish(has_finish, more, building, is_global_preagg)
 }
-pub(crate) extern "C" fn sift_derived_should_certify_lookup(
+pub(crate) fn sift_derived_should_certify_lookup(
     has_lookup_view: bool,
     more: bool,
     prev_certified: bool,
@@ -215,7 +212,7 @@ pub(crate) extern "C" fn sift_derived_should_certify_lookup(
     should_certify_lookup(has_lookup_view, more, prev_certified)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) extern "C" fn sift_derived_needs_refresh_step(
+pub(crate) fn sift_derived_needs_refresh_step(
     has_output: bool,
     scope_snapshot: bool,
     same_base: bool,
@@ -240,7 +237,7 @@ pub(crate) extern "C" fn sift_derived_needs_refresh_step(
         ops_refresh_needed,
     )
 }
-pub(crate) extern "C" fn sift_derived_payload_unchanged(
+pub(crate) fn sift_derived_payload_unchanged(
     changed: bool,
     written_bytes: u64,
     rebuilt_batches: u64,
@@ -287,7 +284,7 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
     *check_fresh_out = res.check_fresh_tail;
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) extern "C" fn sift_derived_reclaim_retry_unfiltered(
+pub(crate) fn sift_derived_reclaim_retry_unfiltered(
     step_done: bool,
     skip: u64,
     quarantined_bloat: bool,

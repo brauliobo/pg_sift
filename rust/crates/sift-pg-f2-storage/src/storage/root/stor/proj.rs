@@ -47,7 +47,7 @@ pub(super) struct ProjBuildSpec {
     pub(super) att_bloom: u64,
 }
 /* ---- Direct C-ABI exports for `sift_proj` AM & `f2_storage_leaf_pg.c` ---- */
-pub unsafe extern "C" fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
+pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     unsafe {
         let mut res: c_int = 0;
         let _ = crate::guard::run_ffi(ptr::null_mut(), || {

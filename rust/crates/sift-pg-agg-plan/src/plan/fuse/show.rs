@@ -101,7 +101,6 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
     });
     ok
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_scope_repair_reason(
     distinct: bool,
     minmax: bool,
@@ -393,7 +392,6 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_array_length(
     payload: *const c_char,
     len: u32,
@@ -413,7 +411,6 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
     });
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_array_length_raise(
     payload: *const c_char,
     len: u32,
@@ -430,3 +427,9 @@ pub unsafe extern "C" fn sift_agg_json_array_length_raise(
         ))
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_fuse_show: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_agg_json_array_length as *const ::core::ffi::c_void,
+    sift_agg_json_array_length_raise as *const ::core::ffi::c_void,
+    sift_agg_scope_repair_reason as *const ::core::ffi::c_void,
+]);

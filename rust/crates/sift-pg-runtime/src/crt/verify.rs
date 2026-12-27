@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
+pub(crate) unsafe fn sift_rs_r3_store_extent_map(
     index: *mut HostRel,
     visit: CExtentVisitFn,
     arg: *mut c_void,
@@ -610,7 +610,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
+pub(crate) unsafe fn sift_rs_r3_store_verify(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

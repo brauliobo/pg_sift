@@ -488,7 +488,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_cseg_point_count(
+pub unsafe fn sift_rs_cseg_point_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,

@@ -31,7 +31,7 @@ const _: () = {
     assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
     assert!(size_of::<CSiftPreaggScopeBind>() == 16);
 };
-pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
+pub unsafe fn sift_agg_preagg_scope_bind(
     weights: *const c_void,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -85,7 +85,6 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     sb: *const CSiftPreaggScopeBind,
     cd: *const CSiftPreaggCubeDesc,
@@ -134,7 +133,6 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     sb: *const CSiftPreaggScopeBind,
     spec: *const c_void,
@@ -152,3 +150,8 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
         crate::abi_readers::scope_scale_all(spec, acc, mult)
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_preagg_scope: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_agg_preagg_scope_cell_mult as *const ::core::ffi::c_void,
+    sift_agg_preagg_scope_scale_cell as *const ::core::ffi::c_void,
+]);

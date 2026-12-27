@@ -91,11 +91,7 @@ pub(crate) unsafe fn scan_set_zones_impl(
 ) {
     unsafe { sift_f2e_pg_scan_set_zones(scan, zones, nzones) };
 }
-pub unsafe extern "C" fn sift_f2_scan_set_dyn_preds(
-    scan: *mut c_void,
-    preds: *const c_void,
-    npreds: c_int,
-) {
+pub unsafe fn sift_f2_scan_set_dyn_preds(scan: *mut c_void, preds: *const c_void, npreds: c_int) {
     unsafe { sift_f2e_pg_scan_set_dyn_preds(scan, preds, npreds) };
 }
 #[allow(clippy::too_many_arguments)]

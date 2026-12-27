@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_matcher_bounds(
 pub(crate) unsafe fn sift_matcher_skips(m: *const CSiftTermMatcher) -> bool {
     unsafe { sift_rs_tm_skips((*m).rs) }
 }
-pub(crate) unsafe extern "C" fn sift_matcher_skip(
+pub(crate) unsafe fn sift_matcher_skip(
     m: *mut CSiftTermMatcher,
     term: *const c_char,
     len: c_int,
@@ -390,7 +390,7 @@ pub(crate) unsafe extern "C" fn sift_matcher_skip(
         sift_rs_tm_finish_skip((*m).rs, term, len, dead, next, nextlen)
     }
 }
-pub(crate) unsafe extern "C" fn sift_matcher_match(
+pub(crate) unsafe fn sift_matcher_match(
     m: *const CSiftTermMatcher,
     term: *const c_char,
     len: c_int,
@@ -506,7 +506,7 @@ unsafe extern "C" fn fallback_visit_cb(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_dict_scan_matcher(
+pub(crate) unsafe fn sift_dict_scan_matcher(
     d: *mut CSiftDict,
     m: *mut CSiftTermMatcher,
     visit: SiftDictVisitFn,

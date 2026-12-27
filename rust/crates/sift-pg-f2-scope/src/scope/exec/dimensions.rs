@@ -129,7 +129,7 @@ pub unsafe fn sift_f2_scope_select_dim(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_dist_window_split(
+pub unsafe fn sift_rs_scope_dist_window_split(
     by_month: bool,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -148,6 +148,6 @@ pub unsafe extern "C" fn sift_rs_scope_dist_window_split(
         true
     }
 }
-pub extern "C" fn sift_rs_scope_check_int_fk_range(v: i64, to_bytes: u8) -> bool {
+pub fn sift_rs_scope_check_int_fk_range(v: i64, to_bytes: u8) -> bool {
     check_int_fk_range(v, to_bytes)
 }

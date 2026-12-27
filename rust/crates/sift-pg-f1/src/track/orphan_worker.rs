@@ -180,7 +180,6 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_begin(
     index: *mut HostRel,
     log: *mut HostF1Log,
@@ -194,7 +193,6 @@ pub unsafe extern "C" fn sift_col_dead_begin(
     }
     out.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_note_row(d: *mut c_void, old: *mut c_void, upto: i16) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -202,7 +200,6 @@ pub unsafe extern "C" fn sift_col_dead_note_row(d: *mut c_void, old: *mut c_void
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_add(d: *mut c_void, key: u64) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -210,7 +207,6 @@ pub unsafe extern "C" fn sift_col_dead_add(d: *mut c_void, key: u64) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_end(d: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -218,7 +214,6 @@ pub unsafe extern "C" fn sift_col_dead_end(d: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
@@ -226,7 +221,6 @@ pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut Ho
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_rebaseline(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -237,7 +231,6 @@ pub unsafe extern "C" fn sift_col_track_rebaseline(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -252,7 +245,6 @@ pub unsafe fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: b
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_orphan_fired() {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {

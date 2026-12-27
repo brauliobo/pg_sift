@@ -79,7 +79,6 @@ fn reads_paid_oid(oid: u32, meta: *const c_void, kind: i32, gen_id: u64) -> u64 
     });
     paid
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const c_void) {
     unsafe {
         let (oid, m) = (
@@ -93,7 +92,6 @@ pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const c_voi
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64) {
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     READS.with(|cell| {
@@ -120,7 +118,6 @@ pub fn sift_col_marks_take() -> bool {
         was
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_decoded(
     index: *mut HostRel,
     meta: *const c_void,
@@ -129,7 +126,6 @@ pub unsafe extern "C" fn sift_cwbuf_decoded(
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     reads_paid_oid(oid, meta, SIFT_READ_WBUF, gen_id)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_marks_paid(
     index: *mut HostRel,
     meta: *const c_void,
@@ -138,7 +134,6 @@ pub unsafe extern "C" fn sift_col_marks_paid(
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     reads_paid_oid(oid, meta, SIFT_READ_MARKS, loggen)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scans_paid(index: *mut HostRel, meta: *const c_void) -> u64 {
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     reads_paid_oid(oid, meta, SIFT_READ_SCANS, 1)
@@ -146,7 +141,7 @@ pub unsafe extern "C" fn sift_scans_paid(index: *mut HostRel, meta: *const c_voi
 pub fn sift_reads_pending(index: u32) -> bool {
     READS.with(|cell| cell.borrow().pending.iter().any(|p| p.index == index))
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_reads_apply_meta(
+pub(crate) unsafe fn sift_rs_r3_reads_apply_meta(
     reads: *mut CMetaReads,
     items: *const CReadsPendingItem,
     n: i32,
@@ -179,7 +174,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_reads_apply_meta(
         changed
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_reads_flush(
+pub(crate) unsafe fn sift_rs_r3_reads_flush(
     index: *mut HostRel,
     wbuf_met: CReadsMetFn,
     marks_met: CReadsMetFn,

@@ -5,7 +5,6 @@ pub(crate) unsafe fn sift_derived_async_build(index: *mut sift_abi::HostRel) -> 
 pub(crate) unsafe fn sift_derived_refresh_mode(index: *mut sift_abi::HostRel) -> c_int {
     derived_refresh_mode_rs(index.cast())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_parse_options(
     opts: u64,
     validate: bool,
@@ -38,23 +37,19 @@ pub unsafe extern "C" fn sift_derived_parse_options(
         Ok(out)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_register_options() -> u32 {
     pg_call_val(|| {
         let a = sift_pdl_pg_add_reloption_kind()?;
         Ok(a as u32)
     })
 }
-pub(crate) unsafe extern "C" fn sift_derived_ops(
-    index: *mut sift_abi::HostRel,
-) -> *const CDerivedOps {
+pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const CDerivedOps {
     pg_call_val(|| derived_ops_rs(index.cast()))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_part_id(index: *mut sift_abi::HostRel) -> u32 {
     derived_part_id_rs(index.cast())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maintenance_option(name: *const c_char) -> bool {
     let s = unsafe { cstr_to_str(name) };
     matches!(
@@ -67,7 +62,6 @@ pub unsafe extern "C" fn sift_maintenance_option(name: *const c_char) -> bool {
             | "refresh_scale_factor"
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_alter_options(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -98,7 +92,6 @@ pub unsafe extern "C" fn sift_derived_alter_options(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_drop_bases(
     heap: *mut sift_abi::HostRel,
     drop: *mut c_void,
@@ -169,7 +162,6 @@ pub unsafe extern "C" fn sift_derived_restore_bases(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel, base: u32) {
     unsafe {
         pg_call(|| {
@@ -213,7 +205,6 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_refresh_now(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -448,7 +439,6 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuildempty(index: *mut sift_abi::HostRel)
         )
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_request(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_request_rs(index));
 }
@@ -458,11 +448,9 @@ pub unsafe fn sift_derived_options_async_refresh(opts: *const c_void) -> bool {
 pub unsafe fn sift_derived_allows_async_refresh(index: *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| derived_allows_async_refresh_rs(index))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_request_delayed(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_request_delayed_rs(index));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_queue_change(
     base: *mut c_void,
     change: c_int,
@@ -494,7 +482,6 @@ pub unsafe extern "C" fn sift_derived_queue_change(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_request_for_base_part(
     base: *mut c_void,
     change: c_int,
@@ -504,10 +491,25 @@ pub unsafe extern "C" fn sift_derived_request_for_base_part(
     f2c_phase_visit(154);
     unsafe { sift_derived_queue_change(base, change, sub, dirty, false) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_request_for_base(base: *mut c_void) {
     unsafe { sift_derived_request_for_base_part(base, PDL_BASE_COMPRESSED, 0) };
 }
 pub unsafe fn sift_derived_base_has_derived(base: *mut c_void) -> bool {
     pg_call_val(|| visit_derived_deps(base, None))
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_am_part1: sift_pg_base::FnTable<12> =
+    sift_pg_base::FnTable([
+        sift_derived_alter_options as *const ::core::ffi::c_void,
+        sift_derived_drop_bases as *const ::core::ffi::c_void,
+        sift_derived_parse_options as *const ::core::ffi::c_void,
+        sift_derived_queue_change as *const ::core::ffi::c_void,
+        sift_derived_refresh_now as *const ::core::ffi::c_void,
+        sift_derived_register_options as *const ::core::ffi::c_void,
+        sift_derived_renamed_base as *const ::core::ffi::c_void,
+        sift_derived_request as *const ::core::ffi::c_void,
+        sift_derived_request_delayed as *const ::core::ffi::c_void,
+        sift_derived_request_for_base as *const ::core::ffi::c_void,
+        sift_derived_request_for_base_part as *const ::core::ffi::c_void,
+        sift_maintenance_option as *const ::core::ffi::c_void,
+    ]);

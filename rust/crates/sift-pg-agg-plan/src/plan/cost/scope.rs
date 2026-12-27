@@ -176,7 +176,7 @@ fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
         .map_or(0, |i| (i + 1) as u32)
 }
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn sift_rs_refusal_arm_why(
+pub fn sift_rs_refusal_arm_why(
     used: bool,
     scan: f64,
     normal: f64,

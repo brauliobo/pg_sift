@@ -104,7 +104,7 @@ pub fn sift_rs_winx_pow10(e: c_int) -> i64 {
     winx_pow10(e)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_win_parse_frame(
+pub unsafe fn sift_rs_win_parse_frame(
     opts: c_int,
     has_start_node: bool,
     start_const_ok: bool,
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_win_parse_frame(
     }
     true
 }
-pub unsafe extern "C" fn sift_rs_win_prefix_func_ok(name: *const c_char, rows_frame: bool) -> bool {
+pub unsafe fn sift_rs_win_prefix_func_ok(name: *const c_char, rows_frame: bool) -> bool {
     if name.is_null() {
         return false;
     }

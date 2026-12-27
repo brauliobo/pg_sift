@@ -15,7 +15,7 @@ unsafe fn read_params(p: *const SiftRsPgCostParams) -> PgCostParams {
         .map(PgCostParams::from)
         .unwrap_or_default()
 }
-pub unsafe extern "C" fn sift_rs_f6_group_spill_cost(
+pub unsafe fn sift_rs_f6_group_spill_cost(
     nkeys: i32,
     naggs: i32,
     slot64_bytes: usize,
@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_rs_f6_group_spill_cost(
         cost
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_agg_scan_cost(
+pub unsafe fn sift_rs_f6_agg_scan_cost(
     open: f64,
     qual_row: f64,
     tuples: f64,
@@ -74,17 +74,17 @@ pub unsafe extern "C" fn sift_rs_f6_agg_scan_cost(
         }
     }
 }
-pub extern "C" fn sift_rs_f6_key_pg_ndv(stadistinct: f64, rows: f64) -> f64 {
+pub fn sift_rs_f6_key_pg_ndv(stadistinct: f64, rows: f64) -> f64 {
     key_pg_ndv(stadistinct, rows)
 }
-pub unsafe extern "C" fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n: u32) -> f64 {
+pub unsafe fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n: u32) -> f64 {
     if own_costs.is_null() || n <= 1 {
         return 0.0;
     }
     let s = unsafe { slice::from_raw_parts(own_costs, n as usize) };
     two_shared_savings(s)
 }
-pub extern "C" fn sift_rs_f6_lookup_keys_guess(
+pub fn sift_rs_f6_lookup_keys_guess(
     has_stat: bool,
     is_default: bool,
     ndistinct: f64,
@@ -105,7 +105,7 @@ pub extern "C" fn sift_rs_f6_lookup_keys_guess(
     let cap = if has_corr_cap { Some(corr_cap) } else { None };
     lookup_keys_guess(stat.as_ref(), lookup_rows, lookup_counted, cap)
 }
-pub unsafe extern "C" fn sift_rs_f6_lookups_guess(
+pub unsafe fn sift_rs_f6_lookups_guess(
     atts: *const i16,
     per_dim: *const f64,
     n: u32,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_f6_lookups_guess(
     };
     lookups_guess(a, g, fact_rows, input_rows)
 }
-pub unsafe extern "C" fn sift_rs_f6_key_skew(
+pub unsafe fn sift_rs_f6_key_skew(
     ndistinct: f64,
     null_frac: f64,
     mcv_freqs: *const f32,
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_rs_f6_key_skew(
     };
     key_skew(&stat)
 }
-pub unsafe extern "C" fn sift_rs_f6_key_top_excess(
+pub unsafe fn sift_rs_f6_key_top_excess(
     ndistinct: f64,
     null_frac: f64,
     mcv_freqs: *const f32,
@@ -163,10 +163,10 @@ pub unsafe extern "C" fn sift_rs_f6_key_top_excess(
     };
     key_top_excess(&stat, keys, share)
 }
-pub extern "C" fn sift_rs_f6_clause_share(sel: f64, corr: f64, granule_rows: f64) -> f64 {
+pub fn sift_rs_f6_clause_share(sel: f64, corr: f64, granule_rows: f64) -> f64 {
     clause_share_exact(sel, corr, granule_rows)
 }
-pub unsafe extern "C" fn sift_rs_f6_tid_share(
+pub unsafe fn sift_rs_f6_tid_share(
     tid_mins: *const u64,
     tid_maxs: *const u64,
     n: u32,
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_f6_tid_share(
     };
     tid_share_exact(mins, maxs, lo, hi)
 }
-pub extern "C" fn sift_rs_f6_block_share(
+pub fn sift_rs_f6_block_share(
     nblocks: f64,
     lo: u64,
     hi: u64,
@@ -193,7 +193,7 @@ pub extern "C" fn sift_rs_f6_block_share(
 ) -> f64 {
     block_share_exact(nblocks, lo, hi, has_lead_att, granule_rows)
 }
-pub extern "C" fn sift_rs_f6_in_test_ops(
+pub fn sift_rs_f6_in_test_ops(
     n: f64,
     has_col: bool,
     min_i64: i64,
@@ -210,7 +210,7 @@ pub extern "C" fn sift_rs_f6_in_test_ops(
         total_granules,
     )
 }
-pub extern "C" fn sift_rs_f6_parts_open_cost(
+pub fn sift_rs_f6_parts_open_cost(
     base: f64,
     parts: f64,
     table_rows: f64,
@@ -219,10 +219,10 @@ pub extern "C" fn sift_rs_f6_parts_open_cost(
 ) -> f64 {
     parts_open_cost_exact(base, parts, table_rows, granule_rows, cpu_operator_cost)
 }
-pub extern "C" fn sift_rs_f6_preagg_scale(answered: f64, g_cells: f64, g_rows: f64) -> f64 {
+pub fn sift_rs_f6_preagg_scale(answered: f64, g_cells: f64, g_rows: f64) -> f64 {
     preagg_scale_exact(answered, g_cells, g_rows)
 }
-pub extern "C" fn sift_rs_f6_dim_size_exceeds_fact(
+pub fn sift_rs_f6_dim_size_exceeds_fact(
     rel_pages: f64,
     rel_tuples: f64,
     fact_pages: f64,
@@ -237,7 +237,7 @@ pub extern "C" fn sift_rs_f6_dim_size_exceeds_fact(
         rel_scannable,
     )
 }
-pub unsafe extern "C" fn sift_rs_f6_card_real_pred_bound(
+pub unsafe fn sift_rs_f6_card_real_pred_bound(
     c: f64,
     op_code: u8,
     swapped: bool,
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_rs_f6_card_real_pred_bound(
         true
     }
 }
-pub extern "C" fn sift_rs_f6_card_rel_should_apply(
+pub fn sift_rs_f6_card_rel_should_apply(
     confidence: f64,
     exact_zero: bool,
     rel_tuples: f64,
@@ -273,14 +273,14 @@ pub extern "C" fn sift_rs_f6_card_rel_should_apply(
         confidence, exact_zero, rel_tuples, npreds, rel_rows, est_rows,
     )
 }
-pub extern "C" fn sift_rs_f6_card_shape_prune_factor(
+pub fn sift_rs_f6_card_shape_prune_factor(
     sel: f64,
     zone_overlap_ratio: f64,
     total_granules: f64,
 ) -> f64 {
     card_shape_prune_factor(sel, zone_overlap_ratio, total_granules)
 }
-pub extern "C" fn sift_rs_f6_card_modulo_groups(
+pub fn sift_rs_f6_card_modulo_groups(
     values: f64,
     rows: f64,
     has_range: bool,
@@ -289,7 +289,7 @@ pub extern "C" fn sift_rs_f6_card_modulo_groups(
 ) -> f64 {
     card_modulo_groups(values, rows, has_range, min_i64, divisor)
 }
-pub unsafe extern "C" fn sift_rs_f6_card_mstats_pg_fresh(
+pub unsafe fn sift_rs_f6_card_mstats_pg_fresh(
     rel_tuples: f64,
     total_live_rows: u64,
     d_est: *const f64,

@@ -522,3 +522,12 @@ pub(super) fn unchanged_rel(
         Ok(ok)
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_core: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        alter::sift_list_lookup_check_type as *const ::core::ffi::c_void,
+        alter::sift_list_lookup_journal_alter as *const ::core::ffi::c_void,
+        entity::sift_derived_cache_open as *const ::core::ffi::c_void,
+        entity::sift_list_lookup_ddl as *const ::core::ffi::c_void,
+        entity::sift_list_lookup_reset as *const ::core::ffi::c_void,
+    ]);

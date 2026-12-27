@@ -22,7 +22,7 @@ thread_local! {
     static DEPS: RefCell<Ring<(u32, u64), Deps, 16>> = const { RefCell::new(Ring::new()) };
     static PLAN_BASES: RefCell<Ring<PlanKey, u32, 64>> = const { RefCell::new(Ring::new()) };
 }
-pub(crate) extern "C" fn sift_derived_demand_open() -> bool {
+pub(crate) fn sift_derived_demand_open() -> bool {
     DEMANDS.with_borrow_mut(|d| {
         let opened = d.is_none();
         d.get_or_insert_with(Demands::new);
@@ -32,7 +32,7 @@ pub(crate) extern "C" fn sift_derived_demand_open() -> bool {
 pub(crate) fn sift_derived_demand_reset() {
     DEMANDS.with_borrow_mut(|d| *d = None);
 }
-pub(crate) extern "C" fn sift_derived_demand_note(
+pub(crate) fn sift_derived_demand_note(
     base: u32,
     change: c_int,
     sub: u32,
@@ -44,7 +44,7 @@ pub(crate) extern "C" fn sift_derived_demand_note(
             .is_some_and(|d| d.note(base, change, sub, rows, journal))
     })
 }
-pub(crate) extern "C" fn sift_derived_demand_end_sub(abort: bool, sub: u32, parent: u32) {
+pub(crate) fn sift_derived_demand_end_sub(abort: bool, sub: u32, parent: u32) {
     DEMANDS.with_borrow_mut(|d| match d.as_mut() {
         Some(d) if abort => d.abort_sub(sub),
         Some(d) => d.commit_sub(sub, parent),

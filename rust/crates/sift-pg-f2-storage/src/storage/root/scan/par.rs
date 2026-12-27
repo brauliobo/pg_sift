@@ -22,7 +22,6 @@ pub extern "C" fn sift_f2_plan_window() -> usize {
         sift_f2rs_plan_window_bytes(SIFT_PARTDIR_MAX_LEVEL as usize, BLCKSZ, fixed)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_void) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
@@ -55,7 +54,6 @@ pub unsafe fn sift_f2_stream_parts_matching(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_parts(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -67,7 +65,6 @@ pub unsafe extern "C" fn sift_f2_stream_parts(
 ) -> usize {
     unsafe { sift_f2_stream_parts_matching(rel, snap, bytes, emit, arg, ptr::null(), visit, state) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_par_plan_build(scan: *mut c_void, out: *mut c_void) {
     let _ = (INVALID_BLOCK_NUMBER, sift_f2rs_par_part_flags, zeroed::<u8>);
     unsafe {
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn sift_f2_par_plan_build(scan: *mut c_void, out: *mut c_v
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_par_plan_stream(
     scan: *mut c_void,
     bytes: usize,
@@ -89,7 +85,6 @@ pub unsafe extern "C" fn sift_f2_par_plan_stream(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_morsel_begin(
     scan: *mut c_void,
     sink: *const c_void,
@@ -114,7 +109,6 @@ pub unsafe fn sift_f2_scan_morsel_set_cdview(
 ) {
     unsafe { sift_f2s3_par_morsel_set_cdview(scan, read_fn, arg) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_morsel(
     scan: *mut c_void,
     r: *const c_void,

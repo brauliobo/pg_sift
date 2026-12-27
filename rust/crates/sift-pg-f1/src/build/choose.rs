@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_pick_sim_bytes(sim: *const PickSimRs) -> usize {
         + s.map.capacity() * (core::mem::size_of::<u32>() + core::mem::size_of::<usize>() + 1)
         + s.free.capacity() * core::mem::size_of::<usize>()
 }
-pub unsafe extern "C" fn sift_rs_pick_sim_finish(
+pub unsafe fn sift_rs_pick_sim_finish(
     sim: *mut PickSimRs,
     bt_blocks: u32,
     degree: f64,

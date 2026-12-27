@@ -286,7 +286,7 @@ pub unsafe fn sift_rs_f2_vac_runs_finish(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_f2_bound_key_inc(key: *mut u8) -> bool {
+pub unsafe fn sift_rs_f2_bound_key_inc(key: *mut u8) -> bool {
     if key.is_null() {
         return false;
     }
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_rs_f2_bound_key_inc(key: *mut u8) -> bool {
     s.copy_from_slice(&arr);
     ok
 }
-pub unsafe extern "C" fn sift_rs_f2_val_bmp_new(
+pub unsafe fn sift_rs_f2_val_bmp_new(
     nb: u64,
     budget_bytes: usize,
     step_out: *mut u64,
@@ -306,22 +306,17 @@ pub unsafe extern "C" fn sift_rs_f2_val_bmp_new(
     unsafe { sift_pg_base::guard::write_opt(step_out, bmp.step) };
     Box::into_raw(Box::new(bmp)).cast::<c_void>()
 }
-pub unsafe extern "C" fn sift_rs_f2_val_bmp_clear(bmp: *mut c_void) {
+pub unsafe fn sift_rs_f2_val_bmp_clear(bmp: *mut c_void) {
     if !bmp.is_null() {
         unsafe { &mut *bmp.cast::<F2ValidateBitmap>() }.clear();
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_val_bmp_mark(
-    bmp: *mut c_void,
-    blk: u32,
-    off: u16,
-    from_blk: u64,
-) {
+pub unsafe fn sift_rs_f2_val_bmp_mark(bmp: *mut c_void, blk: u32, off: u16, from_blk: u64) {
     if !bmp.is_null() {
         unsafe { &mut *bmp.cast::<F2ValidateBitmap>() }.mark(blk, off, from_blk);
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_val_bmp_test(
+pub unsafe fn sift_rs_f2_val_bmp_test(
     bmp: *const c_void,
     blk: u32,
     off: u16,
@@ -332,25 +327,25 @@ pub unsafe extern "C" fn sift_rs_f2_val_bmp_test(
     }
     unsafe { &*bmp.cast::<F2ValidateBitmap>() }.is_set(blk, off, from_blk)
 }
-pub unsafe extern "C" fn sift_rs_f2_val_bmp_free(bmp: *mut c_void) {
+pub unsafe fn sift_rs_f2_val_bmp_free(bmp: *mut c_void) {
     if !bmp.is_null() {
         let _ = unsafe { Box::from_raw(bmp.cast::<F2ValidateBitmap>()) };
     }
 }
-pub extern "C" fn sift_rs_f2_par_img_push(relid: u32, subid: u32, ptr: *mut c_void) {
+pub fn sift_rs_f2_par_img_push(relid: u32, subid: u32, ptr: *mut c_void) {
     F2_PAR_IMAGES.with(|q| q.borrow_mut().push(relid, subid, ptr as usize));
 }
-pub extern "C" fn sift_rs_f2_par_img_take(relid: u32) -> *mut c_void {
+pub fn sift_rs_f2_par_img_take(relid: u32) -> *mut c_void {
     F2_PAR_IMAGES.with(|q| {
         q.borrow_mut()
             .take_rel(relid)
             .map_or(ptr::null_mut(), |p| p as *mut c_void)
     })
 }
-pub extern "C" fn sift_rs_f2_par_img_clear() {
+pub fn sift_rs_f2_par_img_clear() {
     F2_PAR_IMAGES.with(|q| q.borrow_mut().clear());
 }
-pub unsafe extern "C" fn sift_rs_f2_par_img_subxact(
+pub unsafe fn sift_rs_f2_par_img_subxact(
     is_commit: bool,
     subid: u32,
     parent: u32,
@@ -376,13 +371,10 @@ pub unsafe fn sift_rs_f2_sel_popcount(sel: *const u64, nrows: u16) -> u16 {
     let nw = usize::from(nrows).div_ceil(64);
     sel_popcount(unsafe { opt_slice(sel, nw) }, nrows)
 }
-pub extern "C" fn sift_rs_f2_path_ready_has(
-    store: *const crate::types::CSiftF2Store,
-    gen_id: u64,
-) -> bool {
+pub fn sift_rs_f2_path_ready_has(store: *const crate::types::CSiftF2Store, gen_id: u64) -> bool {
     F2_PATH_READY.with(|r| r.borrow().contains(store as usize, gen_id))
 }
-pub extern "C" fn sift_rs_f2_path_ready_put(store: *const crate::types::CSiftF2Store, gen_id: u64) {
+pub fn sift_rs_f2_path_ready_put(store: *const crate::types::CSiftF2Store, gen_id: u64) {
     F2_PATH_READY.with(|r| r.borrow_mut().insert(store as usize, gen_id));
 }
 pub extern "C" fn sift_rs_f2_path_ready_drop(store: *mut c_void) {

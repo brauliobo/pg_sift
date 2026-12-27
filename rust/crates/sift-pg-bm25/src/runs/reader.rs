@@ -52,7 +52,7 @@ pub(super) unsafe fn run_sample_rs(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_r3_run_sample(
+pub unsafe fn sift_rs_r3_run_sample(
     io: *mut CRunIO,
     term: *const u8,
     len: c_int,
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_rs_r3_run_sample(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_run_finish(
+pub unsafe fn sift_rs_r3_run_finish(
     run: *mut CSiftRun,
     io: *mut CRunIO,
     err: *mut SiftErrBuf,
@@ -233,7 +233,7 @@ pub(super) unsafe fn reader_next_doc_rs(
     }
     Ok(true)
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_reader_next_doc(
+pub unsafe fn sift_rs_r3_runs_reader_next_doc(
     rd: *mut CRunReader,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
@@ -291,7 +291,7 @@ pub(super) unsafe fn post_read_rs(
     }
     Ok(n)
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_post_read(
+pub unsafe fn sift_rs_r3_runs_post_read(
     rd: *mut CRunReader,
     dst: *mut u8,
     cap: usize,
@@ -353,7 +353,7 @@ pub(super) unsafe fn post_next_rs(
     }
     Ok(true)
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_post_next(
+pub unsafe fn sift_rs_r3_runs_post_next(
     rd: *mut CRunReader,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_post_next(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
+pub unsafe fn sift_rs_r3_runs_open_readers(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,

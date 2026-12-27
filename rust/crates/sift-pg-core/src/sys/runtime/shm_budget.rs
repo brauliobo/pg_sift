@@ -1,13 +1,13 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_shm::budget::{ADMIT_SOFT_PCT, AdmitState};
-pub extern "C" fn sift_rs_admit_limit_bytes(max_kb: i32) -> usize {
+pub fn sift_rs_admit_limit_bytes(max_kb: i32) -> usize {
     if max_kb > 0 {
         (max_kb as usize).saturating_mul(1024)
     } else {
         0
     }
 }
-pub extern "C" fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u8 {
+pub fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u8 {
     if limit == 0 {
         return AdmitState::Ok as u8;
     }
@@ -21,7 +21,7 @@ pub extern "C" fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u
         AdmitState::Ok as u8
     }
 }
-pub unsafe extern "C" fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
+pub unsafe fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
     if counter.is_null() || bytes == 0 {
         return;
     }
@@ -36,7 +36,7 @@ pub unsafe extern "C" fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
         cur = actual;
     }
 }
-pub unsafe extern "C" fn sift_rs_admit_take_bytes(
+pub unsafe fn sift_rs_admit_take_bytes(
     committed: *mut u64,
     spills: *mut u64,
     denials: *mut u64,

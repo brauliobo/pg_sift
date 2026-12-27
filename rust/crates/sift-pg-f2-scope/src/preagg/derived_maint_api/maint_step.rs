@@ -167,7 +167,6 @@ unsafe fn derived_needs_refresh_impl(
         !same && (bound || ledger.header.derived_state == SIFT_DERIVED_READY)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
         let (mut heap, mut locks, mut heapoid) = (ptr::null_mut(), ptr::null_mut(), 0u32);
@@ -345,7 +344,6 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
 pub extern "C" fn sift_derived_step(indexoid: u32) -> c_int {
     unsafe { derived_step_impl(indexoid, ptr::null_mut()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifestMaintainResult) {
     unsafe {
         let heap = sift_host_derived_maintain_open(indexoid);

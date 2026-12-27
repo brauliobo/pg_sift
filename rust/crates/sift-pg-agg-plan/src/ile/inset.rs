@@ -29,7 +29,6 @@ pub unsafe extern "C" fn sift_agg_inset_index(
 ) {
     ile_pg_entry!((), { inset_index_impl(keep, s) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_array_elems(
     a: *mut c_void,
     elems: *mut *mut usize,
@@ -122,7 +121,6 @@ pub fn array_ints_impl(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_array_ints(
     keep: *mut sift_abi::HostMemCtx,
     arr: *const c_void,
@@ -137,7 +135,6 @@ pub unsafe extern "C" fn sift_agg_array_ints(
         array_ints_impl(keep, arr, vartype, params, estate, allow_unbound, vals, n)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_inset_of(
     keep: *mut sift_abi::HostMemCtx,
     clause: *const c_void,
@@ -205,7 +202,6 @@ pub unsafe extern "C" fn sift_agg_inset_of(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_cost(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

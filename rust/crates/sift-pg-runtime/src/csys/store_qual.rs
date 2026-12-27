@@ -90,7 +90,7 @@ fn table_value_exact(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
+pub(crate) unsafe fn sift_rs_store_table_operand_exact(
     coltype: u32,
     scale: c_int,
     operand: *const sift_abi::PgNode,
@@ -260,7 +260,7 @@ fn table_null_test(
         sift_qual_host_copy_nulltest_strip(nt, out, err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_store_table_qual(
+pub(crate) unsafe fn sift_rs_store_table_qual(
     schema: *const c_void,
     clause: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,

@@ -122,7 +122,6 @@ pub unsafe extern "C" fn sift_fsm_release_quiet(
         )
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(
     rel: *mut HostRel,
     blocks: *const u32,
@@ -141,7 +140,6 @@ pub unsafe fn sift_fsm_release_part_quiet(
     }
     unsafe { sift_r3_fsm_release_part_quiet(rel, header_blk, part_gen, part_id) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_init(
     g: *mut CSiftUncommittedGuard,
     rel: *mut HostRel,
@@ -359,7 +357,6 @@ pub unsafe fn sift_rs_uncommitted_guard_transfer(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_disarm(g: *mut CSiftUncommittedGuard) {
     if g.is_null() {
         return;
@@ -380,7 +377,6 @@ pub unsafe extern "C" fn sift_uncommitted_guard_disarm(g: *mut CSiftUncommittedG
         guard.nparts = 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommittedGuard) {
     if g.is_null() {
         return;
@@ -408,7 +404,6 @@ pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommi
         sift_uncommitted_guard_disarm(g);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_finish(
     g: *mut CSiftUncommittedGuard,
     committed: bool,

@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_segments_pin(
 pub unsafe fn sift_rs_col_hf_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { hf_open_pg_try(src, err) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_hf_unit(
+pub(crate) unsafe fn sift_rs_col_hf_unit(
     src: *mut crate::abi::src::SiftColSourceC,
     cu: *const ColUnitC,
     out: *mut bool,
@@ -238,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_hf_unit(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_hf_filter_page(
+pub(crate) unsafe fn sift_rs_col_hf_filter_page(
     src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
     offmask: *mut u64,
@@ -256,7 +256,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_hf_filter_page(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_unit_allvisible(
+pub(crate) unsafe fn sift_rs_unit_allvisible(
     cu: *mut ColUnitC,
     out: *mut *const u64,
     err: *mut SiftErrBuf,
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_rs_unit_allvisible_vm(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_zone(
+pub(crate) unsafe fn sift_rs_col_zone(
     unit: *const SiftColUnitC,
     col: c_int,
     zone: *mut SiftColZoneC,
@@ -315,7 +315,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_zone(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_unit_pages_allvisible(
+pub(crate) unsafe fn sift_rs_unit_pages_allvisible(
     cu: *mut ColUnitC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -353,7 +353,7 @@ pub unsafe fn sift_rs_col_unit_allvisible(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_unit_seg_count(
+pub unsafe fn sift_rs_col_unit_seg_count(
     unit: *const SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_unit_seg_ktab(
+pub unsafe fn sift_rs_col_unit_seg_ktab(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut *const SiftCHistDimC,

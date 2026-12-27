@@ -157,7 +157,7 @@ pub unsafe fn sift_quar_is_spilled(index: *mut HostRel) -> bool {
         with_shm_lock(q, false, |v| sift_rs_quar_spill_has(v, &key))
     }
 }
-pub unsafe extern "C" fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry, n: c_int) {
+pub unsafe fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry, n: c_int) {
     unsafe {
         let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
         if q.is_null() {
@@ -182,11 +182,9 @@ pub extern "C" fn sift_damage_prepare() {
         unsafe { sift_quar_publish(sift_quar_table()) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_known_out(index: *mut HostRel) -> bool {
     unsafe { overlay_has_inner(index) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_out(index: *mut HostRel, meta_flags: u32) -> bool {
     let known = unsafe { overlay_has_inner(index) };
     sift_rs_quar_guard_decision(
@@ -195,7 +193,6 @@ pub unsafe extern "C" fn sift_index_out(index: *mut HostRel, meta_flags: u32) ->
         QuarSkip::Scan as u32,
     ) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_planned(index: *mut HostRel) {
     unsafe {
         let q = sift_quar_table();
@@ -289,7 +286,7 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_quar_orch_cost(
+pub unsafe fn sift_rs_quar_orch_cost(
     index: *mut HostRel,
     index_pages: f64,
     startup: *mut f64,
@@ -571,3 +568,10 @@ pub unsafe fn sift_rs_quar_orch_should_skip_run(
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_quarantine_orch: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_index_known_out as *const ::core::ffi::c_void,
+        sift_index_out as *const ::core::ffi::c_void,
+        sift_quarantine_planned as *const ::core::ffi::c_void,
+    ]);

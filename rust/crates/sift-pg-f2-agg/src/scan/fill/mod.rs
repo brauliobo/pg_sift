@@ -101,7 +101,6 @@ pub unsafe extern "C" fn sift_f2_agg_text_view(
     }
     unsafe { text_view_at(&*cv, row as usize, table) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> *mut bool {
     if s.is_null() {
         return ptr::null_mut();
@@ -610,7 +609,6 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
     s: *mut CAggScan,
     i: c_int,
@@ -720,7 +718,6 @@ pub(crate) unsafe fn fill_one_col_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
     s: *mut CAggScan,
     i: c_int,
@@ -743,3 +740,16 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_scan_fill_mod: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_f2_agg_dict_leaves as *const ::core::ffi::c_void,
+    sift_f2_agg_ensure_col_leaves as *const ::core::ffi::c_void,
+    sift_f2_agg_fill_one_col as *const ::core::ffi::c_void,
+]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_scan_fill: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
+    prepare::sift_f2_agg_fold_prepare as *const ::core::ffi::c_void,
+    prepare::sift_f2_agg_refuse_nans as *const ::core::ffi::c_void,
+    scan::setup::sift_f2_agg_scan_end as *const ::core::ffi::c_void,
+    scan::setup::sift_f2_agg_scan_setup as *const ::core::ffi::c_void,
+]);

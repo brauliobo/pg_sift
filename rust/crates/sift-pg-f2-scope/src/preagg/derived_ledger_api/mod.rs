@@ -582,3 +582,9 @@ pub(crate) unsafe fn derived_finish_source(
         *more |= out.set_more;
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_derived_ledger_api_mod: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_derived_get as *const ::core::ffi::c_void,
+        sift_derived_record as *const ::core::ffi::c_void,
+    ]);

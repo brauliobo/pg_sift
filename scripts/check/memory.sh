@@ -37,7 +37,7 @@ SRC=$(cd "$(dirname "$0")/../.." && pwd)/include
 exec python3 -I - "$SRC" "${1:-}" <<'PY'
 import collections, os, re, sys, tempfile
 
-AMCACHE_FILES = {"col/am/rel.c", "agg/stub_src.c", "table/f1/store.c", "postgres/core/relcache.c"}
+AMCACHE_FILES = {"col/am/rel.c", "agg/stub_src.c", "table/f1/store.c", "postgres/rel/relcache.c"}
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")
@@ -56,7 +56,7 @@ STATIC_RULES = {
                          r"SPILL_RUN_BYTES|SIFT_ARRAY_UNLIMITED|sift_rows_alloc|sift_colw_memory|sift_colw_budget|sift_colw_row_memory|sift_colw_leaves_memory)\b"),
 }
 STATIC_EXEMPT = {
-    "toplevel": {"core/cachebudget.c", "postgres/core/memory.c"},
+    "toplevel": {"core/cachebudget.c", "postgres/mem/memory.c"},
     "raw_mwm": {"core/memtrack.c"},
 }
 ROWBUF = re.compile(r"\bsift_rowbuf_new\s*\(")

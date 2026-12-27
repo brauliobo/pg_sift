@@ -22,7 +22,6 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_w6b_current_resowner(out_p0: *mut *mut c_void);
     pub(super) fn sift_f2s_pg_w6b_top_xact_mcxt(out_p0: *mut *mut sift_abi::HostMemCtx);
     pub(super) fn sift_f2s_pg_interrupt_holdoff() -> u64;
-    pub(super) fn sift_f2s_pg_current_memory_context() -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "testing")]
     pub(super) fn sift_f2s_pg_note_dir_load();
     pub(super) fn sift_f2s_pg_test_dsm_fail(p0: *mut c_void) -> u64;
@@ -35,11 +34,6 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_get_pgproc_by_number(i0: i64, i1: i64) -> u64;
     pub(super) fn sift_f2s_pg_w6b_log_refresh_fallback(p0: *mut c_void, p1: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_call_write_stop(p0: *mut c_void) -> u64;
-    pub(super) fn sift_f2s_pg_mcxt_switch(
-        p0: *mut sift_abi::HostMemCtx,
-        out_p0: *mut *mut sift_abi::HostMemCtx,
-    ) -> u64;
-    pub(super) fn sift_f2s_pg_memory_context_mem_allocated(p0: *mut sift_abi::HostMemCtx) -> u64;
     pub(super) fn sift_f2s_pg_get_memory_chunk_context(
         p0: *mut c_void,
         out_p0: *mut *mut sift_abi::HostMemCtx,

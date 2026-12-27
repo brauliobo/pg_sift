@@ -528,11 +528,11 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_net_write_cb(
     }
 }
 #[inline]
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool {
+pub(crate) unsafe fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool {
     a > 0 && a * 2 < b
 }
 #[inline]
-pub(crate) unsafe extern "C" fn sift_cpg_mnt_pagg_rewrite_cb(
+pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
     idx: *mut HostRel,
     in_segs: *const SiftSegEntry,
     nin: c_int,

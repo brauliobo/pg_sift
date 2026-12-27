@@ -22,10 +22,9 @@ sift_pg_base::pg_leaf_calls! {
         (3, 4, _) => sift_pg_f2agg_mem_pressure(p_0, w_0 out, b_0),
         (3, 5, _) => sift_pg_f2agg_mem_used(p_0, u_0 out),
         (3, 6, _) => sift_pg_f2agg_mem_budget_bytes(u_0 out, s_0, s_1, s_2),
-        (3, 7, _) => sift_pg_f2agg_mem_init_sub(p_0, p_1, p_2, u_0, b_0),
         (3, 8, _) => sift_pg_f2agg_mem_init_3_8(p_0 out),
         (3, 9, _) => sift_pg_f2agg_mem_end_3_9(p_0),
-        (3, _, _) => sift_pg_f2agg_mem_init_sub_3_10(p_0, p_1, p_2, u_0, b_0),
+        (3, _, _) => sift_pg_f2agg_mem_init_sub(p_0, p_1, p_2, u_0, b_0),
         (10, 0, _) => sift_pg_f2agg_list_length(p_0, s_0 out),
         (10, 1, _) => sift_pg_f2agg_list_nth(p_0 out, s_0),
         (10, 2, _) => sift_pg_f2agg_list_nth_int(p_0, s_0 out),
@@ -56,7 +55,7 @@ sift_pg_base::pg_leaf_calls! {
         (12, 2, _) => sift_pg_f2agg_pstrdup(p_0 out),
         (12, 3, _) => sift_pg_f2agg_make_string(p_0 out, b_0),
         (12, 4, _) => sift_pg_f2agg_copy_object(p_0 out),
-        (12, 5, _) => sift_pg_f2agg_equal(p_0, p_1, b_0 out),
+        (12, 5, _) | (41, 3, 0) => sift_pg_f2agg_equal(p_0, p_1, b_0 out),
         (12, 6, _) => sift_pg_f2agg_pg_strcasecmp(p_0, p_1, s_0 out),
         (12, 7, _) => sift_pg_f2agg_make_bool_const(p_0 out, b_0, b_1),
         (12, 8, _) => sift_pg_f2agg_make_null_const(p_0 out, w_1),
@@ -68,11 +67,10 @@ sift_pg_base::pg_leaf_calls! {
         (20, 2, _) => sift_pg_f2agg_relation_open(p_0 out, w_1, s_0),
         (20, 3, _) => sift_pg_f2agg_try_relation_open(p_0 out, w_1, s_0),
         (20, 4, _) => sift_pg_f2agg_try_index_open(p_0 out, w_1, s_0),
-        (20, 5, _) => sift_pg_f2agg_try_index_open_nowait(p_0 out, w_1, s_0, b_0 out),
-        (20, 6, _) => sift_pg_f2agg_table_close(p_0, s_0),
-        (20, 7, _) => sift_pg_f2agg_index_close(p_0, s_0),
-        (20, 8, _) => sift_pg_f2agg_relation_close(p_0, s_0),
-        (20, _, _) => sift_pg_f2agg_try_index_open_nowait_20_9(p_0 out, w_1, s_0, b_0 out),
+        (20, 6, _) => sift_pg_table_close(p_0, s_0),
+        (20, 7, _) => sift_pg_index_close(p_0, s_0),
+        (20, 8, _) => sift_pg_relation_close(p_0, s_0),
+        (20, _, _) => sift_pg_f2agg_try_index_open_nowait(p_0 out, w_1, s_0, b_0 out),
         (21, 0, _) => sift_pg_f2agg_relation_get_descr(p_0 out, p_1 out, p_2 out, p_3 out, u_0 out, w_0 out, w_1 out, w_2 out, w_3 out, w_4 out, w_5 out, s_0 out, s_1 out, s_2 out, b_0 out, b_1 out, b_2 out, b_3 out, b_4 out, f_0 out),
         (21, 1, _) => sift_pg_f2agg_catalog(p_0 out, p_1 out, p_2 out, b_0 out, b_1 out, b_2 out),
         (21, 2, _) => sift_pg_f2agg_relation_get_descr_21_2(p_0, s_0, s_1 out),
@@ -98,9 +96,8 @@ sift_pg_base::pg_leaf_calls! {
         (24, 5, _) => sift_pg_f2agg_sift_preagg_stat_add(u_0),
         (24, 6, 0) => sift_pg_f2agg_phase_inputs(w_0 out),
         (24, 6, _) => sift_pg_f2agg_value(w_0 out),
-        (24, _, 0) => sift_pg_f2agg_pg_pp_note_stat_impl(s_0),
-        (24, _, _) => sift_pg_f2agg_pg_pp_note_stat_impl_24_7(s_0),
-        (25, 0, _) => sift_pg_f2agg_check_for_interrupts(),
+        (24, _, _) => sift_pg_f2agg_pg_pp_note_stat_impl(s_0),
+        (25, 0, _) => sift_pg_check_interrupts(),
         (25, 1, _) => sift_pg_f2agg_float_overflow_error(),
         (25, 2, _) => sift_pg_f2agg_sift_fail_corrupt(p_0),
         (25, 3, _) => sift_pg_f2agg_err_rethrow(p_0, p_1),
@@ -116,13 +113,12 @@ sift_pg_base::pg_leaf_calls! {
         (30, 6, _) => sift_pg_f2agg_lookup_type_cache_30_6(p_0 out, w_0 out, w_1 out),
         (30, 7, _) => sift_pg_f2agg_default_btree_opfamily(w_0 out, w_1, b_0),
         (30, 8, _) => sift_pg_f2agg_get_commutator(w_0 out, w_1),
-        (30, 9, _) => sift_pg_f2agg_get_opcode(w_0 out, w_1),
         (30, 10, _) => sift_pg_f2agg_agg_qual_private_strategy(w_0 out, w_1, w_2, s_0 out, b_0, b_1, b_2),
         (30, 11, _) => sift_pg_f2agg_agg_qual_private_strategy_30_11(w_0 out, w_1 out, w_2, s_0 out, b_0 out, b_1),
         (30, 12, _) => sift_pg_f2agg_op_strategies(p_0 out, w_1),
         (30, 13, _) => sift_pg_f2agg_oid_is_valid_30_13(p_0, p_1, w_0 out, w_1, s_0, s_1 out),
         (30, 14, _) => sift_pg_f2agg_get_opcode_30_14(p_0, w_0 out, w_1 out),
-        (30, _, _) => sift_pg_f2agg_get_opcode_30_15(w_0 out, w_1),
+        (30, _, _) => sift_pg_f2agg_get_opcode(w_0 out, w_1),
         (31, 0, _) => sift_pg_f2agg_datum_get_size(u_0 out, u_1 out, s_0, b_0),
         (31, 1, _) => sift_pg_f2agg_datum_image_eq(u_0, u_1, s_0, b_0 out),
         (31, 2, _) => sift_pg_f2agg_cstring_to_text(p_0, u_0 out, s_0, b_0),
@@ -133,12 +129,11 @@ sift_pg_base::pg_leaf_calls! {
         (31, 7, _) => sift_pg_f2agg_datum_get_jsonb_p(p_0 out, u_0 out, w_0 out),
         (31, _, _) => sift_pg_f2agg_vardata_any_31_8(p_0 out, w_0 out),
         (32, 0, _) => sift_pg_f2agg_datum_get_array_type_p(p_0 out, p_1 out, u_0, w_0 out, s_0 out),
-        (32, 1, _) => sift_pg_f2agg_store_deconstruct_array(p_0 out, p_1 out, u_0, w_1, s_0 out),
         (32, 2, _) => sift_pg_f2agg_get_typlenbyvalalign_32_2(p_0, u_0 out, w_1, s_0),
         (32, 3, _) => sift_pg_f2agg_array_get_nitems(u_0, s_0 out, b_0 out),
         (32, 4, _) => sift_pg_f2agg_array_create_iterator(p_0 out, u_0, w_1, s_0, s_1, b_0),
         (32, 5, _) => sift_pg_f2agg_array_iterate(p_0, u_0 out, b_0 out, b_1 out),
-        (32, _, _) => sift_pg_f2agg_store_deconstruct_array_32_6(p_0 out, p_1 out, u_0, w_1, s_0 out),
+        (32, _, _) => sift_pg_f2agg_store_deconstruct_array(p_0 out, p_1 out, u_0, w_1, s_0 out),
         (33, 0, _) => sift_pg_f2agg_datum_get_uint32(p_0, u_0, w_0 out, w_1),
         (33, 1, _) => sift_pg_f2agg_datum_get_bool(p_0, u_0, u_1, w_1, b_0 out),
         (33, 2, _) => sift_pg_f2agg_datum_get_int32(p_0, u_0, u_1, w_1, s_0 out),
@@ -165,23 +160,20 @@ sift_pg_base::pg_leaf_calls! {
         (33, 6, _) => sift_pg_f2agg_calendar_unit_name(i_0, s_0, s_1, b_0 out),
         (33, 7, 1) => sift_pg_f2agg_datum_get_jsonb_p_33_7(p_0 out, w_0 out, b_0),
         (33, 7, 2) => sift_pg_f2agg_numeric_int8(p_0, p_1, i_0 out, w_1, b_0 out),
-        (33, 7, _) => sift_pg_f2agg_datum_get_bool_33_7(p_0, p_1, b_0 out),
-        (33, _, _) => sift_pg_f2agg_datum_get_bool_33_8(p_0, p_1, b_0 out),
+        (33, _, _) => sift_pg_f2agg_datum_get_bool_33_7(p_0, p_1, b_0 out),
         (34, 0, _) => sift_pg_f2agg_collation_deterministic(w_1, b_0 out),
         (34, 1, _) => sift_pg_f2agg_collate_is_c(w_1, b_0 out),
         (34, 2, _) => sift_pg_f2agg_ctype_is_c(w_1, b_0 out),
         (34, 3, _) => sift_pg_f2agg_collation_ascii_lower(w_1, b_0 out),
         (34, 4, _) => sift_pg_f2agg_str_tolower(p_0, p_1, w_1, w_2, w_3, b_0 out),
         (34, _, _) => sift_pg_f2agg_text_bytes_equal(w_1, b_0 out),
-        (40, 0, _) => sift_pg_f2agg_is_orclause(p_0 out, b_0 out),
-        (40, 1, _) => sift_pg_f2agg_is_orclause_40_1(p_0 out, b_0 out),
+        (40, 0, _) | (40, 1, _) => sift_pg_f2agg_is_orclause(p_0 out, b_0 out),
         (40, 2, _) => sift_pg_f2agg_leaf_a_strip_relabel(p_0 out),
         (40, 3, _) => sift_pg_f2agg_expr_type(p_0, w_0 out),
         (40, _, _) => sift_pg_f2agg_is_orclause_40_4(p_0 out, b_0 out),
         (41, 0, _) => sift_pg_f2agg_predicate_implied_by(p_0, p_1, b_0 out),
         (41, 1, _) => sift_pg_f2agg_eval_const_expressions(p_0 out, b_0),
         (41, 2, _) => sift_pg_f2agg_fix_opfuncids(p_0),
-        (41, 3, 0) => sift_pg_f2agg_equal_41_3(p_0, p_1, b_0 out),
         (41, 3, 1) => sift_pg_f2agg_agg_node_quiet(p_0, b_0 out),
         (41, 3, 2) => sift_pg_f2agg_agg_node_may_raise(p_0, b_0 out),
         (41, 3, 3) => sift_pg_f2agg_agg_node_has_exec_param(p_0, b_0 out),
@@ -210,7 +202,7 @@ leaf_request!(CacheCreateContext(arg0: *mut c_void, arg1: *mut c_void), sift_pg_
 leaf_request!(CalendarUnitName(index0: i32, index1: i32, number0: i64), sift_pg_f2agg_calendar_unit_name, in number0: i64, in index0: i32, in index1: i32, out flag0: bool);
 leaf_request!(Catalog(arg0: *mut c_void), sift_pg_f2agg_catalog, out arg0: *mut c_void, out arg1: *mut c_void, out arg2: *mut c_void, out flag0: bool, out flag1: bool, out flag2: bool);
 leaf_request!(Catalog231(oid0: u32), sift_pg_f2agg_catalog_23_1, out oid0: u32, out flag0: bool, out flag1: bool);
-leaf_request!(CheckForInterrupts, sift_pg_f2agg_check_for_interrupts,);
+leaf_request!(CheckForInterrupts, sift_pg_check_interrupts,);
 leaf_request!(CstringToText(index0: i32, arg0: *mut c_void), sift_pg_f2agg_cstring_to_text, in arg0: *mut c_void, out value0: u64, in index0: i32, in flag0: bool);
 leaf_request!(DatumGetInt32(oid1: u32, arg0: *mut c_void, value0: u64, value1: u64), sift_pg_f2agg_datum_get_int32, in arg0: *mut c_void, in value0: u64, in value1: u64, in oid1: u32, out index0: i32);
 leaf_request!(DatumGetJsonbP(oid0: u32, value0: u64), sift_pg_f2agg_datum_get_jsonb_p, out arg0: *mut c_void, out value0: u64, out oid0: u32);
@@ -235,7 +227,7 @@ leaf_request!(GetRelName, sift_pg_f2agg_get_rel_name, out arg0: *mut c_void, in 
 leaf_request!(GetTleByResno(index0: i32, arg0: *mut c_void), sift_pg_f2agg_get_tle_by_resno, out arg0: *mut c_void, in index0: i32, in flag0: bool);
 leaf_request!(GetTyplenbyval(oid1: u32), sift_pg_f2agg_get_typlenbyval, out oid1: u32, out index0: i32, out index1: i32, out flag0: bool);
 leaf_request!(GetTyplenbyvalalign(oid1: u32), sift_pg_f2agg_get_typlenbyvalalign, out oid1: u32, out index0: i32, out index1: i32, out flag0: bool);
-leaf_request!(IndexClose(index0: i32, arg0: *mut c_void), sift_pg_f2agg_index_close, in arg0: *mut c_void, in index0: i32);
+leaf_request!(IndexClose(index0: i32, arg0: *mut c_void), sift_pg_index_close, in arg0: *mut c_void, in index0: i32);
 leaf_request!(IntVal(arg0: *mut c_void), sift_pg_f2agg_int_val, in arg0: *mut c_void, out index0: i32);
 leaf_request!(IsOrclause404(arg0: *mut c_void), sift_pg_f2agg_is_orclause_40_4, out arg0: *mut c_void, out flag0: bool);
 leaf_request!(Lappend(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2agg_lappend, out arg0: *mut c_void, in arg1: *mut c_void);
@@ -269,7 +261,7 @@ leaf_request!(PredicateImpliedBy(flag0: bool, arg0: *mut c_void, arg1: *mut c_vo
 leaf_request!(PullVarClause(arg0: *mut c_void), sift_pg_f2agg_pull_var_clause, out arg0: *mut c_void);
 leaf_request!(PullVarattnos(oid1: u32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2agg_pull_varattnos, out arg0: *mut c_void, in arg1: *mut c_void, in oid1: u32);
 leaf_request!(RdIndex(index0: i32, arg0: *mut c_void), sift_pg_f2agg_rd_index, in arg0: *mut c_void, in index0: i32, out index1: i32);
-leaf_request!(RelationClose(arg0: *mut c_void), sift_pg_f2agg_relation_close, in arg0: *mut c_void, in index0: i32);
+leaf_request!(RelationClose(arg0: *mut c_void), sift_pg_relation_close, in arg0: *mut c_void, in index0: i32);
 leaf_request!(RelationGetDescr(arg0: *mut c_void), sift_pg_f2agg_relation_get_descr, out arg0: *mut c_void, out arg1: *mut c_void, out arg2: *mut c_void, out arg3: *mut c_void, out value0: u64, out oid0: u32, out oid1: u32, out oid2: u32, out oid3: u32, out oid4: u32, out oid5: u32, out index0: i32, out index1: i32, out index2: i32, out flag0: bool, out flag1: bool, out flag2: bool, out flag3: bool, out flag4: bool, out cost0: f64);
 leaf_request!(RelationGetDescr212(index0: i32, arg0: *mut c_void), sift_pg_f2agg_relation_get_descr_21_2, in arg0: *mut c_void, in index0: i32, out index1: i32);
 leaf_request!(RelationOpen(oid1: u32, index0: i32), sift_pg_f2agg_relation_open, out arg0: *mut c_void, in oid1: u32, in index0: i32);
@@ -296,4 +288,4 @@ leaf_request!(MemEnd(arg0: *mut c_void), sift_pg_f2agg_mem_end, in arg0: *mut c_
 leaf_request!(MemEnd39(arg0: *mut c_void), sift_pg_f2agg_mem_end_3_9, in arg0: *mut c_void);
 leaf_request!(MemPressure(oid0: u32, arg0: *mut c_void, flag0: bool), sift_pg_f2agg_mem_pressure, in arg0: *mut c_void, out oid0: u32, in flag0: bool);
 leaf_request!(SiftPreaggStatAdd(value0: u64), sift_pg_f2agg_sift_preagg_stat_add, in value0: u64);
-leaf_request!(TableClose(arg0: *mut c_void), sift_pg_f2agg_table_close, in arg0: *mut c_void, in index0: i32);
+leaf_request!(TableClose(arg0: *mut c_void), sift_pg_table_close, in arg0: *mut c_void, in index0: i32);

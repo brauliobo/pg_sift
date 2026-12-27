@@ -66,7 +66,7 @@ pub use crate::hooks::{
     host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
 };
 pub use sift_pg_base::abi::engine::CSiftMaintInputs;
-pub extern "C" fn maint_written_bytes() -> u64 {
+pub fn maint_written_bytes() -> u64 {
     MAINT_WRITTEN.load(Ordering::Relaxed)
 }
 pub fn sift_rs_maint_add_written(bytes: u64) {

@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_cte_driver_feed(
         true
     }
 }
-pub extern "C" fn sift_rs_plan_no_costlier(
+pub fn sift_rs_plan_no_costlier(
     a_disabled: i32,
     a_total: f64,
     b_disabled: i32,
@@ -136,7 +136,7 @@ pub extern "C" fn sift_rs_plan_no_costlier(
     plan_no_costlier(a, b, fuzz)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_plan_no_costlier_plain(
+pub unsafe fn sift_rs_plan_no_costlier_plain(
     rew_disabled: i32,
     rew_total: f64,
     plain_disabled: i32,
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_plan_no_costlier_plain(
     }
     wins
 }
-pub extern "C" fn sift_rs_plan_equiv_cost(
+pub fn sift_rs_plan_equiv_cost(
     plain_total: f64,
     plain_own: f64,
     child_scaled: f64,
@@ -191,7 +191,7 @@ pub fn sift_rs_rank_sort_eligible(
     }
     num_cols > 1 || !single_int_cmp
 }
-pub unsafe extern "C" fn sift_rs_cte_copy_cap(
+pub unsafe fn sift_rs_cte_copy_cap(
     copies: i32,
     body_copies: *const i32,
     body_expanded: *const i32,

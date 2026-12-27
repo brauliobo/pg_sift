@@ -20,7 +20,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
-pub unsafe extern "C" fn sift_cpagg_leaf_in(
+pub unsafe fn sift_cpagg_leaf_in(
     c: *const SiftCPaggColC,
     _lo: i64,
     _hi: i64,
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_cpagg_leaf_in(
         };
     }
 }
-pub unsafe extern "C" fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCLeafAggC) {
+pub unsafe fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCLeafAggC) {
     unsafe { sift_cpagg_leaf_in(c, i64::MIN, i64::MAX, a) };
 }
 pub unsafe fn sift_cpagg_spec_keep(
@@ -557,7 +557,7 @@ pub(crate) fn build_cube_vecs(
     }
     (cube_out, elem_out)
 }
-pub unsafe extern "C" fn sift_cpagg_cube(
+pub unsafe fn sift_cpagg_cube(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     cols: *const SiftCPaggColC,
@@ -724,7 +724,7 @@ pub(crate) fn build_excepts_vecs(
         }
     }
 }
-pub unsafe extern "C" fn sift_cpagg_excepts(
+pub unsafe fn sift_cpagg_excepts(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     cols: *const SiftCPaggColC,

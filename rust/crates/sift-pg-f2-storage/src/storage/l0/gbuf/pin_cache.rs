@@ -173,7 +173,6 @@ pub unsafe fn sift_f2_pin_is_cached(
         PIN_CACHE.with(|c| c.borrow().contains_key(&key))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
     unsafe {
         if pin_p.is_null() {
@@ -231,7 +230,6 @@ pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
         f2_locate_forget((&raw const loc).cast());
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
     unsafe {
         let pin = CPinPtr(pin_p.cast());

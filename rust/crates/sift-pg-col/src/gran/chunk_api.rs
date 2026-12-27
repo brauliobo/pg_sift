@@ -262,7 +262,6 @@ pub unsafe fn sift_range_zone_build(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_zone_read(
     rel: *mut sift_abi::HostRel,
     p: *const c_void,
@@ -449,7 +448,6 @@ pub unsafe extern "C" fn sift_part_granule_dir(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_granule_into(
     r: *mut c_void,
     p: *const c_void,
@@ -464,7 +462,6 @@ pub unsafe extern "C" fn sift_part_read_granule_into(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_granule_cols(
     r: *mut c_void,
     p: *const c_void,
@@ -478,7 +475,6 @@ pub unsafe extern "C" fn sift_part_read_granule_cols(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_granule(
     r: *mut c_void,
     p: *const c_void,
@@ -487,7 +483,6 @@ pub unsafe extern "C" fn sift_part_read_granule(
 ) -> *mut c_char {
     unsafe { sift_part_read_granule_cols(r, p, g, ptr::null(), d) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_vers(
     r: *mut c_void,
     p: *const c_void,
@@ -506,7 +501,6 @@ pub unsafe extern "C" fn sift_part_read_vers(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_tstride(
     r: *mut c_void,
     p: *const c_void,
@@ -519,7 +513,6 @@ pub unsafe extern "C" fn sift_part_read_tstride(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_tids(
     r: *mut c_void,
     p: *const c_void,
@@ -537,7 +530,6 @@ pub unsafe fn sift_part_dicts_verify(r: *mut c_void, p: *const crate::host::type
         sift_pg_base::pg::frame::pg_result(r.cast(), || sift_r3_part_dicts_verify(r.cast(), p))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_nonnull_rows(
     r: *mut c_void,
     p: *const c_void,

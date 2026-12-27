@@ -79,11 +79,9 @@ pub(crate) unsafe fn sift_fsm_queue_summarize(p: *mut u8) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_fsm_tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
     tail_enough(blocks, total, relocated)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_coarse_eligible(
     coarse: *const CSiftTailCoarse,
     hw: u32,

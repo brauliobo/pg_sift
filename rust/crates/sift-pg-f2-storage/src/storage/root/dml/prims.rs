@@ -250,6 +250,7 @@ unsafe extern "C" {
         val: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_tuplesort_perform"]
     pub(super) fn sift_f2s3_hp_tuplesort_sort_try(
         ordered: *mut c_void,
         err: *mut SiftErrBuf,

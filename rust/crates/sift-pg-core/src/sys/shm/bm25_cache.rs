@@ -23,7 +23,7 @@ fn order_to_score(order: u32) -> f32 {
     };
     f32::from_bits(bits)
 }
-pub unsafe extern "C" fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32, dst: *mut u8) {
+pub unsafe fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32, dst: *mut u8) {
     let o = score_order(score).to_be_bytes();
     let k = key.to_be_bytes();
     let r = root.to_be_bytes();
@@ -33,7 +33,7 @@ pub unsafe extern "C" fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32
         ptr::copy_nonoverlapping(r.as_ptr(), dst.add(12), 8);
     }
 }
-pub unsafe extern "C" fn sift_rs_hitspill_decode(
+pub unsafe fn sift_rs_hitspill_decode(
     src: *const u8,
     key: *mut u64,
     root: *mut u64,
@@ -91,7 +91,7 @@ impl Default for CSemiSlot {
 thread_local! {
     static SEMI_ENTS: RefCell<[CSemiSlot; SEMI_ENTRIES]> = RefCell::new([CSemiSlot::default(); SEMI_ENTRIES]);
 }
-pub extern "C" fn sift_rs_semi_oldest() -> u64 {
+pub fn sift_rs_semi_oldest() -> u64 {
     SEMI_ENTS.with(|cell| {
         let ents = cell.borrow();
         let mut oldest = u64::MAX;
@@ -103,7 +103,7 @@ pub extern "C" fn sift_rs_semi_oldest() -> u64 {
         oldest
     })
 }
-pub extern "C" fn sift_rs_semi_evict_one() -> *mut c_void {
+pub fn sift_rs_semi_evict_one() -> *mut c_void {
     SEMI_ENTS.with(|cell| {
         let mut ents = cell.borrow_mut();
         let mut victim: Option<usize> = None;
@@ -121,7 +121,7 @@ pub extern "C" fn sift_rs_semi_evict_one() -> *mut c_void {
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_semi_find(
+pub unsafe fn sift_rs_semi_find(
     dim: u32,
     attno: i16,
     quals: *const c_char,
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_semi_find(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_semi_insert(slot: *const CSemiSlot) -> i32 {
+pub unsafe fn sift_rs_semi_insert(slot: *const CSemiSlot) -> i32 {
     let fresh = unsafe { *slot };
     SEMI_ENTS.with(|cell| {
         let mut ents = cell.borrow_mut();
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_rs_semi_insert(slot: *const CSemiSlot) -> i32 {
         -1
     })
 }
-pub extern "C" fn sift_rs_semi_clear_slot(idx: i32) {
+pub fn sift_rs_semi_clear_slot(idx: i32) {
     if (0..SEMI_ENTRIES as i32).contains(&idx) {
         SEMI_ENTS.with(|cell| {
             cell.borrow_mut()[idx as usize] = CSemiSlot::default();
@@ -245,7 +245,7 @@ fn make_seg_key(loc: RelFileLocator, generation: u64, id: u64, size: usize, kind
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_segcache_lookup_pin(
+pub unsafe fn sift_rs_segcache_lookup_pin(
     loc: *const RelFileLocator,
     generation: u64,
     id: u64,
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_segcache_lookup_pin(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_segcache_insert_pin(
+pub unsafe fn sift_rs_segcache_insert_pin(
     loc: *const RelFileLocator,
     generation: u64,
     id: u64,
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_rs_segcache_insert_pin(
         hid
     })
 }
-pub extern "C" fn sift_rs_segcache_ready(handle: u64) {
+pub fn sift_rs_segcache_ready(handle: u64) {
     if handle == 0 {
         return;
     }
@@ -318,7 +318,7 @@ pub extern "C" fn sift_rs_segcache_ready(handle: u64) {
         }
     });
 }
-pub extern "C" fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> *mut c_void {
+pub fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> *mut c_void {
     SEG_CACHE.with(|cell| {
         let mut st = cell.borrow_mut();
         let drop_now = {
@@ -344,10 +344,10 @@ pub extern "C" fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> *mut c_void 
         }
     })
 }
-pub extern "C" fn sift_rs_segcache_abort_new(handle: u64) -> *mut c_void {
+pub fn sift_rs_segcache_abort_new(handle: u64) -> *mut c_void {
     SEG_CACHE.with(|cell| cell.borrow_mut().drop_ent(handle))
 }
-pub extern "C" fn sift_rs_segcache_oldest() -> u64 {
+pub fn sift_rs_segcache_oldest() -> u64 {
     SEG_CACHE.with(|cell| {
         let st = cell.borrow();
         st.lru
@@ -356,7 +356,7 @@ pub extern "C" fn sift_rs_segcache_oldest() -> u64 {
             .map_or(u64::MAX, |e| e.used)
     })
 }
-pub extern "C" fn sift_rs_segcache_evict_one() -> *mut c_void {
+pub fn sift_rs_segcache_evict_one() -> *mut c_void {
     SEG_CACHE.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(&hid) = st.lru.front() else {
@@ -365,7 +365,7 @@ pub extern "C" fn sift_rs_segcache_evict_one() -> *mut c_void {
         st.drop_ent(hid)
     })
 }
-pub unsafe extern "C" fn sift_rs_segcache_has(
+pub unsafe fn sift_rs_segcache_has(
     loc: *const RelFileLocator,
     generation: u64,
     id: u64,
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_rs_segcache_has(
             .is_some_and(|e| e.ready)
     })
 }
-pub unsafe extern "C" fn sift_rs_segcache_drop_file(
+pub unsafe fn sift_rs_segcache_drop_file(
     loc: *const RelFileLocator,
     free_obj: unsafe extern "C" fn(*mut c_void),
 ) {
@@ -423,6 +423,6 @@ pub unsafe extern "C" fn sift_rs_segcache_drop_file(
         }
     }
 }
-pub extern "C" fn sift_rs_segcache_bytes() -> usize {
+pub fn sift_rs_segcache_bytes() -> usize {
     SEG_CACHE.with(|cell| cell.borrow().bytes)
 }

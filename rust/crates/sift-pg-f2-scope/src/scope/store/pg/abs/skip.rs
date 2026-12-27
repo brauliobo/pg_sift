@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mcxt = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context() };
+    let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
         host_try_copy(err, || {
             *n_out = crate::host::sift_f2_granule_spans(

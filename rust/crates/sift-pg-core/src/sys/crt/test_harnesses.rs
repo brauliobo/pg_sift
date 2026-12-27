@@ -17,19 +17,19 @@ pub unsafe fn sift_rs_ring_test_note(site: *const c_char, at: u32) -> Result<(),
         msg: format!("more rings than the {RING_SITES_MAX} of core/ring_test.c"),
     })
 }
-pub extern "C" fn sift_rs_ring_test_clear() {
+pub fn sift_rs_ring_test_clear() {
     let mut guard = RING_TRACKER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     guard.clear();
 }
-pub extern "C" fn sift_rs_ring_test_count() -> c_int {
+pub fn sift_rs_ring_test_count() -> c_int {
     let guard = RING_TRACKER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     guard.len() as c_int
 }
-pub unsafe extern "C" fn sift_rs_ring_test_get(
+pub unsafe fn sift_rs_ring_test_get(
     idx: c_int,
     site_buf: *mut c_char,
     cap: usize,
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn sift_rs_ring_test_get(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_ring_test_walk(
+pub unsafe fn sift_rs_ring_test_walk(
     slots: u32,
     steps: u32,
     ok_out: *mut bool,

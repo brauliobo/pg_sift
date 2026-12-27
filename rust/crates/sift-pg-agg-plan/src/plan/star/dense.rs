@@ -121,7 +121,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
         d.dcap = cap as u32;
     }
 }
-pub unsafe extern "C" fn sift_star_dense_next(d_ptr: *const CSiftStarDim, s: u64) -> u64 {
+pub unsafe fn sift_star_dense_next(d_ptr: *const CSiftStarDim, s: u64) -> u64 {
     let (d, dhas_s) = unsafe {
         let d = &*d_ptr;
         (d, c_slice(d.dhas, u64::from(d.dcap).div_ceil(64) as usize))
@@ -217,10 +217,7 @@ pub unsafe extern "C" fn sift_star_dense_reserve(
         true
     }
 }
-pub unsafe extern "C" fn sift_star_dense_put(
-    d_ptr: *mut CSiftStarDim,
-    row_ptr: *const CSiftStarRow,
-) {
+pub unsafe fn sift_star_dense_put(d_ptr: *mut CSiftStarDim, row_ptr: *const CSiftStarRow) {
     unsafe {
         let (d, row) = (&mut *d_ptr, &*row_ptr);
         let sh = d.shape;
@@ -247,7 +244,7 @@ pub unsafe extern "C" fn sift_star_dense_put(
         d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
 }
-pub unsafe extern "C" fn sift_star_dense_finish(d_ptr: *mut CSiftStarDim) {
+pub unsafe fn sift_star_dense_finish(d_ptr: *mut CSiftStarDim) {
     unsafe {
         let d = &mut *d_ptr;
         d.unique_keys = true;
@@ -256,7 +253,7 @@ pub unsafe extern "C" fn sift_star_dense_finish(d_ptr: *mut CSiftStarDim) {
         d.finished = true;
     }
 }
-pub unsafe extern "C" fn sift_star_dense_free(d_ptr: *mut CSiftStarDim) {
+pub unsafe fn sift_star_dense_free(d_ptr: *mut CSiftStarDim) {
     unsafe {
         let d = &mut *d_ptr;
         host_free_ptr(d.dhas);

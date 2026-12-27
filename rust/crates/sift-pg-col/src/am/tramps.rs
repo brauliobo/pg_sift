@@ -135,7 +135,6 @@ unsafe extern "C" fn validate_option<const ID: c_int>(v: *const c_char) {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_validate_opt(ID, v))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_validate_compression(v: *const c_char) {
     unsafe { validate_option::<1>(v) };
 }
@@ -176,7 +175,6 @@ pub struct CChainRootsPrefix {
     pub(super) _pad: u8,
     pub(super) roots: [u16; 1],
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn am_col_amoptions(ro: usize, validate: bool) -> *mut c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
@@ -232,7 +230,6 @@ pub extern "C" fn sift_rs_col_opt_validator_fn(id: c_int) -> *const c_void {
         _ => ptr::null(),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_order_array_group(
     index: *mut sift_abi::HostRel,
 ) -> *const c_char {
@@ -245,7 +242,6 @@ pub unsafe extern "C" fn sift_col_options_order_array_group(
         if ko.is_null() { c"".as_ptr() } else { ko }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_order_array_columns(
     index: *mut sift_abi::HostRel,
 ) -> *const c_char {
@@ -258,15 +254,12 @@ pub unsafe extern "C" fn sift_col_options_order_array_columns(
         ko
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_key_order_auto(index: *mut sift_abi::HostRel) -> bool {
     unsafe { sift_rs_col_key_order_auto(sift_col_options_key_order(index)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_key_order_auto_pending(index: *mut sift_abi::HostRel) -> bool {
     unsafe { sift_rs_col_key_order_auto_pending(sift_col_options_key_order(index)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_is_scope_journal(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
         sift_rs_col_is_scope_journal(
@@ -275,7 +268,6 @@ pub unsafe extern "C" fn sift_col_is_scope_journal(index: *mut sift_abi::HostRel
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel) -> *const c_char {
     unsafe {
         let (kc, _) = cm_opt_str_raw(index, 22);
@@ -288,7 +280,6 @@ pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel)
         sift_rs_col_key_cut_strip(v)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
         let (kc_p, kc_off) = cm_opt_str_raw(index, 22);
@@ -299,7 +290,6 @@ pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::Hos
 pub unsafe fn sift_col_paths_unresolved(index: *mut sift_abi::HostRel) -> bool {
     unsafe { sift_rs_col_paths_unresolved(sift_col_options_paths_raw(index)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
         if !sift_col_paths_unresolved(index) {
@@ -315,7 +305,6 @@ pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut sift_abi::HostRel) 
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
@@ -323,11 +312,9 @@ pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_flush_held() {
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_flush_held()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -335,11 +322,9 @@ pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut c_void, att: i16) -> c_int {
     unsafe { pg_result_out(ix.cast(), 0, |out| sift_rs_ix_att_pos(ix, att, out)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_init(
     s: *mut CSiftIxScan,
     rel: *mut sift_abi::HostRel,
@@ -355,7 +340,6 @@ pub unsafe extern "C" fn sift_ixscan_init(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_init2(
     s: *mut CSiftIxScan,
     rel: *mut sift_abi::HostRel,
@@ -368,14 +352,12 @@ pub unsafe extern "C" fn sift_ixscan_init2(
     let atts = [a, b];
     unsafe { sift_ixscan_init(s, rel, ix, snap, nkeys, atts.as_ptr(), 2) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut c_void) {
     unsafe {
         let ix = (*s).ix;
         pg_result(ix.cast(), || sift_rs_ixscan_rescan(s, keys));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut sift_abi::HostSlot {
     unsafe {
         let ix = (*s).ix;
@@ -384,7 +366,6 @@ pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut sift
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_next(
     s: *mut CSiftIxScan,
     a: *mut usize,
@@ -412,7 +393,6 @@ pub unsafe extern "C" fn sift_col_option_error(
     };
     unreachable!()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(
     idx: *mut sift_abi::HostRel,
     before: usize,
@@ -423,7 +403,6 @@ pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_warn_f2_build_relopts(
     h: *mut c_void,
     idx: *mut sift_abi::HostRel,

@@ -132,7 +132,6 @@ pub(crate) unsafe fn cd_matches_offer_inner(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -356,7 +355,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
         rec
     }
 }
-pub unsafe extern "C" fn sift_preagg_record_section(
+pub unsafe fn sift_preagg_record_section(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
@@ -367,7 +366,6 @@ pub unsafe extern "C" fn sift_preagg_record_section(
         SEC_PREAGG
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_record_open(
     stored: *const CSiftPreaggStored,
     rel: *mut HostRel,
@@ -393,7 +391,6 @@ pub unsafe extern "C" fn sift_preagg_record_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_elem_granule(
     stored: *mut CSiftPreaggStored,
     o: *const CSiftF2GranOffer,
@@ -451,7 +448,6 @@ pub(crate) unsafe fn stored_scan_inner(stored: *mut CSiftPreaggStored, err: *mut
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_scan(stored: *mut CSiftPreaggStored) {
     unsafe { run_pg_ret(ptr::null_mut(), (), |eb| stored_scan_inner(stored, eb)) }
 }

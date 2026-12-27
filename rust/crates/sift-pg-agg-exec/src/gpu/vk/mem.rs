@@ -277,7 +277,7 @@ pub fn buf_new(vk: &mut SiftVk, b: &mut Buf, size: u64, usage: u32, kind: i32) -
         true
     }
 }
-pub unsafe extern "C" fn sift_vk_set_host_budget(vk: *mut SiftVk, bytes: u64) {
+pub unsafe fn sift_vk_set_host_budget(vk: *mut SiftVk, bytes: u64) {
     if let Some(v) = unsafe { vk.as_mut() } {
         v.host_budget = bytes;
     }
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_vk_sums_finite(
         true
     }
 }
-pub unsafe extern "C" fn sift_vk_seat_follow(
+pub unsafe fn sift_vk_seat_follow(
     seat: *mut SiftVkSeat,
     device: *const c_char,
     software: bool,
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_vk_seat_follow(
         s.vk
     }
 }
-pub unsafe extern "C" fn sift_vk_seat_close(seat: *mut SiftVkSeat) {
+pub unsafe fn sift_vk_seat_close(seat: *mut SiftVkSeat) {
     unsafe {
         let s = &mut *seat;
         sift_vk_close(s.vk);

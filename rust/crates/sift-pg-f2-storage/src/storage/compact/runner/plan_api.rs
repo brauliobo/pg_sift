@@ -67,7 +67,6 @@ use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_mem_budget,
 };
 use crate::storage::compact::runner::pg_leaves::sift_f2c_derived_encode_gran;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_candidates(
     parts: *const CSiftPartDesc,
     nparts: c_int,
@@ -118,7 +117,6 @@ pub unsafe extern "C" fn sift_compact_plan(
         sift_compact_plan_cut(parts, nparts, budget, &cut, ngroups)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_plan_chained_cut(
     parts: *const CSiftPartDesc,
     nparts: c_int,

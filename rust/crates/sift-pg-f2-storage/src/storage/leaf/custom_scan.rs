@@ -30,9 +30,9 @@ sift_pg_base::pg_leaf_calls! {
         (200, 9, 8) => sift_pg_f2exec_tuplesort_begin_heap(p_0 out, p_1, p_2, p_3, p_4, s_1, s_2),
         (200, 9, 9) => sift_pg_f2exec_tuplesort_set_bound(p_0, i_0),
         (200, 9, 10) => sift_pg_f2exec_tuplesort_puttupleslot(p_0, p_1),
-        (200, 9, 11) => sift_pg_f2exec_tuplesort_performsort(p_0),
+        (200, 9, 11) => sift_pg_tuplesort_perform(p_0),
         (200, 9, 12) => sift_pg_f2exec_tuplesort_gettupleslot(p_0, p_1, b_0 out),
-        (200, 9, 13) => sift_pg_f2exec_tuplesort_end(p_0),
+        (200, 9, 13) => sift_pg_tuplesort_end(p_0),
         (200, 9, 14) => sift_pg_f2exec_table_slot_create(p_0 out),
         (200, 9, 15) => sift_pg_f2exec_make_single_tuple_table_slot(p_0 out, b_0),
         (200, 9, 16) => sift_pg_f2exec_exec_drop_single_tuple_table_slot(p_0),
@@ -149,7 +149,7 @@ sift_pg_base::pg_leaf_calls! {
         (202, 0, 14) => sift_pg_f2exec_par_pool_wait(),
         (202, 0, 15) => sift_pg_f2exec_preagg_stored_open_shared(p_0 out, p_1, p_2, p_3, s_1, s_2),
         (202, 0, 16) => sift_pg_f2exec_preagg_stored_can_open(p_0, p_1, p_2, p_3, s_1, b_0 out),
-        (202, 0, 18) => sift_pg_f2exec_derived_list_open_query(p_0 out, p_1),
+        (202, 0, 18) => sift_pg_open_derived_list(p_0 out, p_1),
         (202, 0, 19) => sift_pg_f2exec_preagg_gran_nulls_read(p_0, p_1, p_2, w_1, s_1, b_0 out),
         (202, 0, 20) => sift_pg_f2exec_preagg_dist_span_read(p_0 out, p_1, u_0, u_1),
         (202, 0, 21) => sift_pg_f2exec_preagg_gran_read_projected_owned(p_0, p_1, p_2, p_3, w_1, s_1),
@@ -293,7 +293,7 @@ leaf_request!(CustomPrivate(arg0: *mut c_void), sift_pg_f2exec_custom_private, o
 leaf_request!(DerivedCacheClose(arg0: *mut c_void), sift_pg_f2exec_derived_cache_close, in arg0: *mut c_void);
 leaf_request!(DerivedCacheOpen(arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, arg6: *mut c_void), sift_pg_f2exec_derived_cache_open, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in arg4: *mut c_void, in arg5: *mut c_void, in arg6: *mut c_void);
 leaf_request!(DerivedListMatchesView(oid1: u32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_derived_list_matches_view, in arg0: *mut c_void, in arg1: *mut c_void, in oid1: u32, out flag0: bool);
-leaf_request!(DerivedListOpenQuery(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_derived_list_open_query, out arg0: *mut c_void, in arg1: *mut c_void);
+leaf_request!(DerivedListOpenQuery(arg0: *mut c_void, arg1: *mut c_void), sift_pg_open_derived_list, out arg0: *mut c_void, in arg1: *mut c_void);
 leaf_request!(EcxtScantuple(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_ecxt_scantuple, in arg0: *mut c_void, in arg1: *mut c_void);
 leaf_request!(ExecClearTuple(arg0: *mut c_void), sift_pg_f2exec_exec_clear_tuple, in arg0: *mut c_void);
 leaf_request!(ExecDropSingleTupleTableSlot(arg0: *mut c_void), sift_pg_f2exec_exec_drop_single_tuple_table_slot, in arg0: *mut c_void);
@@ -363,7 +363,7 @@ leaf_request!(TupleDescInitEntry(oid1: u32, index1: i32, index2: i32, arg0: *mut
 leaf_request!(TupleDescInitEntryCollation(oid1: u32, index1: i32, arg0: *mut c_void), sift_pg_f2exec_tuple_desc_init_entry_collation, in arg0: *mut c_void, in oid1: u32, in index1: i32);
 leaf_request!(TuplesortBeginHeap(index1: i32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void), sift_pg_f2exec_tuplesort_begin_heap, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in arg4: *mut c_void, in index1: i32, in index2: i32);
 leaf_request!(TuplesortGettupleslot(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_tuplesort_gettupleslot, in arg0: *mut c_void, in arg1: *mut c_void, out flag0: bool);
-leaf_request!(TuplesortPerformsort(arg0: *mut c_void), sift_pg_f2exec_tuplesort_performsort, in arg0: *mut c_void);
+leaf_request!(TuplesortPerformsort(arg0: *mut c_void), sift_pg_tuplesort_perform, in arg0: *mut c_void);
 leaf_request!(TuplesortPuttupleslot(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2exec_tuplesort_puttupleslot, in arg0: *mut c_void, in arg1: *mut c_void);
 leaf_request!(TuplesortSetBound(arg0: *mut c_void, number0: i64), sift_pg_f2exec_tuplesort_set_bound, in arg0: *mut c_void, in number0: i64);
 leaf_request!(TuplestoreBeginHeap, sift_pg_f2exec_tuplestore_begin_heap, out arg0: *mut c_void);

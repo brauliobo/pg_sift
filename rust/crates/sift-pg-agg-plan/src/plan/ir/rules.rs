@@ -11,7 +11,7 @@ use sift_planner::{
     rewrite_apply_role, rewrite_pass_at,
 };
 use sift_scope_plan::memo_ring_oldest_idx;
-pub extern "C" fn sift_rs_f6_refusal_cat_name(cat: u32) -> *const c_char {
+pub fn sift_rs_f6_refusal_cat_name(cat: u32) -> *const c_char {
     match refusal_cat_name(cat) {
         "eval-order" => c"eval-order".as_ptr(),
         "budget" => c"budget".as_ptr(),
@@ -19,10 +19,7 @@ pub extern "C" fn sift_rs_f6_refusal_cat_name(cat: u32) -> *const c_char {
         _ => c"shape".as_ptr(),
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_plan_arm_from_name(
-    name_ptr: *const u8,
-    name_len: usize,
-) -> u32 {
+pub unsafe fn sift_rs_f6_plan_arm_from_name(name_ptr: *const u8, name_len: usize) -> u32 {
     if name_ptr.is_null() {
         return 0;
     }
@@ -32,13 +29,13 @@ pub unsafe extern "C" fn sift_rs_f6_plan_arm_from_name(
     };
     plan_arm_from_name(s)
 }
-pub extern "C" fn sift_rs_f6_arm_cost_within_fuzz(scan: f64, normal: f64) -> bool {
+pub fn sift_rs_f6_arm_cost_within_fuzz(scan: f64, normal: f64) -> bool {
     arm_cost_within_fuzz(scan, normal)
 }
-pub extern "C" fn sift_rs_f6_tid_column_first(op_code: u8, col_on_left: bool) -> u8 {
+pub fn sift_rs_f6_tid_column_first(op_code: u8, col_on_left: bool) -> u8 {
     tid_column_first(op_code, col_on_left)
 }
-pub unsafe extern "C" fn sift_rs_f6_tid_narrow(op_code: u8, key: u64, lo: *mut u64, hi: *mut u64) {
+pub unsafe fn sift_rs_f6_tid_narrow(op_code: u8, key: u64, lo: *mut u64, hi: *mut u64) {
     unsafe {
         let (Some(lo_ref), Some(hi_ref)) = (lo.as_mut(), hi.as_mut()) else {
             return;
@@ -46,7 +43,7 @@ pub unsafe extern "C" fn sift_rs_f6_tid_narrow(op_code: u8, key: u64, lo: *mut u
         tid_narrow(op_code, key, lo_ref, hi_ref);
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_agg_kind_from_name(
+pub unsafe fn sift_rs_f6_agg_kind_from_name(
     name_ptr: *const u8,
     name_len: usize,
     is_star: bool,
@@ -70,7 +67,7 @@ pub unsafe extern "C" fn sift_rs_f6_agg_kind_from_name(
         true
     }
 }
-pub extern "C" fn sift_rs_f6_agg_kind_takes(
+pub fn sift_rs_f6_agg_kind_takes(
     kind: u32,
     cls: u32,
     is_float4: bool,
@@ -89,7 +86,7 @@ pub extern "C" fn sift_rs_f6_agg_kind_takes(
         is_arg_val,
     )
 }
-pub unsafe extern "C" fn sift_rs_f6_step_unit_lookup(
+pub unsafe fn sift_rs_f6_step_unit_lookup(
     is_field: bool,
     name_ptr: *const u8,
     name_len: usize,
@@ -120,15 +117,10 @@ pub unsafe extern "C" fn sift_rs_f6_step_unit_lookup(
         true
     }
 }
-pub extern "C" fn sift_rs_f6_bin_step_gcd(
-    iv_month: i32,
-    iv_day: i32,
-    iv_time: i64,
-    origin: i64,
-) -> i64 {
+pub fn sift_rs_f6_bin_step_gcd(iv_month: i32, iv_day: i32, iv_time: i64, origin: i64) -> i64 {
     bin_step_gcd(iv_month, iv_day, iv_time, origin)
 }
-pub extern "C" fn sift_rs_f6_calendar_values_count(
+pub fn sift_rs_f6_calendar_values_count(
     span_us: f64,
     unit_len: f64,
     unit_cycle: i32,
@@ -136,7 +128,7 @@ pub extern "C" fn sift_rs_f6_calendar_values_count(
 ) -> f64 {
     calendar_values_count(span_us, unit_len, unit_cycle, calls)
 }
-pub unsafe extern "C" fn sift_rs_f6_step_runs_group(
+pub unsafe fn sift_rs_f6_step_runs_group(
     n_raw: u16,
     us: i64,
     data: *const i64,
@@ -170,18 +162,14 @@ pub unsafe extern "C" fn sift_rs_f6_step_runs_group(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_json_float_to_int(
-    int_bits: u8,
-    f: f64,
-    val_out: *mut i64,
-) -> u8 {
+pub unsafe fn sift_rs_f6_json_float_to_int(int_bits: u8, f: f64, val_out: *mut i64) -> u8 {
     let (status, val) = json_float_to_int(int_bits, f);
     if let Some(o) = unsafe { val_out.as_mut() } {
         *o = val;
     }
     status
 }
-pub unsafe extern "C" fn sift_rs_f6_text_qual_op(name_ptr: *const u8, name_len: usize) -> u8 {
+pub unsafe fn sift_rs_f6_text_qual_op(name_ptr: *const u8, name_len: usize) -> u8 {
     if name_ptr.is_null() {
         return 0;
     }
@@ -191,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_f6_text_qual_op(name_ptr: *const u8, name_len: 
     };
     text_qual_op_classify(name)
 }
-pub unsafe extern "C" fn sift_rs_f6_rewrite_pass_at(
+pub unsafe fn sift_rs_f6_rewrite_pass_at(
     idx: u32,
     pass_id_out: *mut u8,
     role_out: *mut u8,
@@ -213,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_f6_rewrite_pass_at(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_rewrite_apply_role(
+pub unsafe fn sift_rs_f6_rewrite_apply_role(
     pass_id: u8,
     role: u8,
     scope_keys: i32,
@@ -236,7 +224,7 @@ pub unsafe extern "C" fn sift_rs_f6_rewrite_apply_role(
         rewrite_apply_role(pass_id, role, scope_keys, r, p, k, s, lp);
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_cut_decode(location: i32, kind_out: *mut u32, n_out: *mut i32) {
+pub unsafe fn sift_rs_f6_cut_decode(location: i32, kind_out: *mut u32, n_out: *mut i32) {
     unsafe {
         let (k, n) = cut_decode(location);
         if let Some(ko) = kind_out.as_mut() {
@@ -247,10 +235,10 @@ pub unsafe extern "C" fn sift_rs_f6_cut_decode(location: i32, kind_out: *mut u32
         }
     }
 }
-pub extern "C" fn sift_rs_f6_cut_encode(kind: u32, n: i32) -> i32 {
+pub fn sift_rs_f6_cut_encode(kind: u32, n: i32) -> i32 {
     cut_encode(kind, n)
 }
-pub extern "C" fn sift_rs_f6_hybrid_par_shape_ok(
+pub fn sift_rs_f6_hybrid_par_shape_ok(
     base_ok: bool,
     for_agg: bool,
     is_baserel: bool,
@@ -267,7 +255,7 @@ pub extern "C" fn sift_rs_f6_hybrid_par_shape_ok(
         f21,
     )
 }
-pub unsafe extern "C" fn sift_rs_f6_hybrid_par_scale(
+pub unsafe fn sift_rs_f6_hybrid_par_scale(
     nworkers: i32,
     leader_participation: bool,
     cost: f64,
@@ -289,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_f6_hybrid_par_scale(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_fuse_narrow_bound(
+pub unsafe fn sift_rs_f6_fuse_narrow_bound(
     strategy: i32,
     v: i64,
     lo: *mut i64,
@@ -302,7 +290,7 @@ pub unsafe extern "C" fn sift_rs_f6_fuse_narrow_bound(
         fuse_narrow_bound(strategy, v, lo_r, hi_r)
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_fuse_finalize_spans(
+pub unsafe fn sift_rs_f6_fuse_finalize_spans(
     has_array: bool,
     lo: i64,
     hi: i64,
@@ -323,7 +311,7 @@ pub unsafe extern "C" fn sift_rs_f6_fuse_finalize_spans(
     };
     fuse_finalize_spans(has_array, lo, hi, slo, shi, (n as usize).min(c)) as u32
 }
-pub unsafe extern "C" fn sift_rs_f6_const_key_all_sets_have(
+pub unsafe fn sift_rs_f6_const_key_all_sets_have(
     set_masks: *const u32,
     nsets: u32,
     bit: i32,
@@ -334,7 +322,7 @@ pub unsafe extern "C" fn sift_rs_f6_const_key_all_sets_have(
     let s = unsafe { slice::from_raw_parts(set_masks, nsets as usize) };
     const_key_all_sets_have(s, bit)
 }
-pub unsafe extern "C" fn sift_rs_f6_const_key_same_set_presence(
+pub unsafe fn sift_rs_f6_const_key_same_set_presence(
     set_masks: *const u32,
     nsets: u32,
     bit_a: i32,
@@ -347,10 +335,10 @@ pub unsafe extern "C" fn sift_rs_f6_const_key_same_set_presence(
     };
     const_key_same_set_presence(s, bit_a, bit_b)
 }
-pub extern "C" fn sift_rs_f6_path_cost_at_k(startup: f64, total: f64, rows: f64, k: f64) -> f64 {
+pub fn sift_rs_f6_path_cost_at_k(startup: f64, total: f64, rows: f64, k: f64) -> f64 {
     path_cost_at_k(startup, total, rows, k)
 }
-pub unsafe extern "C" fn sift_rs_f6_memo_ring_oldest_idx(
+pub unsafe fn sift_rs_f6_memo_ring_oldest_idx(
     populated: *const bool,
     in_xact: *const bool,
     used_ticks: *const u64,

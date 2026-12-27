@@ -328,7 +328,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_dir_find(d: *const CSiftFsmSlabDir, blk
         sift_rs_fsm_dir_find(dir.slab.cast::<*const SiftFsmSlab>(), dir.n, blk)
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_dir_fits(d: *const CSiftFsmSlabDir, blk: u32) -> bool {
+pub(crate) unsafe fn sift_fsm_dir_fits(d: *const CSiftFsmSlabDir, blk: u32) -> bool {
     unsafe {
         let dir = &*d;
         let k = sift_fsm_dir_find(d, blk);

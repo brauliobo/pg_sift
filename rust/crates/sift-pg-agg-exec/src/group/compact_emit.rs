@@ -11,7 +11,7 @@ use core::{ptr, slice};
 use sift_agg_group::keytab::{
     compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
 };
-pub unsafe extern "C" fn group_compact_count(set_raw: *const c_void, slot: *const u64) -> u64 {
+pub unsafe fn group_compact_count(set_raw: *const c_void, slot: *const u64) -> u64 {
     unsafe {
         let c = &*(*set_raw.cast::<CAggSet>()).cmp;
         cmp_count(c, slot)
@@ -77,7 +77,7 @@ pub unsafe fn group_compact_acc(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_compact_slot_key(
+pub unsafe fn sift_rs_compact_slot_key(
     c_raw: *const CSiftCompact,
     slot: *const u64,
     i: c_int,
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_rs_compact_slot_key(
         sift_pack_get(&c.pack, &k, i, x)
     }
 }
-pub unsafe extern "C" fn sift_rs_compact_slot_text(
+pub unsafe fn sift_rs_compact_slot_text(
     c_raw: *const CSiftCompact,
     slot: *const u64,
     id: i64,
@@ -180,7 +180,7 @@ pub unsafe fn group_compact_bytes(set_raw: *const c_void) -> u64 {
         if c.is_null() { 0 } else { cmp_bytes(c) }
     }
 }
-pub unsafe extern "C" fn group_compact_free(set_raw: *mut c_void) {
+pub unsafe fn group_compact_free(set_raw: *mut c_void) {
     unsafe {
         let set = &mut *set_raw.cast::<CAggSet>();
         let c_ptr = set.cmp;

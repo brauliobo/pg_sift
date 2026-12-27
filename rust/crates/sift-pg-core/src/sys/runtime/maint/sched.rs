@@ -223,7 +223,7 @@ fn ready_heap_ptrs(view: &CMaintShmemView, cold: usize) -> (*mut u16, *mut u16) 
         (view.ready_max_cold, view.ready_age_cold)
     }
 }
-pub extern "C" fn sift_maint_rel_bucket(db: u32, rel: u32) -> u32 {
+pub fn sift_maint_rel_bucket(db: u32, rel: u32) -> u32 {
     let k = (u64::from(db) << 32) | u64::from(rel);
     (fmix64(k) & ((SIFT_MAINT_REL_BUCKETS as u64) - 1)) as u32
 }

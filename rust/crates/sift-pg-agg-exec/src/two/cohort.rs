@@ -4,7 +4,7 @@ use sift_agg_two::cohort_exec::{
     cohort_effective_dead_dim, cohort_non_stream_fold_action, cohort_plan_stream,
     cohort_star_route_shareable,
 };
-pub extern "C" fn sift_rs_two_cohort_star_route_ok(
+pub fn sift_rs_two_cohort_star_route_ok(
     lead_has_star: bool,
     cand_has_star: bool,
     lead_ndims: c_int,
@@ -29,7 +29,7 @@ pub extern "C" fn sift_rs_two_cohort_star_route_ok(
         cand_route_dim,
     )
 }
-pub extern "C" fn sift_rs_two_effective_dead_dim(
+pub fn sift_rs_two_effective_dead_dim(
     dead_left_dim: c_int,
     guard_blocks: bool,
     lookup_relid_valid: bool,
@@ -42,7 +42,7 @@ pub extern "C" fn sift_rs_two_effective_dead_dim(
         lookup_skip_unsafe,
     )
 }
-pub unsafe extern "C" fn sift_rs_two_cohort_plan_stream(
+pub unsafe fn sift_rs_two_cohort_plan_stream(
     ok_multi: bool,
     cohort_stream_ok: bool,
     ncohort: c_int,
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_rs_two_cohort_plan_stream(
         any
     }
 }
-pub extern "C" fn sift_rs_two_cohort_fold_action(
+pub fn sift_rs_two_cohort_fold_action(
     fold_was_null: bool,
     fold_non_null: bool,
     any_non_disj_ok: bool,

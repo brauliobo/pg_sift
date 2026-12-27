@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_rs_eng_text_pass_rows(
         left
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_hyb_unpack_vec(
+pub(crate) unsafe fn sift_rs_eng_hyb_unpack_vec(
     n: c_int,
     valid: *const u64,
     isnull_out: *mut bool,
@@ -140,7 +140,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_hyb_unpack_vec(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_eng_hyb_fold_mask(
+pub(crate) unsafe fn sift_rs_eng_hyb_fold_mask(
     off: c_int,
     n: c_int,
     live: *const u64,
@@ -175,7 +175,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_hyb_fold_mask(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_isnull_to_valid(
+pub(crate) unsafe fn sift_rs_eng_isnull_to_valid(
     off: c_int,
     n: c_int,
     isnull: *const bool,

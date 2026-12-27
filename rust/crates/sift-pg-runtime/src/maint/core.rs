@@ -75,7 +75,6 @@ pub struct CMaintSwitch {
     pub nmore: c_int,
     pub inserted: u32,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_options_written(index: *mut HostRel) {
     OPTIONS_INDEX.with(|c| c.set(rel_id(index.cast())));
     OPTIONS_XID.with(|c| c.set(leaf_q(2, ptr::null(), ptr::null(), 19) as u32));
@@ -104,11 +103,9 @@ pub unsafe fn maint_unlock_mode(index: *mut HostRel, mode: c_int) {
     }
     let _ = leaf_q(3, index.cast(), mode as usize as *const c_void, 0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_lock(index: *mut HostRel, wait: bool) -> bool {
     unsafe { maint_lock_mode(index, wait, EXCLUSIVE_LOCK) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_unlock(index: *mut HostRel) {
     unsafe { maint_unlock_mode(index, EXCLUSIVE_LOCK) }
 }

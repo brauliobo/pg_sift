@@ -57,7 +57,7 @@ pub const fn mc_queue_index(rel: &CRelFileLocator) -> usize {
     let key = ((rel.db_oid as u64) << 32) | (rel.spc_oid as u64);
     (sift_fmix64(sift_fold64(key, rel.rel_number as u64)) as usize) & (SIFT_MC_QUEUES - 1)
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mc_same_relation(
+pub(crate) unsafe fn sift_rs_r3_mc_same_relation(
     lead: *const CCombHdr,
     other: *const CCombHdr,
 ) -> bool {
@@ -67,7 +67,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_same_relation(
         a.locator == b.locator
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mc_extract_deltas(
+pub(crate) unsafe fn sift_rs_r3_mc_extract_deltas(
     batch: *const *mut CCombHdr,
     n: u32,
     out_deltas: *mut *const CManifestEntryDelta,
@@ -80,11 +80,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_extract_deltas(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mc_finish_batch(
-    batch: *const *mut CCombHdr,
-    n: u32,
-    version: u64,
-) {
+pub(crate) unsafe fn sift_rs_r3_mc_finish_batch(batch: *const *mut CCombHdr, n: u32, version: u64) {
     let count = (n as usize).min(SIFT_MC_MAX_BATCH);
     for i in 0..count {
         unsafe {
@@ -94,7 +90,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_finish_batch(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mc_init(
+pub(crate) unsafe fn sift_rs_r3_mc_init(
     mc: *mut c_void,
     tranche_id: i32,
     mc_total_bytes: usize,
@@ -110,7 +106,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_init(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_mc_commit(
+pub(crate) unsafe fn sift_rs_r3_mc_commit(
     mc: *mut c_void,
     queues_offset: usize,
     queue_stride: usize,

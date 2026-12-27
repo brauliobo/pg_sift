@@ -27,7 +27,6 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_quarantine_peek(
     rel: *mut sift_abi::HostRel,
 ) -> CSiftFsmQuarantinePeek {
@@ -35,7 +34,6 @@ pub unsafe extern "C" fn sift_fsm_quarantine_peek(
     unsafe { pg_result(rel, || sift_rs_fsm_quarantine_peek(rel, &mut p)) };
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
     p: *const CSiftFsmQuarantinePeek,
@@ -44,13 +42,11 @@ pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
     unsafe { pg_result(rel, || sift_rs_fsm_reclaim_blocker(rel, p, &mut s)) };
     s
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> c_int {
     let mut b: c_int = 0;
     unsafe { pg_result(rel, || sift_rs_fsm_tail_blocker(rel, &mut b)) };
     b
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_shrink_block(
     rel: *mut sift_abi::HostRel,
     shrink_blocked: u16,
@@ -63,7 +59,6 @@ pub unsafe extern "C" fn sift_fsm_shrink_block(
     };
     b
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
     rel: *mut sift_abi::HostRel,
@@ -76,7 +71,6 @@ pub unsafe extern "C" fn sift_uncommitted_guard_alloc_meta(
     };
     b
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
@@ -88,7 +82,6 @@ pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_track_blocks(
     g: *mut CSiftUncommittedGuard,
     blks: *const u32,
@@ -149,7 +142,6 @@ pub unsafe fn sift_fsm_rehome_lists(rel: *mut sift_abi::HostRel, from: u32) -> u
     };
     m
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_coarse(
     rel: *mut sift_abi::HostRel,
     hw: u32,
@@ -163,7 +155,6 @@ pub unsafe extern "C" fn sift_fsm_tail_coarse(
     };
     c
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_suffix_blocks(
     rel: *mut sift_abi::HostRel,
     nblocks: u32,
@@ -177,7 +168,6 @@ pub unsafe extern "C" fn sift_fsm_suffix_blocks(
     };
     b
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_pending_meta_blocks(
     rel: *mut sift_abi::HostRel,
     end: u32,
@@ -255,7 +245,6 @@ pub(crate) unsafe fn sift_fsm_tail_blocks_and_slab(
     };
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_blocks_fast(
     rel: *mut sift_abi::HostRel,
     hw: u32,
@@ -279,7 +268,7 @@ pub unsafe fn sift_fsm_effective_high_water(
     };
     out
 }
-pub unsafe extern "C" fn sift_fsm_reusable_blocks(rel: *mut sift_abi::HostRel) -> u64 {
+pub unsafe fn sift_fsm_reusable_blocks(rel: *mut sift_abi::HostRel) -> u64 {
     let mut out = 0u64;
     unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_reusable_blocks(rel, &mut out, eb)) };
     out

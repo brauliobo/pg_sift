@@ -29,7 +29,7 @@ const fn plan_flags(p: &SiftDerivedPartPlan) -> PartPlanFlags {
         budget_deferred: p.budget_deferred,
     }
 }
-pub(crate) extern "C" fn sift_derived_par_dirty_layout(
+pub(crate) fn sift_derived_par_dirty_layout(
     n: u32,
     record_cap: u32,
     ndirty: u32,

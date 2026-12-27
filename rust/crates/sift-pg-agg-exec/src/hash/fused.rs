@@ -470,7 +470,7 @@ fn put_one(f: &mut CSiftFusedDistinct, gid: u32, val: u64, mask: u64, h: u64) ->
 ///
 /// # Safety
 /// `f` must be null or a valid `SiftFusedDistinct`.
-pub unsafe extern "C" fn sift_fused_bytes(f: *const CSiftFusedDistinct) -> u64 {
+pub unsafe fn sift_fused_bytes(f: *const CSiftFusedDistinct) -> u64 {
     // SAFETY: null-checked valid pointer.
     unsafe { f.as_ref() }.map_or(0, fused_bytes_of)
 }
@@ -523,7 +523,6 @@ pub unsafe extern "C" fn sift_fused_create_ex(
 ///
 /// # Safety
 /// `f` must be a valid writable pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_set_budget(f: *mut CSiftFusedDistinct, budget_bytes: u64) {
     // SAFETY: null-checked valid pointer.
     if let Some(fd) = unsafe { f.as_mut() } {
@@ -535,12 +534,7 @@ pub unsafe extern "C" fn sift_fused_set_budget(f: *mut CSiftFusedDistinct, budge
 ///
 /// # Safety
 /// `f` must be a valid writable pointer.
-pub unsafe extern "C" fn sift_fused_add(
-    f: *mut CSiftFusedDistinct,
-    gid: u32,
-    val: u64,
-    mask: u64,
-) -> bool {
+pub unsafe fn sift_fused_add(f: *mut CSiftFusedDistinct, gid: u32, val: u64, mask: u64) -> bool {
     if mask == 0 {
         return true;
     }
@@ -555,7 +549,6 @@ pub unsafe extern "C" fn sift_fused_add(
 ///
 /// # Safety
 /// `f`, `gids`, `vals`, and `masks` must be valid for `n` elements.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_add_batch(
     f: *mut CSiftFusedDistinct,
     gids: *const u32,
@@ -703,7 +696,6 @@ pub unsafe extern "C" fn sift_fused_iter_init_ex(
 ///
 /// # Safety
 /// `f` and `it` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_iter_init(
     f: *mut CSiftFusedDistinct,
     it: *mut CSiftFusedIter,
@@ -792,7 +784,6 @@ unsafe fn write_fused_entry(
 ///
 /// # Safety
 /// `f` must be null or a pointer returned by `sift_fused_create_ex`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -816,3 +807,11 @@ pub unsafe extern "C" fn sift_fused_free(f: *mut CSiftFusedDistinct) {
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_hash_fused: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_fused_add_batch as *const ::core::ffi::c_void,
+    sift_fused_free as *const ::core::ffi::c_void,
+    sift_fused_iter_init as *const ::core::ffi::c_void,
+    sift_fused_iter_next as *const ::core::ffi::c_void,
+    sift_fused_set_budget as *const ::core::ffi::c_void,
+]);

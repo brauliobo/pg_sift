@@ -25,7 +25,6 @@ static UNIT_POOL: Mutex<UnitPool> = Mutex::new(UnitPool {
     tick: 0,
 });
 use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_unit_spare_oldest() -> u64 {
     let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
     if pool.spares.is_empty() {
@@ -34,7 +33,6 @@ pub extern "C" fn sift_rs_unit_spare_oldest() -> u64 {
         pool.tick
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
     let popped = {
         let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());

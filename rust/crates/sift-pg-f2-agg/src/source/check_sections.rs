@@ -143,13 +143,10 @@ fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
     }
     out
 }
-pub extern "C" fn sift_f2rs_aux_checked(tag: u16) -> bool {
+pub fn sift_f2rs_aux_checked(tag: u16) -> bool {
     aux_checked(tag)
 }
-pub unsafe extern "C" fn sift_f2rs_aux_check_absent(
-    p: *const F2RsAuxPartC,
-    tag: u16,
-) -> *const c_char {
+pub unsafe fn sift_f2rs_aux_check_absent(p: *const F2RsAuxPartC, tag: u16) -> *const c_char {
     let (p, dir) = unsafe {
         let Some(p) = p.as_ref() else {
             return ptr::null();
@@ -168,7 +165,7 @@ pub unsafe extern "C" fn sift_f2rs_aux_check_absent(
     };
     aux_check_absent(&view, tag).map_or(ptr::null(), CStr::as_ptr)
 }
-pub unsafe extern "C" fn sift_f2rs_aux_check_builtin(
+pub unsafe fn sift_f2rs_aux_check_builtin(
     p: *const F2RsAuxPartC,
     tag: u16,
     sec: *const u8,
@@ -222,7 +219,7 @@ pub unsafe extern "C" fn sift_f2rs_aux_check_builtin(
     };
     res.map_or(ptr::null(), CStr::as_ptr)
 }
-pub unsafe extern "C" fn sift_f2rs_aux_schema(
+pub unsafe fn sift_f2rs_aux_schema(
     ncols: u16,
     sec: *const u8,
     len: u64,

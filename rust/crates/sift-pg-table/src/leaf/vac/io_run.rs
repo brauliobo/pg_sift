@@ -669,7 +669,7 @@ pub unsafe fn sift_vac_stage(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_vac_settle(
+pub unsafe fn sift_vac_settle(
     r: *mut c_void,
     s: *mut c_void,
     c: *const CSiftPartitionEntry,

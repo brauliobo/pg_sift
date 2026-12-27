@@ -74,7 +74,7 @@ struct CFoldCol {
     cls: c_int,
     scale: c_int,
 }
-pub(crate) unsafe extern "C" fn sift_f2_agg_unit_weights(w: *const c_void) -> bool {
+pub(crate) unsafe fn sift_f2_agg_unit_weights(w: *const c_void) -> bool {
     unsafe {
         if w.is_null() {
             return false;
@@ -93,11 +93,7 @@ pub(crate) unsafe extern "C" fn sift_f2_agg_unit_weights(w: *const c_void) -> bo
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_agg_has_key(
-    keys: *const c_void,
-    nkeys: c_int,
-    attno: i16,
-) -> bool {
+pub(crate) unsafe fn sift_f2_agg_has_key(keys: *const c_void, nkeys: c_int, attno: i16) -> bool {
     unsafe {
         let base = keys.cast::<u8>();
         for i in 0..nkeys.max(0) as usize {
@@ -307,7 +303,7 @@ unsafe fn scan_prune_inputs(
         !err_failed(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
     s: *mut c_void,
     rel: *mut HostRel,
     quals: *const CSiftStoreQuals,
@@ -409,7 +405,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
     s: *mut c_void,
     rel: *mut HostRel,
     quals: *const CSiftStoreQuals,
@@ -562,7 +558,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
     spec: *const c_void,
     g: *mut c_void,
     rel: *mut HostRel,
@@ -590,7 +586,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
+pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
     spec: *const c_void,
     g: *mut c_void,
     heap: *mut HostRel,
@@ -677,7 +673,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
         finish_out(out, err, res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
+pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
     s: *mut c_void,
     tid: *const u64,
     live: *const u64,
@@ -739,10 +735,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
-    s: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_agg_fold_end(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_f2as_pg_vet_end(s.byte_add(OFF_AS_VET), err);
         if !err_failed(err) {

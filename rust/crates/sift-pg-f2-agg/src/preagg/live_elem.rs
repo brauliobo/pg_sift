@@ -112,7 +112,7 @@ unsafe extern "C" fn match_group_cb(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_patch_matches_group(
+pub(crate) unsafe fn sift_r3_rs_preagg_elem_patch_matches_group(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     p: *const c_void,
@@ -300,7 +300,7 @@ fn find_or_add_group(
         (grp, idx)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
+pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
     o: *const CSiftF2GranOffer,
     v: *const c_void,
     cd_ptr: *const CSiftPreaggCubeDesc,

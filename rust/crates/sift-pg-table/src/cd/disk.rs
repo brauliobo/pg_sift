@@ -528,7 +528,7 @@ pub unsafe fn sift_rs_disk_dir_add(
 pub fn sift_rs_cddir_promote_fits_v2(npages: c_int, ncov: u32) -> bool {
     disk::promote_fits_v2(npages.max(0) as usize, ncov as usize)
 }
-pub unsafe extern "C" fn sift_rs_cddir_cov_page_init_payload(
+pub unsafe fn sift_rs_cddir_cov_page_init_payload(
     page: *mut c_char,
     next_dir_blk: u32,
     pages_before: u32,

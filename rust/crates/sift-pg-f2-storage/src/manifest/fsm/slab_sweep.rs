@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_fsm_patch_plan_prev(
+pub(crate) unsafe fn sift_rs_fsm_patch_plan_prev(
     plan: *mut CRsEmptyVictim,
     nplan: u32,
     from_idx: u32,

@@ -510,12 +510,8 @@ pub unsafe extern "C" fn sift_fsm_alloc_stream(
     unsafe { sift_fsm_alloc_stream_into(rel, nblocks, SIFT_FSM_MAX_EXTENT, out, max, &mut n) };
     n
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl20C([*const core::ffi::c_void; 5]);
-unsafe impl Sync for SiftFnTbl20C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_20_fsm_rt_core: SiftFnTbl20C = SiftFnTbl20C([
+pub static sift_fn_tbl_20_fsm_rt_core: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     sift_fsm_share_root as *const core::ffi::c_void,
     sift_fsm_ctx_open as *const core::ffi::c_void,
     sift_fsm_ctx_close as *const core::ffi::c_void,

@@ -57,7 +57,6 @@ pub fn snapshot_cost_params() -> SiftRsPbCostParams {
     let _a = query::guc_snapshot((&raw mut out).cast());
     out
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
     let p = snapshot_cost_params();
     unsafe { sift_rs_agg_cold_share(pages, &raw const p) }
@@ -182,7 +181,6 @@ pub(super) fn freg_create_rs(cx: *mut c_void) -> Result<*mut c_void, SiftError> 
     )
     .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_freg_add(
     r: *mut CSiftFilterReg,
     canon: *const c_void,

@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_r3_state_query(
 ) -> SiftStatus {
     unsafe { eval_state_query(st, q, len, out, err) }
 }
-pub unsafe extern "C" fn sift_rs_r3_state_query_any(
+pub unsafe fn sift_rs_r3_state_query_any(
     st: *mut CSiftIndexState,
     texts: *const *mut c_void,
     n: c_int,
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_r3_state_query_any(
 ) -> SiftStatus {
     unsafe { eval_state_query_any(st, texts, n, out, err) }
 }
-pub unsafe extern "C" fn sift_rs_r3_expand_tail(
+pub unsafe fn sift_rs_r3_expand_tail(
     p: *mut CSiftPlan,
     l: *mut CEvalLeaf,
     s: c_int,
@@ -634,7 +634,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_plan_prefetch_blobs(
+pub unsafe fn sift_rs_r3_plan_prefetch_blobs(
     plan: *const CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

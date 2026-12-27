@@ -41,7 +41,7 @@ use crate::proj::sort::{
 pub(crate) fn sift_agg_sort_ios_type(typid: u32) -> bool {
     sort_ios_type_ok(typid)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
+pub(crate) unsafe fn sift_r3_rs_sort_ios_fill(
     slot: *mut c_void,
     cols: *const CSortIosCols,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -68,7 +68,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_answers(
+pub(crate) unsafe fn sift_r3_rs_sort_ios_answers(
     guard: *mut c_void,
     snap: *mut sift_abi::HostSnap,
     rel: *mut HostRel,
@@ -87,7 +87,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_answers(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
+pub(crate) unsafe fn sift_r3_rs_vet_cache_put(
     c: *mut CSiftProjVetCache,
     cx: *mut HostMemCtx,
     tid: u64,
@@ -129,7 +129,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_take(
+pub(crate) unsafe fn sift_r3_rs_vet_cache_take(
     c: *mut CSiftProjVetCache,
     tid: u64,
     dst: *mut c_void,
@@ -160,7 +160,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_take(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_end(
+pub(crate) unsafe fn sift_r3_rs_vet_cache_end(
     c: *mut CSiftProjVetCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -179,7 +179,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_end(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_sort_bound_fixed(
+pub(crate) unsafe fn sift_r3_rs_sort_bound_fixed(
     e: *const c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -194,7 +194,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_bound_fixed(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
+pub(crate) unsafe fn sift_r3_rs_sort_plan_limit(
     root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
     guess: i64,
@@ -211,7 +211,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_sort_exec_limit(
+pub(crate) unsafe fn sift_r3_rs_sort_exec_limit(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,

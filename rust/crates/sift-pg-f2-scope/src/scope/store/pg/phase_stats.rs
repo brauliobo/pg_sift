@@ -393,17 +393,9 @@ pub(crate) unsafe fn sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reas
 pub(crate) unsafe fn sift_pg_call_write_stop(f: *const c_void) -> bool {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_call_write_stop(f.cast_mut()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_mcxt_switch(
-    cx: *mut sift_abi::HostMemCtx,
-) -> *mut sift_abi::HostMemCtx {
-    let mut a_p0 = core::ptr::null_mut();
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_mcxt_switch(cx, &raw mut a_p0);
-        a_p0
-    }
-}
+pub(crate) use sift_pg_base::pg::mcxt::mcxt_switch as sift_pg_mcxt_switch;
 pub(crate) unsafe fn sift_pg_mcxt_allocated(cx: *mut sift_abi::HostMemCtx) -> u64 {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_memory_context_mem_allocated(cx) }
+    unsafe { sift_pg_base::pg::mcxt::mcxt_allocated(cx, true) as u64 }
 }
 pub(crate) unsafe fn sift_pg_mcxt_of(
     ptr: *const crate::scope::store::structs::CScopeParts,

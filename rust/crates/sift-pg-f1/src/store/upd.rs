@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_f1_check_dir_result(
     }
     Ok(())
 }
-pub extern "C" fn sift_rs_f1_seg_minor(
+pub fn sift_rs_f1_seg_minor(
     is_bm25_am: bool,
     kind: u8,
     format: u8,
@@ -190,10 +190,7 @@ pub extern "C" fn sift_store_dir_test_enter() {
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_f1_dir_test_chain_point(
-    kind_out: *mut i32,
-    updates_out: *mut i32,
-) -> bool {
+pub unsafe fn sift_rs_f1_dir_test_chain_point(kind_out: *mut i32, updates_out: *mut i32) -> bool {
     if !sift_test_crash_chain.load(Ordering::Relaxed) || !dir_fault_match(false) {
         return false;
     }
@@ -208,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_chain_point(
     true
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *mut i32) -> i32 {
+pub unsafe fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *mut i32) -> i32 {
     if !dir_fault_here(true) {
         return 0;
     }
@@ -228,7 +225,7 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *
     0
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32 {
+pub unsafe fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32 {
     if !DIR_BOOKS_PENDING.swap(false, Ordering::Relaxed) {
         return 0;
     }
@@ -244,7 +241,7 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32
     0
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_f1_dir_test_point(
+pub unsafe fn sift_rs_f1_dir_test_point(
     after: bool,
     kind_out: *mut i32,
     msg_kind_out: *mut i32,

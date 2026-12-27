@@ -322,7 +322,6 @@ pub fn genkeys_new_res(
         Ok(raw)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_new(
     cx: *mut sift_abi::HostMemCtx,
     spec: *const CSiftAggSpec,
@@ -434,7 +433,6 @@ pub fn genkeys_apply_res(
         Ok(g.out.as_ptr())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_apply(
     g: *mut RsAggGenKeys,
     bs: *const CSiftBatchSel,
@@ -485,7 +483,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
 pub unsafe fn sift_agg_genkeys_datum(g: *const RsAggGenKeys, k: c_int, code: i64) -> usize {
     unsafe { sift_genkey_datum((*g).agen[k as usize], code as u32) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int, d: usize) -> i64 {
     rs_out(|| {
         let agen = unsafe { (*g).agen[k as usize] };
@@ -588,7 +585,6 @@ pub fn genkeys_slice_res(
         Ok(out.n_active > 0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_slice(
     g: *const RsAggGenKeys,
     bs: *const CSiftBatchSel,
@@ -615,11 +611,9 @@ pub unsafe extern "C" fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u
         bytes + u64::from(g.dict_cap) * 2 * (size_of::<u32>() as u64)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_is(g: *const RsAggGenKeys, k: c_int) -> bool {
     unsafe { !(*g).agen[k as usize].is_null() }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int) -> u32 {
     unsafe { (*g).typid[k as usize] }
 }
@@ -755,3 +749,13 @@ pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
     typlen: 0,
     typbyval: false,
 };
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_group_genkeys: sift_pg_base::FnTable<6> =
+    sift_pg_base::FnTable([
+        sift_agg_genkeys_apply as *const ::core::ffi::c_void,
+        sift_agg_genkeys_intern as *const ::core::ffi::c_void,
+        sift_agg_genkeys_is as *const ::core::ffi::c_void,
+        sift_agg_genkeys_new as *const ::core::ffi::c_void,
+        sift_agg_genkeys_slice as *const ::core::ffi::c_void,
+        sift_agg_genkeys_typid as *const ::core::ffi::c_void,
+    ]);

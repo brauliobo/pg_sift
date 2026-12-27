@@ -73,7 +73,7 @@ pub(super) unsafe fn term_open(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
+pub unsafe fn sift_rs_r3_seg_cursor(
     seg: *mut CSiftSegment,
     pool: *mut CSiftSegReaders,
     lo: *const u8,
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
+pub unsafe fn sift_rs_r3_seg_cursor_doc(
     c: *mut CSiftSegCursor,
     key: *mut u64,
     dl: *mut u16,
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_cursor_term(
+pub unsafe fn sift_rs_r3_seg_cursor_term(
     c: *mut CSiftSegCursor,
     term: *mut *const u8,
     len: *mut c_int,
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_term(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
+pub unsafe fn sift_rs_r3_seg_cursor_posting(
     c: *mut CSiftSegCursor,
     key: *mut u64,
     tf: *mut u8,

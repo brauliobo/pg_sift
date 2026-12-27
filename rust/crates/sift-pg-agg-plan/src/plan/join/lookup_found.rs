@@ -119,12 +119,12 @@ pub unsafe fn sift_agg_lookup_unmatched(
         n
     }
 }
-pub unsafe extern "C" fn sift_agg_found_flat_bytes(f: *const CSiftAggFound) -> u64 {
+pub unsafe fn sift_agg_found_flat_bytes(f: *const CSiftAggFound) -> u64 {
     let found = unsafe { &*f };
     maxalign(size_of::<CFoundFlat>() as u64)
         + (u64::from(found.changed.n) + u64::from(found.present.n)) * size_of::<i64>() as u64
 }
-pub unsafe extern "C" fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_char) {
+pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_char) {
     unsafe {
         let found = &*f;
         let hdr = CFoundFlat {
@@ -177,7 +177,7 @@ fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
     let s = unsafe { slice::from_raw_parts(k.keys, k.n as usize) };
     s.binary_search(&key).is_ok()
 }
-pub unsafe extern "C" fn sift_agg_found_apply(
+pub unsafe fn sift_agg_found_apply(
     f: *const CSiftAggFound,
     flag: *const CSiftVec,
     key: *const CSiftVec,
@@ -405,7 +405,6 @@ pub fn cb_lookup_reads_walk(ctx: *mut c_void, ps: u64) -> Result<u64, SiftError>
     }
     join_host::executor_state(ps, ctx as usize as u64, 4).map(|v| v[0])
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
     pg_call_ret(false, || {
         Ok(cb_lookup_reads_walk(r.cast::<c_void>(), u64_pm(ps))? != 0)
@@ -723,7 +722,6 @@ pub extern "C" fn sift_agg_found_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {
     let conn = unsafe { (*f).conn };
     CSiftAggCol {
@@ -733,7 +731,6 @@ pub extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {
         ..unsafe { core::mem::zeroed() }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_found_explain(
     s: *const CSiftAggFoundStats,
     es: *mut sift_abi::PgExplainState,
@@ -772,3 +769,10 @@ pub extern "C" fn sift_agg_found_explain(
         Ok(())
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_join_lookup_found: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_found_col as *const ::core::ffi::c_void,
+        sift_agg_found_explain as *const ::core::ffi::c_void,
+        sift_lookup_reads as *const ::core::ffi::c_void,
+    ]);

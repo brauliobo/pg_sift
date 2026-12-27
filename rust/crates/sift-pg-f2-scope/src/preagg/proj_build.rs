@@ -99,7 +99,6 @@ pub(crate) unsafe fn sift_proj_layout(
         n as c_int
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_part_spec(
     store: *const c_void,
     s: *const SiftProjSpec,
@@ -164,7 +163,6 @@ pub unsafe extern "C" fn sift_proj_part_spec(
 }
 use crate::host::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
 pub use sift_pg_f2_storage::host::{SiftProjColumnC, SiftProjColumnsC};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_columns_of_store(
     rel: *mut sift_abi::HostRel,
     store: *const c_void,

@@ -259,7 +259,7 @@ unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
+pub(crate) unsafe fn sift_preagg_stream_add(
     s: *mut CPreaggStream,
     cols: *const SiftColIn,
     nrows: c_int,

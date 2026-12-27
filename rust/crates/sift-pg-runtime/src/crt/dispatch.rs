@@ -90,7 +90,7 @@ pub fn sift_dispatch_invalidate() {
         s.plain_rel_gen = s.plain_rel_gen.wrapping_add(1);
     });
 }
-pub(crate) extern "C" fn sift_rs_r3_dispatch_count() -> u64 {
+pub(crate) fn sift_rs_r3_dispatch_count() -> u64 {
     DISPATCH.with(|c| c.borrow().dispatches)
 }
 fn register_listener(l: Listener) -> i32 {
@@ -150,7 +150,7 @@ pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
         }
     });
 }
-pub(crate) extern "C" fn sift_rs_r3_dispatch_xact(event: i32, is_end: bool, is_pre_end: bool) {
+pub(crate) fn sift_rs_r3_dispatch_xact(event: i32, is_end: bool, is_pre_end: bool) {
     unsafe {
         let start = sift_r3_host_stmt_start_ts();
         let (pending, snap_n, snap_listeners) = DISPATCH.with(|c| {
@@ -181,7 +181,7 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_xact(event: i32, is_end: bool, is_p
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_dispatch_subxact(event: i32, sub: u32, parent: u32) {
+pub(crate) fn sift_rs_r3_dispatch_subxact(event: i32, sub: u32, parent: u32) {
     let (pending, snap_n, snap_listeners) = DISPATCH.with(|c| {
         let s = c.borrow();
         let p = s.dirty_xact_mask & s.subxact_mask;
@@ -232,7 +232,7 @@ pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg:
         sift_r3_host_register_syscache_cb(cacheid);
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_dispatch_syscache(cacheid: i32, hashvalue: u32) {
+pub(crate) fn sift_rs_r3_dispatch_syscache(cacheid: i32, hashvalue: u32) {
     let (n, snap) = DISPATCH.with(|c| {
         let s = c.borrow();
         (s.nsyscache_listeners, s.syscache_listeners)
@@ -245,7 +245,7 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_syscache(cacheid: i32, hashvalue: u
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_dispatch_rel_is_plain(relid: u32) -> bool {
+pub(crate) fn sift_rs_r3_dispatch_rel_is_plain(relid: u32) -> bool {
     if relid == INVALID_OID {
         return true;
     }

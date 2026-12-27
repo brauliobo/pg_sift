@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(
     }
     kept + bv.n_ext_preds
 }
-pub unsafe extern "C" fn sift_f2_scan_set_ext_preds(
+pub unsafe fn sift_f2_scan_set_ext_preds(
     scan: *mut c_void,
     preds: *const SiftColPred,
     npreds: c_int,
@@ -326,6 +326,6 @@ pub(crate) unsafe fn scan_set_ext_preds_impl(
 pub(crate) unsafe fn scan_set_ext_recheck_impl(scan: *mut c_void) {
     unsafe { sift_f2e_pg_scan_set_ext_recheck(scan) };
 }
-pub unsafe extern "C" fn sift_f2_scan_set_heap_decide(scan: *mut c_void) {
+pub unsafe fn sift_f2_scan_set_heap_decide(scan: *mut c_void) {
     unsafe { sift_f2e_pg_scan_set_heap_decide(scan) };
 }

@@ -46,7 +46,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
@@ -54,7 +53,6 @@ pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrc
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
     unsafe { pg_result(index, || sift_rs_f1_idx_stats(index, st)) };
 }

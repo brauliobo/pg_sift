@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_val(g: &ColRangesC, v: *const SiftCol
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_colb_range_of_row(
+pub(crate) unsafe fn sift_rs_colb_range_of_row(
     g: *const ColRangesC,
     batch: *const SiftColBatchC,
     r: u32,

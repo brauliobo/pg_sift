@@ -2,6 +2,7 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub(super) fn sift_pg_maint_push_active_snapshot(err: *mut SiftErrBuf) -> SiftStatus;
+    #[link_name = "sift_pg_pop_active_snapshot"]
     pub(super) fn sift_pg_maint_pop_active_snapshot(err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_maint_maint_storage_failed(
         p_0: *mut c_void,

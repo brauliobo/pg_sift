@@ -30,7 +30,7 @@ impl MiscState {
 thread_local! {
     static STATE: RefCell<MiscState> = const { RefCell::new(MiscState::new()) };
 }
-pub extern "C" fn sift_rs_f1_wbuf_xst_cached(xid: u32) -> u8 {
+pub fn sift_rs_f1_wbuf_xst_cached(xid: u32) -> u8 {
     if xid == 0 {
         return 0xFF;
     }
@@ -43,14 +43,14 @@ pub extern "C" fn sift_rs_f1_wbuf_xst_cached(xid: u32) -> u8 {
         }
     })
 }
-pub extern "C" fn sift_rs_f1_wbuf_xst_store(xid: u32, status: u8) {
+pub fn sift_rs_f1_wbuf_xst_store(xid: u32, status: u8) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.xst_last = xid;
         st.xst_last_st = status;
     });
 }
-pub extern "C" fn wbuf_xst_forget() {
+pub fn wbuf_xst_forget() {
     STATE.with(|s| {
         s.borrow_mut().xst_last = 0;
     });
@@ -60,7 +60,7 @@ static MADE_RING_FN: Mutex<Option<extern "C" fn() -> u32>> = Mutex::new(None);
 pub extern "C" fn sift_rs_f1_set_made_ring_fn(f: extern "C" fn() -> u32) {
     *MADE_RING_FN.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
 }
-pub extern "C" fn sift_rs_f1_track_made_push(index_oid: u32, cid: u32) {
+pub fn sift_rs_f1_track_made_push(index_oid: u32, cid: u32) {
     let ring_fn = *MADE_RING_FN.lock().unwrap_or_else(|e| e.into_inner());
     let ring_slot = ring_fn.map(|f| (f() as usize) % MADE_N);
     STATE.with(|s| {
@@ -76,7 +76,7 @@ pub extern "C" fn sift_rs_f1_track_made_push(index_oid: u32, cid: u32) {
         st.made[slot] = (index_oid, cid);
     });
 }
-pub extern "C" fn sift_rs_f1_track_made_before(index_oid: u32, snap_cid: u32) -> bool {
+pub fn sift_rs_f1_track_made_before(index_oid: u32, snap_cid: u32) -> bool {
     STATE.with(|s| {
         let st = s.borrow();
         for &(idx, cid) in &st.made {
@@ -87,7 +87,7 @@ pub extern "C" fn sift_rs_f1_track_made_before(index_oid: u32, snap_cid: u32) ->
         false
     })
 }
-pub extern "C" fn sift_rs_f1_maint_tick_due(index_oid: u32, now_us: i64, naptime_us: i64) -> bool {
+pub fn sift_rs_f1_maint_tick_due(index_oid: u32, now_us: i64, naptime_us: i64) -> bool {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let (mut oldest, mut found) = (0usize, None);
@@ -116,7 +116,7 @@ pub extern "C" fn sift_rs_f1_maint_tick_due(index_oid: u32, now_us: i64, naptime
 }
 pub type SiftColLeafKeysFn =
     unsafe extern "C" fn(c_int, *const c_void, *mut i64, *mut i64, *mut bool) -> bool;
-pub unsafe extern "C" fn sift_rs_f1_key_range_build(
+pub unsafe fn sift_rs_f1_key_range_build(
     cut: *const c_int,
     ncut: c_int,
     leaf_keys: Option<SiftColLeafKeysFn>,

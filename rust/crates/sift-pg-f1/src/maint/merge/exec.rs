@@ -659,7 +659,7 @@ pub(crate) fn merge_segments_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_maint_merge_segments(
+pub(crate) unsafe fn sift_rs_maint_merge_segments(
     index: *mut HostRel,
     schema: *const SiftColSchema,
     policy: *const c_void,

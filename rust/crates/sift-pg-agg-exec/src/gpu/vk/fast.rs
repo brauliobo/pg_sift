@@ -248,11 +248,7 @@ fn dense_words(job: &SiftVkJob, shared_bytes: u32) -> u32 {
     }
     0
 }
-pub unsafe extern "C" fn fast_shape(
-    job: *const SiftVkJob,
-    shared_bytes: u32,
-    fs: *mut FastShape,
-) -> bool {
+pub unsafe fn fast_shape(job: *const SiftVkJob, shared_bytes: u32, fs: *mut FastShape) -> bool {
     unsafe {
         let (j, out) = (&*job, &mut *fs);
         *out = FastShape::default();

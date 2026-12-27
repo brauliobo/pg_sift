@@ -49,7 +49,6 @@ unsafe extern "C" fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
         key >= s.tid_lo && key < s.tid_hi
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c_void {
     let mut out = ptr::null();
     unsafe {
@@ -71,7 +70,6 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_tid_narrow(
     s_p: *mut SiftF1SrcC,
     b_p: *mut SiftAggBatchC,
@@ -168,7 +166,6 @@ unsafe fn src_filter_key_impl(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_filter_key(
     s: *mut SiftF1SrcC,
     t: *const SiftF1TypeTestC,
@@ -183,7 +180,6 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -211,7 +207,6 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *const SiftF1ScanC) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -276,7 +271,6 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_SUFFIX
     }) as c_int
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
     unsafe {

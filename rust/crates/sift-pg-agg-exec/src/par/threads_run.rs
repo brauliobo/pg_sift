@@ -288,7 +288,6 @@ static RUN_OPS: CSiftParOps = CSiftParOps {
     overflow_drain: Some(op_ovf),
 };
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_begin(
     spec: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -368,7 +367,6 @@ pub unsafe extern "C" fn sift_agg_par_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_window(p: *mut CSiftAggParScan) -> *mut c_void {
     unsafe { (*p).win }
 }
@@ -382,7 +380,6 @@ fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError>
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
     unsafe {
         pwt_pg_entry(|| {
@@ -797,3 +794,9 @@ pub static par_kind_group: CParKind = CParKind {
     drains: true,
     merges: true,
 };
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_par_threads_run: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_agg_par_begin as *const ::core::ffi::c_void,
+    sift_agg_par_end as *const ::core::ffi::c_void,
+    sift_agg_par_window as *const ::core::ffi::c_void,
+]);

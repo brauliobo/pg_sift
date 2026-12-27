@@ -824,12 +824,8 @@ pub unsafe extern "C" fn sift_rs_epq_reg_gone(ps: *mut c_void) {
         }
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl11C([*const core::ffi::c_void; 6]);
-unsafe impl Sync for SiftFnTbl11C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_11_scan_prune: SiftFnTbl11C = SiftFnTbl11C([
+pub static sift_fn_tbl_11_scan_prune: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     sift_rs_f2_par_reg_add as *const core::ffi::c_void,
     sift_rs_f2_par_reg_take as *const core::ffi::c_void,
     sift_rs_epq_reg_has as *const core::ffi::c_void,

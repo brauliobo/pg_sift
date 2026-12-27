@@ -25,7 +25,7 @@ use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-pub unsafe extern "C" fn sift_rs_col_hear_apply(
+pub unsafe fn sift_rs_col_hear_apply(
     heap: *mut HostRel,
     index: *mut HostRel,
     plan: *const CHearPlan,
@@ -157,7 +157,6 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
     is_pre_commit: bool,
     is_abort: bool,
@@ -291,7 +290,6 @@ pub unsafe fn sift_rs_col_track_trigger_index(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_ric_clear() {
     REINDEX_PAIRS.with(|p| p.borrow_mut().clear());
 }
@@ -319,7 +317,6 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ric_origin(index: *mut HostRel) -> u32 {
     ric_origin_oid(index)
 }

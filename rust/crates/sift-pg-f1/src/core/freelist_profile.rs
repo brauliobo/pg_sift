@@ -23,7 +23,7 @@ pub struct SiftFreeProfileC {
     pub before: *mut i64,
     pub min_run: u32,
 }
-pub unsafe extern "C" fn sift_rs_free_profile_build(
+pub unsafe fn sift_rs_free_profile_build(
     ext: *const CSiftFreeExtent,
     n: c_int,
     min_run: u32,

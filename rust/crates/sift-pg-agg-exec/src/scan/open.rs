@@ -161,7 +161,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
         sift_agg_spec_batch_fits(s, SIFT_AGG_MAX_COLS as c_int)
     }
 }
-pub unsafe extern "C" fn sift_rs_open_scan_slot_of(
+pub unsafe fn sift_rs_open_scan_slot_of(
     cols: *mut CSiftAggInCol,
     ncols: *mut c_int,
     c: *const CSiftAggInCol,
@@ -202,7 +202,7 @@ unsafe fn col_slot(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: &CSiftAggCol)
     };
     unsafe { sift_rs_open_scan_slot_of(cols, ncols, &ic) }
 }
-pub unsafe extern "C" fn sift_rs_open_scan_bind_slots(
+pub unsafe fn sift_rs_open_scan_bind_slots(
     cols: *mut CSiftAggInCol,
     ncols: *mut c_int,
     spec: *const CSiftAggSpec,

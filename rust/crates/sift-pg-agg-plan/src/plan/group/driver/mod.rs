@@ -131,7 +131,6 @@ pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
         FoldErr::WideOverflow => host_op(GroupDriverOp::WideOverflow as u32, &mut a),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> bool {
     unsafe {
         let Some(s) = spec.as_ref() else {
@@ -143,7 +142,6 @@ pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> 
         spec_count_only(s.nkeys, s.nsets, s.nbins, s.nfilters, &pairs)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) {
     unsafe {
         let Some(grp) = g.as_mut() else {
@@ -392,3 +390,9 @@ pub unsafe fn sift_rs_group_merge_acc(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_group_driver_mod: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_agg_group_add_rows as *const ::core::ffi::c_void,
+        sift_agg_spec_count_only as *const ::core::ffi::c_void,
+    ]);

@@ -25,7 +25,7 @@ pub struct CSiftAggInSet {
     pub has_empty: bool,
 }
 use crate::abi::handles::sift_r3_agv_work_mem_kb;
-pub unsafe extern "C" fn sift_rs_agg_inset_index(
+pub unsafe fn sift_rs_agg_inset_index(
     keep: *mut HostMemCtx,
     s: *mut CSiftAggInSet,
     err: *mut SiftErrBuf,
@@ -143,13 +143,13 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         left,
     )
 }
-pub unsafe extern "C" fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
+pub unsafe fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
     if len <= 1 || vals.is_null() {
         return len.max(0);
     }
     let s = unsafe { slice::from_raw_parts_mut(vals, len as usize) };
     inset_sort_dedup(s) as i32
 }
-pub extern "C" fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {
+pub fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {
     inset_types_ok(arr_elem, vartype)
 }

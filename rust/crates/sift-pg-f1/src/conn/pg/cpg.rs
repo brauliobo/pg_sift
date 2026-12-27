@@ -575,7 +575,6 @@ crate::col::build_request!(TrackSegment {
         }
     }
 });
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_connect(
     child_index: *mut c_void,
     parent_heap: *mut c_void,
@@ -634,7 +633,6 @@ pub(crate) unsafe fn conn_build_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_relation_oid(
     index_table: u32,
     schema: *const c_char,
@@ -651,7 +649,6 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_text(s: *const SiftConnSpecC) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe {

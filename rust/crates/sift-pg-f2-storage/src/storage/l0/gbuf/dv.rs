@@ -308,7 +308,6 @@ fn pin_dv_cov_clean(
         Ok(false)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut c_void) -> *const CDv {
     unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1, out)) }
 }
@@ -321,7 +320,6 @@ pub unsafe fn sift_r3_pin_dv(
     unsafe { *out = dv };
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(
     p_0: *mut HostRel,
     p_1: *mut c_void,

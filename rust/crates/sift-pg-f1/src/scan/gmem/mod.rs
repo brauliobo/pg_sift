@@ -349,7 +349,6 @@ unsafe fn gkept_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftSta
         Ok(cxt)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_gkept_oldest() -> u64 {
     let victim = gkept_victim();
     let v_used = if victim.is_null() {
@@ -359,7 +358,6 @@ pub unsafe extern "C" fn sift_rs_gkept_oldest() -> u64 {
     };
     v_used.min(gpart_used())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut HostMemCtx {
     unsafe {
         let victim = gkept_victim();
@@ -623,3 +621,8 @@ unsafe fn gkept_extend(
 }
 mod part;
 pub(crate) use part::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_scan_gmem: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_rs_gkept_evict_pick as *const ::core::ffi::c_void,
+    sift_rs_gkept_oldest as *const ::core::ffi::c_void,
+]);

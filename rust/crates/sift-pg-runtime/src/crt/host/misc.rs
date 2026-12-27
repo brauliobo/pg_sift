@@ -203,7 +203,6 @@ pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
 pub(crate) unsafe fn sift_r3_host_census_log(line: *const c_char) {
     unsafe { pg::sift_crt_pg_log_server(line.cast()) };
 }
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_resource_identity(
     id: c_int,
     schema: *mut usize,
@@ -223,11 +222,9 @@ pub(crate) unsafe extern "C" fn sift_resource_identity(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_explain_resource(es: *mut PgExplainState, id: c_int) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| explain_resource_inner(es, id, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_explain_wanted(es: *mut PgExplainState) -> bool {
     unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
 }
@@ -446,11 +443,9 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
 pub unsafe fn sift_explain_init() {
     crate::crt::host::leaf::op_par::init_explain();
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wait(w: u32, ms: i64) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_wait(w, ms, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -458,7 +453,6 @@ pub unsafe extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0u32, |out, eb| {
@@ -466,7 +460,6 @@ pub unsafe extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0u32, |out, eb| {
@@ -474,7 +467,6 @@ pub unsafe extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wal_snapshot_conflict(
     index: *mut HostRel,
     blk: u32,
@@ -488,7 +480,6 @@ pub unsafe extern "C" fn sift_wal_snapshot_conflict(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_pages(
     index: *mut HostRel,
     bufs: *mut c_int,
@@ -501,7 +492,6 @@ pub unsafe extern "C" fn sift_log_pages(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend_scan_begin(
     s: *mut c_void,
     classid: u32,
@@ -520,7 +510,6 @@ pub unsafe extern "C" fn sift_depend_scan_begin(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -530,7 +519,6 @@ pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_depend_end(s, eb)) };
 }
@@ -576,7 +564,6 @@ pub unsafe fn sift_parallel_check_build() {
         unsafe { build_check_raise(sess, 0) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
     unsafe {
         crate::crt::host::pg::sift_crt_pg_stamp_worker(
@@ -585,7 +572,6 @@ pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
         )
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bgw_check_build() {
     unsafe {
         build_check_raise(
@@ -609,7 +595,7 @@ pub(crate) extern "C" fn sift_crt_census_stmt_abort() {
 pub(crate) unsafe extern "C" fn sift_crt_census_stmt_end(query: *const c_char) {
     unsafe { sift_rs_r3_census_stmt_end(query) };
 }
-pub(crate) extern "C" fn sift_crt_census_at_exit(has_top: bool) {
+pub(crate) fn sift_crt_census_at_exit(has_top: bool) {
     sift_rs_r3_census_at_exit(has_top);
 }
 #[cfg(feature = "testing")]

@@ -163,7 +163,6 @@ pub unsafe fn sift_f2_part_key_spec(
 pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const c_void, spec: *mut CKeySpec) -> bool {
     unsafe { sift_f2_part_key_spec(ptr::from_ref(&(*f.cast::<CSiftF2Rel>()).spec), spec) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     unsafe {
         let mut out: CSiftF2Rel = core::mem::zeroed();
@@ -279,7 +278,6 @@ unsafe fn granule_sorted(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_marks_begin(
     cols: *const u8,
     sort_cols: *const u16,
@@ -325,7 +323,6 @@ pub unsafe extern "C" fn sift_f2_key_marks_begin(
         }))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_marks_enable_subgran(s: *mut F2KeyMarksStream, time_col: u16) {
     unsafe {
         if s.is_null() {
@@ -337,7 +334,6 @@ pub unsafe extern "C" fn sift_f2_key_marks_enable_subgran(s: *mut F2KeyMarksStre
         sift_f2d_key_marks_enable_subgran(sr.builder, time_col);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_marks_cap_subgran(
     s: *mut F2KeyMarksStream,
     max_sub_bytes: u64,
@@ -401,7 +397,6 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_marks_add_granule(
     s: *mut F2KeyMarksStream,
     gcols: *const u8,
@@ -465,7 +460,6 @@ pub unsafe extern "C" fn sift_f2_key_marks_add_granule(
         sr.have_prev = true;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_marks_finish(
     s: *mut F2KeyMarksStream,
     ng: c_int,
@@ -487,7 +481,6 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(
         sift_f2d_key_marks_sound(blob, *len, &sb.spec, ng)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_key_marks(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -534,7 +527,6 @@ const fn key_op(op: i32) -> u8 {
         _ => 0,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_plan(
     f: *const c_void,
     cols: *const u8,
@@ -651,3 +643,15 @@ pub unsafe extern "C" fn sift_f2_key_plan(
 }
 pub mod column_stats;
 pub use column_stats::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_part_marks_mod: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_f2_key_marks_add_granule as *const ::core::ffi::c_void,
+        sift_f2_key_marks_begin as *const ::core::ffi::c_void,
+        sift_f2_key_marks_cap_subgran as *const ::core::ffi::c_void,
+        sift_f2_key_marks_enable_subgran as *const ::core::ffi::c_void,
+        sift_f2_key_marks_finish as *const ::core::ffi::c_void,
+        sift_f2_key_plan as *const ::core::ffi::c_void,
+        sift_f2_store_rel as *const ::core::ffi::c_void,
+        sift_part_key_marks as *const ::core::ffi::c_void,
+    ]);

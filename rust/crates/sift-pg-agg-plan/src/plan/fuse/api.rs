@@ -218,7 +218,6 @@ pub unsafe extern "C" fn sift_agg_group_order_may_raise(spec: *const CSiftAggSpe
     }
     raises
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_spec_may_raise(
     spec: *const CSiftAggSpec,
     target_raise_mask: u8,
@@ -253,7 +252,6 @@ pub unsafe extern "C" fn sift_agg_fuse_spec_may_raise(
     }
     raises
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_probe_spec_may_raise(
     spec: *const CSiftAggSpec,
     fact: *const c_void,
@@ -324,7 +322,6 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_paths(spec: *mut CSiftAggSpec) {
         (*spec).fuse_paths_flags = flags;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
     spec: *const CSiftAggSpec,
     sources: *const c_void,
@@ -365,7 +362,6 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
     }
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_const_params(
     estate: *mut PgExecutorState,
     arm_plan: *const c_void,
@@ -399,7 +395,6 @@ pub unsafe extern "C" fn sift_agg_fuse_const_params(
     }
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(
     estate: *const PgExecutorState,
     eflags: c_int,
@@ -428,3 +423,11 @@ pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(
     }
     ans
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_fuse_api: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_agg_fuse_arm_ok as *const ::core::ffi::c_void,
+    sift_agg_fuse_const_params as *const ::core::ffi::c_void,
+    sift_agg_fuse_cursor_exec as *const ::core::ffi::c_void,
+    sift_agg_fuse_probe_spec_may_raise as *const ::core::ffi::c_void,
+    sift_agg_fuse_spec_may_raise as *const ::core::ffi::c_void,
+]);

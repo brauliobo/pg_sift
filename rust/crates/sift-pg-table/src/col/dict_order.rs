@@ -145,11 +145,7 @@ unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *co
         sift_cdict_str(d, code, len)
     }
 }
-pub unsafe extern "C" fn sift_cdict_find_ordered(
-    d: *const SiftCDictC,
-    s: *const c_char,
-    len: u32,
-) -> i64 {
+pub unsafe fn sift_cdict_find_ordered(d: *const SiftCDictC, s: *const c_char, len: u32) -> i64 {
     unsafe {
         if d.is_null() {
             return -1;

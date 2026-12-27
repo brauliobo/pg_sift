@@ -620,7 +620,7 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
     job.pool = b.pool.as_ptr();
     b.why
 }
-pub unsafe extern "C" fn sift_gpu_emit_topn(
+pub unsafe fn sift_gpu_emit_topn(
     e: *mut CSiftGpuEmit,
     q_raw: *const c_void,
     job_raw: *mut c_void,

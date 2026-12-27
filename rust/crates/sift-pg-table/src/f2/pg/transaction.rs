@@ -135,6 +135,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_start_transaction(err: *mut SiftErrBuf) -> SiftStatus;
+    #[link_name = "sift_pg_commit_transaction"]
     pub fn sift_table_pg_commit_transaction(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_set_config(
         in_str: *mut c_void,
@@ -165,6 +166,7 @@ unsafe extern "C" {
         out_value: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_unregister_snapshot"]
     pub fn sift_table_pg_unregister_snapshot(
         in_snapshot: *mut sift_abi::HostSnap,
         err: *mut SiftErrBuf,

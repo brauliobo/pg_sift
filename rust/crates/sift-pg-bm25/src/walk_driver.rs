@@ -400,7 +400,7 @@ pub unsafe fn sift_rs_lb_collect(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_lb_drop(s: *mut RsBoundSession) {
+pub unsafe fn sift_rs_lb_drop(s: *mut RsBoundSession) {
     if !s.is_null() {
         drop(unsafe { Box::from_raw(s) });
     }
@@ -422,10 +422,10 @@ pub unsafe fn sift_rs_lb_term(
     };
     tighten_term_bounds(&mut host, &sess.dirty, post_off, df, field, &mut sess.heap)
 }
-pub unsafe extern "C" fn sift_rs_lb_len(s: *const RsBoundSession) -> u32 {
+pub unsafe fn sift_rs_lb_len(s: *const RsBoundSession) -> u32 {
     unsafe { (*s).heap.len() as u32 }
 }
-pub unsafe extern "C" fn sift_rs_lb_drain(
+pub unsafe fn sift_rs_lb_drain(
     s: *mut RsBoundSession,
     out: *mut sift_bm25::walk_verify::CLive2BoundEntry,
 ) -> u32 {

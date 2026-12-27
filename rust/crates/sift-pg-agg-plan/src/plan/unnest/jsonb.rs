@@ -126,7 +126,6 @@ pub fn unnest_array_rte_inner(
     out.key = field_key(array, &mut out.base)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_array_rte(
     array: *const c_void,
     out: *mut CSiftAggElemRte,
@@ -212,7 +211,6 @@ pub fn unnest_array_ok_inner(
     }
     bms_equal(pull_varnos(root, e)?, bms_make_singleton(fact_id)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_array_ok(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
@@ -327,7 +325,6 @@ pub fn unnest_exists_rte_inner(
     }
     Ok(ctx.ok && unnest_rte_function_inner(rtf_ptr, array, out)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_exists_rte(
     rte: *const c_void,
     sp: *const c_void,
@@ -450,3 +447,10 @@ pub unsafe fn table_column(
         Ok(0)
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_unnest_jsonb: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_unnest_array_ok as *const ::core::ffi::c_void,
+        sift_agg_unnest_array_rte as *const ::core::ffi::c_void,
+        sift_agg_unnest_exists_rte as *const ::core::ffi::c_void,
+    ]);

@@ -370,3 +370,16 @@ pub(crate) fn list_lookup_open_index_rs(
     }
     Ok((true, rel))
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_ddl: sift_pg_base::FnTable<9> =
+    sift_pg_base::FnTable([
+        predicate::sift_list_lookup_format1 as *const ::core::ffi::c_void,
+        predicate::sift_list_lookup_notnull_tautology as *const ::core::ffi::c_void,
+        predicate::sift_list_lookup_open_index as *const ::core::ffi::c_void,
+        predicate::sift_list_lookup_predicate as *const ::core::ffi::c_void,
+        predicate::sift_list_lookup_simplify_notnull_coalesce as *const ::core::ffi::c_void,
+        resolve::sift_list_lookup_option as *const ::core::ffi::c_void,
+        resolve::sift_list_lookup_parse as *const ::core::ffi::c_void,
+        resolve::sift_list_lookup_prepare_error as *const ::core::ffi::c_void,
+        resolve::sift_list_lookup_source as *const ::core::ffi::c_void,
+    ]);

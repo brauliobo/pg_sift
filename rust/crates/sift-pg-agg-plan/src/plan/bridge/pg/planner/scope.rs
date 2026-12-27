@@ -36,6 +36,7 @@ unsafe extern "C" {
         p_1: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_table_close_no_lock"]
     pub(super) fn sift_pg_plan_table_close(p_0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_plan_list_free_deep(p_0: *mut c_void, err: *mut SiftErrBuf)
     -> SiftStatus;
@@ -416,6 +417,7 @@ unsafe extern "C" {
         u_1: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_index_close_no_lock"]
     pub(super) fn sift_pg_plan_index_close(p_0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_plan_agg_scope_runtime_stable_expr(
         p_0: *mut c_void,

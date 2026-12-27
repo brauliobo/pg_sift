@@ -22,6 +22,7 @@ pub use sift_pg_base::pg::server::{
     table_slot_create,
 };
 unsafe extern "C" {
+    #[link_name = "sift_pg_try_call"]
     pub fn sift_pwt_try_call(
         f: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,

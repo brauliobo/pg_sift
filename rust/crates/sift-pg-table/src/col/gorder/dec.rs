@@ -8,7 +8,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::align::align8_u64;
 use sift_codec::CcChunk;
 use sift_pg_base::c::CAbiHost;
-pub unsafe extern "C" fn sift_cgord_decode_keys(
+pub unsafe fn sift_cgord_decode_keys(
     _mcxt: *mut HostMemCtx,
     kb: *const u8,
     klen: u32,
@@ -36,7 +36,7 @@ fn decode_cc_run(chunk: &CcChunk<'_>, start: u32, cnt: u32, dst: &mut [i64]) -> 
     chunk.decode_sel(&idx, dst).is_ok()
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cgord_decode_addrs(
+pub unsafe fn sift_cgord_decode_addrs(
     _mcxt: *mut HostMemCtx,
     ab: *const u8,
     alen: u32,
@@ -172,7 +172,7 @@ pub unsafe fn sift_cgord_decode(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cgord_decode_compact(
+pub unsafe fn sift_cgord_decode_compact(
     _mcxt: *mut HostMemCtx,
     kb: *const u8,
     klen: u32,
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_cgord_decode_compact(
         true
     }
 }
-pub unsafe extern "C" fn sift_cgord_group_bounds(
+pub unsafe fn sift_cgord_group_bounds(
     kmin: *mut i64,
     key: *mut i64,
     exact: *mut u64,

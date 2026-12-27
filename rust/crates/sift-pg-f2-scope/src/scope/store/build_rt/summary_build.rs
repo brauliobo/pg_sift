@@ -458,7 +458,6 @@ pub(super) unsafe fn load_live_ref(
         found
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done: u32) -> bool {
     unsafe {
         let mut store = ptr::null_mut();
@@ -514,7 +513,6 @@ pub(super) unsafe fn build_all(
         replaced
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_build(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -535,7 +533,6 @@ pub unsafe extern "C" fn sift_f2_scope_build(
         )
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_prebuild(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -558,7 +555,6 @@ unsafe extern "C" fn validate_one_adapter(
 ) -> CSiftManifestScopeRef {
     unsafe { sift_f2s_validate_one(heap, rel, store.cast(), base.cast(), mr.cast(), snap) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_validate(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -599,7 +595,6 @@ unsafe extern "C" fn copy_summary(arg: *mut c_void, off: u64, len: u64, out: *mu
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i32) {
     unsafe {
         let mut expect = CSiftManifestScopeRef::default();
@@ -669,7 +664,6 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_move_tail(
     rel: *mut sift_abi::HostRel,
     ord: i32,
@@ -730,3 +724,13 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         applied
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_scope_store_build_rt_summary_build: sift_pg_base::FnTable<6> =
+    sift_pg_base::FnTable([
+        sift_f2_scope_build as *const ::core::ffi::c_void,
+        sift_f2_scope_move as *const ::core::ffi::c_void,
+        sift_f2_scope_move_tail as *const ::core::ffi::c_void,
+        sift_f2_scope_pending as *const ::core::ffi::c_void,
+        sift_f2_scope_prebuild as *const ::core::ffi::c_void,
+        sift_f2_scope_validate as *const ::core::ffi::c_void,
+    ]);

@@ -280,7 +280,7 @@ pub unsafe fn sift_r3_wide_read_bytes(
 ) -> Result<(), sift_host::SiftError> {
     wide_read_bytes_impl(rel, part, off, len, dst)
 }
-pub unsafe extern "C" fn sift_r3_wide_read_ranges(
+pub unsafe fn sift_r3_wide_read_ranges(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,

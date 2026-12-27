@@ -223,7 +223,7 @@ where
     run_shard_locked(&v, si, |v, si, delta| f(v, si, &mut out, delta));
     out
 }
-pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
+pub(crate) unsafe fn sift_fc_shm_pin_loc(
     dh: u64,
     hi: u64,
     lo: u64,
@@ -270,7 +270,7 @@ pub(crate) fn sift_fc_shm_unpin(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
+pub(crate) unsafe fn sift_fc_shm_insert_loc(
     dh: u64,
     hi: u64,
     lo: u64,
@@ -320,7 +320,7 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
         nev
     }
 }
-pub(crate) extern "C" fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32) -> bool {
+pub(crate) fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32) -> bool {
     let Some(v) = get_shm_view() else {
         return true;
     };

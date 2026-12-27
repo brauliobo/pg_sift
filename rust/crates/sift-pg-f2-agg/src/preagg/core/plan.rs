@@ -25,7 +25,6 @@ use sift_f2_agg::preagg::source_rank::{
     preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
     root: *mut c_void,
     rel: *mut c_void,
@@ -114,7 +113,6 @@ unsafe fn price_plan_cand(
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_choose(
     root: *mut c_void,
     rel: *mut c_void,

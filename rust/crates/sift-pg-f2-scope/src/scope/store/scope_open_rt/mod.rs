@@ -279,7 +279,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_base_bins_match(
 pub unsafe extern "C" fn sift_f2_nscopes(rel: *mut HostRel) -> i32 {
     unsafe { sift_f2s_nscopes(open_store(rel).cast()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scoped(rel: *mut HostRel) -> bool {
     unsafe { sift_f2_nscopes(rel) > 0 }
 }
@@ -332,7 +331,6 @@ pub(crate) unsafe fn sift_f2s_stored_measures(
         sc.shape.nmeas
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_storage_cfg(
     storage_ptr: *const CSiftScopeStorage,
     store: *const CF2Store,
@@ -408,7 +406,6 @@ pub(crate) unsafe fn sift_f2_scope_open(
     }
     out
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_open_storage(
     storage_ptr: *const CSiftScopeStorage,

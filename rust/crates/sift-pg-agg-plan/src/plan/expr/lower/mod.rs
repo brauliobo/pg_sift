@@ -256,7 +256,6 @@ pub unsafe extern "C" fn sift_agg_input_bind(
         inp.estate = estate;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_attno(input: *const CSiftAggInput, col: c_int) -> c_int {
     let Some(inp) = (unsafe { input.as_ref() }) else {
         return 0;
@@ -422,7 +421,6 @@ unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) 
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_info(inp: *mut CSiftAggInput, ix: *const c_void) {
     unsafe { input_init_mode(inp, ix.cast_mut(), 0) };
 }
@@ -455,28 +453,24 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8
     }
     slot
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_add_var(
     inp: *mut CSiftAggInput,
     v: *const c_void,
 ) -> c_int {
     unsafe { input_add_var_mode(inp, v, 0) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_add_text(
     inp: *mut CSiftAggInput,
     v: *const c_void,
 ) -> c_int {
     unsafe { input_add_var_mode(inp, v, 1) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_add_value(
     inp: *mut CSiftAggInput,
     v: *const c_void,
 ) -> c_int {
     unsafe { input_add_var_mode(inp, v, 2) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_compile(
     cxt: *mut HostMemCtx,
     e: *const c_void,
@@ -576,3 +570,18 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
         left
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_expr_lower_mod: sift_pg_base::FnTable<11> =
+    sift_pg_base::FnTable([
+        sift_agg_input_add_text as *const ::core::ffi::c_void,
+        sift_agg_input_add_value as *const ::core::ffi::c_void,
+        sift_agg_input_add_var as *const ::core::ffi::c_void,
+        sift_agg_input_attno as *const ::core::ffi::c_void,
+        sift_agg_input_bind as *const ::core::ffi::c_void,
+        sift_agg_input_init_info as *const ::core::ffi::c_void,
+        sift_agg_input_init_rel as *const ::core::ffi::c_void,
+        sift_agg_input_init_table as *const ::core::ffi::c_void,
+        sift_agg_vexpr_compile as *const ::core::ffi::c_void,
+        sift_agg_vexpr_filter as *const ::core::ffi::c_void,
+        sift_agg_vexpr_quals as *const ::core::ffi::c_void,
+    ]);

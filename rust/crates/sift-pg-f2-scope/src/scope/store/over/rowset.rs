@@ -695,7 +695,7 @@ pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) extern "C" fn sift_rs_f2b_entry_meets_span(
+pub(crate) fn sift_rs_f2b_entry_meets_span(
     span: CSiftScopeSpan,
     time_leaf: i32,
     time_unit: i64,

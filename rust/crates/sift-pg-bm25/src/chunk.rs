@@ -77,7 +77,7 @@ pub extern "C" fn sift_chunk_bound(npages: u32) -> usize {
 pub unsafe extern "C" fn sift_chunk_count(chunk: *const u8) -> u32 {
     chunk_count(unsafe { slice::from_raw_parts(chunk, 4) })
 }
-pub unsafe extern "C" fn sift_chunk_width(chunk: *const u8) -> u32 {
+pub unsafe fn sift_chunk_width(chunk: *const u8) -> u32 {
     chunk_width(unsafe { slice::from_raw_parts(chunk, 4) }) as u32
 }
 #[unsafe(no_mangle)]
@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_chunk_offsets(
         chunk_offsets(data, &sel_arr, om_slice) as u32
     }
 }
-pub unsafe extern "C" fn sift_rs_keylist_decode(
+pub unsafe fn sift_rs_keylist_decode(
     blob: *const u8,
     len: usize,
     out: *mut u64,

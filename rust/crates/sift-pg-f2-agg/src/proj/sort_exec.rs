@@ -416,7 +416,7 @@ pub(crate) unsafe fn init_stream(
 use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
 use crate::proj::sort_open::open_streams;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
+pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
     h: *const c_void,
     rq: *const CSiftAggProjQuery,
     vet: SiftAggSortVetFn,
@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
         st
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_end(
+pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
     s: *mut SiftAggSortScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

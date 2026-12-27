@@ -120,7 +120,6 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut c_void) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r)) };
 }
@@ -141,7 +140,6 @@ pub unsafe fn sift_cddir_xlog_append(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut c_void) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_cddir_xlog_append_redo(r)) };
 }
@@ -152,7 +150,6 @@ pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_check(r: *mut c_void, e: *const c_void) {
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
@@ -254,7 +251,6 @@ pub unsafe extern "C" fn sift_cddir_chain_entries(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
     a: *const CSiftColDeltaAnchor,
@@ -274,7 +270,6 @@ pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_chain_read(
     a: *const CSiftColDeltaAnchor,
     r: *const CSiftColDeltaPageReader,
@@ -344,7 +339,6 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         cd_page_init_seal(p, 0, 0, true);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_cdview_append(s: *mut c_void, tv: *const c_void) -> u32 {
     if tv.is_null() {
         return 0;

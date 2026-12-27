@@ -153,7 +153,7 @@ fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     }
     false
 }
-pub unsafe extern "C" fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool {
+pub unsafe fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool {
     unsafe {
         if s.is_null() {
             return true;
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i6
         }
     }
 }
-pub unsafe extern "C" fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: *mut i64) -> bool {
+pub unsafe fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: *mut i64) -> bool {
     unsafe {
         if s.is_null() || lo.is_null() || hi.is_null() {
             return false;
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: *
         true
     }
 }
-pub unsafe extern "C" fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
+pub unsafe fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
     unsafe {
         if s.is_null() || out.is_null() {
             return;

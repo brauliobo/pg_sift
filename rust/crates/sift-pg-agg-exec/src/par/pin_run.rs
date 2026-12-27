@@ -228,7 +228,6 @@ pub unsafe fn pinrun_new_inner(
         Ok(r)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut c_void {
     unsafe { (*r).win }
 }
@@ -242,7 +241,6 @@ fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> 
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
     unsafe {
         pwt_pg_entry(|| {
@@ -471,7 +469,6 @@ pub unsafe fn sift_agg_pin_fold_words(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pin_begin(
     sp: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -741,3 +738,9 @@ pub unsafe fn par_quals_apply(
         true
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_par_pin_run: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_agg_pin_begin as *const ::core::ffi::c_void,
+    sift_agg_pinrun_end as *const ::core::ffi::c_void,
+    sift_agg_pinrun_window as *const ::core::ffi::c_void,
+]);

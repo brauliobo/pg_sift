@@ -35,7 +35,6 @@ const BUILTIN_ALWAYS_RAISES: u8 = 2;
 
 pub use sift_pg_agg_abi::stream_exec::CSiftAggFifo;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut HostMemCtx) {
     rs_void(|| {
         let mut a = ca::TupleStore::default();
@@ -46,7 +45,6 @@ pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_put(
     f: *mut CSiftAggFifo,
     desc: *mut c_void,
@@ -69,7 +67,6 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_void) -> *mut c_void {
     rs_out(|| {
         let store = unsafe { (*f).store };
@@ -97,7 +94,6 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
     rs_void(|| {
         let mut a = ca::TupleStore::default();
@@ -128,7 +124,6 @@ pub unsafe extern "C" fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
 
 /* ---- 2. Lateral RTE registration (agg/ffi.h) ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lateral_register(
     root: *mut sift_abi::HostPlannerInfo,
     dim: *mut c_void,
@@ -346,7 +341,6 @@ pub unsafe extern "C" fn sift_agg_exec_reset(spec: *const CSiftAggSpec) {
     rs_void(|| exec_reset_res(spec));
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {
     rs_out(|| {
         let a = ca::Eval {
@@ -626,7 +620,6 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
 
 /* ---- 6. Cube / Linear / Numeric Paths (agg/ffi.h) ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> bool {
     unsafe { agg_preagg_star_ok_inner(spec) }
 }
@@ -766,3 +759,13 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(
         Ok(paths)
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_node_misc: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
+    sift_agg_exec_context as *const ::core::ffi::c_void,
+    sift_agg_fifo_clear as *const ::core::ffi::c_void,
+    sift_agg_fifo_get as *const ::core::ffi::c_void,
+    sift_agg_fifo_open as *const ::core::ffi::c_void,
+    sift_agg_fifo_put as *const ::core::ffi::c_void,
+    sift_agg_lateral_register as *const ::core::ffi::c_void,
+    sift_agg_preagg_star_ok as *const ::core::ffi::c_void,
+]);

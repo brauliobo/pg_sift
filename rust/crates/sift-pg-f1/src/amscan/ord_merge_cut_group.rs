@@ -624,7 +624,7 @@ unsafe fn num_skip(
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_rs_ordm_skip(
+pub unsafe fn sift_rs_ordm_skip(
     g: *mut SiftOrdMergeC,
     k: u32,
     out: *mut u32,
@@ -786,7 +786,7 @@ pub unsafe extern "C" fn sift_rs_ordm_skip(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_ordm_pend_str(
+pub unsafe fn sift_rs_ordm_pend_str(
     g: *mut SiftOrdMergeC,
     p: *const SiftOrdPendC,
     len: *mut u32,

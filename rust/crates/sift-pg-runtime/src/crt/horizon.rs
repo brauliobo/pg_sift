@@ -73,7 +73,7 @@ impl HorizonState {
 thread_local! {
     static HORIZON: RefCell<HorizonState> = const { RefCell::new(HorizonState::new()) };
 }
-pub(crate) extern "C" fn sift_rs_r3_horizon_xact_end() {
+pub(crate) fn sift_rs_r3_horizon_xact_end() {
     HORIZON.with(|cell| {
         let mut st = cell.borrow_mut();
         for h in &mut st.holds {
@@ -81,11 +81,7 @@ pub(crate) extern "C" fn sift_rs_r3_horizon_xact_end() {
         }
     });
 }
-pub(crate) extern "C" fn sift_rs_r3_horizon_subxact(
-    is_abort: bool,
-    my_subid: u32,
-    parent_subid: u32,
-) {
+pub(crate) fn sift_rs_r3_horizon_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
     HORIZON.with(|cell| {
         let mut st = cell.borrow_mut();
         if is_abort {
@@ -127,7 +123,7 @@ pub(crate) extern "C" fn sift_rs_r3_horizon_subxact(
         }
     });
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_horizon_removable(
+pub(crate) unsafe fn sift_rs_r3_horizon_removable(
     index: *mut HostRel,
     xid: u64,
     out_rem: *mut bool,
@@ -135,7 +131,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_horizon_removable(
 ) -> SiftStatus {
     unsafe { sift_r3_host_horizon_removable(index, xid, out_rem, err) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_horizon(
+pub(crate) unsafe fn sift_rs_r3_horizon(
     index: *mut HostRel,
     out_fxid: *mut u64,
     err: *mut SiftErrBuf,
@@ -241,13 +237,11 @@ fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut HostRel) {
     let lr = unsafe { sift_r3_host_rel_lock_id(index) };
     vacuum_read_release(lr, false);
     unsafe { sift_r3_host_vac_unlock_share(index) };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_horizon_vacuum_read_end_lockrel(lock_rel: CLockRelId) {
     vacuum_read_release(lock_rel, true);
     sift_r3_host_vac_unlock_share_lr(lock_rel);
@@ -320,7 +314,6 @@ pub unsafe fn sift_horizon_vacuum_reading_other(
         false
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_standby_replay_floor() -> u64 {
     sift_r3_host_standby_replay_floor()
 }

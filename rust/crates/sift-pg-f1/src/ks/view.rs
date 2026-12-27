@@ -196,7 +196,6 @@ impl RsKeyStore {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
     RUN_CACHE.with(|cell| {
         let cache = cell.borrow();
@@ -207,7 +206,6 @@ pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
             .map_or(u64::MAX, |e| e.used)
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
     let victim = RUN_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();

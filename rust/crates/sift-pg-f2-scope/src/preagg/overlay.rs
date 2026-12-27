@@ -74,7 +74,7 @@ pub(crate) fn sift_preagg_cond_value(
     term.str_val[..value.text.len()].copy_from_slice(value.text);
     true
 }
-pub(crate) extern "C" fn sift_preagg_excluded_cap(nrows: u32) -> u16 {
+pub(crate) fn sift_preagg_excluded_cap(nrows: u32) -> u16 {
     excluded_cap(nrows) as u16
 }
 pub(crate) unsafe fn sift_preagg_merge_excluded(

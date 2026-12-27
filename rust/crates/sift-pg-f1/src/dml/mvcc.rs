@@ -84,7 +84,7 @@ unsafe fn sift_t1_tomb_find(
     let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st.cast(), ptr::null(), 4);
     unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }
 }
-pub extern "C" fn sift_tbl_xid_aborted(xid: u32) -> bool {
+pub fn sift_tbl_xid_aborted(xid: u32) -> bool {
     sift_t1_xid_dirty_status(xid) == DIRTY_XID_ABORTED
 }
 pub unsafe fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {

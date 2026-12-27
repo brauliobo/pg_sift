@@ -472,7 +472,6 @@ pub unsafe extern "C" fn sift_agg_derive_of(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_pack(
     ints: *mut c_void,
     s: *const CSiftAggSpec,
@@ -488,7 +487,6 @@ pub unsafe extern "C" fn sift_agg_derive_pack(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_unpack(
     s: *mut CSiftAggSpec,
     ints: *const c_void,
@@ -505,3 +503,9 @@ pub unsafe extern "C" fn sift_agg_derive_unpack(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_rewrites_offset_sums: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_agg_derive_pack as *const ::core::ffi::c_void,
+        sift_agg_derive_unpack as *const ::core::ffi::c_void,
+    ]);

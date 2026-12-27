@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_vk_fit_cache(vk: *mut SiftVk, tables: u64) -> bool
     let n = (ceiling.min(room) / SLAB_BYTES) as u32;
     v.envelope == 0 || v.released || resize_cache(v, n)
 }
-pub unsafe extern "C" fn sift_vk_release(vk: *mut SiftVk, cache: bool) -> bool {
+pub unsafe fn sift_vk_release(vk: *mut SiftVk, cache: bool) -> bool {
     let Some(v) = (unsafe { vk.as_mut() }) else {
         return true;
     };

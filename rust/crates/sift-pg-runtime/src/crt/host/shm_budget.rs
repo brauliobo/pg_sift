@@ -72,7 +72,6 @@ fn ensure_exit_hook() {
 pub extern "C" fn sift_shm_is_exiting() -> bool {
     BUDGET.with(|c| c.borrow().exiting)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_exit_after_connect() {
     let next = BUDGET.with(|c| {
         let mut s = c.borrow_mut();
@@ -244,12 +243,10 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
 pub unsafe fn sift_shm_budget_define_gucs() {
     crate::crt::host::leaf::op_par::init_shm_budget();
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_server_memory_limit() -> usize {
     let kb = unsafe { crate::crt::host::pg_syms::sift_max_server_memory_usage };
     sift_rs_admit_limit_bytes(kb)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_server_memory_used() -> usize {
     let l = ledger_get();
     if l.is_null() {
@@ -307,7 +304,6 @@ fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
 pub fn sift_shm_register_cache_reclaim(func: Option<CacheReclaimFn>) {
     BUDGET.with(|c| c.borrow_mut().cache_reclaim = func);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 || bytes == 0 {
@@ -341,7 +337,6 @@ pub fn sift_shm_mem_admitted() -> usize {
 pub extern "C" fn sift_shm_backend_cache_reserved() -> usize {
     BUDGET.with(|c| c.borrow().local_backend_cache)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     if bytes == 0 {
         return;

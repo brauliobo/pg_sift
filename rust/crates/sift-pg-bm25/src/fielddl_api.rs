@@ -415,10 +415,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         lf.dl
     }
 }
-pub(crate) unsafe extern "C" fn sift_seg_field_avgdl_ref(
-    seg: *mut CSiftSegment,
-    field: c_int,
-) -> f32 {
+pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_int) -> f32 {
     let mut dm = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     unsafe {
@@ -430,7 +427,7 @@ pub(crate) unsafe extern "C" fn sift_seg_field_avgdl_ref(
         ((*ft).sum_dl[field as usize] as f64 / ((*(*seg).hdr).ndocs as f64)) as f32
     }
 }
-pub(crate) unsafe extern "C" fn sift_seg_doc_field_dl(
+pub(crate) unsafe fn sift_seg_doc_field_dl(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,

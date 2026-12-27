@@ -456,7 +456,6 @@ pub unsafe fn sift_ks_collect_all_drop_heaps_try(
     }
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     let mut c = crate::ks::KsRelation::default();
     unsafe {
@@ -466,7 +465,6 @@ pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     };
     c.found && c.is_store
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -474,15 +472,12 @@ pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut c_v
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_close(ks: *mut c_void) {
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_close(ks)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_refresh(ks: *mut c_void) {
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_refresh(ks)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_string(
     ks: *mut c_void,
     code: u32,
@@ -494,7 +489,6 @@ pub unsafe extern "C" fn sift_keystore_string(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_find_code(
     ks: *mut c_void,
     s: *const c_char,
@@ -507,7 +501,6 @@ pub unsafe extern "C" fn sift_keystore_find_code(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_word_codes(
     ks: *mut c_void,
     words: *const i64,
@@ -535,7 +528,6 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_intern(
     ks: *mut c_void,
     batch: *const c_void,
@@ -548,7 +540,6 @@ pub unsafe extern "C" fn sift_keystore_intern(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| {
@@ -556,7 +547,6 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_need(
     needs: *mut c_void,
     heap: *mut HostRel,
@@ -582,7 +572,6 @@ pub unsafe extern "C" fn sift_keystore_need(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
@@ -598,13 +587,11 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mu
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_note_drop(heapoid: u32) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_note_drop(heapoid))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_finish_drops() -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
@@ -622,3 +609,19 @@ pub unsafe fn sift_keystore_follow_names(heapoid: u32) {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_ks_follow_names(heapoid))
     };
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_col_ks_catalog: sift_pg_base::FnTable<13> = sift_pg_base::FnTable([
+    sift_keystore_close as *const ::core::ffi::c_void,
+    sift_keystore_ensure_all as *const ::core::ffi::c_void,
+    sift_keystore_find as *const ::core::ffi::c_void,
+    sift_keystore_find_code as *const ::core::ffi::c_void,
+    sift_keystore_finish_drops as *const ::core::ffi::c_void,
+    sift_keystore_intern as *const ::core::ffi::c_void,
+    sift_keystore_is_store as *const ::core::ffi::c_void,
+    sift_keystore_need as *const ::core::ffi::c_void,
+    sift_keystore_note_drop as *const ::core::ffi::c_void,
+    sift_keystore_open as *const ::core::ffi::c_void,
+    sift_keystore_refresh as *const ::core::ffi::c_void,
+    sift_keystore_string as *const ::core::ffi::c_void,
+    sift_keystore_word_codes as *const ::core::ffi::c_void,
+]);

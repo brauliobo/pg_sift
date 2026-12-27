@@ -568,7 +568,7 @@ pub unsafe extern "C" fn sift_star_lazy_close(lz: *mut c_void) {
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe extern "C" fn sift_star_lazy_same(a: *const c_void, b: *const c_void) -> bool {
+pub unsafe fn sift_star_lazy_same(a: *const c_void, b: *const c_void) -> bool {
     if a.is_null() || b.is_null() {
         return a == b;
     }

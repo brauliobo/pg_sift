@@ -287,7 +287,7 @@ pub(super) unsafe fn io_get_varint_rs(
         s += 7;
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_io_init_write(
+pub unsafe fn sift_rs_r3_io_init_write(
     io: *mut CRunIO,
     run: *mut CSiftRun,
     budget: usize,
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_io_write(
+pub unsafe fn sift_rs_r3_io_write(
     io: *mut CRunIO,
     src: *const u8,
     bytes: usize,
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_write(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         match io_flush_rs(&mut *io, err) {
             Ok(()) => SiftStatus::Ok,
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrB
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_io_seek_phys(
+pub unsafe fn sift_rs_r3_io_seek_phys(
     io: *mut CRunIO,
     phys_off: u64,
     err: *mut SiftErrBuf,
@@ -367,7 +367,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_seek_phys(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_io_refill(
+pub unsafe fn sift_rs_r3_io_refill(
     io: *mut CRunIO,
     out_byte: *mut u8,
     err: *mut SiftErrBuf,

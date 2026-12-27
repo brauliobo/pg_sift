@@ -30,7 +30,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 /* ---- F1 Lane entrypoints ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_iter_init(
     it: *mut CSiftLaneIter,
     index: *mut sift_abi::HostRel,
@@ -38,7 +37,6 @@ pub unsafe extern "C" fn sift_lane_iter_init(
 ) {
     unsafe { pg_result(index, || sift_rs_f1_lane_iter_init(it, index, entry)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_iter_next(
     it: *mut CSiftLaneIter,
     dst: *mut u8,
@@ -52,7 +50,6 @@ pub unsafe extern "C" fn sift_lane_iter_next(
         ok
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_bulkdelete(
     index: *mut sift_abi::HostRel,
@@ -173,7 +170,6 @@ pub unsafe extern "C" fn sift_lane_seal_ex(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_rotate(
     index: *mut sift_abi::HostRel,
     hdrsize: usize,
@@ -256,7 +252,6 @@ pub unsafe extern "C" fn sift_lane_refresh(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_blocks(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
@@ -268,7 +263,6 @@ pub unsafe extern "C" fn sift_lane_blocks(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_extents(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
@@ -321,7 +315,6 @@ pub unsafe fn sift_tomb_sync_at(
 ) {
     unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
     unsafe {
         let dir = *(*t).dir;
@@ -367,13 +360,11 @@ pub unsafe fn sift_tomb_hot_offsets(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xid_state(xid: u32) -> u32 {
     let mut out = 0;
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_xid_state(xid, &mut out)) };
     out as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_verdict(
     snap: *const sift_abi::HostSnap,
     e: *const CSiftTomb,
@@ -408,7 +399,6 @@ pub unsafe fn sift_tomb_deleted_offsets(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_key_begin(
     w: *mut CSiftTombKeyWalk,
     t: *const CSiftTombLog,
@@ -421,7 +411,6 @@ pub unsafe extern "C" fn sift_tomb_key_begin(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_key_next(w: *mut CSiftTombKeyWalk) -> *const CSiftTomb {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null(), |out| {
@@ -429,11 +418,9 @@ pub unsafe extern "C" fn sift_tomb_key_next(w: *mut CSiftTombKeyWalk) -> *const 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_begin(w: *mut CSiftTombWalk, t: *mut CSiftTombLog) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_walk_begin(w, t)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_next(w: *mut CSiftTombWalk) -> *mut CSiftTomb {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
@@ -441,7 +428,6 @@ pub unsafe extern "C" fn sift_tomb_walk_next(w: *mut CSiftTombWalk) -> *mut CSif
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_next_rec(
     w: *mut CSiftTombWalk,
     buf: *mut CSiftTomb,
@@ -453,7 +439,6 @@ pub unsafe extern "C" fn sift_tomb_walk_next_rec(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_each_begin(
     e: *mut CSiftTombEach,
     t: *const CSiftTombLog,
@@ -461,7 +446,6 @@ pub unsafe extern "C" fn sift_tomb_each_begin(
 ) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_each_begin(e, t, cxt)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_each_next(
     e: *mut CSiftTombEach,
     n: *mut u32,

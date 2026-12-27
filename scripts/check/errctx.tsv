@@ -2,22 +2,22 @@
 # FILE <TAB> the files that push the context scope (sift_errctx_push, core/errctx.h) its errors are raised under; scripts/check/errors.sh checks that each calls it
 # and that no file with such a message is missing here. "-" is a gap: the entry points that read it push no scope yet.
 # A file whose message does name the index (SIFT_CORRUPT, SIFT_SEG_CORRUPT) is not listed.
-include/col/f1/portable.h	postgres/am/pg_am_03.c
-postgres/include/col/f1/ffi.h	postgres/am/pg_am_03.c
-postgres/include/col/f2/del/pend.h	postgres/buf/pg_buf_16.c
-postgres/include/col/f2/tier/ffi.h	postgres/buf/pg_buf_16.c
-postgres/pg_bm25_rt.c	postgres/am/pg_am_07.c
-postgres/am/pg_am_06.c	postgres/am/pg_am_03.c
-postgres/am/pg_am_14.c	postgres/am/pg_am_03.c
+include/col/f1/portable.h	postgres/am/col/jitter.c
+postgres/include/col/f1/ffi.h	postgres/am/col/jitter.c
+postgres/include/col/f2/del/pend.h	postgres/buf/page/write.c
+postgres/include/col/f2/tier/ffi.h	postgres/buf/page/write.c
+postgres/rt/text_host.c	postgres/am/text/match.c
+postgres/am/col/granule.c	postgres/am/col/jitter.c
+postgres/am/scope/memo.c	postgres/am/col/jitter.c
 postgres/rt/sql.c	-
-postgres/am/pg_am_03.c	postgres/am/pg_am_03.c
-postgres/buf/pg_buf_08.c	postgres/buf/pg_buf_16.c
-postgres/buf/pg_buf_04.c	postgres/buf/pg_buf_16.c
-postgres/buf/pg_buf_09.c	postgres/buf/pg_buf_16.c
-postgres/buf/pg_buf_01.c	-
-postgres/pg_err.c	postgres/buf/pg_buf_16.c
-postgres/plan/pg_plan_05.c	-
-postgres/plan/pg_plan_06.c	-
-postgres/am/pg_am_12.c	-
-postgres/am/pg_am_05.c	postgres/am/pg_am_09.c
-include/core/sift.h	postgres/am/pg_am_03.c postgres/buf/pg_buf_16.c
+postgres/am/col/jitter.c	postgres/am/col/jitter.c
+postgres/buf/store/agg.c	postgres/buf/page/write.c
+postgres/buf/wal/xlog.c	postgres/buf/page/write.c
+postgres/buf/derived/rel.c	postgres/buf/page/write.c
+postgres/buf/scope/options.c	-
+postgres/rt/err.c	postgres/buf/page/write.c
+postgres/plan/path/rel.c	-
+postgres/plan/maint/shmem.c	-
+postgres/am/table/dml.c	-
+postgres/am/table/leaf.c	postgres/am/table/upgrade.c
+include/core/sift.h	postgres/am/col/jitter.c postgres/buf/page/write.c

@@ -99,7 +99,7 @@ fn read_plan_edge(plan: &mut CSegReadPlan, edge: u64) {
     }
     plan.edges[i] = edge;
 }
-pub unsafe extern "C" fn sift_rs_seg_read_plan_add(
+pub unsafe fn sift_rs_seg_read_plan_add(
     plan: *mut CSegReadPlan,
     sb_lo: u32,
     sb_hi: u32,
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_rs_seg_read_plan_add(
 fn merge_reader_bytes(budget: usize) -> usize {
     budget / 2
 }
-pub unsafe extern "C" fn sift_rs_seg_read_plan_fits(
+pub unsafe fn sift_rs_seg_read_plan_fits(
     plan: *const CSegReadPlan,
     budget: usize,
     seg_term_bytes: usize,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_seg_read_plan_fits(
         .saturating_add(seg_sb_bytes);
     p.inputs <= reader / 4 && plan_bytes <= room
 }
-pub unsafe extern "C" fn sift_rs_seg_read_plan_docs(
+pub unsafe fn sift_rs_seg_read_plan_docs(
     plan: *const CSegReadPlan,
     reader: usize,
     seg_term_bytes: usize,
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_seg_read_plan_docs(
     (reader / 2).min(reader - term_bytes.min(room))
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_seg_read_plan_admit(
+pub unsafe fn sift_rs_seg_read_plan_admit(
     sb_los: *const u32,
     sb_his: *const u32,
     n: i32,
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sift_rs_seg_read_plan_admit(
         n.min(2)
     }
 }
-pub unsafe extern "C" fn sift_rs_runs_note_term(
+pub unsafe fn sift_rs_runs_note_term(
     maxdf: *mut u64,
     maxblob: *mut u64,
     dict: *mut u64,
@@ -237,14 +237,14 @@ pub unsafe extern "C" fn sift_rs_runs_note_term(
         *dict = (*dict).saturating_add((len.max(0) as u64).saturating_add(DICT_ENTRY_BYTES));
     }
 }
-pub extern "C" fn sift_rs_seg_postings(budget: usize, test_knob: i32) -> u64 {
+pub fn sift_rs_seg_postings(budget: usize, test_knob: i32) -> u64 {
     if test_knob > 0 {
         test_knob as u64
     } else {
         (budget / 10) as u64
     }
 }
-pub extern "C" fn sift_rs_merge_term_bytes(budget: usize, test_knob: i32) -> usize {
+pub fn sift_rs_merge_term_bytes(budget: usize, test_knob: i32) -> usize {
     let base = budget / 8;
     if test_knob > 0 {
         (((test_knob as usize) / 4).saturating_mul(SIFT_POSTW_BYTES)).min(base)
@@ -252,7 +252,7 @@ pub extern "C" fn sift_rs_merge_term_bytes(budget: usize, test_knob: i32) -> usi
         base
     }
 }
-pub unsafe extern "C" fn sift_rs_shrink_work_docs(
+pub unsafe fn sift_rs_shrink_work_docs(
     docs: *const u64,
     nruns: i32,
     target: i32,
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_rs_shrink_work_docs(
     }
     total
 }
-pub unsafe extern "C" fn sift_rs_run_file_fmt(worker: i32, run: i32, dst: *mut c_char, cap: usize) {
+pub unsafe fn sift_rs_run_file_fmt(worker: i32, run: i32, dst: *mut c_char, cap: usize) {
     if dst.is_null() || cap == 0 {
         return;
     }

@@ -23,7 +23,7 @@ use sift_pg_f2_storage::storage::abi::structs::{
 const SIFT_VET_COL_DELTA: c_int = 5;
 use crate::source::read::read_live_rows_impl;
 use sift_abi::format::SIFT_ZONE_NONE;
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
+pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
     c: *mut c_void,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -119,7 +119,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_zones(
+pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     c: *mut c_void,
     p: *const c_void,
     leaf: c_int,
@@ -152,7 +152,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_zones(
         finish_out(out, err, z)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_vet(
+pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
     c: *mut c_void,
     tid: *const u64,
     n: c_int,
@@ -167,7 +167,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_vet(
         finish_out(out, err, r)
     }
 }
-pub(crate) unsafe extern "C" fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
+pub(crate) unsafe fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
     unsafe {
         if p.is_null() {
             return SIFT_VET_L0_SLAB as c_int;
@@ -185,7 +185,7 @@ pub(crate) unsafe extern "C" fn f2agg_part_why(c: *mut c_void, p: *const c_void)
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_fetch(
+pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
     c: *mut c_void,
     addr: u64,
     attnos: *const i16,

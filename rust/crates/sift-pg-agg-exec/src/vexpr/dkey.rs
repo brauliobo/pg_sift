@@ -51,10 +51,9 @@ pub unsafe extern "C" fn sift_dkey_null(k: *mut CSiftBytes) {
 pub unsafe fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
     unsafe { pg_run_void(|| key::integer(&mut *k, v)) };
 }
-pub extern "C" fn sift_distinct_collation_ok(collid: u32) -> bool {
+pub fn sift_distinct_collation_ok(collid: u32) -> bool {
     collid == 0 || sift_text_bytes_equal(collid)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| {
@@ -156,7 +155,6 @@ pub unsafe extern "C" fn sift_distinct_row_key(
     });
 }
 use sift_pg_base::abi::consts::SPK_INT;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64, scale: c_int) {
     pg_run_void(|| unsafe {
         let s = &mut *set;
@@ -444,7 +442,6 @@ pub unsafe extern "C" fn sift_vexpr_eval(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_filter(
     c: *mut CSiftVexprCtx,
     prog: *const CSiftVexprProg,
@@ -470,3 +467,12 @@ pub unsafe extern "C" fn sift_vexpr_filter(
         left as u16
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_vexpr_dkey: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
+    sift_distinct_numeric_wire as *const ::core::ffi::c_void,
+    sift_in_set_add_numeric as *const ::core::ffi::c_void,
+    sift_vexpr_ctx_free as *const ::core::ffi::c_void,
+    sift_vexpr_ctx_new as *const ::core::ffi::c_void,
+    sift_vexpr_eval as *const ::core::ffi::c_void,
+    sift_vexpr_filter as *const ::core::ffi::c_void,
+]);

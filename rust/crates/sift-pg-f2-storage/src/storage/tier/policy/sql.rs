@@ -819,12 +819,8 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
         Ok(dst.cast())
     })
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl6C([*const core::ffi::c_void; 7]);
-unsafe impl Sync for SiftFnTbl6C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_6_sql: SiftFnTbl6C = SiftFnTbl6C([
+pub static sift_fn_tbl_6_sql: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     sift_rs_tier_sql_set_policy as *const core::ffi::c_void,
     sift_rs_tier_sql_set_ttl as *const core::ffi::c_void,
     sift_rs_tier_test_evict_cache as *const core::ffi::c_void,

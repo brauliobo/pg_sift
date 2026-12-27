@@ -283,7 +283,6 @@ pub unsafe fn sift_col_meta_plan_get_inline(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -301,7 +300,6 @@ pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
         cache.depth += 1;
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -315,15 +313,12 @@ pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_begin() {
     sift_meta_plan_cache_begin_glob(ptr::null());
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_end() {
     sift_meta_plan_cache_end_glob(false);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRelFileLocator) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -548,3 +543,15 @@ pub unsafe fn sift_col_meta_tail_check_hdr(
         true
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_meta_plan: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_col_meta_plan_cache_invalidate as *const ::core::ffi::c_void,
+        sift_col_meta_read_tail as *const ::core::ffi::c_void,
+        sift_col_meta_read_tail_inline as *const ::core::ffi::c_void,
+        sift_col_meta_tail_apply as *const ::core::ffi::c_void,
+        sift_meta_plan_cache_begin as *const ::core::ffi::c_void,
+        sift_meta_plan_cache_begin_glob as *const ::core::ffi::c_void,
+        sift_meta_plan_cache_end as *const ::core::ffi::c_void,
+        sift_meta_plan_cache_end_glob as *const ::core::ffi::c_void,
+    ]);

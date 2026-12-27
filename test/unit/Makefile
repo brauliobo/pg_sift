@@ -51,7 +51,7 @@ LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm $(SIFT_RS_LINK_FLAGS)
 SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
 FX_CRC     = $(B)/fx/crc.o
 FX_CONTEXT = $(B)/fx/context.o
-CACHEBUDGET_LIB = postgres/pg_hooks.c
+CACHEBUDGET_LIB = postgres/rt/hooks.c
 TIMEOUT    = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs       = $(patsubst $(ROOT)/%.c,$(B)/lib/%.o,$(wildcard $(addprefix $(ROOT)/,$(sort $(LIB_$(1))))))
 

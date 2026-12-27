@@ -643,7 +643,6 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_volatile_call_quiet(src: *const c_char, args: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         Ok(args.is_null() && volatile_call_quiet_name(unsafe { cstr_or_empty(src) }))
@@ -682,7 +681,6 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(!native::populated_bool(0, u64::from(relid), 0)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rte_raises_itself(rte: *const c_void) -> bool {
     ile_pg_entry!(true, { rte_raises_itself_impl(rte) })
 }

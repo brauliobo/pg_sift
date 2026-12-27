@@ -318,7 +318,6 @@ unsafe fn part_prune_keep_all_rs(
         Ok(ran.then_some(keep))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_exec(
     spec: *mut CSiftAggSpec,
     ps: *mut c_void,
@@ -373,7 +372,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
@@ -394,7 +392,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mu
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut c_void, s: *mut CSiftAggSpec) {
     pg_run_void(|| unsafe {
         let sp = &mut *s;
@@ -454,7 +451,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_packed(
     });
     ran
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_at_start(spec: *const CSiftAggSpec) -> bool {
     unsafe {
         let sp = &*spec;
@@ -464,7 +460,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_at_start(spec: *const CSiftAggSpec)
         sift_prune_startup(sp.prune)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_start_share(
     root: *mut sift_abi::HostPlannerInfo,
     spec: *const CSiftAggSpec,
@@ -497,3 +492,11 @@ pub unsafe extern "C" fn sift_agg_part_prune_start_share(
         share
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_scan_prune: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_agg_part_prune_at_start as *const ::core::ffi::c_void,
+    sift_agg_part_prune_exec as *const ::core::ffi::c_void,
+    sift_agg_part_prune_pack as *const ::core::ffi::c_void,
+    sift_agg_part_prune_start_share as *const ::core::ffi::c_void,
+    sift_agg_part_prune_unpack as *const ::core::ffi::c_void,
+]);

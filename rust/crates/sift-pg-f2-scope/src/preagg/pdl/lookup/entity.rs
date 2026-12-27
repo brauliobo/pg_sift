@@ -450,7 +450,6 @@ pub(crate) unsafe fn sift_derived_cache_prepare_view(
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cache_open(
     source: *const CListLookupSource,
     ncols: c_int,
@@ -470,7 +469,6 @@ pub unsafe extern "C" fn sift_derived_cache_open(
         )
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) {
     pg_call(|| {
         let s = unsafe { &*source };
@@ -484,7 +482,6 @@ pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) 
         list_lookup_resolved_close_rs(&mut r, PDL_NO_LOCK)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, before: u64) {
     unsafe {
         pg_call(|| {

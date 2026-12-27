@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_hash_bytes(p: *const c_void, len: u32) -> u64 {
     };
     hash_bytes(slice_b)
 }
-pub extern "C" fn sift_rs_ht_set_simd(use_simd: bool, use_avx2: bool) {
+pub fn sift_rs_ht_set_simd(use_simd: bool, use_avx2: bool) {
     sift_ht_use_simd.store(use_simd, Ordering::Relaxed);
     #[cfg(target_arch = "x86_64")]
     sift_ht_use_avx2.store(use_avx2, Ordering::Relaxed);
@@ -576,7 +576,7 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
         crate::host::sift_mem_release_os(bytes as usize);
     }
 }
-pub unsafe extern "C" fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
+pub unsafe fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
     unsafe {
         let t = &mut *ht;
         ht_free_sets(t);

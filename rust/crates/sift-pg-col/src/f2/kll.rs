@@ -139,7 +139,7 @@ use crate::{
     host::f2_store::sift_r3_kll_damage_data, host::f2_store::sift_r3_kll_parse_sketch_cols,
     host::f2_store::sift_r3_kll_resolve_index_col,
 };
-pub extern "C" fn sift_f2_kll_type_ok(typid: u32) -> bool {
+pub fn sift_f2_kll_type_ok(typid: u32) -> bool {
     matches!(
         typid,
         INT2OID
@@ -167,7 +167,6 @@ fn parse_kll_spec_cols(
     unsafe { sift_r3_kll_parse_sketch_cols(spec, cols.as_mut_ptr(), &mut n) }?;
     Ok((cols, n))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_f2_kll_validate(value))
@@ -179,7 +178,6 @@ pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftEr
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_columns(
     index: *mut HostRel,
     r: *const c_void,
@@ -301,7 +299,7 @@ pub unsafe fn sift_rs_f2_kll_begin(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
+pub unsafe fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
     if b.is_null() {
         return;
     }
@@ -355,7 +353,7 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_kll_add_granule(
+pub unsafe fn sift_f2_kll_add_granule(
     b: *mut CSiftF2KllBuild,
     v: *const CGranuleView,
     kinds: *const c_int,
@@ -471,7 +469,7 @@ pub unsafe fn kll_load_impl(
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_f2_kll_load(
+pub unsafe fn sift_f2_kll_load(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
@@ -494,7 +492,7 @@ pub unsafe fn sift_rs_f2_kll_load(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_kll_merge_col(
+pub unsafe fn sift_f2_kll_merge_col(
     sec: *const CSiftF2KllSec,
     col: u16,
     dst: *mut SiftKll,
@@ -572,3 +570,8 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_col_f2_kll: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_f2_kll_columns as *const ::core::ffi::c_void,
+    sift_f2_kll_validate as *const ::core::ffi::c_void,
+]);

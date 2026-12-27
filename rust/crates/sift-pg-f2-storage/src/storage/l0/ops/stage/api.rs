@@ -8,7 +8,6 @@ use crate::f2::storage::l0::ops::stage::stage_exports::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_get(
     rel: *mut sift_abi::HostRel,
     spec: *const c_void,
@@ -25,7 +24,6 @@ pub unsafe extern "C" fn sift_stage_host_staged(
 ) {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_stage_host_staged(st, bytes)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_delete(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
@@ -48,7 +46,6 @@ pub unsafe fn sift_stage_rows_among(
         sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_rows_among(rel, tids, n, held));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_dead(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -60,7 +57,6 @@ pub unsafe extern "C" fn sift_stage_dead(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_flush(rel)) };
 }

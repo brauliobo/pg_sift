@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_l0_gc_submit(
     unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out) }?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_l0_gc_lock_shards(
+pub unsafe fn sift_l0_gc_lock_shards(
     _gc: *mut c_void,
     loc: *const CRelFileLocator,
     part_id: u64,
@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::S
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_l0_dir_totals(
+pub unsafe fn sift_l0_dir_totals(
     io: *const c_void,
     anchor: u32,
     dir: CL0ShardDirData,

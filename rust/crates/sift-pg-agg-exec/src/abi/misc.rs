@@ -47,28 +47,20 @@ pub extern "C" fn jsonpath_cmp_op(t: c_int) -> c_int {
         _ => -1,
     }
 }
-pub extern "C" fn sift_rs_hash_combine64(a: u64, b: u64) -> u64 {
+pub fn sift_rs_hash_combine64(a: u64, b: u64) -> u64 {
     a ^ b
         .wrapping_add(0x49a0_f4dd_15e5_a8e3)
         .wrapping_add(a << 54)
         .wrapping_add(a >> 2)
 }
-pub unsafe extern "C" fn sift_rs_store_attno(
-    part_att: *const i16,
-    nkeys: c_int,
-    att: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_store_attno(part_att: *const i16, nkeys: c_int, att: c_int) -> c_int {
     if !part_att.is_null() && att > 0 && att <= nkeys {
         c_int::from(unsafe { *part_att.add((att - 1) as usize) })
     } else {
         att
     }
 }
-pub extern "C" fn sift_rs_live_outer_flags(
-    has_ops: bool,
-    has_ext: bool,
-    is_group_agg: bool,
-) -> u32 {
+pub fn sift_rs_live_outer_flags(has_ops: bool, has_ext: bool, is_group_agg: bool) -> u32 {
     if !has_ops || !has_ext {
         return 0;
     }

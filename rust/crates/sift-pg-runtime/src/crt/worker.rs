@@ -147,14 +147,13 @@ pub fn sift_worker_define(kind: i32, main: CWorkerMainFn) {
         WORKER.with(|c| c.borrow_mut().mains[kind as usize] = main);
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_worker_get_main(kind: i32) -> CWorkerMainFn {
+pub(crate) fn sift_rs_r3_worker_get_main(kind: i32) -> CWorkerMainFn {
     if (kind as usize) < SIFT_WK_N {
         WORKER.with(|c| c.borrow().mains[kind as usize])
     } else {
         None
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
     if job > SIFT_JOB_NONE && (job as usize) < SIFT_NJOBS {
         JOB_NAMES[job as usize].as_ptr().cast::<c_char>()
@@ -259,7 +258,7 @@ fn slot_give_back(slot_idx: i32, claim: u64) {
         let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: i32) {
+pub(crate) fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: i32) {
     WORKER.with(|c| {
         let mut st = c.borrow_mut();
         st.my_slot = slot;
@@ -277,7 +276,7 @@ pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: 
         );
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_worker_release_self() {
+pub(crate) fn sift_rs_r3_worker_release_self() {
     let (slot, claim) = WORKER.with(|c| {
         let st = c.borrow();
         (st.my_slot, st.my_claim)
@@ -310,7 +309,7 @@ fn emit_refused(job: i32, subject: *const c_char) {
         );
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
+pub(crate) unsafe fn sift_rs_r3_worker_register(
     kind: i32,
     subject: *const c_char,
     main_arg: usize,
@@ -405,7 +404,6 @@ pub extern "C" fn sift_worker_queue_tier(tier: i32) {
 pub extern "C" fn sift_worker_queue_leave() {
     WORKER.with(|c| c.borrow_mut().queue_tier = NOT_A_QUEUE_WORKER);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_in_queue() -> bool {
     WORKER.with(|c| c.borrow().queue_tier != NOT_A_QUEUE_WORKER)
 }
@@ -425,7 +423,6 @@ fn worker_job() -> i32 {
     }
     SIFT_JOB_NONE
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_paced() -> bool {
     sift_worker_in_queue() || worker_job() != SIFT_JOB_NONE
 }
@@ -455,7 +452,6 @@ pub fn sift_worker_should_yield(db: u32) -> bool {
             && sift_pacer_should_yield(WORKER_KINDS[mk].tier as u32, db, sift_r3_host_now_us())
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_nap(ms: i64) {
     sift_r3_host_worker_nap_io(ms);
 }

@@ -272,7 +272,6 @@ fn compute_key_sig(cols: &[KeyCol]) -> u32 {
         unsafe { sift_f2d_hash_bytes_u32(cols.as_ptr().cast::<u8>(), (cols.len() * 4) as c_int) };
     if h != 0 { h } else { 1 }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_spec_key_sig(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> u32 {
@@ -390,7 +389,6 @@ pub unsafe fn sift_rs_f2_part_key_sig(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
     unsafe { pg_result_out(p_0, 0, |out| sift_rs_f2_key_trusted_gen(p_0, p_1, out)) }
 }
@@ -509,7 +507,6 @@ pub unsafe fn sift_rs_f2_pending_dead(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_staged_index(
     mut staged: *const u64,
     mut nstaged: c_int,
@@ -525,7 +522,6 @@ pub unsafe extern "C" fn sift_f2_staged_index(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pending_index_head(
     p_0: *mut HostRel,
     p_1: u64,
@@ -660,7 +656,6 @@ pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32) -> Result<(), sift_host
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image: *const c_char) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(rel, |eb| {

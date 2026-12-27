@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     nl
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_par_decode_dkeys(
+pub unsafe fn sift_rs_par_decode_dkeys(
     nk: c_int,
     ktext: *const bool,
     dist_knulls: bool,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_par_decode_dkeys(
     nl
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_par_unpack_dist_accs(
+pub unsafe fn sift_rs_par_unpack_dist_accs(
     naggs: c_int,
     agg_kinds: *const u32,
     row_rows: u64,

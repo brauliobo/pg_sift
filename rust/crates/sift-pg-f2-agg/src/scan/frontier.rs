@@ -177,7 +177,7 @@ unsafe fn frontier_part_ngranules(plan: *const c_void, pi: c_int, pj: c_int) -> 
         (*(*lists.add(pi as usize)).parts.add(pj as usize)).ngranules
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_scan_survey(
+pub(crate) unsafe fn sift_r3_rs_scan_survey(
     scan: *mut sift_abi::HostF2Scan,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -191,7 +191,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_survey(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
+pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
     pin: *mut c_void,
@@ -274,7 +274,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
+pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
     rel: *mut HostRel,
     part: *const c_void,
     pp: *const c_void,
@@ -405,7 +405,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
+pub(crate) unsafe fn sift_r3_rs_scan_point(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
@@ -490,7 +490,7 @@ fn part_desc_bound(
     }
     None
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
+pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
     rel: *mut HostRel,
     s: *mut c_void,
     plan: *const c_void,

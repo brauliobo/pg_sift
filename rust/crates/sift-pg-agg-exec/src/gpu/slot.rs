@@ -47,13 +47,13 @@ unsafe fn slot_cancelled(s: *const CSiftGpuSlot, gen_id: u32) -> bool {
 const fn result_has_data(status: u32) -> bool {
     status == SIFT_VK_OK || status == SIFT_VK_PARTIAL
 }
-pub unsafe extern "C" fn sift_gpu_worker_alive(shm: *const CSiftGpuShm) -> bool {
+pub unsafe fn sift_gpu_worker_alive(shm: *const CSiftGpuShm) -> bool {
     unsafe {
         let pid = (*shm).worker_pid.load(Ordering::Relaxed);
         pid != 0 && sift_r3_gpu_pid_alive(pid as i32)
     }
 }
-pub unsafe extern "C" fn sift_gpu_worker_fresh(shm: *mut CSiftGpuShm) -> bool {
+pub unsafe fn sift_gpu_worker_fresh(shm: *mut CSiftGpuShm) -> bool {
     unsafe {
         let hb = (*shm).heartbeat_us.load(Ordering::Relaxed);
         let now = sift_r3_gpu_now_us();

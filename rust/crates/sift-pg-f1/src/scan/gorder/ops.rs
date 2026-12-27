@@ -1,7 +1,7 @@
 use super::*;
 use crate::scan::source::seg_nsb;
 use sift_abi::col::SIFT_COLS_INT;
-pub unsafe extern "C" fn sift_rs_col_gorder_str(
+pub unsafe fn sift_rs_col_gorder_str(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -22,7 +22,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_str(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
+pub unsafe fn sift_rs_col_gorder_strrank(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -120,7 +120,7 @@ pub unsafe fn sift_col_gorder_cuts(
         true
     }
 }
-pub unsafe extern "C" fn sift_col_gorder_compact(
+pub unsafe fn sift_col_gorder_compact(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_col_gorder_compact(
             )
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_info(
+pub unsafe fn sift_rs_col_gorder_info(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_info(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_range(
+pub unsafe fn sift_rs_col_gorder_range(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_range(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_col_gorder_groups(
+pub unsafe fn sift_col_gorder_groups(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_col_gorder_groups(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_group_at(
+pub unsafe fn sift_rs_col_gorder_group_at(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -278,7 +278,7 @@ unsafe fn gorder_seg_slot(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_seek(
+pub unsafe fn sift_rs_col_gorder_seek(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_seek(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_before(
+pub unsafe fn sift_rs_col_gorder_before(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_before(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_head(
+pub unsafe fn sift_rs_col_gorder_head(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
@@ -476,7 +476,7 @@ unsafe fn gorder_clean_impl(
         Ok(clean)
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_clean(
+pub unsafe fn sift_rs_col_gorder_clean(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     out: *mut bool,
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_clean(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_col_gorder_exact(
+pub unsafe fn sift_rs_col_gorder_exact(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     tid: u64,

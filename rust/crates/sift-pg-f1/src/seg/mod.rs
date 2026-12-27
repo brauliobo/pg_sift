@@ -364,3 +364,11 @@ where
         cl
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_seg: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    dead::sift_rs_dead_evict_all as *const ::core::ffi::c_void,
+    dead::sift_rs_dead_evict_one as *const ::core::ffi::c_void,
+    dead::sift_rs_dead_oldest as *const ::core::ffi::c_void,
+    unitbuf::sift_rs_unit_spare_evict_one as *const ::core::ffi::c_void,
+    unitbuf::sift_rs_unit_spare_oldest as *const ::core::ffi::c_void,
+]);

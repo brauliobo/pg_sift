@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
         part_sort(e);
     }
 }
-pub unsafe extern "C" fn sift_rs_dirpart_arrange(
+pub unsafe fn sift_rs_dirpart_arrange(
     e: *const SiftDirPartsC,
     segs: *mut SiftSegEntryC,
     n: c_int,

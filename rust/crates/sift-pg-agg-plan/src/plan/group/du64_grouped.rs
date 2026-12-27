@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_rs_du64g_set_budget(d: *mut SiftRsDu64G, budget_by
 pub unsafe extern "C" fn sift_rs_du64g_bytes(d: *const SiftRsDu64G) -> u64 {
     unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
 }
-pub unsafe extern "C" fn sift_rs_du64g_add(
+pub unsafe fn sift_rs_du64g_add(
     d: *mut SiftRsDu64G,
     gid: u32,
     value: u64,

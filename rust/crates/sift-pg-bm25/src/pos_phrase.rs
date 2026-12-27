@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_posctx_rank(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_posblk_stream_plan(
+pub unsafe fn sift_rs_posblk_stream_plan(
     first: *const u32,
     count: *const u32,
     k: u32,
@@ -96,15 +96,15 @@ pub unsafe extern "C" fn sift_rs_posblk_stream_plan(
         true
     }
 }
-pub extern "C" fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {
+pub fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {
     Box::into_raw(Box::new(PosStreamBits::with_capacity(8192)))
 }
-pub unsafe extern "C" fn sift_rs_posblk_bits_free(w: *mut PosStreamBits) {
+pub unsafe fn sift_rs_posblk_bits_free(w: *mut PosStreamBits) {
     if !w.is_null() {
         drop(unsafe { Box::from_raw(w) });
     }
 }
-pub unsafe extern "C" fn sift_rs_posblk_bits_preamble(
+pub unsafe fn sift_rs_posblk_bits_preamble(
     w: *mut PosStreamBits,
     header: u8,
     width: u32,
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_rs_posblk_bits_preamble(
     };
     posblk_stream_write_preamble(wr, plan, fs, cs);
 }
-pub unsafe extern "C" fn sift_rs_posblk_bits_gap(
+pub unsafe fn sift_rs_posblk_bits_gap(
     w: *mut PosStreamBits,
     gap: u32,
     kr: c_int,
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_posblk_bits_gap(
     posblk_stream_put_gap(wr, gap, kr.max(0) as u32, upper);
     wr.buffered_len()
 }
-pub unsafe extern "C" fn sift_rs_posblk_bits_take(
+pub unsafe fn sift_rs_posblk_bits_take(
     w: *mut PosStreamBits,
     flush_pad: bool,
     ptr_out: *mut *mut u8,

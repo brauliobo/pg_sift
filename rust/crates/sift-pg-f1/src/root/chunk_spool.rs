@@ -669,13 +669,13 @@ pub unsafe fn sift_rs_chunkplan_make(
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_chunkplan_rows(p: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_rs_chunkplan_rows(p: *const c_void) -> u32 {
     unsafe { (*p.cast::<SiftChunkPlanRs>()).state.chunk_rows }
 }
 pub unsafe fn sift_rs_chunkplan_row_bytes(p: *const c_void) -> f64 {
     unsafe { (*p.cast::<SiftChunkPlanRs>()).state.row_bytes }
 }
-pub(crate) unsafe extern "C" fn sift_rs_chunkplan_layer(p: *const c_void) -> *const c_char {
+pub(crate) unsafe fn sift_rs_chunkplan_layer(p: *const c_void) -> *const c_char {
     match unsafe { (*p.cast::<SiftChunkPlanRs>()).state.layer_name() } {
         "lz4" => c"lz4".as_ptr(),
         "zstd" => c"zstd".as_ptr(),

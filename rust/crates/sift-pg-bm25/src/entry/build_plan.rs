@@ -31,14 +31,14 @@ impl From<ParallelBuildLayout> for SiftBuildParLayoutC {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25_count_fields(explicit: *const c_char) -> c_int {
+pub unsafe fn sift_rs_bm25_count_fields(explicit: *const c_char) -> c_int {
     if explicit.is_null() {
         return 0;
     }
     let bytes = unsafe { CStr::from_ptr(explicit).to_bytes() };
     count_explicit_fields(bytes) as c_int
 }
-pub unsafe extern "C" fn sift_rs_bm25_derive_key_fields(
+pub unsafe fn sift_rs_bm25_derive_key_fields(
     attnames: *const *const c_char,
     nkey: c_int,
     out: *mut c_char,

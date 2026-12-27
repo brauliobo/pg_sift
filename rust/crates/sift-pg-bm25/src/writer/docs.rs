@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 /* ---- Fallible C-ABI entrypoints (wrapped by 3-line C trampolines in seg.c) ---- */
-pub unsafe extern "C" fn sift_rs_r3_segw_begin(
+pub unsafe fn sift_rs_r3_segw_begin(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     rf: *const CSiftScoreRef,
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_fields(
+pub unsafe fn sift_rs_r3_segw_fields(
     w: *mut CSiftSegmentWriter,
     nfields: c_int,
     err: *mut SiftErrBuf,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_attrs(
+pub unsafe fn sift_rs_r3_segw_attrs(
     w: *mut CSiftSegmentWriter,
     src: *const CSiftAttrSrc,
     err: *mut SiftErrBuf,
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_attrs(
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_captured_attrs(
+pub unsafe fn sift_rs_r3_segw_captured_attrs(
     w: *mut CSiftSegmentWriter,
     layout: u16,
     err: *mut SiftErrBuf,
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_captured_attrs(
     unsafe { sift_rs_r3_segw_attrs(w, &raw const src, err) }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_segw_add_docs_attrs(
+pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
     w: *mut CSiftSegmentWriter,
     keys: *const u64,
     dl: *const u16,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_add_docs_attrs(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_segw_finish_docs(
+pub unsafe fn sift_rs_r3_segw_finish_docs(
     w: *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

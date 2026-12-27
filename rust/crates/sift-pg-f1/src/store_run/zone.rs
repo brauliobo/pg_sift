@@ -55,7 +55,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
 ) {
     unsafe { zone_bind_quals(q, econtext) };
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_compile_quals(
+pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
     heap: *mut HostRel,
     indexqual: *mut c_void,
     _jsonqual: *mut c_void,

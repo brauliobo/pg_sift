@@ -205,7 +205,7 @@ fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
         out
     }
 }
-pub extern "C" fn sift_rs_ib_new(
+pub fn sift_rs_ib_new(
     budget: usize,
     positions: bool,
     seg_postings: u64,
@@ -220,17 +220,12 @@ pub extern "C" fn sift_rs_ib_new(
         pool_max,
     ))))
 }
-pub unsafe extern "C" fn sift_rs_ib_drop(b: *mut RsInvBuf) {
+pub unsafe fn sift_rs_ib_drop(b: *mut RsInvBuf) {
     if !b.is_null() {
         drop(unsafe { Box::from_raw(b) });
     }
 }
-pub unsafe extern "C" fn sift_rs_ib_f21(
-    b: *mut RsInvBuf,
-    f21: bool,
-    seg_postings: u64,
-    blob_max: u64,
-) {
+pub unsafe fn sift_rs_ib_f21(b: *mut RsInvBuf, f21: bool, seg_postings: u64, blob_max: u64) {
     unsafe { (*b).0.set_f21(f21, seg_postings, blob_max) };
 }
 pub unsafe fn sift_rs_ib_fields(
@@ -242,12 +237,7 @@ pub unsafe fn sift_rs_ib_fields(
 pub unsafe fn sift_rs_ib_attrs(b: *mut RsInvBuf, layout: u16) -> Result<(), sift_host::SiftError> {
     unsafe { (*b).0.set_attrs(layout) }
 }
-pub unsafe extern "C" fn sift_rs_ib_lifecycle(
-    b: *mut RsInvBuf,
-    which: c_int,
-    bytes: usize,
-    fill: usize,
-) {
+pub unsafe fn sift_rs_ib_lifecycle(b: *mut RsInvBuf, which: c_int, bytes: usize, fill: usize) {
     let d = unsafe { &mut (*b).0 };
     match which {
         0 => d.park(),
@@ -256,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_ib_lifecycle(
         _ => {}
     }
 }
-pub unsafe extern "C" fn sift_rs_ib_full(
+pub unsafe fn sift_rs_ib_full(
     b: *const RsInvBuf,
     pool_max: u32,
     run_docs_limit: u32,
@@ -264,7 +254,7 @@ pub unsafe extern "C" fn sift_rs_ib_full(
 ) -> bool {
     unsafe { (*b).0.is_full(pool_max, run_docs_limit, dict_max) }
 }
-pub unsafe extern "C" fn sift_rs_ib_fits(
+pub unsafe fn sift_rs_ib_fits(
     b: *const RsInvBuf,
     nterms: c_int,
     textlen: usize,
@@ -272,7 +262,7 @@ pub unsafe extern "C" fn sift_rs_ib_fits(
 ) -> bool {
     unsafe { (*b).0.fits(nterms, textlen, pool_max) }
 }
-pub unsafe extern "C" fn sift_rs_ib_stat(b: *const RsInvBuf, which: c_int) -> usize {
+pub unsafe fn sift_rs_ib_stat(b: *const RsInvBuf, which: c_int) -> usize {
     let d = unsafe { &(*b).0 };
     match which {
         0 => d.small_doc,
@@ -287,13 +277,13 @@ pub unsafe extern "C" fn sift_rs_ib_stat(b: *const RsInvBuf, which: c_int) -> us
         _ => 0,
     }
 }
-pub unsafe extern "C" fn sift_rs_ib_after(b: *const RsInvBuf, key: u64) -> bool {
+pub unsafe fn sift_rs_ib_after(b: *const RsInvBuf, key: u64) -> bool {
     unsafe { (*b).0.after(key) }
 }
-pub unsafe extern "C" fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> bool {
+pub unsafe fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> bool {
     unsafe { (*b).0.write_fits(available) }
 }
-pub unsafe extern "C" fn sift_rs_ib_admit(
+pub unsafe fn sift_rs_ib_admit(
     b: *const RsInvBuf,
     terms: *mut SiftTermFreq,
     nterms: c_int,

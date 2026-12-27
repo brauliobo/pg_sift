@@ -288,7 +288,6 @@ fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sweep_begin(
     spec: *const CSiftAggSpec,
     src: *const CSiftAggScanSrc,
@@ -401,7 +400,6 @@ pub unsafe extern "C" fn sift_agg_sweep_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sweep_next(w_raw: *mut c_void) -> *mut CSiftAggGroup {
     unsafe {
         pwt_pg_entry(|| {
@@ -439,7 +437,6 @@ pub unsafe extern "C" fn sift_agg_sweep_next(w_raw: *mut c_void) -> *mut CSiftAg
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sweep_done(w_raw: *mut c_void, g: *mut CSiftAggGroup) {
     unsafe {
         pwt_pg_entry(|| {
@@ -454,11 +451,9 @@ pub unsafe extern "C" fn sift_agg_sweep_done(w_raw: *mut c_void, g: *mut CSiftAg
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sweep_spills(w_raw: *const c_void) -> u64 {
     unsafe { (*w_raw.cast::<SiftAggSweep>()).spills }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
@@ -569,7 +564,6 @@ pub unsafe fn sift_agg_dist_sweep(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
     stats: *const CSiftAggScanStats,
     es: *mut sift_abi::PgExplainState,
@@ -598,3 +592,12 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_sweep_exec: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
+    sift_agg_explain_dist_sweep as *const ::core::ffi::c_void,
+    sift_agg_sweep_begin as *const ::core::ffi::c_void,
+    sift_agg_sweep_done as *const ::core::ffi::c_void,
+    sift_agg_sweep_end as *const ::core::ffi::c_void,
+    sift_agg_sweep_next as *const ::core::ffi::c_void,
+    sift_agg_sweep_spills as *const ::core::ffi::c_void,
+]);

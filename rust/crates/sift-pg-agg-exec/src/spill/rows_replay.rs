@@ -431,10 +431,7 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_group_rows_drain(
-    g: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
@@ -512,7 +509,7 @@ fn rows_deferred(rs: &AggRows) -> bool {
         rs.npending > 0 || !rs.sort.is_null()
     }
 }
-pub unsafe extern "C" fn sift_rs_group_rows_hold(
+pub unsafe fn sift_rs_group_rows_hold(
     g: *mut c_void,
     values: *mut usize,
     isnull: *mut bool,
@@ -548,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_hold(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_group_rows_held_next(
+pub unsafe fn sift_rs_group_rows_held_next(
     g: *mut c_void,
     values: *mut usize,
     isnull: *mut bool,
@@ -568,10 +565,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_held_next(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_group_rows_free(
-    g: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_free(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();

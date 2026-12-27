@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *
         n
     }
 }
-pub(crate) unsafe extern "C" fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) -> u32 {
+pub(crate) unsafe fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) -> u32 {
     unsafe {
         let mut err = ptr::null();
         let ng = sift_rs_cur_gids(c, out, &mut err);
@@ -189,7 +189,7 @@ pub(crate) unsafe extern "C" fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) ->
         ng
     }
 }
-pub(crate) unsafe extern "C" fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u32, hi: *mut u32) {
+pub(crate) unsafe fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u32, hi: *mut u32) {
     let mut err = ptr::null();
     unsafe {
         sift_rs_cur_gid_span(c, lo, hi, &mut err);
@@ -200,7 +200,7 @@ pub(crate) unsafe extern "C" fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u3
 pub unsafe extern "C" fn sift_cur_tids(c: *mut SiftCur, t: *const u64, n: u32, buf: *mut u8) {
     unsafe { sift_rs_cur_tids_init(c, t, n, buf, Some(ls_seek)) };
 }
-pub(crate) unsafe extern "C" fn sift_cur_window(
+pub(crate) unsafe fn sift_cur_window(
     c: *mut SiftCur,
     ng: u32,
     total: u32,

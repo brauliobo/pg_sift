@@ -487,7 +487,6 @@ pub(crate) unsafe extern "C" fn over_owns_cb(
     unsafe { *owns_out = sift_f2s_owns(arg.cast(), member, key) };
     SiftStatus::Ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
     a_ptr: *const CScopeRowSetFull,
     member: i64,
@@ -505,7 +504,6 @@ pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_key_runs(
     p_ptr: *mut CScopeParts,
     a_ptr: *mut CScopeRowSetFull,
@@ -589,7 +587,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
         n
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s_overlay_rows(object_rows: u64) -> u64 {
     sift_rs_f2b_overlay_rows(object_rows)
 }

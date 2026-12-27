@@ -54,7 +54,6 @@ use crate::dispatch::io::{
     pg_attr_src_try, pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit,
     pg_seg_postings_knob,
 };
-use crate::dispatch::pg_inv_check_reserve;
 #[cfg(feature = "host-pg")]
 use crate::dispatch::rs_drop_handle_now;
 use crate::dispatch::rs_register_drop_handle;
@@ -74,6 +73,7 @@ fn seg_postings_for(budget: usize) -> u64 {
 unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
     unsafe { sift_rs_ib_drop(p.cast::<RsInvBuf>()) };
 }
+#[cfg(feature = "host-pg")]
 unsafe extern "C" fn inv_check_reserve_cb(
     ctx: *mut c_void,
     build_limit: usize,
@@ -81,8 +81,27 @@ unsafe extern "C" fn inv_check_reserve_cb(
     rs_live: usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let b = ctx.cast::<CSiftInvBuf>();
-    unsafe { pg_inv_check_reserve((*b).parent, build_limit, bytes, rs_live, eb) }
+    unsafe extern "C" {
+        fn sift_host_postings_limit(
+            live: usize,
+            bytes: usize,
+            limit: usize,
+            eb: *mut SiftErrBuf,
+        ) -> SiftStatus;
+    }
+    if build_limit == 0 {
+        return SiftStatus::Ok;
+    }
+    let parent = unsafe { (*ctx.cast::<CSiftInvBuf>()).parent };
+    let live =
+        unsafe { sift_pg_base::pg::mcxt::mcxt_allocated(parent, true) }.saturating_add(rs_live);
+    if bytes
+        .checked_add(ALLOCSET_SMALL_MAXSIZE)
+        .is_some_and(|need| need <= build_limit.saturating_sub(live))
+    {
+        return SiftStatus::Ok;
+    }
+    unsafe { sift_host_postings_limit(live, bytes, build_limit, eb) }
 }
 unsafe extern "C" fn inv_segw_add_docs_cb(
     ctx: *mut c_void,
@@ -180,7 +199,10 @@ unsafe extern "C" fn inv_run_put_cb(
     }
 }
 static INV_HOST_OPS: SiftInvHostOps = SiftInvHostOps {
+    #[cfg(feature = "host-pg")]
     check_reserve: Some(inv_check_reserve_cb),
+    #[cfg(not(feature = "host-pg"))]
+    check_reserve: None,
     check_interrupts: Some(pg_check_interrupts),
     segw_add_docs: Some(inv_segw_add_docs_cb),
     segw_begin_term: Some(inv_segw_begin_term_cb),

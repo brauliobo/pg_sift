@@ -495,3 +495,19 @@ pub(crate) fn derived_base_close_rs(
     base.rel = ptr::null_mut();
     Ok(())
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind: sift_pg_base::FnTable<12> =
+    sift_pg_base::FnTable([
+        sync::sift_derived_base_close as *const ::core::ffi::c_void,
+        sync::sift_derived_identity as *const ::core::ffi::c_void,
+        sync::sift_derived_localize_base as *const ::core::ffi::c_void,
+        sync::sift_derived_set_options as *const ::core::ffi::c_void,
+        sync::sift_derived_sync_index_partitions as *const ::core::ffi::c_void,
+        sync::sift_derived_sync_parent_depend as *const ::core::ffi::c_void,
+        choose::sift_am_oid_is_derived as *const ::core::ffi::c_void,
+        choose::sift_derived_base_of as *const ::core::ffi::c_void,
+        choose::sift_derived_base_oid as *const ::core::ffi::c_void,
+        choose::sift_derived_bind as *const ::core::ffi::c_void,
+        choose::sift_derived_bound as *const ::core::ffi::c_void,
+        choose::sift_derived_plan_base_oid as *const ::core::ffi::c_void,
+    ]);

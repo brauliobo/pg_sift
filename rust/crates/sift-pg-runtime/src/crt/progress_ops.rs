@@ -47,7 +47,6 @@ pub fn sift_progress_inputs(phase: i32, units: u32) {
         sift_progress_checkpoint();
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_pass(phase: i32) {
     let fire = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -119,7 +118,7 @@ fn set_active_participant_state(flag: bool, active_state: i32) {
         sift_progress_checkpoint();
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_progress_set_waiting(waiting: bool) {
+pub(crate) fn sift_rs_r3_progress_set_waiting(waiting: bool) {
     set_active_participant_state(waiting, PROGRESS_WAITING);
 }
 pub fn sift_progress_wait(event: u32) {
@@ -242,7 +241,6 @@ pub fn sift_progress_in_build() -> bool {
         r.phase == pc && (r.job == SIFT_JOB_NONE || r.job == SIFT_JOB_ROLLUP)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_build(
     rel: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -515,7 +513,6 @@ pub unsafe fn sift_progress_subphase(subphase: *const c_char) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_end() {
     release_frame(true);
 }
@@ -594,7 +591,6 @@ pub fn sift_progress_detach() {
         release_frame(true);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_enter(
     rel: *mut sift_abi::HostRel,
     phase: i32,
@@ -674,7 +670,6 @@ fn record_value(id: i32, value: u64, reserved: CBoundValue) {
         sift_progress_checkpoint();
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_value(id: i32, value: u64) {
     record_value(id, value, CBoundValue::unknown());
 }

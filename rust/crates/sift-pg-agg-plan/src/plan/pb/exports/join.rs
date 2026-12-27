@@ -89,7 +89,6 @@ pub unsafe extern "C" fn sift_star_lazy_set_index(
         crate::plan::pb::join_star::export_star_lazy_set_index(lz, ix, ic, ep, cs, nc, dr)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_describe(
     ar: *mut c_void,
     rl: *mut c_void,
@@ -98,11 +97,9 @@ pub unsafe extern "C" fn sift_agg_fuse_describe(
 ) {
     planner_entry(|| crate::plan::pb::fuse::fuse_describe_rs(ar, rl, tb, s))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_gates_fit(c: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::fuse::fuse_gates_fit_rs(c))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     c: *mut c_void,
     ar: *mut c_void,
@@ -121,7 +118,6 @@ pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut c_void) -> *mut c_void {
 pub unsafe fn sift_agg_utc_zone(e: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::qual_fuse::utc_zone_rs(e))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_calendar_step(
     e: *mut c_void,
     ri: u32,
@@ -146,7 +142,6 @@ pub unsafe extern "C" fn sift_agg_step_open(
 ) -> bool {
     (planner_entry(|| crate::plan::pb::qual_fuse::export_step_open(cx, e, o, c, ri))) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_step_runs(
     st: *mut c_void,
     v: *mut c_void,
@@ -156,7 +151,6 @@ pub unsafe extern "C" fn sift_agg_step_runs(
 ) {
     planner_entry(|| crate::plan::pb::qual_fuse::step_runs_rs(st, v, bs, hd, ho.cast()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut c_void {
     planner_entry(|| {
         Ok(crate::plan::pb::qual_fuse::step_text_rs(us)?
@@ -164,7 +158,6 @@ pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut c_void {
             .cast())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_exception_read(
     ty: u32,
     jc: bool,
@@ -177,7 +170,6 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
         Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, pl.cast(), ln, cx, o)? as u64)
     })) as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ty: u32,
     jc: bool,
@@ -187,17 +179,14 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
 ) {
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_exc_raise(pl, cx, ty, jc, ln))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut c_void) -> u32 {
     (planner_entry(|| {
         crate::plan::pb::qual_fuse::json_float_int_rs(ty, f, o.cast()).map(u64::from)
     })) as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_float_int_raise(ty, f))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_range_join_prune(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -367,15 +356,12 @@ pub unsafe extern "C" fn sift_agg_marker_take(p: *mut c_void, ri: *mut c_void) -
 pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut c_void) {
     planner_entry(|| crate::plan::pb::scope::marker_joins_rs(p))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_pack(m: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::rollup_markers::marker_pack_rs(m))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut sift_abi::PgList) -> *mut c_void {
     planner_entry(|| crate::plan::pb::rollup_markers::marker_unpack_rs(l))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_begin(s: *mut c_void, e: *mut c_void, ef: c_int) {
     let mut request = crate::plan::pb::backend::win_scope::scope_summary::BindMarker {
         state: s,
@@ -411,3 +397,23 @@ pub unsafe extern "C" fn sift_agg_stat_int_span(
     }
     found
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_pb_exports_part3: sift_pg_base::FnTable<16> =
+    sift_pg_base::FnTable([
+        sift_agg_calendar_step as *const ::core::ffi::c_void,
+        sift_agg_fuse_describe as *const ::core::ffi::c_void,
+        sift_agg_fuse_gates_fit as *const ::core::ffi::c_void,
+        sift_agg_fuse_prep_pass as *const ::core::ffi::c_void,
+        sift_agg_json_exception_raise as *const ::core::ffi::c_void,
+        sift_agg_json_exception_read as *const ::core::ffi::c_void,
+        sift_agg_json_float_int as *const ::core::ffi::c_void,
+        sift_agg_json_float_int_raise as *const ::core::ffi::c_void,
+        sift_agg_marker_begin as *const ::core::ffi::c_void,
+        sift_agg_marker_pack as *const ::core::ffi::c_void,
+        sift_agg_marker_unpack as *const ::core::ffi::c_void,
+        sift_agg_range_join_prune as *const ::core::ffi::c_void,
+        sift_agg_resolve_tz as *const ::core::ffi::c_void,
+        sift_agg_step_runs as *const ::core::ffi::c_void,
+        sift_agg_step_text as *const ::core::ffi::c_void,
+        sift_datebin_raise as *const ::core::ffi::c_void,
+    ]);

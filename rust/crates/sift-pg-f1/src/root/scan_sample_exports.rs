@@ -78,7 +78,7 @@ pub unsafe fn sift_rs_col_rollup_new_gen(
         .collect();
     rollup_new_gen(&bg, &ag)
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_rollup_count_db(
+pub(crate) unsafe fn sift_rs_col_rollup_count_db(
     reqs: *const RollupReqC,
     nreq: c_int,
     db: u32,
@@ -93,7 +93,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_count_db(
         sift_pg_base::guard::write_opt(busy_out, b);
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_rollup_drop_busy(
+pub(crate) unsafe fn sift_rs_col_rollup_drop_busy(
     reqs: *mut RollupReqC,
     nreq_io: *mut c_int,
     db: u32,
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_eng_dc_cmp_op(name: *const c_char, is_c_collate: bool) -> 
     }
     dict_count_cmp_op(unsafe { CStr::from_ptr(name) }.to_bytes(), is_c_collate)
 }
-pub unsafe extern "C" fn sift_rs_eng_filter_json_types(
+pub unsafe fn sift_rs_eng_filter_json_types(
     bits: *mut u64,
     nw: u32,
     tags: *const u8,

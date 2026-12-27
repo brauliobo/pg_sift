@@ -393,7 +393,6 @@ pub unsafe fn sift_tail_write_below_cut(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut HostRel, high_water: u32) -> u32 {
     unsafe {
         pg_rs_call_out(rel, high_water, |out, eb| {
@@ -404,7 +403,6 @@ pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut HostRel, high_water:
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tail_collect(
     rel: *mut HostRel,
     meta: *const c_void,
@@ -432,7 +430,6 @@ pub unsafe extern "C" fn sift_tail_collect(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tail_pick(
     span: *const Span,
     n: c_int,
@@ -446,7 +443,6 @@ pub unsafe extern "C" fn sift_tail_pick(
     unsafe { *out = pick };
     found
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tail_pick_cut(
     span: *const Span,
     part: *const CTailPart,
@@ -469,3 +465,12 @@ pub unsafe extern "C" fn sift_tail_pick_cut(
         })
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_root_tail_mod: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        sift_f2_tail_relocate as *const ::core::ffi::c_void,
+        sift_tail_collect as *const ::core::ffi::c_void,
+        sift_tail_pick as *const ::core::ffi::c_void,
+        sift_tail_pick_cut as *const ::core::ffi::c_void,
+        sift_tail_slab_run_start as *const ::core::ffi::c_void,
+    ]);

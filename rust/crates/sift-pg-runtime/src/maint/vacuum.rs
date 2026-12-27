@@ -224,7 +224,6 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_bulkdelete(
     ops: *const c_void,
     info: *mut CIndexVacuumInfo,
@@ -248,11 +247,9 @@ pub unsafe extern "C" fn sift_mops_bulkdelete(
     });
     stats
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_vacuum_rewrite_cap() -> u64 {
     sift_rs_vacuum_rewrite_cap(leaf_q(2, ptr::null(), ptr::null(), 5) as i64 as i32)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64 {
     sift_rs_vacuum_rewrite_budget(
         leaf_q(2, ptr::null(), ptr::null(), 5) as i64 as i32,
@@ -260,7 +257,6 @@ pub extern "C" fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64 {
         leaf_q(1, ptr::null(), ptr::null(), 9) != 0,
     )
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_vacuum_say_deferred(message_level: c_int, written: u64) {
     pg_call(|| {
         let mut a = pg::Ereport {
@@ -452,7 +448,6 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_vacuumcleanup(
     ops: *const sift_abi::HostMaintOps,
     info: *mut CIndexVacuumInfo,
@@ -563,7 +558,6 @@ pub fn sift_vacuum_snapshot_blocked() -> bool {
     leaf_q(1, ptr::null(), ptr::null(), 7) != 0
         && sift_rs_vacuum_parallel_defer(true, leaf_q(1, ptr::null(), ptr::null(), 10) != 0)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSnap {
     if leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
         if leaf_q(1, ptr::null(), ptr::null(), 10) == 0 {
@@ -593,7 +587,6 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSna
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vacuum_owes(
     info: *mut CIndexVacuumInfo,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
@@ -601,7 +594,6 @@ pub unsafe extern "C" fn sift_vacuum_owes(
 ) -> bool {
     (unsafe { sift_xid_unassignable() }) && owe(info, space, arg)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vacuum_defer(
     info: *mut CIndexVacuumInfo,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
@@ -697,7 +689,6 @@ fn reclaim_space_impl(
     sa.execute()?;
     online_fallback_impl(ops, index, elevel)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_reclaim_space(
     ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,

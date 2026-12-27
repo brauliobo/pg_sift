@@ -10,7 +10,7 @@ use crate::table::host_helpers::si_append;
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::varint::put_varint;
-pub unsafe extern "C" fn sift_cpagg_super_leaf(
+pub unsafe fn sift_cpagg_super_leaf(
     u: *const SiftCAggC,
     n: u32,
     sums: bool,
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_cpagg_super_leaf(
         true
     }
 }
-pub unsafe extern "C" fn sift_cpagg_super_cube(
+pub unsafe fn sift_cpagg_super_cube(
     s: *const SiftColSchema,
     blob: *const *const u8,
     len: *const u32,

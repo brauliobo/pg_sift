@@ -471,7 +471,6 @@ pub unsafe fn col_shred_create_try(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_create_for(
     mcxt: *mut HostMemCtx,
     desc: *const c_void,
@@ -484,7 +483,6 @@ pub unsafe extern "C" fn sift_col_shred_create_for(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_row_rc(
     a: *mut SiftColShredAdapter,
     values: *const usize,
@@ -511,7 +509,6 @@ pub unsafe extern "C" fn sift_col_shred_row_rc(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_row(
     a: *mut SiftColShredAdapter,
     values: *const usize,
@@ -586,3 +583,9 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_r3_recheck_json_null_cast_raises() -> bool;
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_col_shred_jsonb_values: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_col_shred_create_for as *const ::core::ffi::c_void,
+    sift_col_shred_row as *const ::core::ffi::c_void,
+    sift_col_shred_row_rc as *const ::core::ffi::c_void,
+]);

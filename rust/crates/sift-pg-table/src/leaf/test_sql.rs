@@ -623,12 +623,8 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
         *buf.add(n) = 0;
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl1C([*const core::ffi::c_void; 11]);
-unsafe impl Sync for SiftFnTbl1C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_1_test_sql: SiftFnTbl1C = SiftFnTbl1C([
+pub static sift_fn_tbl_1_test_sql: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
     sift_rs_test_plan_index_run as *const core::ffi::c_void,
     sift_rs_test_maint_budgeted_vm_seed as *const core::ffi::c_void,
     sift_rs_test_plan_table_run as *const core::ffi::c_void,

@@ -87,7 +87,6 @@ unsafe fn try_meas_acc_inner(
         write_meas_result(res, out)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
     a: *const c_void,
     pm: *const CSiftPreaggMeasure,
@@ -365,7 +364,6 @@ pub(super) unsafe fn cells_flush(
         kb_reset(v, pb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     pa: *mut c_void,
     pb: *const HostPreaggBlock,
@@ -572,3 +570,8 @@ pub(super) unsafe fn merge_dist(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_preagg_cells_acc: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_agg_preagg_merge_cells as *const ::core::ffi::c_void,
+    sift_agg_preagg_try_meas_acc as *const ::core::ffi::c_void,
+]);

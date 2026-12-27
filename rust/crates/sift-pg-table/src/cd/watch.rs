@@ -64,7 +64,7 @@ const fn to_walk_anchor(a: &CSiftColDeltaAnchor) -> WalkAnchor {
         pad: a.pad,
     }
 }
-pub unsafe extern "C" fn sift_rs_col_delta_watch_matches_fields(
+pub unsafe fn sift_rs_col_delta_watch_matches_fields(
     w: *const CSiftColDeltaWatch,
     manifest_blk: u32,
     manifest_gen: u64,
@@ -116,7 +116,7 @@ pub unsafe fn sift_col_delta_watch_cover(
     watch.head = from_raw_head(seen);
     watch.npages = npages;
 }
-pub unsafe extern "C" fn sift_rs_col_delta_watch_set(
+pub unsafe fn sift_rs_col_delta_watch_set(
     w: *mut CSiftColDeltaWatch,
     anchor_npages: c_int,
     r: *const CSiftColDeltaWatchRead,

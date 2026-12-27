@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                     );
                 }
             }
-            let cur_p0 = crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context();
+            let cur_p0 = sift_pg_base::pg::mcxt::mcxt_current();
             let mcxt = cur_p0;
             let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
             crate::host::sift_cdi_patch_granule(

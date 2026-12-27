@@ -648,7 +648,6 @@ unsafe extern "C" fn locate_member_cb(
         Ok(found)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_validation_begin(
     snapshot: *mut sift_abi::HostSnap,
 ) -> *mut SiftCdiValidation {
@@ -700,7 +699,6 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
         Ok(Box::into_raw(val))
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
     if c.is_null() {
         return;
@@ -736,7 +734,6 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
     drop(val);
     unsafe { pg_mcxt_delete(cx) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_validation_holds(
     index: *mut HostRel,
     c: *mut SiftCdiValidation,

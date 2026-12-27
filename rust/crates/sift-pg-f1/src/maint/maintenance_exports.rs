@@ -20,7 +20,6 @@ use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result_out, pg_rs_call_out};
 use sift_pg_core::sys::root::range::SiftBound;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut HostRel {
     let mut out = ptr::null_mut();
     unsafe {
@@ -32,7 +31,6 @@ pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut
     }
     out.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_char) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -50,7 +48,6 @@ pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_ch
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
@@ -94,7 +91,6 @@ unsafe fn col_maint_tick_kind(
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_fold_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 2, sift_rs_col_fold_due) }
 }
@@ -150,7 +146,6 @@ pub unsafe fn sift_col_adopt_partitions(index: *mut HostRel) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut HostRel) -> c_int {
     unsafe { pg_result_out(ptr::null_mut(), 0, |o| sift_rs_col_f1_track_step(index, o)) }
 }
@@ -169,7 +164,6 @@ pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_maint_worker(arg, 2))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_fold(
     index: *mut HostRel,
     log: *mut sift_abi::HostF1Log,
@@ -224,30 +218,24 @@ pub unsafe extern "C" fn sift_col_f1_segments(fcinfo: *mut HostCallInfo) -> usiz
 pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(9, fcinfo) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut c_void) {
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_stats(index, st)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_note(
     index: *mut HostRel,
     src: *const crate::abi::src::SiftColSourceC,
 ) {
     unsafe { pg_rs_call(index, |eb| col_scan_note_try(index, src.cast_mut(), eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| pg::raw::reads_flush(index.cast(), eb).0) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 3, sift_rs_maint_wbuf_read_due_idx) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(2, np, 1) * 2 / 5 }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_segments(
     idx: *mut HostRel,
@@ -282,7 +270,6 @@ pub unsafe extern "C" fn sift_col_merge_segments(
         });
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_slice(
     idx: *mut HostRel,
@@ -336,7 +323,6 @@ unsafe fn merge_segments_slice(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_merge_from(
     idx: *mut HostRel,
     from: *mut c_void,

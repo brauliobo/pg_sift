@@ -56,7 +56,7 @@ fn slot_key0(
         None
     }
 }
-pub unsafe extern "C" fn sift_lock_set_build(
+pub unsafe fn sift_lock_set_build(
     ls: *mut CSiftLockSet,
     ht: *const CSiftSaltedHt,
     packed: bool,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_lock_set_build(
         dst.v[..vals.len()].copy_from_slice(vals);
     }
 }
-pub unsafe extern "C" fn sift_lock_set_rows(
+pub unsafe fn sift_lock_set_rows(
     ls: *const CSiftLockSet,
     k0: *const CSiftVec,
     mask: *const u64,
@@ -147,11 +147,7 @@ pub unsafe extern "C" fn sift_lock_set_rows(
         kept
     }
 }
-pub unsafe extern "C" fn sift_lock_compact(
-    sel: *mut u16,
-    slots: *mut *mut CSiftAggSlot64,
-    n: u16,
-) -> u16 {
+pub unsafe fn sift_lock_compact(sel: *mut u16, slots: *mut *mut CSiftAggSlot64, n: u16) -> u16 {
     if sel.is_null() || slots.is_null() || n == 0 {
         return 0;
     }

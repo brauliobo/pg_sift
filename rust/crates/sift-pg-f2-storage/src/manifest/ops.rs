@@ -87,7 +87,7 @@ pub(crate) unsafe extern "C" fn sift_mf_fold_entry(
         fold_entry(entry, slice);
     }
 }
-pub(crate) unsafe extern "C" fn sift_mf_refresh_hot_active(e: *mut SiftPartitionEntry) {
+pub(crate) unsafe fn sift_mf_refresh_hot_active(e: *mut SiftPartitionEntry) {
     if let Some(entry) = unsafe { e.as_mut() } {
         entry.refresh_hot_active();
     }

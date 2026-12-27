@@ -16,13 +16,13 @@ pub struct CClearRange {
 const PROBE_FOUND: c_int = 0;
 const PROBE_DONE: c_int = -1;
 const PROBE_LOAD: c_int = -2;
-pub extern "C" fn sift_rs_pend_probe_new() -> *mut PendingProbe {
+pub fn sift_rs_pend_probe_new() -> *mut PendingProbe {
     Box::into_raw(Box::new(PendingProbe::default()))
 }
-pub unsafe extern "C" fn sift_rs_pend_probe_free(probe: *mut PendingProbe) {
+pub unsafe fn sift_rs_pend_probe_free(probe: *mut PendingProbe) {
     drop(unsafe { Box::from_raw(probe) });
 }
-pub unsafe extern "C" fn sift_rs_pend_probe_page(
+pub unsafe fn sift_rs_pend_probe_page(
     probe: *mut PendingProbe,
     blk: u32,
     recs: *const PendDelRec,
@@ -38,13 +38,13 @@ pub unsafe extern "C" fn sift_rs_pend_probe_page(
     };
     why.as_ptr()
 }
-pub unsafe extern "C" fn sift_rs_pend_probe_seal(probe: *mut PendingProbe, reverse: bool) {
+pub unsafe fn sift_rs_pend_probe_seal(probe: *mut PendingProbe, reverse: bool) {
     unsafe { &mut *probe }.seal(reverse);
 }
-pub unsafe extern "C" fn sift_rs_pend_probe_start(probe: *mut PendingProbe, tid: u64) {
+pub unsafe fn sift_rs_pend_probe_start(probe: *mut PendingProbe, tid: u64) {
     unsafe { &mut *probe }.start(tid);
 }
-pub unsafe extern "C" fn sift_rs_pend_probe_step(
+pub unsafe fn sift_rs_pend_probe_step(
     probe: *mut PendingProbe,
     pair: *mut PendDelRec,
     count: *mut c_int,
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_rs_pend_probe_step(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_pend_probe_load(
+pub unsafe fn sift_rs_pend_probe_load(
     probe: *mut PendingProbe,
     recs: *const PendDelRec,
     held: usize,
@@ -78,15 +78,15 @@ pub unsafe extern "C" fn sift_rs_pend_probe_load(
     let (probe, recs) = unsafe { (&mut *probe, opt_slice(recs, held)) };
     probe.load(recs);
 }
-pub extern "C" fn sift_rs_f2_rowix_new() -> *mut c_void {
+pub fn sift_rs_f2_rowix_new() -> *mut c_void {
     Box::into_raw(Box::new(F2RowIndex::default())).cast::<c_void>()
 }
-pub unsafe extern "C" fn sift_rs_f2_rowix_free(ix: *mut c_void) {
+pub unsafe fn sift_rs_f2_rowix_free(ix: *mut c_void) {
     if !ix.is_null() {
         let _ = unsafe { Box::from_raw(ix.cast::<F2RowIndex>()) };
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_rowix_push(ix: *mut c_void, key: u64, idx: c_int, skip: bool) {
+pub unsafe fn sift_rs_f2_rowix_push(ix: *mut c_void, key: u64, idx: c_int, skip: bool) {
     if ix.is_null() {
         return;
     }
@@ -97,13 +97,13 @@ pub unsafe extern "C" fn sift_rs_f2_rowix_push(ix: *mut c_void, key: u64, idx: c
         r.push(key, idx);
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_rowix_newest(ix: *const c_void, key: u64) -> c_int {
+pub unsafe fn sift_rs_f2_rowix_newest(ix: *const c_void, key: u64) -> c_int {
     if ix.is_null() {
         return -1;
     }
     unsafe { &*ix.cast::<F2RowIndex>() }.newest(key)
 }
-pub unsafe extern "C" fn sift_rs_f2_rowix_prev(ix: *const c_void, idx: c_int) -> c_int {
+pub unsafe fn sift_rs_f2_rowix_prev(ix: *const c_void, idx: c_int) -> c_int {
     if ix.is_null() {
         return -1;
     }

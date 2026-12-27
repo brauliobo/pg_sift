@@ -17,7 +17,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_r3_live2(
+pub unsafe fn sift_rs_r3_live2(
     seg: *mut CSiftSegment,
     out: *mut *mut CLive2,
     err: *mut SiftErrBuf,
@@ -32,7 +32,7 @@ pub unsafe extern "C" fn sift_rs_r3_live2(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_live2_rows(
+pub unsafe fn sift_rs_r3_live2_rows(
     seg: *mut CSiftSegment,
     sb: u32,
     out: *mut *const SiftGrp,
@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_rs_r3_live2_rows(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_page_mask_live(
+pub unsafe fn sift_rs_r3_seg_page_mask_live(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page_mask_live(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_rows(
+pub unsafe fn sift_rs_r3_seg_live_rows(
     seg: *mut CSiftSegment,
     sb: u32,
     legacy: *mut SiftGrp,
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_rows(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_cursor(
+pub unsafe fn sift_rs_r3_seg_live_cursor(
     seg: *mut CSiftSegment,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_cursor(
 ) -> SiftStatus {
     unsafe { crate::seg_live_api::seg_live_cursor_new_rs(seg, cx, out, err) }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_count(
+pub unsafe fn sift_rs_r3_seg_live_count(
     seg: *mut CSiftSegment,
     g: *const SiftGrp,
     pages: *const u64,
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_count(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_mask(
+pub unsafe fn sift_rs_r3_seg_live_mask(
     seg: *mut CSiftSegment,
     sb: u32,
     page: c_int,
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_totals(
+pub unsafe fn sift_rs_r3_seg_live_totals(
     seg: *mut CSiftSegment,
     ndocs: *mut u64,
     sum_dl: *mut u64,
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_totals(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_stable(
+pub unsafe fn sift_rs_r3_seg_live_stable(
     seg: *mut CSiftSegment,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stable(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_key_live(
+pub unsafe fn sift_rs_r3_seg_key_live(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut bool,
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_key_live(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_term_stats(
+pub unsafe fn sift_rs_r3_seg_term_stats(
     seg: *mut CSiftSegment,
     info: *mut SiftTermInfo,
     err: *mut SiftErrBuf,
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_stats(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
+pub unsafe fn sift_rs_r3_seg_term_live(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
     out: *mut bool,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_live_rank(
+pub unsafe fn sift_rs_r3_seg_live_rank(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut i64,

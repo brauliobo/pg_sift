@@ -52,7 +52,7 @@ impl AggDictPairs {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
+pub unsafe fn sift_rs_group_dist_dict_filter(
     g_raw: *mut c_void,
     set_raw: *mut c_void,
     j: c_int,
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw: *mut c_void) {
+pub unsafe fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw: *mut c_void) {
     unsafe {
         let (g, set) = (
             &*g_raw.cast::<CSiftAggGroup>(),

@@ -282,7 +282,6 @@ pub unsafe fn sift_rs_col_f1_track_step(
 pub unsafe fn sift_rs_col_maint_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     worker_main_impl(main_arg, kind)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_worker_step(
     indexoid: u32,
     last: bool,
@@ -300,7 +299,6 @@ pub unsafe extern "C" fn sift_rs_maint_worker_step(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_maint_sql(
     which: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -365,7 +363,6 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut HostRel) -> Result<(), SiftE
             bc.arg1.cast::<SiftSegEntry>(),
             bc.number0 as c_int,
             sift_cpg_mnt_net_write_cb,
-            sift_cpg_mnt_mcxt_switch_cb,
         );
         let _ = host_mcxt_delete(scx);
         crate::col::pg_prim::sift_cpg_dir_free(snap);
@@ -434,4 +431,3 @@ pub unsafe fn sift_rs_scope_stamp_concurrent(
         unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
     }
 }
-use crate::col::pg_prim::sift_cpg_mcxt_switch as sift_cpg_mnt_mcxt_switch_cb;

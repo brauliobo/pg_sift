@@ -97,7 +97,6 @@ fn relopt_first_mention(name: &str) -> bool {
         true
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
     let mut r = EntryQuote::default();
     unsafe {
@@ -109,7 +108,6 @@ pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
         r.p0.cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {
     let os = unsafe { CStr::from_ptr(old) }.to_string_lossy();
     if relopt_first_mention(&os) {
@@ -121,7 +119,6 @@ pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *c
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
     let ns = unsafe { CStr::from_ptr(name) }.to_string_lossy();
     if relopt_first_mention(&ns) {
@@ -313,7 +310,6 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
     }
 }
 /* ---- Restrict writers ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
     if !unsafe { sift_catalog_write_ok() } {
         let mut r = EntryVacuumError::default();
@@ -321,7 +317,6 @@ pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
         unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void) {
     unsafe {
         sift_catalog_write_guard(c"a catalog update".as_ptr());
@@ -331,7 +326,6 @@ pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void)
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void) {
     unsafe {
         sift_catalog_write_guard(c"a catalog insert".as_ptr());
@@ -341,7 +335,6 @@ pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void)
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void) {
     unsafe {
         sift_catalog_write_guard(c"a catalog delete".as_ptr());
@@ -351,7 +344,6 @@ pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void)
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend(
     dependent: *const CObjectAddress,
     referenced: *const CObjectAddress,
@@ -366,7 +358,6 @@ pub unsafe extern "C" fn sift_depend(
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend_expr(
     dependent: *const CObjectAddress,
     expr: *mut c_void,
@@ -383,7 +374,6 @@ pub unsafe extern "C" fn sift_depend_expr(
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_undepend(
     class_id: u32,
     object_id: u32,
@@ -402,7 +392,6 @@ pub unsafe extern "C" fn sift_undepend(
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_create_trigger(
     stmt: *mut c_void,
     relid: u32,
@@ -420,7 +409,6 @@ pub unsafe extern "C" fn sift_create_trigger(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
     unsafe {
         let obj = *object;
@@ -434,7 +422,6 @@ pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> CObjectAddress {
     let mut out = CObjectAddress::default();
     unsafe {
@@ -447,7 +434,6 @@ pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> COb
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
     unsafe {
         sift_catalog_write_guard(c"an index state".as_ptr());
@@ -457,7 +443,6 @@ pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_create_matview(
     name: *const c_char,
     namespace_id: u32,
@@ -479,7 +464,6 @@ pub unsafe extern "C" fn sift_create_matview(
         r.u32s_0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
     unsafe {
         sift_catalog_write_guard(c"an owner".as_ptr());
@@ -694,7 +678,6 @@ static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
         symbol_val: 0,
     },
 ];
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
     relopt_bool(
         maint_relopt_kind,

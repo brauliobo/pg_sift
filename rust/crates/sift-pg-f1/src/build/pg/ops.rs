@@ -579,7 +579,6 @@ pub unsafe extern "C" fn sift_col_ambuild(
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, true)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_refuse(
     what: *const c_char,
     limit: f64,
@@ -595,7 +594,6 @@ pub unsafe extern "C" fn sift_scope_refuse(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_report(
     index: *mut HostRel,
     r: *const c_void,

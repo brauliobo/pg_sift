@@ -65,7 +65,6 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_arith_pairs(em: *const CSiftUnEmit, k: c_int, m: u32) {
     pg_call(|| unsafe { emit_arith_pairs_inner(&*em, k, m) });
 }
@@ -84,7 +83,6 @@ pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), Sift
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_pg_pairs(em: *const CSiftUnEmit, k: c_int) {
     pg_call(|| unsafe { emit_pg_pairs_inner(&*em, k) });
 }
@@ -118,7 +116,6 @@ pub unsafe fn emit_derive_pairs_inner(em: &CSiftUnEmit, m: u32) -> Result<(), Si
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_derive_pairs(em: *const CSiftUnEmit, m: u32) {
     pg_call(|| unsafe { emit_derive_pairs_inner(&*em, m) });
 }
@@ -138,7 +135,6 @@ pub unsafe fn emit_pairs_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_pairs(
     em: *const CSiftUnEmit,
     fact: *const CSiftVec,
@@ -147,7 +143,6 @@ pub unsafe extern "C" fn sift_un_emit_pairs(
 ) {
     pg_call(|| unsafe { emit_pairs_inner(em, fact, elems, m) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_cells(
     em_ptr: *const CSiftUnEmit,
     ev: *const CSiftVec,
@@ -197,7 +192,6 @@ unsafe extern "C" fn gated_pair_cb(arg: *mut c_void) {
         sift_un_emit_pairs(gp.em, gp.fact, gp.ev, 1);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_late_row_stage(
     em_ptr: *const CSiftUnEmit,
     fact: *const CSiftVec,
@@ -283,7 +277,6 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         pipe_gated(em.pipe.cast(), &g, gated_pair_cb, (&raw mut gp).cast())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_late_row(
     em: *const CSiftUnEmit,
     fact: *const CSiftVec,
@@ -445,7 +438,6 @@ unsafe extern "C" fn un_chunk_late_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_chunk(
     em: *const CSiftUnEmit,
     fact: *const CSiftVec,
@@ -625,7 +617,6 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_pair_buf_flush(
     buf: *mut CSiftUnPairBuf,
     em: *const CSiftUnEmit,
@@ -650,7 +641,6 @@ pub unsafe extern "C" fn sift_un_pair_buf_flush(
         ))
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_pair_buf_push(
     buf: *mut CSiftUnPairBuf,
     em: *const CSiftUnEmit,
@@ -680,7 +670,6 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
         ))
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_emit_chunk_batched(
     buf: *mut CSiftUnPairBuf,
     em: *const CSiftUnEmit,
@@ -719,3 +708,18 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
         })
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_unnest_pairs_emit: sift_pg_base::FnTable<11> =
+    sift_pg_base::FnTable([
+        sift_un_emit_arith_pairs as *const ::core::ffi::c_void,
+        sift_un_emit_cells as *const ::core::ffi::c_void,
+        sift_un_emit_chunk as *const ::core::ffi::c_void,
+        sift_un_emit_chunk_batched as *const ::core::ffi::c_void,
+        sift_un_emit_derive_pairs as *const ::core::ffi::c_void,
+        sift_un_emit_late_row as *const ::core::ffi::c_void,
+        sift_un_emit_late_row_stage as *const ::core::ffi::c_void,
+        sift_un_emit_pairs as *const ::core::ffi::c_void,
+        sift_un_emit_pg_pairs as *const ::core::ffi::c_void,
+        sift_un_pair_buf_flush as *const ::core::ffi::c_void,
+        sift_un_pair_buf_push as *const ::core::ffi::c_void,
+    ]);

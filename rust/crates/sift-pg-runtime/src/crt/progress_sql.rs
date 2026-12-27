@@ -53,7 +53,7 @@ pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
     }
     sum
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_prog_format_reason(
+pub(crate) unsafe fn sift_rs_r3_prog_format_reason(
     mask: u16,
     is_defer: bool,
     out: *mut c_char,
@@ -81,7 +81,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_prog_format_reason(
     }
     u64::from(mask.count_ones())
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_prog_operation(r: *const CProgressRow) -> *const c_char {
+pub(crate) unsafe fn sift_rs_r3_prog_operation(r: *const CProgressRow) -> *const c_char {
     unsafe {
         let row = &*r;
         if row.phase != sift_r3_host_prog_phase_count() {
@@ -195,13 +195,13 @@ pub(crate) unsafe fn sift_progress_notice(
         sift_r3_host_prog_emit_notice(cbuf.as_ptr());
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
+pub(crate) fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
     match pages.checked_mul(8192) {
         Some(b) => CBoundValue::known(b),
         None => CBoundValue::unknown(),
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_prog_count_workers(
+pub(crate) unsafe fn sift_rs_r3_prog_count_workers(
     r: *const CProgressRow,
     local: bool,
     sum: *mut CProgressSample,

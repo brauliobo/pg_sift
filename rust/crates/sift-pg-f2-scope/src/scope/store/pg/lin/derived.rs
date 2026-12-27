@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             build: ptr::null_mut(),
             publication_cost: 0,
         };
-        let cur_cx = crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context();
+        let cur_cx = sift_pg_base::pg::mcxt::mcxt_current();
         let mut cx = ptr::null_mut();
         let st2 = sift_pg_mcxt_create_exact(cur_cx, c"sift scope members".as_ptr(), &mut cx, err);
         sift_pg_base::try_status!(st2);

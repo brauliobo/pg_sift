@@ -338,21 +338,18 @@ pub(crate) fn read_wbuf_page_copy_rs(
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_refresh(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
 ) {
     unsafe { tbl_pg_void(rel, || refresh_rs(rel, st)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_refresh_full(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
 ) {
     unsafe { tbl_pg_void(rel, || refresh_full_rs(rel, st)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_wbuf_page(
     rel: *mut sift_abi::HostRel,
     seg: *mut CSiftTblSeg,
@@ -363,3 +360,9 @@ pub unsafe extern "C" fn sift_tbl_wbuf_page(
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe { tbl_pg_val(rel, || nvblocks_rs(rel)) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_dml_core_fetch: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_tbl_refresh as *const ::core::ffi::c_void,
+    sift_tbl_refresh_full as *const ::core::ffi::c_void,
+    sift_tbl_wbuf_page as *const ::core::ffi::c_void,
+]);

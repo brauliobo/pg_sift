@@ -441,7 +441,7 @@ pub extern "C" fn sift_bound_key_i64(v: i64, desc: bool) -> u64 {
     let up = (v as u64) ^ (1u64 << 63);
     if desc { up } else { !up }
 }
-pub extern "C" fn sift_bound_i64(key: u64, desc: bool) -> i64 {
+pub fn sift_bound_i64(key: u64, desc: bool) -> i64 {
     let up = if desc { key } else { !key };
     (up ^ (1u64 << 63)) as i64
 }
@@ -676,7 +676,7 @@ pub unsafe extern "C" fn sift_radix_scan(
         fill == 0 || cb(arg, (*o).line[pi].0.as_ptr(), u32::from(fill))
     }
 }
-pub unsafe extern "C" fn sift_radix_mark(o: *const CRadixOut, m: *mut CRadixMark) {
+pub unsafe fn sift_radix_mark(o: *const CRadixOut, m: *mut CRadixMark) {
     if o.is_null() || m.is_null() {
         return;
     }
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn sift_radix_mark(o: *const CRadixOut, m: *mut CRadixMark
         }
     }
 }
-pub unsafe extern "C" fn sift_radix_rewind(o: *mut CRadixOut, m: *const CRadixMark) {
+pub unsafe fn sift_radix_rewind(o: *mut CRadixOut, m: *const CRadixMark) {
     if o.is_null() || m.is_null() {
         return;
     }

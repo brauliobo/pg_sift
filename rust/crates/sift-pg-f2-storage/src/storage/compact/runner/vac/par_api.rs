@@ -48,7 +48,6 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 use crate::host::sift_vac_settle;
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_capture(
     ds: *mut c_void,
     heap: *mut HostRel,

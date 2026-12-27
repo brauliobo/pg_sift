@@ -154,7 +154,7 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
         cache.total_bytes += added;
     });
 }
-pub unsafe extern "C" fn sift_rs_deadkeys_note(
+pub unsafe fn sift_rs_deadkeys_note(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     key: u64,
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_deadkeys_note(
         },
     );
 }
-pub unsafe extern "C" fn sift_rs_deadkeys_clear(
+pub unsafe fn sift_rs_deadkeys_clear(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     sb: u32,
@@ -213,17 +213,14 @@ pub unsafe extern "C" fn sift_rs_deadkeys_clear(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_deadkeys_has_bounds(
-    rel: *const CRelFileLocator,
-    seg_gen: u64,
-) -> bool {
+pub unsafe fn sift_rs_deadkeys_has_bounds(rel: *const CRelFileLocator, seg_gen: u64) -> bool {
     let dk = DeadKey {
         rel: unsafe { *rel },
         seg_gen,
     };
     with_deadkeys_mut(|cache| cache.segs.get(&dk).is_some_and(|s| !s.bounds.is_empty()))
 }
-pub unsafe extern "C" fn sift_rs_deadkeys_apply_bounds(
+pub unsafe fn sift_rs_deadkeys_apply_bounds(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     term_off: u64,
@@ -250,7 +247,7 @@ pub unsafe extern "C" fn sift_rs_deadkeys_apply_bounds(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_deadkeys_note_bound(
+pub unsafe fn sift_rs_deadkeys_note_bound(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     term_off: u64,
@@ -298,7 +295,7 @@ pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
     });
     cache.total_bytes = cache.total_bytes.saturating_sub(freed);
 }
-pub(crate) unsafe extern "C" fn sift_bm25_row_max_bound(
+pub(crate) unsafe fn sift_bm25_row_max_bound(
     bm: *const SiftBm25,
     all_row: *const u64,
     live_row: *const u64,

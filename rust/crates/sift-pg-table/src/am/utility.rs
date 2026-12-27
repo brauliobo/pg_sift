@@ -250,11 +250,9 @@ pub fn rebind_rebuilt(items: &[RebuiltIndex]) -> Result<(), SiftError> {
     Ok(())
 }
 /* ---- Direct C-ABI exports for external `src/col/` and PG callbacks ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_track_reindex_build(oid: u32, concurrent: bool) {
     sift_rs_util_reindex_track(oid, concurrent);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_defer_derived_build(oid: u32) -> bool {
     sift_rs_util_defer_add(oid)
 }
@@ -322,7 +320,6 @@ unsafe fn validation_key(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_concurrent_validation_remember(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -339,7 +336,6 @@ pub unsafe extern "C" fn sift_concurrent_validation_remember(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_concurrent_validation_start(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -362,7 +358,6 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut sift_abi::HostRel) {
     unsafe { tbl_pg_void(heap, || val_arm_leaf(heap)) };
 }

@@ -1,6 +1,5 @@
 use core::ffi::c_void;
 unsafe extern "C" {
-    fn sift_pg_plan_read_uintptr_t() -> u64;
     fn sift_pg_plan_read_arg(p0: *const c_void) -> u64;
     fn sift_pg_plan_read_clause(p0: *const c_void) -> u64;
     fn sift_pg_plan_read_str_val(p0: *const c_void) -> u64;
@@ -40,11 +39,7 @@ unsafe extern "C" {
     fn sift_pg_plan_read_pg_atomic_fetch_add_u32(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_pg_atomic_read_u64(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9(p0: *const c_void) -> u64;
-    #[link_name = "sift_pg_is_parallel_worker_u64"]
-    fn sift_pg_plan_read_is_parallel_worker() -> u64;
     fn sift_pg_plan_read_stat_add(p0: *const c_void, p1: *const c_void) -> u64;
-    #[link_name = "sift_pg_is_parallel_worker_u64"]
-    fn sift_pg_plan_read_is_parallel_worker_3_12() -> u64;
     fn sift_pg_plan_read_row_marks(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_lateral(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_expr(p0: *const c_void, p1: *const c_void) -> u64;
@@ -68,9 +63,7 @@ unsafe extern "C" {
     fn sift_pg_plan_read_batch_ok(p0: *const c_void) -> u64;
     fn sift_pg_plan_read_agg_two_input_states(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_table(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_plan_read_spec_6_5(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_plan_read_spec_6_6(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_plan_read_spec_6_7(p0: *const c_void, p1: *const c_void) -> u64;
+    fn sift_pg_plan_read_scope_spec(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_agg_part_prune_at_start(p0: *const c_void) -> u64;
     fn sift_pg_plan_read_heap_vet_rows(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_agg_key_bin(p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
@@ -83,7 +76,7 @@ pub(crate) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
     unsafe {
         match op {
             1 => match i0 {
-                0 => sift_pg_plan_read_uintptr_t(),
+                0 => sift_pg_base::pg::mcxt::mcxt_current() as u64,
                 1 => sift_pg_plan_read_arg(p0),
                 2 => sift_pg_plan_read_clause(p0),
                 3 => sift_pg_plan_read_str_val(p0),
@@ -127,9 +120,9 @@ pub(crate) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 7 => sift_pg_plan_read_pg_atomic_fetch_add_u32(p0, p1),
                 8 => sift_pg_plan_read_pg_atomic_read_u64(p0, p1),
                 9 => sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9(p0),
-                10 => sift_pg_plan_read_is_parallel_worker(),
+                10 => u64::from(sift_pg_base::pg::externs::sift_pg_is_parallel_worker()),
                 11 => sift_pg_plan_read_stat_add(p0, p1),
-                _ => sift_pg_plan_read_is_parallel_worker_3_12(),
+                _ => u64::from(sift_pg_base::pg::externs::sift_pg_is_parallel_worker()),
             },
             4 => match i0 {
                 0 => sift_pg_plan_read_row_marks(p0, p1),
@@ -159,9 +152,7 @@ pub(crate) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 2 => sift_pg_plan_read_batch_ok(p0),
                 3 => sift_pg_plan_read_agg_two_input_states(p0, p1),
                 4 => sift_pg_plan_read_table(p0, p1),
-                5 => sift_pg_plan_read_spec_6_5(p0, p1),
-                6 => sift_pg_plan_read_spec_6_6(p0, p1),
-                7 => sift_pg_plan_read_spec_6_7(p0, p1),
+                5..=7 => sift_pg_plan_read_scope_spec(p0, p1),
                 8 => sift_pg_plan_read_agg_part_prune_at_start(p0),
                 9 => sift_pg_plan_read_heap_vet_rows(p0, p1),
                 _ => sift_pg_plan_read_agg_key_bin(p0, p1, i0),

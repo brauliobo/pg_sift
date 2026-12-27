@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u6
     };
     agg_hash_lenpfx(bytes)
 }
-pub unsafe extern "C" fn sift_aggk_hash_str_batch(
+pub unsafe fn sift_aggk_hash_str_batch(
     h: *mut u64,
     v: *const SiftStrView,
     valid: *const u64,

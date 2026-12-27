@@ -273,7 +273,6 @@ pub unsafe fn agg_gen_new(spec: *const c_void, cx: *mut c_void, limit: u64) -> *
 pub unsafe fn agg_gen_free(ag: *mut c_void) {
     let _ = call_gen(66, [p2u(ag), 0, 0, 0, 0, 0], 0, 0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_gen_fold(
     ag: *mut c_void,
     j: c_int,
@@ -402,3 +401,8 @@ pub unsafe extern "C" fn agg_gen_sort_each(
 ) {
     let _ = call_gen(85, [p2u(s), p2u(fn_ptr), p2u(arg), 0, 0, 0], 0, 0);
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_generic_exports: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    agg_gen_datum as *const ::core::ffi::c_void,
+    agg_gen_fold as *const ::core::ffi::c_void,
+]);

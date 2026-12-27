@@ -49,7 +49,7 @@ const fn plain_col(c: &CSiftAggCol, via: u32) -> bool {
     }
     c.src == SAGG_SRC_ATTR && c.derive == 0 && c.jleaf == 0 && c.scale == 0 && c.attno > 0
 }
-pub unsafe extern "C" fn sift_par_word_shape(
+pub unsafe fn sift_par_word_shape(
     sp_raw: *const c_void,
     via: u32,
     attr_text: bool,

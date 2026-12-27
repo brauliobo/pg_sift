@@ -179,7 +179,7 @@ impl OpsRegistry {
 thread_local! {
     static STORE_OPS: RefCell<OpsRegistry> = const { RefCell::new(OpsRegistry::new()) };
 }
-pub(crate) unsafe extern "C" fn sift_rs_store_ops_register(
+pub(crate) unsafe fn sift_rs_store_ops_register(
     ops: *const CStoreOps,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -253,7 +253,6 @@ pub unsafe extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool {
     let cat_am = sift_store_host_catalog_am(is_table);
     if relam != 0 && relam == cat_am {
@@ -265,15 +264,12 @@ pub extern "C" fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool {
 pub extern "C" fn sift_store_ops_any() -> bool {
     STORE_OPS.with(|cell| cell.borrow().len > 0)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_ops_any_am() -> bool {
     STORE_OPS.with(|cell| cell.borrow().any_am)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_ops_count() -> c_int {
     STORE_OPS.with(|cell| cell.borrow().len as c_int)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
     STORE_OPS.with(|cell| {
         let reg = cell.borrow();
@@ -284,7 +280,7 @@ pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
         }
     })
 }
-pub(crate) unsafe extern "C" fn sift_rs_store_ops_for_oid(
+pub(crate) unsafe fn sift_rs_store_ops_for_oid(
     relid: u32,
     is_table: bool,
     out_ops: *mut *const CStoreOps,
@@ -319,7 +315,7 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_for_oid(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_store_ops_require(
+pub(crate) unsafe fn sift_rs_store_ops_require(
     relid: u32,
     is_table: bool,
     out_ops: *mut *const CStoreOps,
@@ -494,7 +490,7 @@ unsafe fn hybrid_intersect(
     o.batch_scores = both_ptr(ar.batch_scores, br.batch_scores);
     unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const CHybridOps)
 }
-pub(crate) unsafe extern "C" fn sift_rs_store_caps_intersect(
+pub(crate) unsafe fn sift_rs_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
     cx: *mut c_void,

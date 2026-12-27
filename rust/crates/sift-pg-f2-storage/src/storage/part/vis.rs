@@ -471,3 +471,9 @@ pub unsafe fn sift_rs_part_count_visible(
     *out_count = count;
     Ok(())
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_part_vis: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_vis_part_inserts_settled as *const ::core::ffi::c_void,
+        sift_vis_snap_xmin as *const ::core::ffi::c_void,
+    ]);

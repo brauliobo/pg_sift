@@ -162,7 +162,6 @@ pub(crate) unsafe fn cdi_remap_load_inner(
         remap_load_ops_impl(rel, entry, tv, snap_manifest_ver, &ops)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_remap_load(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
@@ -642,7 +641,6 @@ pub(crate) unsafe fn sift_cdi_part_patches(
 unsafe fn gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {
     !gm.is_null() && (unsafe { (*gm).attnum_bloom } & cd_att_bit(CD_ATT_TID_REMAP)) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_granule(
     map: *const CSiftColDeltaPartMap,
     g: u32,
@@ -656,7 +654,6 @@ pub unsafe extern "C" fn sift_cdi_map_granule(
 pub unsafe fn sift_cdi_map_remaps(map: *const CSiftColDeltaPartMap, g: u32) -> bool {
     unsafe { gran_remaps(sift_cdi_map_granule(map, g)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_patch(
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
@@ -707,7 +704,6 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_read_tids(
     rel: *mut HostRel,
     part: *const CSiftPart,

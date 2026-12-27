@@ -67,7 +67,7 @@ fn vblock_is_live(live: Option<&[u64]>, blk: u32, n: u32) -> bool {
     let w1 = (w0 + VBLOCK_WORDS).min(words_of(n));
     lv[w0..w1].iter().any(|&w| w != 0)
 }
-pub unsafe extern "C" fn sift_cf_for_vert(
+pub unsafe fn sift_cf_for_vert(
     c: *const SiftCfForVert,
     t: *const SiftCfTest,
     out: *mut u64,

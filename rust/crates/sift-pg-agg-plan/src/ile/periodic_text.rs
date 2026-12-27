@@ -351,7 +351,7 @@ fn text_query_given(q: *const c_void) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-pub unsafe extern "C" fn sift_agg_text_index(ix: *const c_void) -> bool {
+pub unsafe fn sift_agg_text_index(ix: *const c_void) -> bool {
     ile_pg_entry!(false, { text_index_ok(ix) })
 }
 pub unsafe extern "C" fn sift_agg_text_match(

@@ -304,7 +304,7 @@ pub unsafe fn sift_gpu_wire_layout(wj: &mut CSiftGpuWireJob, job: *const CSiftVk
         wj.tab = job.tab;
     }
 }
-pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
+pub unsafe fn sift_gpu_wire_pack_slice(
     stage: *mut u8,
     p0: u64,
     p1: u64,

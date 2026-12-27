@@ -158,8 +158,7 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
         }
         let mut b = 0u32;
         while res == SiftStatus::Ok && b < nblks {
-            let mut cfi = SiftF2aPgArgs::new(&[8], &[]);
-            res = f2a_op(14, &mut cfi, err);
+            res = crate::c::sift_host_check_interrupts(err);
             if res != SiftStatus::Ok {
                 break;
             }

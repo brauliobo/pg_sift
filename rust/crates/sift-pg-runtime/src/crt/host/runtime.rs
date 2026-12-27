@@ -105,7 +105,6 @@ pub unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int) {
     let l = mc_layout();
     unsafe { sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mc_commit(
     mc: *mut c_void,
     rel: *const CRelFileLocator,
@@ -212,7 +211,6 @@ pub(crate) unsafe fn sift_r3_host_part_lock_mode_held(
         ) != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -220,7 +218,6 @@ pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_conditional(
     loc: *const CRelFileLocator,
     part_id: u32,
@@ -232,7 +229,6 @@ pub unsafe extern "C" fn sift_part_lock_conditional(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_unlock(loc: *const CRelFileLocator, part_id: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -240,7 +236,6 @@ pub unsafe extern "C" fn sift_part_unlock(loc: *const CRelFileLocator, part_id: 
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -248,7 +243,6 @@ pub unsafe extern "C" fn sift_part_lock_pair(loc: *const CRelFileLocator, a: u32
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_unlock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -256,7 +250,6 @@ pub unsafe extern "C" fn sift_part_unlock_pair(loc: *const CRelFileLocator, a: u
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_acquire(
     rel: *mut HostRel,
     part_id: u32,
@@ -281,7 +274,6 @@ pub unsafe extern "C" fn sift_part_append_counter(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
@@ -468,11 +460,9 @@ pub unsafe extern "C" fn sift_horizon(index: *mut HostRel) -> CFullTransactionId
     let v = unsafe { pg_rs_call_out(index, 0u64, |out, eb| sift_rs_r3_horizon(index, out, eb)) };
     CFullTransactionId { value: v }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_vacuum_read_begin(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_horizon_vac_acquire(index, false, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_vacuum_read_pin(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_horizon_vac_acquire(index, true, eb)) };
 }

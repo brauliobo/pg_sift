@@ -21,11 +21,9 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_standby_streams() -> bool {
     sift_f1s_standby_streams()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut HostRel) -> bool {
     sift_f1s_rel_file_is_new(rel)
 }
@@ -35,7 +33,6 @@ pub fn sift_maint_cut_nowait(on: bool) {
 pub fn sift_maint_cut_lock_busy() -> bool {
     CUT_BUSY.with(Cell::get)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_online_fallback(on: bool) {
     CUT_FALLBACK.with(|c| c.set(on));
     if !on {

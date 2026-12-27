@@ -149,7 +149,6 @@ pub unsafe fn sift_rs_col_rescan(
 pub unsafe extern "C" fn sift_col_ncols(src: *const sift_abi::HostColSource) -> c_int {
     unsafe { (*src_field::<*const SiftColSchema>(src.cast(), CS_OFF_SCHEMA)).ncols }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_def(
     src: *const sift_abi::HostColSource,
     col: c_int,
@@ -163,7 +162,6 @@ pub unsafe extern "C" fn sift_col_def(
 pub unsafe fn sift_col_heap_sbs(src: *const crate::abi::src::SiftColSourceC) -> u32 {
     unsafe { src_field(src, CS_OFF_HEAP_SBS) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_source_meta(
     src: *const crate::abi::src::SiftColSourceC,
 ) -> *const c_void {
@@ -459,7 +457,6 @@ pub unsafe fn sift_col_super(src: *mut crate::abi::src::SiftColSourceC, on: bool
             on && (src_field::<u32>(src, CS_OFF_FLAGS) & COLO_TABLE) == 0;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unit_split(
     src: *mut crate::abi::src::SiftColSourceC,
     unit: *const SiftColUnitC,
@@ -479,7 +476,7 @@ pub unsafe extern "C" fn sift_col_unit_split(
         (*src).cnt.units -= (*cu).nsu as u64;
     }
 }
-pub unsafe extern "C" fn sift_rs_col_sel_alloc(
+pub unsafe fn sift_rs_col_sel_alloc(
     src: *mut crate::abi::src::SiftColSourceC,
     n: u32,
     sel: *mut SiftColSelC,
@@ -517,14 +514,20 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sel_count(sel: *mut SiftColSelC) -> u32 {
     unsafe {
         (*sel).count = bits_count((*sel).bits, (*sel).nwords);
         (*sel).count
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sel_idx(sel: *const SiftColSelC, idx: *mut u32) -> u32 {
     unsafe { bits_to_idx((*sel).bits, (*sel).nwords, 0, idx) }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_scan_source_ops: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_col_def as *const ::core::ffi::c_void,
+    sift_col_sel_count as *const ::core::ffi::c_void,
+    sift_col_sel_idx as *const ::core::ffi::c_void,
+    sift_col_source_meta as *const ::core::ffi::c_void,
+    sift_col_unit_split as *const ::core::ffi::c_void,
+]);

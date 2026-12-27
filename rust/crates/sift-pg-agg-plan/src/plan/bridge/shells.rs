@@ -260,7 +260,6 @@ pub unsafe extern "C" fn sift_hybrid_agg_b_pages(
     out
 }
 /* ---- ASOF join stream driver ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_asof_open(
     cx: *mut c_void,
     spec: CSiftAsofSpec,
@@ -283,7 +282,6 @@ pub unsafe extern "C" fn sift_asof_open(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_asof_probe(
     s: *mut CSiftAsofStream,
     key: i64,
@@ -360,7 +358,6 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
         sift_rs_star_dim_free_buffers(d);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_probe(
     d: *const CSiftStarDim,
     p: *const CSiftStarProbe,
@@ -525,3 +522,10 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     }
 }
 pub use crate::plan::bridge::shells_spill::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_bridge_shells: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_asof_open as *const ::core::ffi::c_void,
+        sift_asof_probe as *const ::core::ffi::c_void,
+        sift_star_probe as *const ::core::ffi::c_void,
+    ]);

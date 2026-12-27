@@ -8,7 +8,7 @@ pub use group_batch_chunk_cap as sift_rs_group_batch_chunk_cap;
 pub use group_presize_room as sift_rs_group_presize_room;
 pub use group_spill_own as sift_rs_group_spill_own;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub unsafe extern "C" fn group_states_spill(g: *const c_void) -> bool {
+pub unsafe fn group_states_spill(g: *const c_void) -> bool {
     unsafe { states_spill_impl(g.cast()) }
 }
 pub unsafe extern "C" fn group_presize_room(
@@ -45,13 +45,10 @@ pub unsafe extern "C" fn group_presize_room(
         max_cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN
     }
 }
-pub unsafe extern "C" fn sift_rs_group_mem_begin(
-    g: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_mem_begin(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_sp_mem_begin(g, states_spill_impl(g.cast()), err) }
 }
-pub unsafe extern "C" fn sift_rs_group_mem_check(
+pub unsafe fn sift_rs_group_mem_check(
     g: *mut c_void,
     exact: bool,
     err: *mut SiftErrBuf,
@@ -278,10 +275,7 @@ pub(crate) unsafe fn native_group_spill_sets(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_group_spill_all(
-    g: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_spill_all(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(native_group_spill_all(g.cast()), err) }
 }
 pub(crate) unsafe fn native_group_spill_all(
@@ -399,7 +393,7 @@ pub(crate) unsafe fn native_group_spill_if_over(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_group_rows_if_over(
+pub unsafe fn sift_rs_group_rows_if_over(
     g: *mut c_void,
     arena_cap: u64,
     err: *mut SiftErrBuf,
@@ -435,10 +429,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_if_over(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_group_spill_open(
-    g: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_spill_open(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         group_note_peak(g.cast());
@@ -513,7 +504,7 @@ unsafe fn vec_row_bytes(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
+pub unsafe fn sift_rs_group_wide_row_bytes(
     g: *const c_void,
     set: *const c_void,
     keyvec: *const *const c_void,

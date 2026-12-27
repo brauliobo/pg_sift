@@ -12,7 +12,7 @@ pub use crate::abi::ws::SiftF1ElemSpecC;
 use crate::consts::SIFT_F1_MAX_ELEM_COLS;
 use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_unnest_prep_mask(
+pub unsafe fn sift_rs_eng_unnest_prep_mask(
     n: c_int,
     src_mask: *const u64,
     dst_mask: *mut u64,
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_prep_mask(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
+pub unsafe fn sift_rs_eng_unnest_apply_tests(
     n: u32,
     ntests: c_int,
     needs: *const c_int,
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_unnest_emit_tested(
+pub unsafe fn sift_rs_eng_unnest_emit_tested(
     n: u32,
     batch_max: u32,
     gather_none: u32,
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_emit_tested(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
+pub unsafe fn sift_rs_eng_un_cube_bind(
     r: *const SiftSrcRollupC,
     nel: c_int,
     dims_mask: u64,
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
+pub unsafe fn sift_rs_eng_unnest_bq_split(
     n: u32,
     mask: *mut u64,
     poison: *const u64,
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
     }
     active
 }
-pub unsafe extern "C" fn sift_rs_eng_unnest_walk_bits(
+pub unsafe fn sift_rs_eng_unnest_walk_bits(
     n: u32,
     bits: *const u64,
     cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_walk_bits(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
+pub unsafe fn sift_rs_eng_unnest_union_arm(
     in_cols: *mut SiftAggInColC,
     in_ncols: *mut c_int,
     max_cols: c_int,
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
+pub unsafe fn sift_rs_eng_un_cube_run_tuples(
     r: *const SiftSrcRollupC,
     nel: c_int,
     dims_mask: u64,

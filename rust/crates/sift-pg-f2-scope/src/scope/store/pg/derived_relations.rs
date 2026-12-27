@@ -458,7 +458,7 @@ pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null();
-        let cur_p0 = crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context();
+        let cur_p0 = sift_pg_base::pg::mcxt::mcxt_current();
         let mcxt = cur_p0;
         host_try_copy(err, || {
             *out = crate::host::sift_plan_cache_get(rel, mcxt).cast()
@@ -524,7 +524,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
     has_l0_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mcxt = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context() };
+    let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
         host_try_copy(err, || {
             *has_l0_out = crate::host::sift_plan_has_l0(base.cast(), plan_io.cast(), mcxt)

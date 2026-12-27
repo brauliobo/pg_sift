@@ -35,7 +35,7 @@ pub struct CSiftPreaggPlanPredQuery {
     pub cube_arg: *mut c_void,
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
+pub unsafe fn sift_preagg_cube_covers_preds(
     cd: *const CSiftPreaggCubeDesc,
     o: *const CSiftF2GranOffer,
     schema: *const SiftColSchema,

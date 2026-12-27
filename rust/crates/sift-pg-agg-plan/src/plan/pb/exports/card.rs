@@ -76,7 +76,6 @@ pub unsafe extern "C" fn sift_agg_aggs_row_cost(r: *mut c_void, s: *mut c_void) 
 pub unsafe extern "C" fn sift_agg_distinct_sort_cost(r: *mut c_void, g: f64) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::distinct_sort_cost_rs(r.cast(), g))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_open_cost(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -129,7 +128,6 @@ pub unsafe extern "C" fn sift_agg_clause_prune(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::price::clause_prune_rs(r, cl.cast(), ld))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_prune(
     r: *mut sift_abi::HostPlannerInfo,
     ri: u32,
@@ -185,7 +183,6 @@ pub unsafe extern "C" fn sift_agg_agg_cost(
         *tt.cast::<f64>() = total;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_price(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -217,7 +214,6 @@ pub unsafe extern "C" fn sift_agg_native_read_cost(
 pub unsafe extern "C" fn sift_agg_probe_run_cost(i: *mut c_void) -> f64 {
     planner_entry(|| crate::plan::pb::read_plan::export_probe_run_cost(i))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_cost(
     r: *mut c_void,
     c: *mut c_void,
@@ -239,7 +235,6 @@ pub unsafe extern "C" fn sift_agg_scope_join_cost(c: *mut c_void, f: u32) -> f64
 pub unsafe extern "C" fn cte_runs_agg_scan(s: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::cte::cte_runs_agg_scan_rs(s))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cte_prepare_cte_variant(
     ps: *mut c_void,
     ca: *mut c_void,
@@ -268,7 +263,6 @@ pub unsafe extern "C" fn sift_gset_strip_bounded_arith(
 ) -> *mut c_void {
     planner_entry(|| crate::plan::pb::gsets::strip_bounded_arith_mut(n, q))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_index_advice(b: *mut c_void, s: *mut c_void) -> *mut c_void {
     planner_entry(|| Ok(crate::plan::pb::gsets::index_advice_rs(b, s)?.cast()))
 }
@@ -309,7 +303,6 @@ pub unsafe extern "C" fn sift_agg_source_group_path(
         )
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_compile_aggregate(
     r: *mut c_void,
     l: *mut c_void,
@@ -343,7 +336,6 @@ pub unsafe extern "C" fn sift_agg_text_qual(p: *mut c_void, ri: *mut c_void) -> 
 pub unsafe extern "C" fn sift_agg_compile_text(p: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::gsets::compile_text_rs(p))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_fit_push(
     x: *mut c_void,
     d: *mut c_void,
@@ -352,7 +344,6 @@ pub unsafe extern "C" fn sift_agg_star_fit_push(
 ) -> bool {
     planner_entry(|| crate::plan::pb::join_star::star_fit_push_rs(x, d, k, ptr::null(), o))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_scan_keys(
     r: *mut c_void,
     ix: *mut c_void,
@@ -455,12 +446,8 @@ pub unsafe extern "C" fn sift_agg_join_dim_always_read(
         crate::plan::pb::join_star::join_dim_always_read_rs(r.cast(), o, dr).map(u64::from)
     })) != 0
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl4C([*const core::ffi::c_void; 9]);
-unsafe impl Sync for SiftFnTbl4C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_4_part2: SiftFnTbl4C = SiftFnTbl4C([
+pub static sift_fn_tbl_4_part2: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
     sift_agg_off_key_sel as *const core::ffi::c_void,
     sift_agg_spec_ncols_read as *const core::ffi::c_void,
     sift_agg_key_top_excess as *const core::ffi::c_void,
@@ -471,3 +458,17 @@ pub static sift_fn_tbl_4_part2: SiftFnTbl4C = SiftFnTbl4C([
     sift_agg_probe_run_cost as *const core::ffi::c_void,
     sift_agg_read_cost as *const core::ffi::c_void,
 ]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_pb_exports_part2: sift_pg_base::FnTable<10> =
+    sift_pg_base::FnTable([
+        cte_prepare_cte_variant as *const ::core::ffi::c_void,
+        sift_agg_card_leaf as *const ::core::ffi::c_void,
+        sift_agg_compile_aggregate as *const ::core::ffi::c_void,
+        sift_agg_dim_cost as *const ::core::ffi::c_void,
+        sift_agg_index_advice as *const ::core::ffi::c_void,
+        sift_agg_open_cost as *const ::core::ffi::c_void,
+        sift_agg_scan_price as *const ::core::ffi::c_void,
+        sift_agg_star_fit_push as *const ::core::ffi::c_void,
+        sift_agg_star_scan_keys as *const ::core::ffi::c_void,
+        sift_agg_table_prune as *const ::core::ffi::c_void,
+    ]);

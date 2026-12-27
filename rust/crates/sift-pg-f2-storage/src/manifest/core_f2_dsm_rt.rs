@@ -11,9 +11,8 @@ use crate::manifest::core_f2::{
 };
 use crate::manifest::core_f2::{
     sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
-    sift_cf2_rt_swept_cache_register, sift_cf2_rt_tranche_new, sift_cf2_rt_tranche_register,
-    sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
-    sift_shm_is_exiting,
+    sift_cf2_rt_swept_cache_register, sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach,
+    sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
 };
 use crate::manifest::mf::io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
 use core::cell::{Cell, RefCell};
@@ -22,6 +21,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::externs::sift_pg_tranche_new;
+use sift_pg_base::pg::externs::sift_pg_tranche_register;
 use sift_pg_base::pg_leaf;
 const PG_CACHE_LINE: usize = 128;
 const MC_NAME: &core::ffi::CStr = c"sift_shm_mc_2";
@@ -80,7 +81,7 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         let base = align_cl(raw.cast::<u8>());
         ptr::write_bytes(base, 0, MC_TABLE_SIZE);
-        let tranche = sift_cf2_rt_tranche_new(MC_NAME.as_ptr());
+        let tranche = sift_pg_tranche_new(MC_NAME.as_ptr());
         *base.cast::<core::ffi::c_int>() = tranche;
         crate::host::sift_comb_pool_init(base.add(MC_DYN_POOL_OFF).cast());
         sift_shm_dhash_ctrl_init(
@@ -114,7 +115,7 @@ fn mc_get(create: bool) -> *mut u8 {
         let base = align_cl(raw.cast::<u8>());
         {
             let tranche = *base.cast::<core::ffi::c_int>();
-            sift_cf2_rt_tranche_register(tranche, MC_NAME.as_ptr());
+            sift_pg_tranche_register(tranche, MC_NAME.as_ptr());
         }
         MC_TABLE.store(base, Ordering::Relaxed);
         base

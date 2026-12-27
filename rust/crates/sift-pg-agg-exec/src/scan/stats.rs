@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_par_summary_to_explain(
     ex.par_partial_recs = ps.partial_recs;
     ex.par_partial_bytes = ps.partial_bytes;
 }
-pub unsafe extern "C" fn sift_rs_explain_merge_budget(
+pub unsafe fn sift_rs_explain_merge_budget(
     ex: *mut CSiftAggExplainStats,
     budget_total: u64,
     budget_peak: u64,

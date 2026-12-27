@@ -36,7 +36,6 @@ pub unsafe extern "C" fn sift_dv_mask64(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_visible_rows(
     g: *const CDvGran,
     snap: *mut sift_abi::HostSnap,
@@ -102,7 +101,6 @@ pub unsafe fn sift_dv_read_stream(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_read(
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
@@ -184,7 +182,6 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvd_deserialize_packed(
     bytes: *const c_char,
     len: u64,
@@ -203,18 +200,15 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
 pub unsafe fn sift_dv_stamp(rel: *mut sift_abi::HostRel, dv_blk: u32) -> CChainStamp {
     unsafe { pg_result_out(rel, zeroed(), |c| sift_r3_dv_stamp(rel, dv_blk, c)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_stream_len(rel: *mut sift_abi::HostRel, dv_blk: u32) -> u32 {
     unsafe { sift_dv_stamp(rel, dv_blk).pages }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_part_ndead(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
 ) -> u64 {
     unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(rel, d, n)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_refresh_desc(
     rel: *mut sift_abi::HostRel,
     d: *mut CPartDesc,
@@ -223,7 +217,6 @@ pub unsafe extern "C" fn sift_dv_refresh_desc(
         sift_pg_base::pg::frame::pg_result_out(rel, 0u32, |l| sift_r3_dv_refresh_desc(rel, d, l))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_dirty_granules(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
@@ -244,7 +237,6 @@ pub unsafe extern "C" fn sift_dv_consolidate(
 ) -> c_int {
     unsafe { pg_result_out(rel, 0, |t| sift_r3_dv_consolidate(rel, part_id, key_lo, t)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvd_serialize(
     dv: *const CDv,
     ops: *const CDvOps,
@@ -259,3 +251,15 @@ pub unsafe extern "C" fn sift_dvd_serialize(
         p
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_l0_delvec_api: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_dv_dirty_granules as *const ::core::ffi::c_void,
+        sift_dv_part_ndead as *const ::core::ffi::c_void,
+        sift_dv_read as *const ::core::ffi::c_void,
+        sift_dv_refresh_desc as *const ::core::ffi::c_void,
+        sift_dv_stream_len as *const ::core::ffi::c_void,
+        sift_dv_visible_rows as *const ::core::ffi::c_void,
+        sift_dvd_deserialize_packed as *const ::core::ffi::c_void,
+        sift_dvd_serialize as *const ::core::ffi::c_void,
+    ]);

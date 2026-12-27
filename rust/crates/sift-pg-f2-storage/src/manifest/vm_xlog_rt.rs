@@ -122,7 +122,6 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
     pg_call_res(rel, || unsafe {
         let buf = crate::manifest::rt::io_meta::blk_new_inner(rel, blk)?;
@@ -166,7 +165,6 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, ima
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_set(
     rel: *mut HostRel,
     vmbuf: i32,
@@ -245,7 +243,6 @@ pub unsafe extern "C" fn sift_vm_apply_set(
         Ok(n > 0)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblock: u32) -> bool {
     unsafe {
         LockBuffer(vmbuf, BUFFER_LOCK_EXCLUSIVE);
@@ -282,7 +279,6 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
         bits != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_clear_words(
     rel: *mut HostRel,
     vmbuf: i32,

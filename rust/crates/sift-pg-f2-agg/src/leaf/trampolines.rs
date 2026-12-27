@@ -143,7 +143,6 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut c_void, d: *const u6
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     spec: *const c_void,
     em: *mut c_void,
@@ -161,7 +160,6 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     }
     r
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -197,7 +195,6 @@ pub unsafe extern "C" fn sift_f2_store_par_stream(
     }
     r
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_compile_quals(
     r: *mut c_void,
     st: *const sift_pg_table::types::CSiftF2Store,
@@ -212,7 +209,7 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_store_bind_quals(
+pub(crate) unsafe fn sift_f2_store_bind_quals(
     r: *mut c_void,
     st: *const sift_pg_table::types::CSiftF2Store,
     q: *mut c_void,

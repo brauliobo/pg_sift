@@ -440,7 +440,7 @@ pub(crate) unsafe fn sift_rs_lease_take_step(
         3
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_lease_grow_commit(
+pub(crate) unsafe fn sift_rs_lease_grow_commit(
     kind: u32,
     slot_raw: *mut c_void,
     min: u64,
@@ -509,7 +509,6 @@ pub unsafe fn sift_lease_vblock_cursor(loc: *const RelFileLocator) -> u64 {
 pub unsafe fn sift_lease_gen_cursor(loc: *const RelFileLocator) -> u64 {
     unsafe { lease_cursor(SIFT_LEASE_GEN, loc) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lease_take_try(
     kind: u32,
     loc: *const RelFileLocator,
@@ -588,7 +587,6 @@ pub unsafe fn sift_lease_test_evict(loc: *const RelFileLocator) -> i32 {
         evicted
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lease_page_take(
     loc: *const RelFileLocator,
     blks: *mut u32,
@@ -629,7 +627,7 @@ pub unsafe extern "C" fn sift_lease_page_take(
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_lease_fill_exit() {
+pub(crate) fn sift_rs_lease_fill_exit() {
     let raw = FILLING_SLOT.with(|c| c.replace(ptr::null_mut()));
     if raw.is_null() {
         return;
@@ -783,3 +781,8 @@ unsafe fn sift_fsm_note_orphans(loc: *const RelFileLocator) {
 #[cfg(not(feature = "host-pg"))]
 #[inline]
 unsafe fn sift_fsm_note_orphans(_loc: *const RelFileLocator) {}
+#[unsafe(no_mangle)]
+pub static sift_vtbl_runtime_shm_shm_lease: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_lease_page_take as *const ::core::ffi::c_void,
+    sift_lease_take_try as *const ::core::ffi::c_void,
+]);

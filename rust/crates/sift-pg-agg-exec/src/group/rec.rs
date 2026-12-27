@@ -48,7 +48,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> CAggAcc {
     let (n, v0, v1, aux) = safe_fsum_of_double(sum, count);
     CAggAcc { n, v0, v1, aux }
 }
-pub unsafe extern "C" fn sift_rs_group_acc_of_in(
+pub unsafe fn sift_rs_group_acc_of_in(
     a_raw: *const c_void,
     in_raw: *const CSiftAggAccIn,
     out: *mut CAggAcc,
@@ -168,7 +168,7 @@ pub unsafe fn sift_agg_group_bulk_end(g_raw: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn group_bulk_bytes(g_raw: *const c_void) -> u64 {
+pub unsafe fn group_bulk_bytes(g_raw: *const c_void) -> u64 {
     unsafe {
         let b = (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>();
         if b.is_null() {
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn group_bulk_bytes(g_raw: *const c_void) -> u64 {
         }
     }
 }
-pub unsafe extern "C" fn group_bulk_free(g_raw: *mut c_void) {
+pub unsafe fn group_bulk_free(g_raw: *mut c_void) {
     unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         let b = g.bulk.cast::<RsAggBulk>();
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn group_bulk_free(g_raw: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_group_bulk_alloc_slot(
+pub unsafe fn sift_rs_group_bulk_alloc_slot(
     g_raw: *mut c_void,
     key: *const i64,
     key_nulls: u64,
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_alloc_slot(
         b.acc.as_mut_ptr().add(abase)
     }
 }
-pub unsafe extern "C" fn sift_rs_group_bulk_needs_flush(g_raw: *const c_void) -> bool {
+pub unsafe fn sift_rs_group_bulk_needs_flush(g_raw: *const c_void) -> bool {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
         if g.bulk.is_null() {
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_needs_flush(g_raw: *const c_void) ->
         cnt != 0 || cmp_cnt != 0 || g.spilled
     }
 }
-pub unsafe extern "C" fn sift_rs_group_bulk_view(
+pub unsafe fn sift_rs_group_bulk_view(
     g_raw: *const c_void,
     key_out: *mut *const i64,
     nulls_out: *mut *const u64,
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_group_bulk_view(
         b.n as u64
     }
 }
-pub unsafe extern "C" fn sift_rs_group_bulk_pop(
+pub unsafe fn sift_rs_group_bulk_pop(
     g_raw: *mut c_void,
     key_out: *mut *const i64,
     nulls_out: *mut u64,

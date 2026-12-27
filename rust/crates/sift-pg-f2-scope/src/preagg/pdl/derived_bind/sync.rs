@@ -1,12 +1,10 @@
 use crate::preagg::pdl::derived_bind::*;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_base_close(
     base: *mut CDerivedBase,
     heap: *mut sift_abi::HostRel,
 ) {
     pg_call(|| derived_base_close_rs(unsafe { &mut *base }, heap));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_identity(
     base: *const CDerivedBase,
     index: *mut sift_abi::HostRel,
@@ -37,18 +35,15 @@ pub unsafe extern "C" fn sift_derived_identity(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_set_options(
     index: *mut sift_abi::HostRel,
     cmds: *const c_void,
 ) {
     pg_call(|| derived_set_options_rs(index, cmds));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_localize_base(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_localize_base_rs(index));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::HostRel) {
     pg_call(|| {
         let heap = sift_pdl_pg_table_open(
@@ -70,7 +65,6 @@ pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::H
         sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
     pg_call(|| {
         let parent = sift_pdl_pg_index_open(u64::from(oid), PDL_NO_LOCK, u64::from(false))?;

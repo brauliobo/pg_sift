@@ -162,7 +162,7 @@ use crate::proj::qual_store::{
     sift_r3_pg_agg_range_test, sift_r3_pg_agg_time_bound_zones, sift_r3_pg_map_dim_init_resid,
     sift_r3_pg_map_dim_open_pgexpr, sift_r3_pg_preagg_stored_implied_preds,
 };
-pub unsafe extern "C" fn sift_r3_rs_agg_range_test(
+pub unsafe fn sift_r3_rs_agg_range_test(
     in_p: *const c_void,
     schema: *const c_void,
     first: *const c_int,
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_r3_rs_agg_range_test(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_agg_time_bound_zones(
+pub unsafe fn sift_r3_rs_agg_time_bound_zones(
     spec: *const c_void,
     in_p: *const c_void,
     schema: *const c_void,
@@ -221,7 +221,7 @@ pub unsafe fn sift_r3_rs_map_dim_open_pgexpr(
         crate::common::finish_out(out, err, res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_preagg_stored_implied_preds(
+pub unsafe fn sift_r3_rs_preagg_stored_implied_preds(
     stored: *const c_void,
     base: *mut c_void,
     schema: *const c_void,

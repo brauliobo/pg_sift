@@ -47,11 +47,9 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const c_void {
     unsafe { tbl_pg_cptr(ptr::null_mut(), || tbl_ops_ptr(major)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const c_void {
     unsafe {
         tbl_pg_cptr(ptr::null_mut(), || {
@@ -120,7 +118,6 @@ pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::HostRel {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
@@ -133,7 +130,6 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -172,11 +168,9 @@ fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
     }
     Ok((f2, is_s))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_is_f2_oid(relid: u32) -> bool {
     unsafe { tbl_pg_val(ptr::null_mut(), || Ok(oid_is_f2_pair(relid)?.0)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {

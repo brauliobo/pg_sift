@@ -156,14 +156,12 @@ unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
     st_fast(1, &mut r);
 }
 /* ---- Direct C-ABI ResourceOwner & SubXact callbacks/exports ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_hold_gone_cb(pin: *mut c_void) {
     unsafe {
         *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
         sift_f2_pin_release(pin);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
     unsafe {
         *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() -= 1;
@@ -208,7 +206,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut c_void) -> *mut c_void {
     }
     gb
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut c_void) -> *mut c_void {
     unsafe {
         resowner_op(gb, true, 2);
@@ -224,7 +221,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_unhold(gb: *mut c_void) {
         sift_f2_gbuf_unref(gb);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_gbuf_on_xact_end() {
     unsafe {
         XACT_GBUFS.with(|v| {
@@ -285,7 +281,6 @@ unsafe fn subxact_drain_list(
     });
     dropped
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, par_sub: u32) {
     unsafe {
         let to_drop_gb: Vec<(*mut c_void, usize)> = XACT_GBUFS.with(|v| {
@@ -749,7 +744,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_load(
 ) -> *mut c_void {
     unsafe { sift_f2_gbuf_load_cols(rel, store, pin, g, ptr::null()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -776,7 +770,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -804,3 +797,15 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
         gb
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_root_stor_pg_gbuf_pg: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_f2_gbuf_hold as *const ::core::ffi::c_void,
+        sift_f2_gbuf_hold_ref as *const ::core::ffi::c_void,
+        sift_f2_gbuf_load_lazy as *const ::core::ffi::c_void,
+        sift_f2_gbuf_open_sliced as *const ::core::ffi::c_void,
+        sift_r3_gbuf_hold_gone_cb as *const ::core::ffi::c_void,
+        sift_r3_gbuf_on_subxact as *const ::core::ffi::c_void,
+        sift_r3_gbuf_on_xact_end as *const ::core::ffi::c_void,
+        sift_r3_pin_hold_gone_cb as *const ::core::ffi::c_void,
+    ]);

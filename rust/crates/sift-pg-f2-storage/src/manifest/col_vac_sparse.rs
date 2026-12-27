@@ -275,7 +275,6 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
         false
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_collect(
     vm: *const c_void,
     callback: *const c_void,
@@ -396,7 +395,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_remaps(
     rel: *mut HostRel,
     e: *const c_void,
@@ -490,7 +488,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

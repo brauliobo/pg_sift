@@ -398,7 +398,6 @@ pub unsafe extern "C" fn sift_cache_adopt(cx: *mut HostMemCtx) {
         sift_cache_adopt_in(cx, root);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut HostMemCtx) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -406,7 +405,6 @@ pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut HostMemCtx) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -414,7 +412,6 @@ pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_free(ptr, eb)) };
 }

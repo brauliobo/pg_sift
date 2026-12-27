@@ -158,7 +158,6 @@ unsafe fn bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: *const CSiftScopeListMe
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_list_value_leaf(store_ptr: *const CF2Store, leaf: i32) -> bool {
     unsafe {
         let store = &*store_ptr;
@@ -166,7 +165,6 @@ pub unsafe extern "C" fn sift_f2s_list_value_leaf(store_ptr: *const CF2Store, le
         sift_rs_f2b_list_value_leaf(cols.as_ptr(), store.ncols as u32, leaf)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_lists_possible(
     store_ptr: *const CF2Store,
     cfg_ptr: *const CScopeCfgFull,
@@ -243,7 +241,6 @@ pub(crate) unsafe fn sift_f2s_lists_buckets_match(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_lists_of(
     cfg: *mut CScopeCfgFull,
     store: *const CF2Store,

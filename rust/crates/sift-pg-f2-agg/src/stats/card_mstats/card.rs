@@ -885,3 +885,10 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
     }
     result
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_agg_stats_card_mstats_card: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_f2_agg_card_view as *const ::core::ffi::c_void,
+        sift_f2_card_build_full as *const ::core::ffi::c_void,
+        sift_f2_card_view_size as *const ::core::ffi::c_void,
+    ]);

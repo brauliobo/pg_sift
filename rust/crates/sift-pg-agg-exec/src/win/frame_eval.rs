@@ -280,7 +280,7 @@ unsafe fn init_ntile(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_win_frame_finish(
+pub unsafe fn sift_rs_win_frame_finish(
     fb_ptr: *mut CSiftWinFrameBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_win_frame_next(
+pub unsafe fn sift_rs_win_frame_next(
     fb_ptr: *mut CSiftWinFrameBuf,
     out_row: *mut u8,
     got_out: *mut bool,

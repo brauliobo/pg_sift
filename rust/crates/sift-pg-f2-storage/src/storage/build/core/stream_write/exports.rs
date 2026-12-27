@@ -1,11 +1,8 @@
 use super::*;
-pub unsafe extern "C" fn sift_r3_build_rowbuf_reset(rb: *mut CRowBuf) {
+pub unsafe fn sift_r3_build_rowbuf_reset(rb: *mut CRowBuf) {
     unsafe { build_rowbuf_reset_impl(rb) }
 }
-pub unsafe extern "C" fn sift_r3_stream_flush_granule(
-    w: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_stream_flush_granule(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     run_status(err, || stream_flush_granule_impl(CStreamPtr(w.cast())))
 }
 pub unsafe fn sift_r3_part_stream_push_cursor_row(

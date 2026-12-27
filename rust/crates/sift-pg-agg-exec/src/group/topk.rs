@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_gtopk_finish(t_ptr: *mut CSiftGTopK) -> Result<(), SiftErr
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_gtopk_worst(
+pub unsafe fn sift_gtopk_worst(
     t_ptr: *const CSiftGTopK,
     item: i32,
     value: *mut u64,
@@ -565,7 +565,7 @@ pub unsafe fn sift_rs_gtopk_next(
         Ok(Some((vals, nulls)))
     }
 }
-pub unsafe extern "C" fn sift_gtopk_end(t_ptr: *mut CSiftGTopK) {
+pub unsafe fn sift_gtopk_end(t_ptr: *mut CSiftGTopK) {
     unsafe {
         let t = &mut *t_ptr;
         if t.sort.is_null() {

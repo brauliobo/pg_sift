@@ -154,7 +154,6 @@ pub unsafe fn sift_rs_col_delta_part_map_hold_in(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_gran_map(
     m: *const CSiftColDeltaPartMap,
     granule_id: u32,
@@ -176,7 +175,6 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
         map.grans.add(lo)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_patches_all(
     it: *mut CSiftColDeltaPatchIter,
     gm: *const CSiftColDeltaGranMap,
@@ -302,3 +300,10 @@ pub unsafe fn sift_rs_col_delta_apply_cells(
         Ok(())
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_manifest_col_delta_overlay_iter: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_col_delta_gran_map as *const ::core::ffi::c_void,
+        sift_col_delta_patches_all as *const ::core::ffi::c_void,
+        sift_col_delta_patches_of as *const ::core::ffi::c_void,
+    ]);

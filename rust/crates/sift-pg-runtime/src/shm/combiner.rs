@@ -311,7 +311,7 @@ fn wait_slot(slot: &mut CCombHdr, interruptible: bool) {
         sift_shm_host_comb_wait_done();
     }
 }
-pub(crate) extern "C" fn sift_rs_comb_lead_exit() {
+pub(crate) fn sift_rs_comb_lead_exit() {
     LEAD_STATE.with(|cell| {
         let mut ld = cell.borrow_mut();
         let (arena, own) = (ld.arena, ld.own);
@@ -598,7 +598,7 @@ fn lock_for_lead(qv: &CCombQueueView) -> bool {
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
+pub(crate) unsafe fn sift_rs_comb_submit(
     a: *const CCombArena,
     q: *mut c_void,
     ops: *const CCombOps,

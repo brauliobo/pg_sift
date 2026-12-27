@@ -642,7 +642,6 @@ pub unsafe fn sift_host_derived_step_close(
         table_close(o.heap, ACCESS_SHARE_LOCK);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_capture_identity(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -664,7 +663,6 @@ pub unsafe extern "C" fn sift_derived_capture_identity(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_rekey(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

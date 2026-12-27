@@ -388,5 +388,6 @@ unsafe extern "C" {
     pub(super) fn sift_pg_maint_set_current_statement_start_timestamp(
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    #[link_name = "sift_pg_commit_transaction"]
     pub(super) fn sift_pg_maint_commit_transaction_command(err: *mut SiftErrBuf) -> SiftStatus;
 }

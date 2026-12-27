@@ -284,11 +284,7 @@ pub unsafe fn win_f8_add(
     };
     if st.is_ok() { Ok(out) } else { Err(st) }
 }
-pub unsafe extern "C" fn sift_win_avg_integer(
-    sum: CWinI128,
-    count: u64,
-    out: *mut CSiftWinNum,
-) -> bool {
+pub unsafe fn sift_win_avg_integer(sum: CWinI128, count: u64, out: *mut CSiftWinNum) -> bool {
     let s = ((sum.hi as i128) << 64) | i128::from(sum.lo);
     let (_, avg_opt) = numavg_exact_pg(s, count, 0);
     let Some(a) = avg_opt else {

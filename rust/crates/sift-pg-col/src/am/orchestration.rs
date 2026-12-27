@@ -15,7 +15,6 @@ unsafe fn cstr_or_empty<'a>(p: *const c_char) -> &'a str {
     }
     unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_sqlstate_for_tag(tag: c_int) -> c_int {
     sqlstate_for_tag(tag)
 }
@@ -46,7 +45,6 @@ pub unsafe fn sift_rs_col_key_cut_auto(
     };
     key_cut_is_auto(key_cut_off, ko_key_off, s)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
     ko_names: *const c_int,
     n: c_int,
@@ -207,7 +205,6 @@ pub fn sift_rs_col_chain_root_hit(
         cid,
     )
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_track_is_xact_end(ev: c_int) -> bool {
     track_is_xact_end_event(ev)
 }

@@ -68,7 +68,6 @@ pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
 pub unsafe fn sift_tourn_stats(t: *mut CSiftTournament) -> *mut SiftTournStats {
     unsafe { sift_rs_tourn_stats((*t).rs) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capacity: u32) {
     unsafe {
         sift_tourn_note_frontier();
@@ -236,7 +235,6 @@ unsafe fn tourn_step_inner(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_run(
     t: *mut CSiftTournament,
     ops: *const c_void,
@@ -256,3 +254,9 @@ pub unsafe extern "C" fn sift_tourn_run(
         Ok(())
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_topn_tourn: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_tourn_page_frontier as *const ::core::ffi::c_void,
+    sift_tourn_push as *const ::core::ffi::c_void,
+    sift_tourn_run as *const ::core::ffi::c_void,
+]);

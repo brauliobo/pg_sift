@@ -34,7 +34,7 @@ impl From<ArithBound> for SiftRsArithBound {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_arith_const_bound(v: f64, out: *mut SiftRsArithBound) -> bool {
+pub unsafe fn sift_rs_f6_arith_const_bound(v: f64, out: *mut SiftRsArithBound) -> bool {
     let Some(b) = arith_const_bound(v) else {
         return false;
     };
@@ -43,10 +43,10 @@ pub unsafe extern "C" fn sift_rs_f6_arith_const_bound(v: f64, out: *mut SiftRsAr
     }
     true
 }
-pub extern "C" fn sift_rs_f6_int_width_max_abs(bits: u8) -> f64 {
+pub fn sift_rs_f6_int_width_max_abs(bits: u8) -> f64 {
     int_width_max_abs(bits)
 }
-pub unsafe extern "C" fn sift_rs_f6_arith_binop(
+pub unsafe fn sift_rs_f6_arith_binop(
     op: u8,
     a: *const SiftRsArithBound,
     b: *const SiftRsArithBound,
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_rs_f6_arith_binop(
         true
     }
 }
-pub extern "C" fn sift_rs_f6_advice_trunc_unit(stride_us: i64) -> *const c_char {
+pub fn sift_rs_f6_advice_trunc_unit(stride_us: i64) -> *const c_char {
     match advice_trunc_unit(stride_us) {
         Some("minute") => c"minute".as_ptr(),
         Some("hour") => c"hour".as_ptr(),
@@ -86,7 +86,7 @@ pub extern "C" fn sift_rs_f6_advice_trunc_unit(stride_us: i64) -> *const c_char 
         _ => core::ptr::null(),
     }
 }
-pub extern "C" fn sift_rs_f6_cte_alt_order_ok(
+pub fn sift_rs_f6_cte_alt_order_ok(
     serial_append_needed: bool,
     trial_has_par_append: bool,
     full_join_order_needed: bool,
@@ -103,7 +103,7 @@ pub extern "C" fn sift_rs_f6_cte_alt_order_ok(
         same_join_order,
     )
 }
-pub extern "C" fn sift_rs_f6_cte_alt_agg_ok(
+pub fn sift_rs_f6_cte_alt_agg_ok(
     trial_has_agg: bool,
     union_scans_safe: bool,
     union_collapsed: bool,
@@ -120,7 +120,7 @@ pub extern "C" fn sift_rs_f6_cte_alt_agg_ok(
         plain_has_family,
     )
 }
-pub extern "C" fn sift_rs_f6_cte_lateral_beats(
+pub fn sift_rs_f6_cte_lateral_beats(
     order_ok: bool,
     ds: i32,
     db: i32,
@@ -131,7 +131,7 @@ pub extern "C" fn sift_rs_f6_cte_lateral_beats(
 ) -> bool {
     cte_lateral_beats(order_ok, ds, db, cs, extra, cb, fuzz)
 }
-pub extern "C" fn sift_rs_f6_agg_members_again(
+pub fn sift_rs_f6_agg_members_again(
     members: bool,
     reads_map_members: bool,
     ok: bool,
@@ -150,7 +150,7 @@ pub extern "C" fn sift_rs_f6_agg_members_again(
         has_post_filter,
     )
 }
-pub unsafe extern "C" fn sift_rs_f6_star_fit_int_keys(
+pub unsafe fn sift_rs_f6_star_fit_int_keys(
     src: *const i64,
     n: u32,
     tlo: i64,
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_f6_star_fit_int_keys(
         star_fit_int_keys(s, tlo, thi, d) as u32
     }
 }
-pub unsafe extern "C" fn sift_rs_f6_star_fit_int_ranges(
+pub unsafe fn sift_rs_f6_star_fit_int_ranges(
     los: *mut i64,
     his: *mut i64,
     n: u32,
@@ -184,36 +184,36 @@ pub unsafe extern "C" fn sift_rs_f6_star_fit_int_ranges(
         star_fit_int_ranges(l, h, tlo, thi) as u32
     }
 }
-pub extern "C" fn sift_rs_f6_series_cost(pairs: f64, cpu_operator_cost: f64) -> f64 {
+pub fn sift_rs_f6_series_cost(pairs: f64, cpu_operator_cost: f64) -> f64 {
     series_cost_exact(pairs, cpu_operator_cost)
 }
-pub extern "C" fn sift_rs_f6_semi_rel_too_small(force: bool, pages: f64, tuples: f64) -> bool {
+pub fn sift_rs_f6_semi_rel_too_small(force: bool, pages: f64, tuples: f64) -> bool {
     semi_rel_too_small(force, pages, tuples)
 }
-pub unsafe extern "C" fn sift_rs_f6_truth_apply_op(is_not: bool, booltesttype: u8, tv: *mut u8) {
+pub unsafe fn sift_rs_f6_truth_apply_op(is_not: bool, booltesttype: u8, tv: *mut u8) {
     if tv.is_null() {
         return;
     }
     let arr = unsafe { &mut *(tv as *mut [u8; 3]) };
     truth_apply_op(is_not, booltesttype, arr);
 }
-pub unsafe extern "C" fn sift_rs_f6_truth_passes_mask(tv: *const u8) -> u32 {
+pub unsafe fn sift_rs_f6_truth_passes_mask(tv: *const u8) -> u32 {
     if tv.is_null() {
         return 0;
     }
     let arr = unsafe { *(tv as *const [u8; 3]) };
     truth_passes_mask(arr)
 }
-pub unsafe extern "C" fn sift_rs_f6_bin_band_arm_eff(pm: u8, map_mode: bool, seen: *mut u8) -> u8 {
+pub unsafe fn sift_rs_f6_bin_band_arm_eff(pm: u8, map_mode: bool, seen: *mut u8) -> u8 {
     let Some(s) = (unsafe { seen.as_mut() }) else {
         return 0;
     };
     bin_band_arm_eff(pm, map_mode, s)
 }
-pub extern "C" fn sift_rs_f6_bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
+pub fn sift_rs_f6_bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
     bin_band_remainder(map_mode, seen)
 }
-pub unsafe extern "C" fn sift_rs_f6_bin_band_finalize(
+pub unsafe fn sift_rs_f6_bin_band_finalize(
     nbin_bands: u32,
     bin_qual_meas: i32,
     bin_band_meas: i32,
@@ -256,10 +256,7 @@ pub unsafe extern "C" fn sift_rs_f6_bin_band_finalize(
         masks,
     )
 }
-pub extern "C" fn sift_rs_f6_marker_join_reason(
-    scope_enabled: bool,
-    is_pushed_down: bool,
-) -> *const c_char {
+pub fn sift_rs_f6_marker_join_reason(scope_enabled: bool, is_pushed_down: bool) -> *const c_char {
     match marker_join_reason(scope_enabled, is_pushed_down) {
         "disabled" => c"disabled".as_ptr(),
         "scope qual under an outer join that can null it" => {
@@ -268,7 +265,7 @@ pub extern "C" fn sift_rs_f6_marker_join_reason(
         _ => c"scope qual in the ON clause of a join that keeps the scanned rows".as_ptr(),
     }
 }
-pub extern "C" fn sift_rs_f6_scope_shape_reason(code: u8) -> *const c_char {
+pub fn sift_rs_f6_scope_shape_reason(code: u8) -> *const c_char {
     let _ = scope_shape_reason(code);
     match code {
         0 => c"a sub-select reads the scope relation and is no select of it alone: the relation, a view or a sub-select that projects its columns, and the union of the two paths of a scope, are read from the units".as_ptr(),

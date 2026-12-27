@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_colk_write(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_colk_row_cmp(
+pub unsafe fn sift_colk_row_cmp(
     schema: *const SiftColSchema,
     leaf: *const c_int,
     nleaf: c_int,

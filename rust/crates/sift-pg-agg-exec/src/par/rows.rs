@@ -457,7 +457,7 @@ pub static sift_par_rows_ops: CSiftParOps = CSiftParOps {
     finish: Some(rows_finish),
     overflow_drain: None,
 };
-pub unsafe extern "C" fn sift_par_rows_excludes(
+pub unsafe fn sift_par_rows_excludes(
     r_raw: *const c_void,
     min: i64,
     max: i64,

@@ -221,7 +221,7 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
     unsafe { shared.byte_add(size_of::<CSharedBind>()) }
 }
-pub unsafe extern "C" fn score_wbuf(p: *mut CSiftPlan) {
+pub unsafe fn score_wbuf(p: *mut CSiftPlan) {
     unsafe { score_wbuf_rs(&mut *p) };
 }
 pub unsafe fn leaf_weighed(
@@ -243,13 +243,10 @@ pub unsafe fn leaf_weighed(
     }
 }
 /* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_r3_bind_wbuf(
-    p: *mut CSiftPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_bind_wbuf(p: *mut CSiftPlan, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { bind_wbuf_rs(&mut *p, err).err().unwrap_or(SiftStatus::Ok) }
 }
-pub unsafe extern "C" fn sift_rs_r3_import_wbuf(
+pub unsafe fn sift_rs_r3_import_wbuf(
     p: *mut CSiftPlan,
     h: *const CSharedBind,
     err: *mut SiftErrBuf,
@@ -260,17 +257,14 @@ pub unsafe extern "C" fn sift_rs_r3_import_wbuf(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_bind_scoring(
-    p: *mut CSiftPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_bind_scoring(p: *mut CSiftPlan, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         bind_scoring_rs(&mut *p, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_plan_export(
+pub unsafe fn sift_rs_r3_plan_export(
     p: *const CSiftPlan,
     len_out: *mut usize,
     out: *mut *mut c_void,
@@ -343,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_dir_export(
+pub unsafe fn sift_rs_r3_dir_export(
     dir: *const c_void,
     len_out: *mut usize,
     out: *mut *mut c_void,
@@ -371,7 +365,7 @@ pub unsafe extern "C" fn sift_rs_r3_dir_export(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
+pub unsafe fn sift_rs_r3_index_dir_export(
     index: *mut HostRel,
     len_out: *mut usize,
     out: *mut *mut c_void,
@@ -385,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
         st
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
+pub unsafe fn sift_rs_r3_state_open_shared(
     index: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     shared: *const c_void,

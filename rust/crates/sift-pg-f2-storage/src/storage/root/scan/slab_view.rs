@@ -218,7 +218,6 @@ unsafe fn slab_desc_read_impl(
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_desc_read(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -389,7 +388,6 @@ pub unsafe fn sift_f2_view(
 ) -> *const CSiftPlanSnapshot {
     unsafe { sift_f2_view_matching(rel, store, ptr::null(), ptr::null_mut(), mcxt) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_parallel_view(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,

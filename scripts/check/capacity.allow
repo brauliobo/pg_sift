@@ -1,4 +1,4 @@
 # Sites of scripts/check/capacity.sh that are bounded some other way. RULE, PATH, the text of the line, the reason: one tab between them.
 # A line that matches no site fails the check, so this list shrinks with the code. A site that is not bounded is fixed, not listed.
 array-append	include/core/span.h	x->full[x->n++] = (flags & GENERIC_XLOG_FULL_IMAGE) != 0;	GenericXLogRegisterBuffer, called on the line above, raises its own error past MAX_GENERIC_XLOG_PAGES buffers
-array-append	postgres/plan/pg_plan_11.c	values[out->count++] = ord_value(et, elems[i]);	bounded by if (ne <= capacity) on the preceding line with out->count initialized to 0
+array-append	postgres/plan/cost/order.c	values[out->count++] = ord_value(et, elems[i]);	bounded by if (ne <= capacity) on the preceding line with out->count initialized to 0

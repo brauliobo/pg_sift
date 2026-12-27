@@ -6,7 +6,6 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_shm::RelFileLocator;
 /* ---- MVCC visibility ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     v: *mut c_void,
     rel: *mut sift_abi::HostRel,
@@ -17,7 +16,6 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
 pub unsafe fn sift_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
     unsafe { crate::f2::mvcc::sift_rs_tbl_f2_delta_visible(v, xmin, cid) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -30,7 +28,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_vis_row(
+pub unsafe fn sift_tbl_f2_vis_row(
     v: *mut c_void,
     gb: *mut c_void,
     row: u16,
@@ -43,7 +41,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_row(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
+pub unsafe fn sift_tbl_f2_vis_granule(
     v: *mut c_void,
     gb: *mut c_void,
     pdel: *const c_void,
@@ -56,7 +54,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(
+pub unsafe fn sift_tbl_f2_predicate_scan(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
 ) {

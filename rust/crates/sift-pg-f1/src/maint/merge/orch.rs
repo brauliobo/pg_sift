@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_maint_use_partitions(
         maint_part_kb.store(kb, Ordering::Relaxed);
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_out_full(
+pub(crate) unsafe fn sift_rs_maint_out_full(
     w: *mut ColSegWriter,
     budget: usize,
     held: usize,
@@ -121,7 +121,7 @@ fn is_ov(e: &SiftSegEntry) -> bool {
         && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0
         && !unsafe { sift_rs_maint_is_partition(e) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_pick_ov_runs(
+pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
     ents: *const SiftSegEntry,
     m: c_int,
     fanin: c_int,
@@ -174,7 +174,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_pick_ov_runs(
         0
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_maint_force_min_ok(
+pub(crate) unsafe fn sift_rs_maint_force_min_ok(
     index: *mut HostRel,
     sel: *const SiftSegEntry,
     n: c_int,

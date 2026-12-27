@@ -167,7 +167,6 @@ fn log_key_impl(
 pub extern "C" fn sift_tbl_wal_set_active(active: bool) {
     RMGR_REGISTERED.store(active, Ordering::Relaxed);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_rmgr_active() -> bool {
     RMGR_REGISTERED.load(Ordering::Relaxed)
 }
@@ -205,11 +204,9 @@ pub unsafe fn check_publication_res(rel: *mut HostRel) -> Result<bool, SiftError
         Ok(true)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_check_publication(rel: *mut HostRel) -> bool {
     unsafe { tbl_pg_val(rel, || check_publication_res(rel)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_log_key(
     rel: *mut HostRel,
     op: c_int,

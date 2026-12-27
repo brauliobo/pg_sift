@@ -622,7 +622,6 @@ unsafe fn pg_dup_array<T: Copy>(src: *const T, count: i32) -> Result<*mut T, Sif
     }
     Ok(buf)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_of_source(
     spec: *const CSiftAggSpec,
     source: c_int,
@@ -706,7 +705,6 @@ pub fn xdim_key_col_impl(xd: &CSiftAggXDim, k: usize) -> Result<CSiftAggCol, Sif
         jint: false,
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_xdim_key_col(xd: *const CSiftAggXDim, k: c_int) -> CSiftAggCol {
     let z = CSiftAggCol {
         attno: 0,

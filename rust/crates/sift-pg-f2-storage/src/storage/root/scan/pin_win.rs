@@ -551,12 +551,8 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_release(_w: *mut PinWin, _item: u32) {}
 pub use super::pin_slot::*;
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl7C([*const core::ffi::c_void; 7]);
-unsafe impl Sync for SiftFnTbl7C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_7_pin_win: SiftFnTbl7C = SiftFnTbl7C([
+pub static sift_fn_tbl_7_pin_win: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     sift_pin_win_new as *const core::ffi::c_void,
     sift_pin_win_items as *const core::ffi::c_void,
     sift_pin_win_refused as *const core::ffi::c_void,

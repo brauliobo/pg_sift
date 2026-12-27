@@ -18,7 +18,6 @@ use sift_host::SiftError;
 use sift_pg_table::col::dict_order::sift_cdict_str;
 /* ---- 3. Col Scope Keys Catalog / Keystore Glue ---- */
 pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {
     let mut res = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
@@ -56,7 +55,6 @@ pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
     });
     h
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64 {
     if !km.is_null() {
         let mut code = 0i64;
@@ -71,7 +69,6 @@ pub unsafe extern "C" fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d
         d as i64
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_key_datum(
     typid: u32,
     km: *mut CSiftKeyMap,
@@ -88,7 +85,6 @@ pub unsafe extern "C" fn sift_scope_key_datum(
         code as usize
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_key_eq_init(
     sk: *mut c_void,
     attno: i16,
@@ -153,7 +149,6 @@ fn km_intern_batch(
     km_store_close(m, vs)?;
     r
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_hold(m: *mut CSiftKeyMap) {
     crate::plan::bridge::support::pg_call(|| {
         let km = unsafe { &mut *m };
@@ -176,7 +171,6 @@ pub unsafe extern "C" fn sift_keymap_hold(m: *mut CSiftKeyMap) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_release(m: *mut CSiftKeyMap) {
     crate::plan::bridge::support::pg_call(|| {
         let km = unsafe { &mut *m };
@@ -241,7 +235,6 @@ pub unsafe extern "C" fn sift_keymap_open(
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *mut CSiftKeyMap {
     let mut out = ptr::null_mut();
     crate::plan::bridge::support::pg_call(|| {
@@ -264,7 +257,6 @@ pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *m
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_forget(m: *mut CSiftKeyMap) {
     let km = unsafe { &mut *m };
     if !km.extra_cx.is_null() {
@@ -450,7 +442,6 @@ pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> us
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_bytes(
     m: *mut CSiftKeyMap,
     code: i64,
@@ -482,7 +473,6 @@ pub unsafe extern "C" fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64)
         h
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_find_bytes(
     m: *mut CSiftKeyMap,
     s: *const c_char,
@@ -543,7 +533,6 @@ pub unsafe extern "C" fn sift_keymap_batch_codes(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_keystore_needs(
     mut keys: *mut c_void,
     rel: *mut c_void,
@@ -565,7 +554,6 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
     });
     keys
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_keystores(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -621,12 +609,8 @@ pub unsafe extern "C" fn sift_scope_keystores(
     let _ = sift_agg_class;
     let _ = sift_agg_type_native;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl3C([*const core::ffi::c_void; 9]);
-unsafe impl Sync for SiftFnTbl3C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_3_keymap: SiftFnTbl3C = SiftFnTbl3C([
+pub static sift_fn_tbl_3_keymap: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
     sift_member_hash as *const core::ffi::c_void,
     sift_keymap_open as *const core::ffi::c_void,
     sift_keymap_collation as *const core::ffi::c_void,
@@ -637,3 +621,19 @@ pub static sift_fn_tbl_3_keymap: SiftFnTbl3C = SiftFnTbl3C([
     sift_keymap_datum as *const core::ffi::c_void,
     sift_keymap_batch_codes as *const core::ffi::c_void,
 ]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_scope_keymap: sift_pg_base::FnTable<12> =
+    sift_pg_base::FnTable([
+        sift_keymap_bytes as *const ::core::ffi::c_void,
+        sift_keymap_column_refusal as *const ::core::ffi::c_void,
+        sift_keymap_find_bytes as *const ::core::ffi::c_void,
+        sift_keymap_forget as *const ::core::ffi::c_void,
+        sift_keymap_hold as *const ::core::ffi::c_void,
+        sift_keymap_release as *const ::core::ffi::c_void,
+        sift_keymap_transient as *const ::core::ffi::c_void,
+        sift_scope_key_code as *const ::core::ffi::c_void,
+        sift_scope_key_datum as *const ::core::ffi::c_void,
+        sift_scope_key_eq_init as *const ::core::ffi::c_void,
+        sift_scope_keystore_needs as *const ::core::ffi::c_void,
+        sift_scope_keystores as *const ::core::ffi::c_void,
+    ]);

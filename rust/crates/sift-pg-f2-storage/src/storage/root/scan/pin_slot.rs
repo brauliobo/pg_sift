@@ -54,7 +54,6 @@ pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_json(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -71,7 +70,6 @@ pub unsafe extern "C" fn sift_pin_win_json(
         ptr::null_mut()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_drain(
     w: *mut PinWin,
     granules: *mut u64,

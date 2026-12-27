@@ -659,7 +659,7 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
         sift_host_free(w_ptr);
     }
 }
-pub unsafe extern "C" fn sift_window_stats(w: *const CSiftWindowExec) -> *const CSiftWinStats {
+pub unsafe fn sift_window_stats(w: *const CSiftWindowExec) -> *const CSiftWinStats {
     unsafe { &(*w).st }
 }
 pub unsafe fn sift_rs_window_step(

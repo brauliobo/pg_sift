@@ -178,7 +178,7 @@ pub unsafe fn sift_pack_key(
     *k = CSiftInlineKey16 { u64s };
     h
 }
-pub unsafe extern "C" fn sift_pack_batch(
+pub unsafe fn sift_pack_batch(
     ps: *const CSiftPackSpec,
     kv: *const *mut CSiftVec,
     sel: *const u16,
@@ -263,7 +263,7 @@ pub(crate) unsafe fn wide_batch_init(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
+pub unsafe fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
     let b = unsafe { &mut *wb };
     let ptrs: [*mut core::ffi::c_void; 6] = [
         b.buf.cast(),

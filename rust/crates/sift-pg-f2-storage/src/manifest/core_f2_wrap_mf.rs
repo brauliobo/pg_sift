@@ -11,8 +11,7 @@ use crate::manifest::core_f2::{
     Cf2Allocset, Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2ManifestWrite, Cf2MetaCopy, Cf2MetaRead,
     Cf2MetaVersion, Cf2Own, Cf2PartLock, Cf2PartMatch, Cf2PlanCache, Cf2PreferredPage, Cf2Publish,
     Cf2SplitLock, Cf2StreamLength, Cf2TailView, Cf2TestPoint, Cf2Transaction, Cf2VisitBlock,
-    Cf2VisitPart, PeekAppendCount, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
-    PeekSwitchContext, PeekUsage,
+    Cf2VisitPart, PeekAppendCount, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime, PeekUsage,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::mf::io::{
@@ -242,9 +241,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMe
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut a = pg_leaf!(PeekSwitchContext; p0: cx);
-    unsafe { a.read() };
-    a.p1.cast()
+    unsafe { sift_pg_base::pg::mcxt::mcxt_switch(cx.cast()).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_rs_own_try(

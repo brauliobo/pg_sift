@@ -184,7 +184,7 @@ unsafe fn parse_pag_sec_hdr<'a>(
         Some((raw, layout, hdr))
     }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_cell_counts_serialize(
+pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
     pag_sec: *const c_void,
     pag_len: u64,
     len_out: *mut u64,

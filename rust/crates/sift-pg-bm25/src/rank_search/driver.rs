@@ -492,7 +492,7 @@ unsafe fn rank_ensure(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftSt
 pub fn sift_rank_next_k(k: i64) -> i64 {
     k * if k < RANK_FAST_GROWTH_K { 16 } else { 4 }
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_reopen(r: *mut Ranker) {
+pub unsafe fn sift_rs_r3_rank_reopen(r: *mut Ranker) {
     unsafe {
         let rk = &mut *r;
         if !rk.ties || rk.spill_all {
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_reopen(r: *mut Ranker) {
         rk.big_k = rk.big_k.max(rk.nhit);
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_feedback(r: *mut Ranker, read: i64, kept: i64, want: i64) {
+pub unsafe fn sift_rs_r3_rank_feedback(r: *mut Ranker, read: i64, kept: i64, want: i64) {
     unsafe {
         let rk = &mut *r;
         rk.dropping = true;
@@ -513,7 +513,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_feedback(r: *mut Ranker, read: i64, kep
     }
 }
 /* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_r3_rank_dead_tid(
+pub unsafe fn sift_rs_r3_rank_dead_tid(
     r: *mut Ranker,
     tid: *mut CItemPointerData,
     err: *mut SiftErrBuf,
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_next(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_max_score(
+pub unsafe fn sift_rs_r3_rank_max_score(
     r: *mut Ranker,
     out_score: *mut f32,
     err: *mut SiftErrBuf,

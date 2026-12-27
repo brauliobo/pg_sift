@@ -310,12 +310,8 @@ fn planner_params(
         explain_state: ptr::null_mut(),
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl0C([*const ::core::ffi::c_void; 18]);
-unsafe impl Sync for SiftFnTbl0C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_0_callbacks: SiftFnTbl0C = SiftFnTbl0C([
+pub static sift_fn_tbl_0_callbacks: sift_pg_base::FnTable<18> = sift_pg_base::FnTable([
     sift_rs_ap_forget_cx as *const ::core::ffi::c_void,
     sift_rs_ap_forget_arms as *const ::core::ffi::c_void,
     sift_rs_ap_assign_notice as *const ::core::ffi::c_void,

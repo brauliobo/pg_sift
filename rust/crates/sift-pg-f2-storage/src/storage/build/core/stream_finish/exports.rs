@@ -687,7 +687,7 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn sift_r3_part_stream_release_parts(
+pub unsafe fn sift_r3_part_stream_release_parts(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     descs: *const CPartDesc,

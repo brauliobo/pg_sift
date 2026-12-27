@@ -479,7 +479,6 @@ pub unsafe extern "C" fn sift_derived_list_dirty_view(
         entry.cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_mvcc_ok(
     dlp: *const SiftDerivedListPart,
     snap: *mut sift_abi::HostSnap,
@@ -489,7 +488,6 @@ pub unsafe extern "C" fn sift_derived_list_mvcc_ok(
         sift_host_lookup_mvcc_lock(dlp, snap, (flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_mvcc_bypass(
     dlp: *const SiftDerivedListPart,
     snap: *mut sift_abi::HostSnap,
@@ -509,7 +507,6 @@ pub unsafe extern "C" fn sift_derived_list_mvcc_bypass(
         (!(*dlp).dependent.is_null() || has_v2) && sift_host_lookup_mvcc_lock(dlp, snap, false)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_unlock(dlp: *const SiftDerivedListPart) {
     unsafe {
         if (*dlp).mvcc_cached {
@@ -522,7 +519,6 @@ pub unsafe extern "C" fn sift_derived_list_unlock(dlp: *const SiftDerivedListPar
         UnlockRelationOid(h.entity_relid, ACCESS_SHARE_LOCK);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuildView) {
     if view.is_null() {
         return;

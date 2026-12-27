@@ -72,11 +72,9 @@ pub unsafe fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     unsafe { vx_ext_numeric_from_i128(v, scale) }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_num_arith(
     bcx: *mut HostMemCtx,
@@ -131,7 +129,6 @@ pub unsafe extern "C" fn vx_ext_num_arith(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vx_ext_cast_to_datum(
     bcx: *mut HostMemCtx,
     d: *mut CSiftVec,
@@ -205,7 +202,6 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vx_ext_cmp_numeric(
     a: *const CSiftVec,
     b: *const CSiftVec,
@@ -245,7 +241,6 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
         });
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_cmp_str(
     a: *const CSiftVec,
@@ -711,3 +706,12 @@ pub unsafe extern "C" fn vx_ext_op_run(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_expr_vector_runtime: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        sift_agg_numeric_from_i128 as *const ::core::ffi::c_void,
+        vx_ext_cast_to_datum as *const ::core::ffi::c_void,
+        vx_ext_cmp_numeric as *const ::core::ffi::c_void,
+        vx_ext_cmp_str as *const ::core::ffi::c_void,
+        vx_ext_num_arith as *const ::core::ffi::c_void,
+    ]);

@@ -282,7 +282,7 @@ fn evict_all_kinds(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     note_reclaimed(before, after);
     Ok(())
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let limit = sift_cache_limit_bytes();
         sift_colz_cctx_release();
@@ -328,9 +328,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_cache_xact_end(err: *mut SiftErrBuf) 
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_cache_reclaim_for_admit(
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_cache_reclaim_for_admit(err: *mut SiftErrBuf) -> SiftStatus {
     let keep = CACHE.with(|c| {
         let mut s = c.borrow_mut();
         if s.cache_root.is_null() || s.evicting {
@@ -380,7 +378,7 @@ pub unsafe extern "C" fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> S
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_cache_assign(
+pub(crate) unsafe fn sift_rs_r3_cache_assign(
     newval: i32,
     is_explicit: bool,
     err: *mut SiftErrBuf,

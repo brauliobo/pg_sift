@@ -4,7 +4,7 @@
 #   - A new site, or a COUNT above the row, fails. A fixed site lowers the actual count under the row and fails too until the row is lowered or deleted,
 #     so the list shrinks to zero. A new row is not the fix: the site gets the geometric growth, the cursor or the single sort.
 #   - Rows are sorted by RULE, then PATH (LC_ALL=C). Refresh: scripts/check/complexity.sh --list > scripts/check/complexity.allow
-hash-seq-hot	postgres/am/pg_am_14.c	1	a bounded table walked once per call
-manifest-unbounded	postgres/exec/pg_exec_17.c	1	maintenance or inspection of a whole relation
+hash-seq-hot	postgres/am/scope/memo.c	1	a bounded table walked once per call
+manifest-unbounded	postgres/exec/store/sections.c	1	maintenance or inspection of a whole relation
 repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-spinlock-loop	postgres/am/pg_am_06.c	1	a fixed number of slots of a shared table
+spinlock-loop	postgres/am/col/granule.c	1	a fixed number of slots of a shared table

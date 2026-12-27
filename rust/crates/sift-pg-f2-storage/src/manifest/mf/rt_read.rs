@@ -469,7 +469,6 @@ pub unsafe extern "C" fn sift_manifest_find_key(
 ) {
     let _ = unsafe { sift_manifest_find_key_ver(rel, key, out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_route(
     rel: *mut sift_abi::HostRel,
     route: *mut CSiftManifestRoute,
@@ -491,7 +490,6 @@ pub unsafe extern "C" fn sift_manifest_route(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_route_check(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -532,7 +530,7 @@ pub unsafe extern "C" fn sift_manifest_find_entry_ver(
         (*out).part_id == part_id
     }
 }
-pub(crate) unsafe extern "C" fn sift_manifest_find_entry(
+pub(crate) unsafe fn sift_manifest_find_entry(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -620,7 +618,6 @@ pub fn lock_part_inner(
     g.held = false;
     Ok(ent)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_lock_part(
     rel: *mut sift_abi::HostRel,
     part_id: *mut u64,
@@ -660,7 +657,6 @@ pub unsafe extern "C" fn sift_manifest_lock_pair(
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_walk_open(
     read: *const CSiftStructRead,
 ) -> CSiftManifestWalk {
@@ -732,7 +728,6 @@ pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
         })
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_walk_partitions(
     walk: *const CSiftManifestWalk,
     visit_cb: *const c_void,
@@ -740,7 +735,6 @@ pub unsafe extern "C" fn sift_manifest_walk_partitions(
 ) -> bool {
     unsafe { sift_manifest_walk_matching_partitions(walk, ptr::null(), visit_cb, arg) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_walk_close(walk: *mut CSiftManifestWalk) {
     if !walk.is_null() {
         unsafe {
@@ -767,7 +761,6 @@ pub(crate) fn open_walk_from_read(
         _pad2: 0,
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_any_partition(
     rel: *mut sift_abi::HostRel,
     match_cb: *const c_void,

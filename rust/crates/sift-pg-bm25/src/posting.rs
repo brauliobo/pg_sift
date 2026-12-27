@@ -44,7 +44,7 @@ const fn list_restart_count(df: u64) -> u64 {
         0
     }
 }
-pub unsafe extern "C" fn sift_rs_post_attach_parse(
+pub unsafe fn sift_rs_post_attach_parse(
     info: *const SiftTermInfo,
     blob: *const u8,
     bloblen: u64,
@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
         Err(rc) => rc,
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
+pub(crate) unsafe fn sift_rs_post_expand_bounds(
     bounds: *mut sift_bm25::posting::tf::CGroupBounds,
     keys: *const u32,
     score: *const SiftGroupScore,
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
+pub unsafe fn sift_rs_post_fill_uniform_bounds(
     bounds: *mut sift_bm25::posting::tf::CGroupBounds,
     gids: *const u32,
     lo: u32,
@@ -446,11 +446,6 @@ pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
     };
     sift_bm25::posting::tf::fill_uniform_bounds(bs, gs, lo, max_bound);
 }
-pub extern "C" fn sift_rs_post_fmt11_bytes(
-    flags: u8,
-    nlist_restart: u32,
-    nwin: u32,
-    ntf_ckpts: u32,
-) -> u64 {
+pub fn sift_rs_post_fmt11_bytes(flags: u8, nlist_restart: u32, nwin: u32, ntf_ckpts: u32) -> u64 {
     sift_bm25::posting::tf::post_fmt11_bytes(flags, nlist_restart, nwin, ntf_ckpts)
 }

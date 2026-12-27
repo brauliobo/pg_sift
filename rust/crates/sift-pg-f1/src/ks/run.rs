@@ -398,7 +398,6 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_run_cache_bytes(
     cdict_struct_bytes: usize,
     n_codes: u32,
@@ -406,7 +405,6 @@ pub extern "C" fn sift_rs_ks_run_cache_bytes(
 ) -> usize {
     sift_keystore::run_ops::run_cache_estimate_bytes(cdict_struct_bytes, n_codes, str_bytes)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_is_store_rel(
     relkind: core::ffi::c_char,
     relam: u32,

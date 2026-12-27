@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_agg_preagg_split_month_day(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
+pub unsafe fn sift_agg_preagg_find_date_span(
     preds: *const SiftColPred,
     npred: c_int,
     schema: *const SiftColSchema,
@@ -328,7 +328,7 @@ pub fn sift_agg_preagg_cube_has_month_dim(cdr: &CSiftPreaggCubeDesc) -> bool {
     }
     false
 }
-pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
+pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
     rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     range_leaf: c_int,
     preds: *const SiftColPred,

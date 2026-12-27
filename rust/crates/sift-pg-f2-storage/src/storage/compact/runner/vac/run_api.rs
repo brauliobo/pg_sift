@@ -346,7 +346,6 @@ pub(crate) unsafe fn sift_f2_fold_due_raw(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_fold_due(
     rel: *mut HostRel,
     anchor: CSiftColDeltaAnchor,
@@ -593,7 +592,6 @@ pub unsafe fn sift_f2_vac_compact_partition(
         step
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vacuum_run_step(
     info: *mut CIndexVacuumInfo,
     mut stats: *mut CIndexBulkDeleteResult,
@@ -735,7 +733,6 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vacuum_run(
     info: *mut CIndexVacuumInfo,
     stats: *mut CIndexBulkDeleteResult,

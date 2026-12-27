@@ -583,7 +583,6 @@ pub unsafe extern "C" fn sift_cc_encode_strs_dict(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32) -> u32 {
     unsafe {
         let mut total = 0u32;
@@ -596,7 +595,6 @@ pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32)
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs_dict(
     mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
@@ -661,7 +659,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs(
         )
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs_into(
     blob: *const u8,
     len: usize,

@@ -360,7 +360,7 @@ unsafe fn classify_pred(
         SIFT_PPRED_UNRESOLVED
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_pred_partial_month_dim(
+pub unsafe fn sift_agg_preagg_pred_partial_month_dim(
     d: *const SiftColDef,
     p: *const SiftColPred,
     kind: u32,
@@ -431,7 +431,7 @@ unsafe fn find_partial_month_dim(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
+pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     preds: *const SiftColPred,
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
+pub unsafe fn sift_agg_preagg_preds_pass_dims(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     preds: *const SiftColPred,
@@ -532,7 +532,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
+pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     preds: *const SiftColPred,
@@ -641,7 +641,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part(
+pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     preds: *const SiftColPred,

@@ -229,7 +229,7 @@ pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8,
     }
 }
 /* ---- Direct infallible exports ---- */
-pub unsafe extern "C" fn sift_seg_attr_page_mask(
+pub unsafe fn sift_seg_attr_page_mask(
     ab: *const CSiftAttrBlock,
     pg: c_int,
     test: *const CSiftAttrTest,
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_attr_ncols(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_attr_excludes(
+pub unsafe fn sift_rs_r3_seg_attr_excludes(
     seg: *mut CSiftSegment,
     sb: u32,
     tests: *const CSiftAttrTest,

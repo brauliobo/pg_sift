@@ -107,14 +107,12 @@ pub fn base_rel_ok_impl(
     let has_ts = ((rfl >> 18) & 1) != 0;
     Ok(stored && !inh && !has_ts && rel_has_source_impl(root, rel)?)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_base_rel_ok(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> bool {
     ile_pg_entry!(false, { base_rel_ok_impl(root, rel) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> bool {
     ile_pg_entry!(false, {
         let sr = unsafe { &*s };
@@ -139,7 +137,6 @@ fn qual_cols(rel: *mut c_void, key: i16) -> Result<*mut c_void, SiftError> {
 fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
     Ok(native::scan_cost(4, u64::from(relid), 0, 0, 0, 0, 0)? as i64 as i16)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
     ile_pg_entry!(0, { table_lead_impl(relid) })
 }
@@ -261,7 +258,6 @@ pub unsafe extern "C" fn sift_agg_table_qual_cost(
 ) -> f64 {
     ile_pg_entry!(0.0, { table_qual_cost_impl(root, relid, vqual) })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_spec_cost(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -345,7 +341,6 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -480,7 +475,6 @@ pub unsafe extern "C" fn sift_agg_source_enter(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_scan_quals(
     ps: *const c_void,
     conds: *mut *mut c_void,

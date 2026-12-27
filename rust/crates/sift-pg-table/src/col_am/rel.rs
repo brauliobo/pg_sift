@@ -82,7 +82,6 @@ use sift_pg_col::am::relation_schema::{
 unsafe extern "C" {
     static mut am_leaf_plan: u64;
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cschema_same_leaves(
     old: *const SiftColSchema,
     cur: *const SiftColSchema,

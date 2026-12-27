@@ -44,12 +44,12 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_par_node_attached(a0: *const core::ffi::c_void) -> bool {
+pub unsafe fn sift_agg_par_node_attached(a0: *const core::ffi::c_void) -> bool {
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.cast())
     }
 }
-pub unsafe extern "C" fn sift_agg_par_node_set_alone(a0: *mut core::ffi::c_void, a1: bool) {
+pub unsafe fn sift_agg_par_node_set_alone(a0: *mut core::ffi::c_void, a1: bool) {
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.cast(), a1)
     }

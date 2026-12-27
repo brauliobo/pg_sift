@@ -569,7 +569,6 @@ pub(crate) unsafe fn lane_link_rs(
     }
 }
 /* ---- Direct C-ABI exports (via `pg_rs_call`) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_read_locked(
     index: *mut sift_abi::HostRel,
     blk: u32,
@@ -583,7 +582,6 @@ pub unsafe extern "C" fn sift_lane_read_locked(
     };
     buf
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_read_header(
     index: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
@@ -595,7 +593,6 @@ pub unsafe extern "C" fn sift_lane_read_header(
         *hdr = out;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_alter_refuse(
     index: *mut sift_abi::HostRel,
     what: *const c_char,
@@ -621,7 +618,6 @@ pub unsafe extern "C" fn sift_lane_alter_refuse(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_lock_tail(
     index: *mut sift_abi::HostRel,
     generation: u64,
@@ -635,7 +631,6 @@ pub unsafe extern "C" fn sift_lane_lock_tail(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_grow(
     index: *mut sift_abi::HostRel,

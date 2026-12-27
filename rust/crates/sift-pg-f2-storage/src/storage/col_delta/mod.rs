@@ -238,3 +238,17 @@ pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> 
     let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };
     err_from_buf(st, &eb)
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_col_delta: sift_pg_base::FnTable<10> =
+    sift_pg_base::FnTable([
+        srv_scan::sift_cdi_map_granule as *const ::core::ffi::c_void,
+        srv_scan::sift_cdi_map_patch as *const ::core::ffi::c_void,
+        srv_scan::sift_cdi_map_remap_tids as *const ::core::ffi::c_void,
+        srv_scan::sift_cdi_read_tids as *const ::core::ffi::c_void,
+        srv_scan::sift_cdi_remap_load as *const ::core::ffi::c_void,
+        srv_stage::sift_cdi_flush_remapped_delete as *const ::core::ffi::c_void,
+        srv_stage::sift_cdi_stage_update as *const ::core::ffi::c_void,
+        validate::sift_cdi_validation_begin as *const ::core::ffi::c_void,
+        validate::sift_cdi_validation_end as *const ::core::ffi::c_void,
+        validate::sift_cdi_validation_holds as *const ::core::ffi::c_void,
+    ]);

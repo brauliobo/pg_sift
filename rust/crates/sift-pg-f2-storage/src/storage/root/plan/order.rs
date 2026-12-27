@@ -55,7 +55,6 @@ use super::prims::{
     sift_f2s3_order_sample_vals_try, sift_f2s3_order_scan_ctx_try, sift_f2s3_order_set_picked_try,
     sift_f2s3_order_visit_range_try, sift_f2s3_order_visit_stored_try,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sample_visit(
     heap: *mut HostRel,
     sample: *const CSiftColSample,
@@ -128,7 +127,6 @@ pub unsafe extern "C" fn sift_col_sample_visit(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sample_collect(
     heap: *mut HostRel,
     sample: *mut CSiftColSample,
@@ -140,7 +138,6 @@ pub unsafe extern "C" fn sift_col_sample_collect(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_resolve_auto(
     heap: *mut HostRel,
     index: *mut HostRel,

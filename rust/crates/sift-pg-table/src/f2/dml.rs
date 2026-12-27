@@ -44,7 +44,7 @@ thread_local! {
 }
 use crate::am::vm_clear_orphan::{sift_tbl_vm_orphan_ensure, sift_tbl_vm_orphan_note_ensured};
 use crate::leaf::dml::{dml_register_tid_cbs, dml_tid_ensure_try, dml_tid_next_try};
-pub extern "C" fn sift_rs_dml_tid_xact_end(event: c_int) {
+pub fn sift_rs_dml_tid_xact_end(event: c_int) {
     TID_TRK.with(|c| {
         let mut st = c.borrow_mut();
         if event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT {
@@ -57,7 +57,7 @@ pub extern "C" fn sift_rs_dml_tid_xact_end(event: c_int) {
         }
     });
 }
-pub extern "C" fn sift_rs_dml_tid_exit() {
+pub fn sift_rs_dml_tid_exit() {
     TID_TRK.with(|c| {
         let mut st = c.borrow_mut();
         for t in &st.touched {
@@ -66,7 +66,7 @@ pub extern "C" fn sift_rs_dml_tid_exit() {
         st.reset();
     });
 }
-pub extern "C" fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_sub: u32) {
+pub fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_sub: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }

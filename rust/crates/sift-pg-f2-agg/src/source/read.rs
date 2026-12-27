@@ -489,7 +489,7 @@ unsafe fn granule_views_rows_impl(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_begin(
+pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
     cx: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
     indexoid: u32,
@@ -538,10 +538,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_begin(
         finish_out(out, err, res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_end(
-    c: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_f2agg_end(c: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let (dirty, idx, heap) = (
             rd_off::<u64>(c, OFF_CTX_DIRTY_ROWS),
@@ -555,7 +552,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_end(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_pending(
+pub(crate) unsafe fn sift_r3_rs_f2agg_pending(
     c: *mut c_void,
     part_id: u64,
     pd_head: u32,
@@ -572,7 +569,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_pending(
         finish_out(out, err, res.cast_const())
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_time_window(
+pub(crate) unsafe fn sift_r3_rs_f2agg_time_window(
     c: *mut c_void,
     e: *const CSiftPartitionEntry,
     w: *const CF2TimeWin,
@@ -582,7 +579,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_time_window(
     unsafe { time_window_impl(c, e, w, out, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_entry_meets_time(
+pub(crate) unsafe fn sift_r3_rs_f2agg_entry_meets_time(
     c: *mut c_void,
     e: *const CSiftPartitionEntry,
     w: *const CF2TimeWin,
@@ -596,7 +593,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_entry_meets_time(
         finish_out(out, err, ok)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_meets_time(
+pub(crate) unsafe fn sift_r3_rs_f2agg_part_meets_time(
     c: *mut c_void,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
@@ -611,7 +608,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_meets_time(
         finish_out(out, err, ok)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
+pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
     c: *mut c_void,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
@@ -663,7 +660,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
         finish_out(out, err, res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_close(
+pub(crate) unsafe fn sift_r3_rs_f2agg_part_close(
     p: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -675,7 +672,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_close(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule_begin(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
     c: *mut c_void,
     p: *const c_void,
     g: u32,
@@ -685,7 +682,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule_begin(
     unsafe { granule_begin_impl(c, p, g, &mut *st, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule_tids_rows(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
     c: *mut c_void,
     st: *mut CF2AggGranState,
     rows: *const u16,
@@ -695,7 +692,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule_tids_rows(
     unsafe { granule_tids_rows_impl(c, &mut *st, rows, nrows, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule_views_rows(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
     c: *mut c_void,
     st: *mut CF2AggGranState,
     leaves: *const c_int,
@@ -707,7 +704,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule_views_rows(
     unsafe { granule_views_rows_impl(c, &mut *st, leaves, nleaves, rows, nrows, err) };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_granule(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule(
     c: *mut c_void,
     p: *const c_void,
     g: u32,

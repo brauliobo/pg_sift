@@ -416,7 +416,7 @@ fn init_op_common(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_cur_init_window(
+pub unsafe fn sift_rs_cur_init_window(
     c: *mut SiftCur,
     ng: u32,
     total: u32,
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_cur_init_window(
         (*c).u.gr.first = 0;
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_init_and(
+pub unsafe fn sift_rs_cur_init_and(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_cur_init_and(
         sift_rs_sort_and_kids(kid, ests.as_mut_ptr(), k);
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_init_or(
+pub unsafe fn sift_rs_cur_init_or(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sift_rs_cur_init_or(
         (*c).u.op.est = sum;
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_init_andnot(
+pub unsafe fn sift_rs_cur_init_andnot(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
@@ -532,7 +532,7 @@ unsafe fn run_cur_seek<E: Into<SiftError>>(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_gr_seek(
+pub unsafe fn sift_rs_cur_gr_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_cur_gr_seek(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_and_seek(
+pub unsafe fn sift_rs_cur_and_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn sift_rs_cur_and_seek(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_or_seek(
+pub unsafe fn sift_rs_cur_or_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn sift_rs_cur_or_seek(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_andnot_seek(
+pub unsafe fn sift_rs_cur_andnot_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
@@ -584,7 +584,7 @@ pub unsafe extern "C" fn sift_rs_cur_andnot_seek(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_cur_seek_eq(
+pub unsafe fn sift_rs_cur_seek_eq(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     gid: u32,

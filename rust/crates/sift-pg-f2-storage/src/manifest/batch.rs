@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_manifest_batch_packed_rewind(batch: *mut c_void) -> u6
         None => 0,
     }
 }
-pub(crate) unsafe extern "C" fn sift_manifest_batch_packed_next(
+pub(crate) unsafe fn sift_manifest_batch_packed_next(
     batch: *mut c_void,
     block: *mut u32,
     slot: *mut u16,
@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_manifest_batch_rewind(batch: *mut c_void) -> u64 {
         None => 0,
     }
 }
-pub(crate) unsafe extern "C" fn sift_manifest_batch_next(
+pub(crate) unsafe fn sift_manifest_batch_next(
     batch: *mut c_void,
     out: *mut CSiftExtent,
     capacity: i32,

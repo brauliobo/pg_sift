@@ -9,8 +9,8 @@ const _: () = {
     assert!(core::mem::align_of::<SiftBmw128>() == core::mem::align_of::<Bmw128>());
 };
 pub fn rebind_bmw128_simd() {}
-pub extern "C" fn sift_post_init() {}
-pub unsafe extern "C" fn sift_post_bmw128_ub_scan(
+pub fn sift_post_init() {}
+pub unsafe fn sift_post_bmw128_ub_scan(
     arr: *const SiftBmw128,
     n: u32,
     k1_1mb: f32,
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_live2_bounds_checksum(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_live2_apply_bounds(
+pub unsafe fn sift_rs_live2_apply_bounds(
     entries: *const SiftLive2BoundEntryC,
     nentries: u32,
     post_off: u64,

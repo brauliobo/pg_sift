@@ -42,6 +42,9 @@ pub unsafe fn cstr_to_text_z(
 unsafe extern "C" {
     pub fn sift_col_test_inval(idx: *mut HostRel);
 }
+pub use sift_pg_base::pg::mcxt::{
+    mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
+};
 #[allow(dead_code)]
 unsafe extern "C" {
     pub fn sift_cpg_mcxt_create(
@@ -51,10 +54,6 @@ unsafe extern "C" {
         out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    #[link_name = "sift_pg_mcxt_switch"]
-    pub fn sift_cpg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-    #[link_name = "sift_pg_mcxt_current"]
-    pub fn sift_cpg_mcxt_current() -> *mut HostMemCtx;
     pub fn sift_cpg_mcxt_mem_alloc(cx: *mut HostMemCtx) -> usize;
     #[link_name = "MemoryContextMemAllocated"]
     pub fn sift_cpg_mcxt_mem_alloc_rec(cx: *mut HostMemCtx, recurse: bool) -> usize;
@@ -144,6 +143,7 @@ unsafe extern "C" {
     pub fn sift_cpg_mcxt_disarm_drop(slot: *mut c_void);
     pub fn sift_cpg_rel_oid(rel: *mut HostRel) -> u32;
     pub fn sift_cpg_rel_name(rel: *mut HostRel) -> *const c_char;
+    #[link_name = "sift_pg_check_interrupts"]
     pub fn sift_cpg_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_lock_page(
         rel: *mut HostRel,

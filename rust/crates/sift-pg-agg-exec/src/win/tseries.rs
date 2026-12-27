@@ -22,7 +22,7 @@ pub struct CSiftDateBin {
 fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
     sift_f2_preagg::spec::calendar_trunc(ts, stride)
 }
-pub unsafe extern "C" fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64) -> u32 {
+pub unsafe fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64) -> u32 {
     let Some(dst) = (unsafe { out.as_mut() }) else {
         return DateBinStatus::TsRange as u32;
     };
@@ -164,17 +164,13 @@ pub struct CSiftWinVarExact {
     pub num: CSiftU256,
     pub den: CAlign8U128,
 }
-pub unsafe extern "C" fn sift_winvar_f64_add(s: *mut CSiftWinVarF64, x: f64) -> bool {
+pub unsafe fn sift_winvar_f64_add(s: *mut CSiftWinVarF64, x: f64) -> bool {
     let Some(st) = (unsafe { s.as_mut() }) else {
         return false;
     };
     winvar_f64_add(&mut st.n, &mut st.sx, &mut st.sxx, x)
 }
-pub unsafe extern "C" fn sift_winvar_f64_final(
-    s: *const CSiftWinVarF64,
-    kind: u32,
-    out: *mut f64,
-) -> bool {
+pub unsafe fn sift_winvar_f64_final(s: *const CSiftWinVarF64, kind: u32, out: *mut f64) -> bool {
     unsafe {
         let (Some(st), Some(dst)) = (s.as_ref(), out.as_mut()) else {
             return false;
@@ -186,7 +182,7 @@ pub unsafe extern "C" fn sift_winvar_f64_final(
         true
     }
 }
-pub unsafe extern "C" fn sift_winvar_int_add(s: *mut CSiftWinVarInt, x: i64) -> bool {
+pub unsafe fn sift_winvar_int_add(s: *mut CSiftWinVarInt, x: i64) -> bool {
     let Some(st) = (unsafe { s.as_mut() }) else {
         return false;
     };
@@ -195,7 +191,7 @@ pub unsafe extern "C" fn sift_winvar_int_add(s: *mut CSiftWinVarInt, x: i64) -> 
     st.sx = CAlign8U128::from_i128(sx);
     ok
 }
-pub unsafe extern "C" fn sift_winvar_int_final(
+pub unsafe fn sift_winvar_int_final(
     s: *const CSiftWinVarInt,
     kind: u32,
     out: *mut CSiftWinVarExact,

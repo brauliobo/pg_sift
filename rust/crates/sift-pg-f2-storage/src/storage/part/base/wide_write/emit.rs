@@ -419,7 +419,7 @@ pub(crate) fn wide_write_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_wide_write(
+pub unsafe fn sift_r3_wide_write(
     rel: *mut sift_abi::HostRel,
     pin: *mut CPartIn,
     secs: *mut CSecInput,

@@ -469,12 +469,8 @@ pub unsafe extern "C" fn exec_agg_shutdown(node: *mut c_void) {
         cb_scan(ScanExecOp::EnterDetachShutdown as u32, &mut a)
     });
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl10C([*const core::ffi::c_void; 7]);
-unsafe impl Sync for SiftFnTbl10C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_10_exec: SiftFnTbl10C = SiftFnTbl10C([
+pub static sift_fn_tbl_10_exec: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     exec_text_begin as *const core::ffi::c_void,
     exec_text_end as *const core::ffi::c_void,
     exec_star_finish as *const core::ffi::c_void,

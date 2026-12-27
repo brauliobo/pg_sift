@@ -195,7 +195,7 @@ unsafe fn init_ev_outputs(
     }
     Ok(())
 }
-pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
+pub(crate) unsafe fn sift_rs_xform_read_event_full(
     rel: *mut HostRel,
     e: *const CSiftTransformDirEntry,
     load_corrs: bool,
@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
+pub(crate) unsafe fn sift_rs_xform_read_part_ev(
     rel: *mut HostRel,
     part: *const CSiftPart,
     out: *mut CSiftTransformEventView,

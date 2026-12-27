@@ -280,7 +280,6 @@ pub(crate) unsafe fn journal_ended_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_added(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -470,7 +469,6 @@ pub unsafe extern "C" fn sift_f2_journal_added(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_dirty(
     heap: *mut HostRel,
     index: *mut HostRel,

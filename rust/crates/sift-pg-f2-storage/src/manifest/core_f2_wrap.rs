@@ -5,7 +5,7 @@ use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
     Cf2Blocks, Cf2Fence, Cf2FsmCallback, Cf2Horizon, Cf2Maintenance, Cf2MetaPage, Cf2MetaRead,
     Cf2Point, Cf2ReuseLog, Cf2SnapshotConflict, Cf2TryPage, Cf2TryRelation, Cf2WalFinish,
-    Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime, PeekSwitchContext,
+    Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime,
 };
 use crate::manifest::core_f2_dsm_rt;
 use crate::manifest::pg_io::{CFsmCtx, CSiftFsmSlabDir, CSiftXlog, SiftF2BlockEmitFn};
@@ -533,8 +533,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
 ) {
     unsafe {
         if !old.is_null() {
-            let mut a = pg_leaf!(PeekSwitchContext; p0: old);
-            a.read();
+            sift_pg_base::pg::mcxt::mcxt_switch(old.cast());
         }
         if !cx.is_null() {
             MemoryContextDelete(cx);

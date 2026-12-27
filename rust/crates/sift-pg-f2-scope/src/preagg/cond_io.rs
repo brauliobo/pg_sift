@@ -413,7 +413,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         buf.cast::<c_void>()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_find_stream(
     streams: *const SiftPreaggCondStreamDesc,
     nstreams: c_int,
@@ -440,7 +439,6 @@ pub unsafe extern "C" fn sift_preagg_cond_find_stream(
         -1
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_lookup(
     cp: *const SiftPreaggCondPart,
     cube_idx: u16,

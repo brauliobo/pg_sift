@@ -54,11 +54,9 @@ pub const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
 #[allow(unused_imports)]
 pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 /* ---- 1. PG path disabled comparators ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pg_path_more_disabled(a: *const c_void, b: *const c_void) -> bool {
     unsafe { sift_pg_path_disabled_nodes(a) > sift_pg_path_disabled_nodes(b) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pg_path_less_disabled(a: *const c_void, b: *const c_void) -> bool {
     unsafe { sift_pg_path_disabled_nodes(a) < sift_pg_path_disabled_nodes(b) }
 }
@@ -662,3 +660,8 @@ pub unsafe fn sift_pg_extract_query_ir(
     out
 }
 pub use crate::plan::ir::extract_grain::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_ir_extract: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_pg_path_less_disabled as *const ::core::ffi::c_void,
+    sift_pg_path_more_disabled as *const ::core::ffi::c_void,
+]);

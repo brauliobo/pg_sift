@@ -15,7 +15,7 @@ pub struct SiftCubeAggMetaC {
     pub sketch: bool,
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_verdict(
+pub(crate) unsafe fn sift_rs_eng_leaf_verdict(
     kind: c_int,
     op: c_int,
     val: i64,
@@ -34,7 +34,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_verdict(
         kind, op, val, s, has_str, nvals, nnull, has_minmax, zmin, zmax, overflow,
     )
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_int(
+pub(crate) unsafe fn sift_rs_eng_leaf_passes_int(
     kind: c_int,
     op: c_int,
     val: i64,
@@ -46,7 +46,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_int(
     let s = unsafe { opt_slice(set, n.max(0) as usize) };
     leaf_pred_passes_int(kind, op, val, s, is_null, key)
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_str_eq(
+pub(crate) unsafe fn sift_rs_eng_leaf_passes_str_eq(
     kind: c_int,
     op: c_int,
     ptrs: *const *const u8,
@@ -69,7 +69,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_str_eq(
         leaf_pred_passes_str_eq(kind, op, &needles, val)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_zone_tests_net(
+pub(crate) unsafe fn sift_rs_eng_zone_tests_net(
     kinds: *const c_int,
     leaves: *const c_int,
     n: c_int,
@@ -88,7 +88,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_zone_tests_net(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_eng_cube_unit_verdict(
+pub(crate) unsafe fn sift_rs_eng_cube_unit_verdict(
     kinds: *const c_int,
     leaves: *const c_int,
     n: c_int,
@@ -126,7 +126,7 @@ impl From<&SiftCubeAggMetaC> for CubeAggMeta {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
+pub(crate) unsafe fn sift_rs_eng_cube_bind_hist(
     aggs: *const SiftCubeAggMetaC,
     naggs: c_int,
     key_leaf0: c_int,
@@ -159,7 +159,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
         true
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_cube_seg_leaf(
+pub(crate) unsafe fn sift_rs_eng_cube_seg_leaf(
     hist_leaf: c_int,
     hist_text: bool,
     nkeys: c_int,
@@ -171,7 +171,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_seg_leaf(
     let pl = unsafe { opt_slice(pred_leaves, npred.max(0) as usize) };
     cube_seg_leaf_select(hist_leaf, hist_text, nkeys, has_cal_key, dist_leaf, pl)
 }
-pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_collect_dims(
+pub(crate) unsafe fn sift_rs_eng_rollup_collect_dims(
     key_leaves: *const c_int,
     nkeys: c_int,
     pred_leaves: *const c_int,
@@ -196,7 +196,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_collect_dims(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_map_dims(
+pub(crate) unsafe fn sift_rs_eng_rollup_map_dims(
     rdims: *const c_int,
     rhas_dict: *const bool,
     nrdims: c_int,
@@ -230,7 +230,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_map_dims(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_eng_presence_chunks(
+pub(crate) unsafe fn sift_rs_eng_presence_chunks(
     keys: *const i64,
     nkeys: u32,
     wbase: i64,

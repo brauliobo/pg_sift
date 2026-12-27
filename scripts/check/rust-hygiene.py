@@ -75,11 +75,17 @@ class Source:
     """Normalized Rust token stream, line anchors, and inline hygiene findings for one src/ file."""
 
     def __init__(self, path, text):
+        self.callbacks = {
+            (table, slot): function
+            for table, body in re.findall(r"pub static (sift_vtbl_\w+):[^;]+?\(\[(.*?)\]\);", text, re.S)
+            for slot, function in enumerate(re.findall(r"(\w+) as \*const", body))
+        }
         self.path, norm, self.lines, self.words, self.anchors = path, [], [], [], []
         self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
         self.abi_pub_consts, self.abi_pub_structs = set(), set()
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
+        self.c_functions = set()
         is_abi = path.startswith("rust/crates/sift-abi/src/")
         is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-scope", "pg-f2-agg")))
         tok_attrs = {}
@@ -187,6 +193,8 @@ class Source:
                 repr_c, no_mangle, export_name = False, False, None
             elif w == "fn" and i + 1 < n and self.norm[i + 1] == "i":
                 name = words[i + 1]
+                if words[i - 2:i] == ["extern", '"C"']:
+                    self.c_functions.add(name)
                 if extern_c_depth is not None and depth == extern_c_depth:
                     self.extern_c_imports.append((lines[i + 1], name))
                 elif is_ffi and (no_mangle or export_name is not None):
@@ -443,6 +451,35 @@ def check_hygiene(tree, paths, sources):
             if name in ffi_exports and src.path.startswith(SELF_FFI_CRATES) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
                 print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which the workspace exports; call it directly via Rust module path", file=sys.stderr)
                 ok = False
+    callbacks = {key: fn for src in sources for key, fn in src.callbacks.items()}
+    c_functions = {(src.path.split("/")[2], fn) for src in sources for fn in src.c_functions}
+    for src in sources:
+        for (table, slot), function in src.callbacks.items():
+            if (src.path.split("/")[2], function) not in c_functions:
+                print(f"{src.path}: {table}[{slot}] requires an extern C function for {function}", file=sys.stderr)
+                ok = False
+    used = set()
+    for header in (tree / "postgres/callbacks").glob("*.h"):
+        for line, text in enumerate(header.read_text().splitlines(), 1):
+            match = re.match(r"#define (\w+) .* (sift_vtbl_\w+)\[(\d+)\]", text)
+            if match:
+                function, table, slot = match.groups()
+                used.add((table, int(slot)))
+                if callbacks.get((table, int(slot))) != function:
+                    print(f"{header.relative_to(tree)}:{line}: reconcile {function} with its Rust callback table {table}", file=sys.stderr)
+                    ok = False
+    for table, slot in sorted(callbacks.keys() - used):
+        print(f"{table}[{slot}]: remove unused callback {callbacks[table, slot]} and align the C table", file=sys.stderr)
+        ok = False
+    bad_suffix_re = re.compile(r"(?:_[0-9]+|(?:^|_)(?:part|chunk)_?[0-9]+|_ext|_aux)\.(?:c|h|rs)$")
+    for root_dir in ("postgres", "include", "rust/crates"):
+        base = tree / root_dir
+        if base.is_dir():
+            for fp in sorted(base.rglob("*")):
+                if fp.is_file() and bad_suffix_re.search(fp.name):
+                    rel = fp.relative_to(tree).as_posix()
+                    print(f"{rel}: no-numbered-suffix: use semantic subfolders instead of numbered/suffixed splits", file=sys.stderr)
+                    ok = False
     return ok
 
 
@@ -513,6 +550,27 @@ def selftest():
 
         ok, err = run()
         assert ok, f"selftest clean tree failed: {err}"
+        (tree / "postgres/callbacks").mkdir(parents=True)
+        (tree / "include").mkdir()
+        for name in ("postgres/read_01.c", "postgres/read_aux.c", "include/part1.h", "rust/crates/demo-safe/src/chunk2.rs"):
+            w(name, "")
+            ok, err = run()
+            assert not ok and f"{name}: no-numbered-suffix" in err, err
+            (tree / name).unlink()
+        w("postgres/pg19.c", "")
+        w("include/bm25.h", "")
+        w("rust/crates/demo-safe/src/f2.rs", "")
+        w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[1])\n")
+        callback = "pub static sift_vtbl_demo: FnTable<1> = FnTable([demo as *const ::core::ffi::c_void]);\n"
+        w(b, "pub fn demo() {}\n" + callback)
+        ok, err = run()
+        assert not ok and "reconcile demo" in err and "remove unused callback demo" in err, err
+        assert "requires an extern C function" in err, err
+        w(b, 'pub extern "C" fn demo() {}\n' + callback)
+        w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[0])\n")
+        ok, err = run()
+        assert ok, err
+        (tree / "postgres/callbacks/demo.h").unlink()
         w(b, "pub struct Local; impl Local { pub const EMPTY: Self = Self; }\n" + short + table)
         ok, err = run()
         assert ok, f"selftest associated EMPTY failed: {err}"

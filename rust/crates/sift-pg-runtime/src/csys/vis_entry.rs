@@ -6,7 +6,6 @@ use crate::csys::vis::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_count(
     heap: *mut sift_abi::HostRel,
     nblocks: u32,
@@ -19,7 +18,6 @@ pub unsafe extern "C" fn sift_vis_count(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_begin(
     v: *mut CSiftVis,
     heap: *mut sift_abi::HostRel,
@@ -53,7 +51,6 @@ pub unsafe extern "C" fn sift_vis_blocks_allvisible(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_filter_mask(
     blk: u32,
     offmask: *mut u64,
@@ -68,7 +65,6 @@ pub unsafe extern "C" fn sift_vis_filter_mask(
     }
     left
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_stream_begin(
     v: *mut CSiftVis,
     next: SiftVisNextFn,
@@ -95,7 +91,6 @@ pub unsafe extern "C" fn sift_vis_filter_page(
         left
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_fetch(
     v: *mut CSiftVis,
     tid: *mut c_void,

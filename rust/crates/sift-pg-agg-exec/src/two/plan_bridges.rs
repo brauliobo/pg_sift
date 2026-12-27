@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_two_covers_all(
         op,
     )
 }
-pub unsafe extern "C" fn sift_rs_two_guard_blocks_dim(x: *const CSiftAggExt, d: c_int) -> bool {
+pub unsafe fn sift_rs_two_guard_blocks_dim(x: *const CSiftAggExt, d: c_int) -> bool {
     if x.is_null() || d < 0 {
         return false;
     }
@@ -467,10 +467,7 @@ pub unsafe extern "C" fn sift_rs_two_guard_blocks_dim(x: *const CSiftAggExt, d: 
     let guards: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].guard_dims);
     two_guard_blocks_dim(&guards[..nd], d)
 }
-pub unsafe extern "C" fn sift_rs_two_cohort_xdims_match(
-    x: *const CSiftAggExt,
-    y: *const CSiftAggExt,
-) -> bool {
+pub unsafe fn sift_rs_two_cohort_xdims_match(x: *const CSiftAggExt, y: *const CSiftAggExt) -> bool {
     if x.is_null() || y.is_null() {
         return false;
     }

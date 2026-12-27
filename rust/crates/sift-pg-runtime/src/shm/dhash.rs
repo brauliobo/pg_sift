@@ -347,7 +347,7 @@ pub unsafe fn sift_shm_dhash_insert_capped(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_shm_dhash_take(
+pub(crate) unsafe fn sift_shm_dhash_take(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,

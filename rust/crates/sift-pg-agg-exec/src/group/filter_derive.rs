@@ -137,7 +137,6 @@ pub unsafe extern "C" fn group_filter_invalidate(g_raw: *mut c_void) {
         unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_cached = false };
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_filter_use_mask(
     g_raw: *mut c_void,
     bs: *const CSiftBatchSel,
@@ -150,7 +149,6 @@ pub unsafe extern "C" fn group_filter_use_mask(
         g.filter_cached = false;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_filter_use(
     g_raw: *mut c_void,
     bs: *const CSiftBatchSel,
@@ -209,7 +207,7 @@ pub unsafe fn group_filter_take(
         }
     }
 }
-pub unsafe extern "C" fn group_filter_free(g_raw: *mut c_void) {
+pub unsafe fn group_filter_free(g_raw: *mut c_void) {
     unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         if !g.fmasks.is_null() {
@@ -367,3 +365,9 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_group_filter_derive: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        group_filter_use as *const ::core::ffi::c_void,
+        group_filter_use_mask as *const ::core::ffi::c_void,
+    ]);

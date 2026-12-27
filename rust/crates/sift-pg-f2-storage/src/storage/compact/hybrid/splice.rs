@@ -448,7 +448,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_hyb_lookup_splice_full(
+pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
     dp: *const CSiftHybridDictPlan,

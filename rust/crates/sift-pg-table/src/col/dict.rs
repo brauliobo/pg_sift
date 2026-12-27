@@ -195,7 +195,7 @@ pub unsafe fn cdict_release(d: *mut SiftCDictC) {
 thread_local! {
     static LEAF_LABEL_BUF: RefCell<[u8; 256]> = const { RefCell::new([0u8; 256]) };
 }
-pub unsafe extern "C" fn sift_cleaf_label(leaf: *const SiftColDef) -> *const c_char {
+pub unsafe fn sift_cleaf_label(leaf: *const SiftColDef) -> *const c_char {
     unsafe {
         if leaf.is_null() {
             return c"a sift_col column".as_ptr();
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
         i64::from(slot) - 1
     }
 }
-pub unsafe extern "C" fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -> *mut SiftCDictC {
+pub unsafe fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -> *mut SiftCDictC {
     unsafe {
         let d_ptr = sift_cdict_create(mcxt);
         if d_ptr.is_null() {
@@ -326,11 +326,7 @@ pub unsafe extern "C" fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -
         d_ptr
     }
 }
-pub unsafe extern "C" fn sift_cdict_plain_bytes(
-    d: *mut SiftCDictC,
-    mcxt: *mut HostMemCtx,
-    room: u64,
-) -> bool {
+pub unsafe fn sift_cdict_plain_bytes(d: *mut SiftCDictC, mcxt: *mut HostMemCtx, room: u64) -> bool {
     unsafe {
         if d.is_null() {
             return false;
@@ -347,7 +343,7 @@ pub unsafe extern "C" fn sift_cdict_plain_bytes(
         !dr.bytes.is_null()
     }
 }
-pub unsafe extern "C" fn sift_cdict_plain_valid(d: *const SiftCDictC) -> bool {
+pub unsafe fn sift_cdict_plain_valid(d: *const SiftCDictC) -> bool {
     unsafe {
         if d.is_null() {
             return false;

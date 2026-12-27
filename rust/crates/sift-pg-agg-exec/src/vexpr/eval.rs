@@ -172,7 +172,7 @@ fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> 
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_vexpr_ctx_new(
+pub unsafe fn sift_rs_vexpr_ctx_new(
     cxt: *mut HostMemCtx,
     out: *mut *mut CSiftVexprCtx,
     err: *mut SiftErrBuf,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn new_context(cxt: *mut HostMemCtx) -> Result<*mut CSiftVexpr
         Ok(ctx)
     }
 }
-pub unsafe extern "C" fn sift_rs_vexpr_ctx_free_mem(c: *mut CSiftVexprCtx) {
+pub unsafe fn sift_rs_vexpr_ctx_free_mem(c: *mut CSiftVexprCtx) {
     if c.is_null() {
         return;
     }
@@ -237,7 +237,7 @@ pub(super) unsafe fn begin(
     run.fail.row = i32::MAX;
     Ok(run)
 }
-pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
+pub unsafe fn sift_rs_vexpr_cmp_finish(
     c: *mut CSiftVexprCtx,
     op: *const CSiftVecOp,
     run: *const CSiftVexprRun,
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_vexpr_step(
+pub unsafe fn sift_rs_vexpr_step(
     c: *mut CSiftVexprCtx,
     prog: *const CSiftVexprProg,
     input: *const CSiftVexprIn,
@@ -759,7 +759,7 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
         VX_ACT_DONE
     }
 }
-pub unsafe extern "C" fn sift_rs_vexpr_finish_out(
+pub unsafe fn sift_rs_vexpr_finish_out(
     c: *const CSiftVexprCtx,
     prog: *const CSiftVexprProg,
     out: *mut CSiftVexprOut,

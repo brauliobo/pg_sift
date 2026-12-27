@@ -369,7 +369,6 @@ pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: &mut SiftErr
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_slot_word(
     slot: *mut sift_abi::HostSlot,
     att: i16,
@@ -381,7 +380,6 @@ pub unsafe extern "C" fn sift_conn_slot_word(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_conn_scan_pairs(
     rel: *mut HostRel,
@@ -415,7 +413,6 @@ pub unsafe fn sift_conn_probe_begin(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_begin_on(
     cx: *mut HostMemCtx,
     parent: *mut c_void,
@@ -429,7 +426,6 @@ pub unsafe extern "C" fn sift_conn_probe_begin_on(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_reads(p: *mut SiftConnProbeC, a: i16, b: i16) {
     unsafe { conn_probe_reads_rs(p, a, b) };
 }
@@ -439,11 +435,9 @@ pub unsafe extern "C" fn sift_conn_probe_codec(
 ) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_codec_rs(p, km, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_open(p: *mut SiftConnProbeC, s: *mut SiftConnProbeScanC) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_open_rs(p, s, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_key(
     p: *mut SiftConnProbeC,
     s: *mut SiftConnProbeScanC,
@@ -457,7 +451,6 @@ pub unsafe extern "C" fn sift_conn_probe_key(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_probe_close(s: *mut SiftConnProbeScanC) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_close_rs(s, eb)) };
 }
@@ -493,7 +486,6 @@ pub unsafe fn sift_conn_probe_batch(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
     unsafe {
         pg_rs_call_out(rel, 0.0f64, |out, eb| {
@@ -501,7 +493,6 @@ pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_fill_begin(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -513,7 +504,6 @@ pub unsafe extern "C" fn sift_conn_fill_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_fill_end(fill: *mut SiftColFillC) {
     unsafe {
         if !fill.is_null() {
@@ -558,12 +548,8 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
         })
     };
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl21C([*const core::ffi::c_void; 5]);
-unsafe impl Sync for SiftFnTbl21C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_21_pg_fill: SiftFnTbl21C = SiftFnTbl21C([
+pub static sift_fn_tbl_21_pg_fill: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     sift_conn_probe_codec as *const core::ffi::c_void,
     sift_conn_pred_begin as *const core::ffi::c_void,
     sift_conn_pred_test as *const core::ffi::c_void,

@@ -37,7 +37,7 @@ unsafe fn varlena_meta(t: *const u8) -> (usize, usize) {
         }
     }
 }
-pub unsafe extern "C" fn sift_win_dict_reset(d: *mut CSiftWinDict) {
+pub unsafe fn sift_win_dict_reset(d: *mut CSiftWinDict) {
     let dict = unsafe { &mut *d };
     dict.vals = ptr::null_mut();
     dict.len = ptr::null_mut();
@@ -69,11 +69,7 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
         })
     }
 }
-pub unsafe extern "C" fn sift_win_dict_extra_bytes(
-    d: *const CSiftWinDict,
-    p: *const u8,
-    len: u32,
-) -> u64 {
+pub unsafe fn sift_win_dict_extra_bytes(d: *const CSiftWinDict, p: *const u8, len: u32) -> u64 {
     unsafe {
         let bytes = if len > 0 {
             slice::from_raw_parts(p, len as usize)
@@ -91,7 +87,7 @@ pub unsafe extern "C" fn sift_win_dict_extra_bytes(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
+pub unsafe fn sift_rs_win_dict_intern_prep(
     d_ptr: *mut CSiftWinDict,
     cx: *mut HostMemCtx,
     p: *const u8,
@@ -194,7 +190,7 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_win_dict_spill(
+pub unsafe fn sift_rs_win_dict_spill(
     d_ptr: *const CSiftWinDict,
     cx: *mut HostMemCtx,
     var_spill: *mut HostBufFile,

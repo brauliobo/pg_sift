@@ -13,14 +13,14 @@ export PATH := $(if $(findstring /,$(PG_CONFIG)),$(dir $(PG_CONFIG)):)$(PATH)
 include $(ROOT)/scripts/build/flags.mk
 
 # The sources that write and read a Format 2 granule, which test/unit (mk/granule.mk) and the f2granule target of test/fuzz link
-GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/pg_buf_11.c host_pg/f2_storage_pg.c postgres/am/pg_am_01.c postgres/pg_mem.c \
+GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/tier/gbuf.c host_pg/f2_storage_pg.c postgres/am/col/segments.c postgres/mem/context.c \
  col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
-GRANULE_READ = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/pg_buf_11.c host_pg/f2_storage_pg.c col/f2/agg/f2e_pg_hooks.c \
+GRANULE_READ = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/tier/gbuf.c host_pg/f2_storage_pg.c col/f2/agg/f2e_pg_hooks.c \
  col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
  col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/granule/cfilt/simd.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c
 
 # Format 2 scope-cube core sources shared by test/unit (mk/f2.mk) and the f2granule target of test/fuzz
-F2_CUBE_READ   = postgres/buf/pg_buf_05.c postgres/pg_mem.c
+F2_CUBE_READ   = postgres/buf/scope/cube.c postgres/mem/context.c
 
 # Format 2 pre-aggregate SoA sources shared by test/unit (mk/f2.mk) and the f2granule target of test/fuzz
 PREAGG_SOA     =
@@ -91,7 +91,7 @@ $(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(INC)/core/span.h
 $(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(INC)/core/span.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/core_util_pg.o: $(ROOT)/postgres/pg_util.c $(COMMON)/rs_shim.h $(INC)/core/span.h $(INC)/core/sift.h $(COMMON)/pgshim.h
+$(1)/core_util_pg.o: $(ROOT)/postgres/rt/util.c $(COMMON)/rs_shim.h $(INC)/core/span.h $(INC)/core/sift.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 endef
@@ -99,7 +99,7 @@ endef
 # $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive the PostgreSQL host sources (excluding pg_err.c and pg_util.c) into DIR/libhost_pg.a,
 # weakening defined globals so explicit LIB_* objects, test doubles, and rs_shim_pg weak shims keep priority while undefined PG symbols stay strong.
 define sift_host_pg_archive
-HOST_PG_SRCS := $$(filter-out $$(ROOT)/postgres/pg_err.c $$(ROOT)/postgres/pg_util.c,\
+HOST_PG_SRCS := $$(filter-out $$(ROOT)/postgres/rt/err.c $$(ROOT)/postgres/rt/util.c,\
                   $$(sort $$(shell find $$(ROOT)/postgres -name '*.c')))
 HOST_PG_OBJS := $$(patsubst $$(ROOT)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
 HOST_PG_LIB  := $(1)/libhost_pg.a

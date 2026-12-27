@@ -314,3 +314,11 @@ pub unsafe fn sift_par_next_part(c: *mut CSiftParCoord, part: *mut u32) -> bool 
     }
 }
 pub use crate::par::radix_io::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_par_radix: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_par_coord_init as *const ::core::ffi::c_void,
+    sift_par_coord_init_custom as *const ::core::ffi::c_void,
+    sift_par_coord_reset as *const ::core::ffi::c_void,
+    sift_par_leader_queues as *const ::core::ffi::c_void,
+    sift_par_worker_attach as *const ::core::ffi::c_void,
+]);

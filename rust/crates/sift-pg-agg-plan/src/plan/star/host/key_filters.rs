@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_star_cache(
         (*r).hits + (*r).built > 0
     }
 }
-pub unsafe extern "C" fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
+pub unsafe fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
     unsafe { (*r).key_filters += columns };
 }
 pub unsafe extern "C" fn sift_agg_star_set_key_filters(r: *mut CSiftAggStarRun, columns: u32) {

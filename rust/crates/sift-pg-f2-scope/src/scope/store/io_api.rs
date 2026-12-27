@@ -154,7 +154,6 @@ pub(crate) unsafe fn sift_scope_dj_write(
 pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut sift_abi::HostRel) {
     unsafe { crate::pg_result(rel, || sift_rs_f2b_unnamed_written(rel)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_xs_explain(
     x: *const CSiftScopeExecStats,
     es: *mut sift_abi::PgExplainState,
@@ -269,7 +268,6 @@ pub(crate) unsafe fn sift_f2s_member_add(
     };
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_key_members(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

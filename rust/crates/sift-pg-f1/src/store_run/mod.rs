@@ -91,7 +91,6 @@ fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     }
     unsafe { lay.leaf.add(idx as usize) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_att_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
@@ -143,7 +142,6 @@ pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) ->
         expr_var_attno(e)
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
     if is_table {
         f1_tbl_reader_ptr()
@@ -544,3 +542,8 @@ pub mod test_query;
 pub mod wide;
 pub mod widescan;
 pub mod zone;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_store_ops_mod: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_f1_att_leaf as *const ::core::ffi::c_void,
+    sift_f1_reader_of as *const ::core::ffi::c_void,
+]);

@@ -118,7 +118,6 @@ fn orphan_hint_read(loc: CRelFileLocator) -> OrphanHintSnapshot {
         |t| t.read(to_rel_loc(loc)),
     )
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
     let Some(l) = (unsafe { loc.as_ref() }) else {
         return;
@@ -132,7 +131,7 @@ fn orphan_hint_clear(loc: CRelFileLocator, snap: OrphanHintSnapshot) {
         t.clear(to_rel_loc(loc), snap);
     }
 }
-pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
     unsafe {
         pg_call_res(rel, || {
             let loc = *sift_f2_pg_rel_locator(rel);
@@ -177,7 +176,6 @@ fn mark_swept_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     }
     x.finish()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
     if sift_f2_pg_recovery() {
         return;
@@ -404,7 +402,7 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         Ok(blocks)
     }
 }
-pub(crate) extern "C" fn sift_fsm_names_all_extents(_rel: *mut c_void) -> bool {
+pub(crate) fn sift_fsm_names_all_extents(_rel: *mut c_void) -> bool {
     true
 }
 pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {

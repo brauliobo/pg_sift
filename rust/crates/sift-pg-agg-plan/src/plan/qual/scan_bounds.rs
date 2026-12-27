@@ -281,7 +281,6 @@ fn time_bound_of_impl(
     }
     tb_peel_to_var(lhs, relid, params, &mut ti)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_time_bound_of(
     clause: *const c_void,
     relid: u32,
@@ -343,7 +342,6 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
         ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) -> *const c_void {
     let mut ref_var: *const c_void = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
@@ -505,3 +503,9 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
         ok
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_qual_scan_bounds: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_agg_cells_vqual_dict_var as *const ::core::ffi::c_void,
+        sift_agg_time_bound_of as *const ::core::ffi::c_void,
+    ]);

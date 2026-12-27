@@ -103,7 +103,6 @@ pub(super) fn compute_plan_flags(plan: &SiftPreaggPlan) -> u32 {
     flags
 }
 /* ---- 1. Direct exports replacing pg_engine_bridge.c (32 functions) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -141,7 +140,6 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     }
     pp
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open_section(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -169,7 +167,6 @@ pub unsafe extern "C" fn sift_preagg_part_open(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_nulls_read(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -226,7 +223,6 @@ pub unsafe extern "C" fn sift_preagg_gran_read_view(
 ) {
     unsafe { gran_read_impl(rel, pp, cube, g, true, ptr::null(), out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read_projected(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -237,7 +233,6 @@ pub unsafe extern "C" fn sift_preagg_gran_read_projected(
 ) {
     unsafe { gran_read_impl(rel, pp, cube, g, true, spec, out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_read_projected_owned(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -248,7 +243,6 @@ pub unsafe extern "C" fn sift_preagg_gran_read_projected_owned(
 ) {
     unsafe { gran_read_impl(rel, pp, cube, g, false, spec, out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_gran_wire_len(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -266,7 +260,6 @@ pub unsafe extern "C" fn sift_preagg_gran_wire_len(
     }
     len
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -398,7 +391,7 @@ pub unsafe extern "C" fn sift_preagg_v2_add_granule(
 ) -> bool {
     unsafe { sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, ptr::null(), granule_bytes) }
 }
-pub(crate) unsafe extern "C" fn sift_preagg_v2_remap_images(
+pub(crate) unsafe fn sift_preagg_v2_remap_images(
     b: *mut CPreaggBuild,
     ng: u32,
     dicts: *const *const SiftDictEnc,
@@ -460,3 +453,15 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     }
     sec
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_api_engine_v2: sift_pg_base::FnTable<8> =
+    sift_pg_base::FnTable([
+        sift_preagg_cube_skipped_grans as *const ::core::ffi::c_void,
+        sift_preagg_gran_dist_batch_read as *const ::core::ffi::c_void,
+        sift_preagg_gran_exceeds_budget as *const ::core::ffi::c_void,
+        sift_preagg_gran_nulls_read as *const ::core::ffi::c_void,
+        sift_preagg_gran_read_projected as *const ::core::ffi::c_void,
+        sift_preagg_gran_read_projected_owned as *const ::core::ffi::c_void,
+        sift_preagg_gran_wire_len as *const ::core::ffi::c_void,
+        sift_preagg_part_open_section as *const ::core::ffi::c_void,
+    ]);

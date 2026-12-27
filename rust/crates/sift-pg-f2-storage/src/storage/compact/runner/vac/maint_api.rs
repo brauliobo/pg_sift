@@ -131,7 +131,6 @@ pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
 pub(crate) use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_meta_compat_flags, sift_f2v_meta_read, sift_f2v_read_col_delta_anchor,
 };
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompactPolicy {
     unsafe {
         let (mut p, mut pct) = (CSiftCompactPolicy::default(), 0);
@@ -158,7 +157,6 @@ unsafe fn l0_threshold(rel: *mut HostRel) -> u32 {
         SIFT_COMPACT_L0_FANOUT
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_l0_crowded(rel: *mut HostRel) -> bool {
     unsafe {
         let mut n = 0u32;
@@ -333,7 +331,6 @@ pub(crate) unsafe fn partition_compact_due(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_note_parts(
     rel: *mut HostRel,
     entries: *const CSiftPartitionEntry,
@@ -355,7 +352,6 @@ pub unsafe extern "C" fn sift_f2_maint_note_parts(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut HostRel) -> bool {
     unsafe {
         let tier = sift_f2v_tail_tier(rel);
@@ -393,7 +389,6 @@ pub unsafe fn sift_f2_maint_queue_rewrites(
     }
 }
 pub(crate) use crate::storage::compact::runner::vac::maint::vac_maint_op_try;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_note_flushes(
     rel: *mut HostRel,
     entries: *const CSiftPartitionEntry,
@@ -443,7 +438,6 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
     unsafe {
         run_pg_call(rel, || {
@@ -498,7 +492,6 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_maint_step(
     rel: *mut HostRel,
     claim: *const CSiftMaintClaim,

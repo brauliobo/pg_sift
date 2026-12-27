@@ -167,7 +167,7 @@ pub(crate) unsafe fn new_set(
         Ok(set)
     }
 }
-pub unsafe extern "C" fn sift_dist_free(s: *mut CSiftDistSet) {
+pub unsafe fn sift_dist_free(s: *mut CSiftDistSet) {
     unsafe {
         if s.is_null() {
             return;
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sift_dist_free(s: *mut CSiftDistSet) {
         sift_host_free(s);
     }
 }
-pub unsafe extern "C" fn sift_dist_bytes(s: *const CSiftDistSet) -> u64 {
+pub unsafe fn sift_dist_bytes(s: *const CSiftDistSet) -> u64 {
     let Some(set) = (unsafe { s.as_ref() }) else {
         return 0;
     };
@@ -232,17 +232,13 @@ pub(super) fn add_hashed(
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_dist_count(s: *const CSiftDistSet) -> u64 {
+pub unsafe fn sift_dist_count(s: *const CSiftDistSet) -> u64 {
     let Some(set) = (unsafe { s.as_ref() }) else {
         return 0;
     };
     set.final_count + u64::from(set.used) + u64::from(set.has_zero)
 }
-pub unsafe extern "C" fn sift_dist_next(
-    s: *const CSiftDistSet,
-    pos: *mut u32,
-    v: *mut u64,
-) -> bool {
+pub unsafe fn sift_dist_next(s: *const CSiftDistSet, pos: *mut u32, v: *mut u64) -> bool {
     unsafe {
         let set = &*s;
         let cells = slice::from_raw_parts(set.cells, set.cap as usize);
@@ -254,7 +250,7 @@ pub unsafe extern "C" fn sift_dist_next(
         }
     }
 }
-pub unsafe extern "C" fn sift_dist_next_bytes(
+pub unsafe fn sift_dist_next_bytes(
     s: *const CSiftDistSet,
     pos: *mut u32,
     bytes: *mut *const u8,

@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_f2s_sorted_members(v: *mut i64, n: u32) -> u32 {
     }
     dst as u32
 }
-pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
+pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
     ocr: *const c_void,
     part_keys: *const i64,
     edits: *const CSiftScopeDirty,

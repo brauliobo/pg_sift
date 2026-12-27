@@ -11,8 +11,6 @@ unsafe extern "C" {
     fn sift_pg_maint_read_is_under_postmaster() -> u64;
     #[link_name = "IsInParallelMode"]
     fn sift_pg_maint_read_is_in_parallel_mode() -> bool;
-    #[link_name = "sift_pg_is_parallel_worker_u64"]
-    fn sift_pg_maint_read_is_parallel_worker() -> u64;
     fn sift_pg_maint_read_am_auto_vacuum_worker_process() -> u64;
     fn sift_pg_maint_read_active_snapshot_set() -> u64;
     fn sift_pg_maint_read_max_worker_processes() -> u64;
@@ -69,7 +67,6 @@ unsafe extern "C" {
     fn sift_pg_maint_read_sqlerrcode(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_maint_read_strstr(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_maint_read_resource_id(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_uintptr_t_4_0() -> u64;
     fn sift_pg_maint_read_uintptr_t_4_1() -> u64;
     fn sift_pg_maint_read_shm_lock(p0: *const c_void) -> u64;
     fn sift_pg_maint_read_shm_lock_shared(p0: *const c_void) -> u64;
@@ -100,7 +97,7 @@ pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 5 => u64::from(sift_pg_maint_read_recovery_in_progress()),
                 6 => sift_pg_maint_read_is_under_postmaster(),
                 7 => u64::from(sift_pg_maint_read_is_in_parallel_mode()),
-                8 => sift_pg_maint_read_is_parallel_worker(),
+                8 => u64::from(sift_pg_base::pg::externs::sift_pg_is_parallel_worker()),
                 9 => sift_pg_maint_read_am_auto_vacuum_worker_process(),
                 10 => sift_pg_maint_read_active_snapshot_set(),
                 11 => sift_pg_maint_read_max_worker_processes(),
@@ -161,7 +158,7 @@ pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 _ => sift_pg_maint_read_resource_id(p0),
             },
             4 => match i0 {
-                0 => sift_pg_maint_read_uintptr_t_4_0(),
+                0 => sift_pg_base::pg::mcxt::mcxt_current() as u64,
                 1 => sift_pg_maint_read_uintptr_t_4_1(),
                 2 => sift_pg_maint_read_shm_lock(p0),
                 3 => sift_pg_maint_read_shm_lock_shared(p0),

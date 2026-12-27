@@ -374,7 +374,6 @@ pub(crate) fn vec_to_oid_list(oids: &[u32]) -> Result<*mut c_void, SiftError> {
     }
     Ok(lst)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -386,7 +385,6 @@ pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut c_void {
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_build_children(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -538,7 +536,6 @@ pub(crate) unsafe fn has_sift_index(table: *mut c_void) -> Result<bool, SiftErro
     }
     Ok(found)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_record(
     index: *mut HostRel,
     keytype: u32,
@@ -563,7 +560,6 @@ pub unsafe extern "C" fn sift_conn_record(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_ended_row(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -597,7 +593,6 @@ pub unsafe extern "C" fn sift_conn_ended_row(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_added_row(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -632,7 +627,6 @@ pub unsafe extern "C" fn sift_conn_added_row(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
@@ -643,7 +637,6 @@ pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut HostRel) -> i16 {
     let mut out = 0i16;
     unsafe {
@@ -655,7 +648,6 @@ pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut HostRel) -> i16 {
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_specs(child_index: *mut c_void) -> *mut SiftConnSpecsC {
     let mut out = ptr::null_mut();
     unsafe {
@@ -666,7 +658,6 @@ pub unsafe extern "C" fn sift_conn_specs(child_index: *mut c_void) -> *mut SiftC
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: u32) -> i16 {
     let mut out = 0i16;
     unsafe {
@@ -699,7 +690,6 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: 
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_index_column(index: *mut HostRel, heap_att: i16) -> i16 {
     let mut out = 0i16;
     unsafe {
@@ -710,14 +700,12 @@ pub unsafe extern "C" fn sift_conn_index_column(index: *mut HostRel, heap_att: i
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_is_consumer_edge(
     e: *const SiftDependEdgeC,
     parent_heap: u32,
 ) -> bool {
     unsafe { is_consumer_edge_impl(&*e, parent_heap) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_depend(child_index: *mut c_void, parent_index: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {

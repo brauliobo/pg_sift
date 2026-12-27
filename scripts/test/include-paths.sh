@@ -37,7 +37,7 @@ check_build() {
 
 check_build pgxs . PG_CPPFLAGS \
 	"include postgres/include shaders" "-I./include -I./postgres/include -I./shaders" "-I./include" \
-	"$T/pgxs/postgres/pg_hooks.o" \
+	"$T/pgxs/postgres/rt/hooks.o" \
 	SIFT_CCACHE=0 SIFT_BUILD_DIR="$T/pgxs"
 
 check_build unit test/unit CFLAGS \

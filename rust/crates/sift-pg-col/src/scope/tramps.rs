@@ -22,7 +22,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftStatus};
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
     let info = unsafe { cm_rel_info(owner.cast()) };
     if info.heap_oid != 0 {
@@ -31,7 +30,6 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
         unsafe { sift_cpg_rel_oid(owner.cast()) }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -60,7 +58,6 @@ pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_relation_index(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn sift_scope_relation_index(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_hop_index(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -92,7 +88,6 @@ pub unsafe extern "C" fn sift_scope_hop_index(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_resolve(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -101,7 +96,6 @@ pub unsafe extern "C" fn sift_scope_resolve(
 ) {
     unsafe { pg_result(index, || sift_rs_scope_resolve(heap, index, sticky, make)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
@@ -109,7 +103,6 @@ pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stamp_key(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |out| sift_rs_scope_stamp_key(index, out)) }
 }
@@ -124,7 +117,6 @@ pub unsafe extern "C" fn sift_scope_legs_find(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_has_journal(index: *mut HostRel, scope: c_int) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
@@ -132,7 +124,6 @@ pub unsafe extern "C" fn sift_scope_has_journal(index: *mut HostRel, scope: c_in
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_take(
     index: *mut HostRel,
     scope: c_int,
@@ -145,7 +136,6 @@ pub unsafe extern "C" fn sift_scope_take(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_vouch(
     index: *mut HostRel,
     scope: c_int,
@@ -159,7 +149,6 @@ pub unsafe extern "C" fn sift_scope_vouch(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_changed(
     index: *mut HostRel,
     scope: c_int,
@@ -179,7 +168,6 @@ pub unsafe extern "C" fn sift_scope_changed(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_start(
     _heap: *mut HostRel,
     index: *mut HostRel,
@@ -187,7 +175,6 @@ pub unsafe extern "C" fn sift_scope_start(
 ) {
     unsafe { pg_result(index, || sift_rs_scope_start(index, read_after)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stale_begin(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -198,7 +185,6 @@ pub unsafe extern "C" fn sift_scope_stale_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut c_void) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |out| {
@@ -206,7 +192,6 @@ pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut c_void) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stale(
     st: *mut c_void,
     seg: *const crate::host::types::SiftColSegmentC,
@@ -214,7 +199,6 @@ pub unsafe extern "C" fn sift_scope_stale(
     let flags = unsafe { (*seg).entry.flags };
     (flags & SIFT_SEG_SCOPE) != 0 && unsafe { sift_scope_floor_stale(st) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stale_end(st: *mut c_void) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_stale_end(st)) };
 }
@@ -222,11 +206,9 @@ pub unsafe extern "C" fn sift_scope_stale_end(st: *mut c_void) {
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_journal_drop_unused()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_journals_validate() {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_scope_journals_validate()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const c_void, n: c_int) -> c_int {
     unsafe {
         pg_result_out(ptr::null_mut(), -1, |o| {
@@ -320,7 +302,6 @@ pub unsafe fn scope_users_vec(
     }
     Ok(users)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {

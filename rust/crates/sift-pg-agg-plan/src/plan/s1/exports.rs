@@ -43,7 +43,6 @@ pub unsafe extern "C" fn sift_agg_clause_make(
 ) -> bool {
     call_filter(1, [p2u(cx), p2u(q), p2u(s), p2u(o), p2u(c), 0], 0) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_clause_make_params(
     cx: *mut c_void,
     q: *const c_void,
@@ -68,7 +67,6 @@ pub unsafe extern "C" fn sift_agg_clause_make_exec(
         i64::from(au),
     ) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_clause_bind(
     cx: *mut c_void,
     q: *const c_void,
@@ -80,7 +78,6 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
 pub unsafe extern "C" fn sift_agg_filter_fold(a: *mut c_void) -> *mut c_void {
     call_filter(5, [p2u(a), 0, 0, 0, 0, 0], 0) as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_exec(e: *const c_void) -> bool {
     call_expr(20, [p2u(e), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
@@ -98,7 +95,6 @@ pub unsafe extern "C" fn sift_agg_case_count_pred(
 pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const c_void) -> *const c_void {
     call_expr(22, [p2u(e), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *const c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const c_void,
@@ -174,7 +170,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
         out[0] != 0
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_item_at(s: *const c_void, at: c_int, out: *mut c_void) {
     let _ = call_expr(27, [p2u(s), p2u(out), 0, 0, 0, 0], i64::from(at), 0);
 }
@@ -190,11 +185,9 @@ pub unsafe extern "C" fn sift_agg_pgexpr_item(
 pub unsafe extern "C" fn sift_agg_pgexpr_vec_type(s: *const c_void, d: *const c_void) -> u32 {
     call_expr(28, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const c_void) -> bool {
     call_expr(29, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_vec_type(s: *const c_void, d: *const c_void) -> u32 {
     call_expr(30, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] as u32
 }
@@ -213,7 +206,6 @@ pub unsafe extern "C" fn sift_agg_spec_expr_serial_why(
 ) -> *const c_char {
     call_expr(33, [p2u(root), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_reset_cache(x: *mut c_void) {
     let _ = call_expr(34, [p2u(x), 0, 0, 0, 0, 0], 0, 0);
 }
@@ -240,7 +232,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
 ) {
     let _ = call_expr(36, [p2u(x), p2u(inp), 0, 0, 0, 0], i64::from(r), 0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_eval(
     x: *mut c_void,
     inp: *const *const c_void,
@@ -298,7 +289,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_end(
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_begin(x: *mut c_void, out: *mut c_void) {
     let _ = call_expr(40, [p2u(x), p2u(out), 0, 0, 0, 0], 0, 0);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_bind(
     cx: *mut c_void,
     s: *const c_void,
@@ -314,7 +304,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
         0,
     )[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_of(
     cx: *mut c_void,
     s: *const c_void,
@@ -358,7 +347,6 @@ pub unsafe extern "C" fn sift_vn_filter_to_case(a: *const c_void) -> *mut c_void
 pub unsafe extern "C" fn sift_vn_bind_agg(a: *const c_void, nonempty_groups: bool) -> *mut c_void {
     call_expr(48, [p2u(a), 0, 0, 0, 0, 0], i64::from(nonempty_groups), 0)[0] as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
     expr: *mut c_void,
     rewrite: bool,
@@ -377,3 +365,18 @@ pub unsafe extern "C" fn sift_vn_rewrite_target_opts(
 ) -> *mut c_void {
     call_expr(52, [p2u(target), 0, 0, 0, 0, 0], i64::from(rewrite), 0)[0] as usize as *mut c_void
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_s1_exports: sift_pg_base::FnTable<12> = sift_pg_base::FnTable([
+    sift_agg_clause_bind as *const ::core::ffi::c_void,
+    sift_agg_clause_make_params as *const ::core::ffi::c_void,
+    sift_agg_derive_vec_type as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_bind as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_eval as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_exec as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_item_at as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_of as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_plan_ok as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_reset_cache as *const ::core::ffi::c_void,
+    sift_agg_pgexpr_sourceless as *const ::core::ffi::c_void,
+    sift_vn_rewrite_aggs_opts as *const ::core::ffi::c_void,
+]);

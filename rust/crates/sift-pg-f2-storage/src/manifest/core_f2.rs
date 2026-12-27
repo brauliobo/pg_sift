@@ -114,7 +114,6 @@ sift_pg_base::pg_leaf!(Cf2Options, sift_cf2_pg_options, call(err: *mut SiftErrBu
 sift_pg_base::pg_leaf!(Cf2ScopeCount, sift_cf2_pg_scope_count, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut c_void);
 sift_pg_base::pg_leaf!(Cf2RegisterUnref, sift_cf2_pg_register_unref, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in p1: *mut c_void);
 sift_pg_base::pg_leaf!(PeekPhase, sift_peek_pg_phase, read() -> (), in n0: u32, in n1: u32);
-sift_pg_base::pg_leaf!(PeekSwitchContext, sift_peek_pg_switch_context, read() -> (), out p1: *mut c_void, in p0: *mut c_void);
 sift_pg_base::pg_leaf!(PeekPage, sift_peek_pg_page, read() -> (), out p0: *mut c_void, in i0: i64);
 sift_pg_base::pg_leaf!(PeekRelation, sift_peek_pg_relation, read() -> (), in p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out n0: u32, out n1: u32, out i0: i64, out n2: u32);
 sift_pg_base::pg_leaf!(PeekEnvironment, sift_peek_pg_environment, read() -> (), out n0: u32, out i0: i64, out i1: i64, out n1: u32);
@@ -142,8 +141,6 @@ unsafe extern "C" {
         data_io: *mut *mut c_void,
     ) -> *mut c_void;
     pub fn sift_cf2_rt_proc_info(max_slots: *mut c_int, my_slot: *mut c_int);
-    pub fn sift_cf2_rt_tranche_new(name: *const c_char) -> c_int;
-    pub fn sift_cf2_rt_tranche_register(id: c_int, name: *const c_char);
     pub fn sift_cf2_rt_xlog_crit(
         op: u32,
         rel: *mut HostRel,

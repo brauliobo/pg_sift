@@ -52,7 +52,7 @@ fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
 fn lst_stride(nsb: u32) -> u32 {
     nsb.div_ceil(SIFT_COL_ZONE_SAMPLE).max(1)
 }
-pub unsafe extern "C" fn sift_lst_sampled(def: *const SiftColDef) -> bool {
+pub unsafe fn sift_lst_sampled(def: *const SiftColDef) -> bool {
     let d = unsafe { &*def };
     d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP
 }
@@ -139,7 +139,7 @@ fn zone_stats(
         }
     }
 }
-pub unsafe extern "C" fn sift_lst_leaf(
+pub unsafe fn sift_lst_leaf(
     def: *const SiftColDef,
     format: c_int,
     nsb: u32,

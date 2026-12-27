@@ -505,17 +505,14 @@ fn try_facts(root: u64, output_rel: u64, js: &JoinStmt) -> Result<(), SiftError>
     bms_free(lat_non_subq)?;
     res
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_role(sh: *const CSiftAggJoinShape, v: *const c_void) -> c_int {
     pg_call_ret(ROLE_NONE, || join_role(u64_p(sh), u64_p(v)))
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_expr_role(sh: *const CSiftAggJoinShape, e: *const c_void) -> c_int {
     pg_call_ret(ROLE_NONE, || {
         expr_role_impl(unsafe { &*sh }, u64_p(e), false)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
     d: *mut CSiftAggJoinDim,
     probe: *const c_void,
@@ -537,7 +534,6 @@ pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
         )
     })
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_unique_on_keys(
     root: *mut sift_abi::HostPlannerInfo,
     d: *const CSiftAggJoinDim,
@@ -565,7 +561,6 @@ pub extern "C" fn sift_agg_join_rows_paths(
         try_facts(u64_pm(root), u64_pm(output_rel), &stmt)
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_lookup_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -610,3 +605,12 @@ pub extern "C" fn sift_agg_lookup_paths(
         Ok(())
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_join_plan_lookup: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        sift_agg_join_add_key_expr_mode as *const ::core::ffi::c_void,
+        sift_agg_join_expr_role as *const ::core::ffi::c_void,
+        sift_agg_join_role as *const ::core::ffi::c_void,
+        sift_agg_join_unique_on_keys as *const ::core::ffi::c_void,
+        sift_agg_lookup_paths as *const ::core::ffi::c_void,
+    ]);

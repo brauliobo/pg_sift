@@ -64,7 +64,6 @@ pub fn sift_maint_step_watch_rel(relid: u32) {
         sift_rs_maint_step_watch_add(relid);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
     unsafe {
         if !sift_maint_step_active() {
@@ -428,7 +427,6 @@ pub unsafe fn sift_maint_handle_step_error(
         was_stepping && !sift_damage_caught(err.cast())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: *const c_void) {
     let c = unsafe { *claim };
     if c.kind == SIFT_MK_QUARANTINE_MARK

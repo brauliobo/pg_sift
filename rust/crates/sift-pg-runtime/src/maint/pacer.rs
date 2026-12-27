@@ -392,7 +392,6 @@ fn feed_foreground(db: u32, usecs: i64, now: i64) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_record_foreground(usecs: i64) {
     feed_foreground(my_db_id(), usecs, now_ts());
 }
@@ -433,7 +432,6 @@ fn relation_yielded(t: &PacerTelemetry, db: u32, rel: u32, now: i64) -> bool {
 pub fn sift_pacer_queue_relation(rel: u32) {
     PACER_LOC.with(|l| l.borrow_mut().queue_rel = rel);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_note_rel_write(rel: u32, bytes: u64) {
     if rel == 0 || bytes == 0 {
         return;
@@ -542,7 +540,6 @@ fn cold_turn<'a>(t: &'a PacerTelemetry, db: u32, rel: u32, now: i64) -> (u8, &'a
     };
     (turn, w, pass)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_pacer_cold_ready(db: u32, tier: u32, rel: u32) -> bool {
     tier < SIFT_TIER_P2 || db == 0 || cold_turn(telemetry(), db, rel, now_ts()).0 != 2
 }
@@ -646,7 +643,6 @@ pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, q
         loc.queue_rel = qrel;
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool {
     unsafe {
         let opts = *maint_opts(rel.cast());
@@ -720,7 +716,6 @@ pub fn sift_pacer_pause_ms(tier: u32, rel: u32) -> c_int {
         ms.max(0)
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_ring_open() {
     if PACER_LOC.with(|l| l.borrow().ring_cached) {
         return;

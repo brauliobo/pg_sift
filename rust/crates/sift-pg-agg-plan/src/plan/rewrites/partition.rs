@@ -621,7 +621,6 @@ pub fn add_rows_partition_paths_impl(
     };
     rows_add_impl(&raw mut first, k, rows / div, fed, scan, 0, 0.0, 0.0)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_top_attno_of(
     root: *mut sift_abi::HostPlannerInfo,
     leaf: *const c_void,
@@ -699,7 +698,6 @@ pub unsafe extern "C" fn sift_agg_join_fact_ok(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_partition_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -719,7 +717,6 @@ pub unsafe extern "C" fn sift_agg_partition_paths(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fact_paths(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
@@ -752,3 +749,10 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_rewrites_partition: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_agg_fact_paths as *const ::core::ffi::c_void,
+        sift_agg_partition_paths as *const ::core::ffi::c_void,
+        sift_agg_top_attno_of as *const ::core::ffi::c_void,
+    ]);

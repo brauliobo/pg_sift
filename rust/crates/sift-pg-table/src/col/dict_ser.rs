@@ -171,7 +171,7 @@ pub fn unpack_u32_bit(buf: &[u8], bit_pos: u64, bits: u32) -> u32 {
     };
     ((word >> shift) & mask) as u32
 }
-pub unsafe extern "C" fn sift_cdict_hash(s: *const c_char, len: u32) -> u64 {
+pub unsafe fn sift_cdict_hash(s: *const c_char, len: u32) -> u64 {
     unsafe {
         if len == 0 || s.is_null() {
             return sift_host_hash_bytes_ext(ptr::null(), 0, 0);
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_cdict_hash(s: *const c_char, len: u32) -> u64 {
         sift_host_hash_bytes_ext(s.cast::<u8>(), len as usize, 0)
     }
 }
-pub unsafe extern "C" fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) {
+pub unsafe fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) {
     unsafe {
         if d.is_null() || sig.is_null() {
             return;
@@ -529,7 +529,7 @@ unsafe fn serialize_blocks(
         let _ = si_append(out, &buf);
     }
 }
-pub unsafe extern "C" fn sift_cdict_blocks_extra(
+pub unsafe fn sift_cdict_blocks_extra(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     compact_bytes: *mut usize,

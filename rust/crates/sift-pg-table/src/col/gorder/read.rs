@@ -121,7 +121,7 @@ unsafe fn read_4_u32(sec: *const u8, strbytes: u32) -> Option<[u32; 4]> {
         u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
     ])
 }
-pub unsafe extern "C" fn sift_cgord_str_head(
+pub unsafe fn sift_cgord_str_head(
     sec: *const u8,
     h: *const SiftCGOrdHdrC,
     nstr: *mut u32,
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_cgord_str_head(
         true
     }
 }
-pub unsafe extern "C" fn sift_cgord_perm_head(
+pub unsafe fn sift_cgord_perm_head(
     sec: *const u8,
     h: *const SiftCGOrdHdrC,
     nstr: *mut u32,
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_cgord_perm_head(
         true
     }
 }
-pub unsafe extern "C" fn sift_cgord_str_get(
+pub unsafe fn sift_cgord_str_get(
     b: *const u8,
     len: u32,
     st: *mut SiftCStrPosC,
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_cgord_str_get(
         true
     }
 }
-pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -> bool {
+pub unsafe fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -> bool {
     unsafe {
         if blk.is_null() || h.is_null() || len < SIFT_CGORD_HDR {
             return false;
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
         true
     }
 }
-pub unsafe extern "C" fn sift_cgord_groups_check(
+pub unsafe fn sift_cgord_groups_check(
     h: *const SiftCGOrdHdrC,
     st: *mut SiftCGOrdGrpRunC,
     e: *const SiftCGOrdGrpC,
@@ -364,17 +364,14 @@ pub unsafe extern "C" fn sift_cgord_groups_check(
         true
     }
 }
-pub unsafe extern "C" fn sift_cgord_groups_done(
-    h: *const SiftCGOrdHdrC,
-    st: *const SiftCGOrdGrpRunC,
-) -> bool {
+pub unsafe fn sift_cgord_groups_done(h: *const SiftCGOrdHdrC, st: *const SiftCGOrdGrpRunC) -> bool {
     if h.is_null() || st.is_null() {
         return false;
     }
     let (hr, sr) = unsafe { (&*h, &*st) };
     sr.vnext == hr.values && sr.nnext == hr.entries
 }
-pub unsafe extern "C" fn sift_cgord_dirent(
+pub unsafe fn sift_cgord_dirent(
     ent: *const u8,
     h: *const SiftCGOrdHdrC,
     len: u64,
@@ -432,7 +429,7 @@ pub unsafe extern "C" fn sift_cgord_dirent(
             && u64::from(dir.off) >= SIFT_CGORD_HDR + u64::from(hr.chunks) * SIFT_CGORD_DIRENT
     }
 }
-pub unsafe extern "C" fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrdHdrC) -> bool {
+pub unsafe fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrdHdrC) -> bool {
     unsafe {
         if blk.is_null() || h.is_null() {
             return false;
@@ -449,14 +446,14 @@ pub unsafe extern "C" fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrd
         false
     }
 }
-pub unsafe extern "C" fn sift_cgord_grp_bytes(h: *const SiftCGOrdHdrC) -> u64 {
+pub unsafe fn sift_cgord_grp_bytes(h: *const SiftCGOrdHdrC) -> u64 {
     if h.is_null() {
         return 0;
     }
     let hr = unsafe { &*h };
     grp_bytes(hr.ngroups, u32::from(hr.gbits), u32::from(hr.sbits))
 }
-pub unsafe extern "C" fn sift_cgord_grp_span(
+pub unsafe fn sift_cgord_grp_span(
     h: *const SiftCGOrdHdrC,
     i: u32,
     n: u32,
@@ -476,7 +473,7 @@ pub unsafe extern "C" fn sift_cgord_grp_span(
         *len = (hi_byte - lo_byte) as u32 + 8;
     }
 }
-pub unsafe extern "C" fn sift_cgord_grp_unpack(
+pub unsafe fn sift_cgord_grp_unpack(
     h: *const SiftCGOrdHdrC,
     first: i64,
     i: u32,
@@ -581,7 +578,7 @@ unsafe fn seek_open_keys(
         at <= klen
     }
 }
-pub unsafe extern "C" fn sift_cgord_seek_open(
+pub unsafe fn sift_cgord_seek_open(
     s: *mut SiftCGOrdSeekC,
     kb: *const u8,
     klen: u32,
@@ -624,7 +621,7 @@ pub unsafe extern "C" fn sift_cgord_seek_open(
         at <= alen
     }
 }
-pub unsafe extern "C" fn sift_cgord_seek_fence(
+pub unsafe fn sift_cgord_seek_fence(
     s: *const SiftCGOrdSeekC,
     mut lo: u32,
     mut hi: u32,
@@ -646,7 +643,7 @@ pub unsafe extern "C" fn sift_cgord_seek_fence(
     }
     lo
 }
-pub unsafe extern "C" fn sift_cgord_pos_open(
+pub unsafe fn sift_cgord_pos_open(
     s: *mut SiftCGOrdSeekC,
     kb: *const u8,
     klen: u32,
@@ -687,7 +684,7 @@ unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64
         }
     }
 }
-pub unsafe extern "C" fn sift_cgord_pos_decode(s: *const SiftCGOrdSeekC, b: u32, pos: *mut i64) {
+pub unsafe fn sift_cgord_pos_decode(s: *const SiftCGOrdSeekC, b: u32, pos: *mut i64) {
     unsafe {
         if s.is_null() || pos.is_null() {
             return;
@@ -719,7 +716,7 @@ unsafe fn seek_sub(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64, addr: 
         bit <= max_bytes * 8
     }
 }
-pub unsafe extern "C" fn sift_cgord_seek_decode(
+pub unsafe fn sift_cgord_seek_decode(
     s: *const SiftCGOrdSeekC,
     b: u32,
     key: *mut i64,
@@ -734,7 +731,7 @@ pub unsafe extern "C" fn sift_cgord_seek_decode(
         seek_sub(sr, b as usize, n, key.add(base), addr.add(base))
     }
 }
-pub unsafe extern "C" fn sift_cgord_seek_get(
+pub unsafe fn sift_cgord_seek_get(
     s: *const SiftCGOrdSeekC,
     i: u32,
     key: *mut i64,

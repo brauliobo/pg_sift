@@ -137,17 +137,12 @@ impl DictReadHost for ReadHostAdapter {
     }
 }
 /* ---- Writer exports ---- */
-pub extern "C" fn sift_rs_dw_new(
-    packed: bool,
-    pos2: bool,
-    fmt64: bool,
-    post_end: u64,
-) -> *mut RsDictWriter {
+pub fn sift_rs_dw_new(packed: bool, pos2: bool, fmt64: bool, post_end: u64) -> *mut RsDictWriter {
     Box::into_raw(Box::new(RsDictWriter(DictWriterState::new(
         packed, pos2, fmt64, post_end,
     ))))
 }
-pub unsafe extern "C" fn sift_rs_dw_drop(w: *mut RsDictWriter) {
+pub unsafe fn sift_rs_dw_drop(w: *mut RsDictWriter) {
     if !w.is_null() {
         drop(unsafe { Box::from_raw(w) });
     }
@@ -209,7 +204,7 @@ pub unsafe fn sift_rs_dw_finish(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_dw_nterms(w: *const RsDictWriter) -> u64 {
+pub unsafe fn sift_rs_dw_nterms(w: *const RsDictWriter) -> u64 {
     unsafe { (*w).0.nterms }
 }
 /* ---- Reader & Iterator exports ---- */
@@ -239,18 +234,18 @@ pub unsafe fn sift_rs_dr_open(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_dr_drop(d: *mut RsDictReader) {
+pub unsafe fn sift_rs_dr_drop(d: *mut RsDictReader) {
     if !d.is_null() {
         drop(unsafe { Box::from_raw(d) });
     }
 }
-pub unsafe extern "C" fn sift_rs_dr_set_fmt11(d: *mut RsDictReader) {
+pub unsafe fn sift_rs_dr_set_fmt11(d: *mut RsDictReader) {
     unsafe { (*d).0.fmt11 = true };
 }
-pub unsafe extern "C" fn sift_rs_dr_track_slots(d: *mut RsDictReader) {
+pub unsafe fn sift_rs_dr_track_slots(d: *mut RsDictReader) {
     unsafe { (*d).0.slots = true };
 }
-pub unsafe extern "C" fn sift_rs_dr_fst_meta(
+pub unsafe fn sift_rs_dr_fst_meta(
     d: *const RsDictReader,
     fst_off_out: *mut u64,
     fst_len_out: *mut u64,
@@ -337,7 +332,7 @@ pub unsafe fn sift_rs_dr_samples(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dr_visit_block(
+pub unsafe fn sift_rs_dr_visit_block(
     d: *const RsDictReader,
     ctx: *mut c_void,
     ops: *const SiftDictReadOps,
@@ -439,7 +434,7 @@ pub unsafe fn sift_rs_di_open(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_di_drop(it: *mut RsDictIter) {
+pub unsafe fn sift_rs_di_drop(it: *mut RsDictIter) {
     if !it.is_null() {
         drop(unsafe { Box::from_raw(it) });
     }
@@ -546,7 +541,7 @@ pub unsafe fn sift_rs_tm_new(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_tm_drop(m: *mut RsTermMatcher) {
+pub unsafe fn sift_rs_tm_drop(m: *mut RsTermMatcher) {
     if !m.is_null() {
         drop(unsafe { Box::from_raw(m) });
     }
@@ -565,7 +560,7 @@ fn write_opt_cstr(opt: Option<&[u8]>, ptr_out: *mut *const c_char, len_out: &mut
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_tm_bounds(
+pub unsafe fn sift_rs_tm_bounds(
     m: *const RsTermMatcher,
     lo_out: *mut *const c_char,
     lolen_out: *mut c_int,
@@ -578,13 +573,13 @@ pub unsafe extern "C" fn sift_rs_tm_bounds(
         write_opt_cstr(tm.hi.as_deref(), hi_out, &mut *(hilen_out));
     }
 }
-pub unsafe extern "C" fn sift_rs_tm_field(m: *const RsTermMatcher) -> c_char {
+pub unsafe fn sift_rs_tm_field(m: *const RsTermMatcher) -> c_char {
     unsafe { (*m).0.field as c_char }
 }
-pub unsafe extern "C" fn sift_rs_tm_skips(m: *const RsTermMatcher) -> bool {
+pub unsafe fn sift_rs_tm_skips(m: *const RsTermMatcher) -> bool {
     unsafe { (*m).0.skips }
 }
-pub unsafe extern "C" fn sift_rs_tm_strip(
+pub unsafe fn sift_rs_tm_strip(
     m: *const RsTermMatcher,
     term: *const c_char,
     len: c_int,
@@ -603,7 +598,7 @@ pub unsafe extern "C" fn sift_rs_tm_strip(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_tm_finish_skip(
+pub unsafe fn sift_rs_tm_finish_skip(
     m: *mut RsTermMatcher,
     term: *const c_char,
     len: c_int,

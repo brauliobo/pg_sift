@@ -365,7 +365,6 @@ pub unsafe fn sift_store_part_wanted(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_part_phys(
     store: *const CSiftF2Store,
     map: *const CSiftF2ColMap,
@@ -375,7 +374,6 @@ pub unsafe extern "C" fn sift_f2_store_part_phys(
         store_part_phys_impl(store, map, cx)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_granule_answered(p: *mut CSiftStorePart, g: u32) -> bool {
     run_store(ptr::null_mut(), false, || store_granule_answered_impl(p, g))
 }
@@ -428,14 +426,12 @@ pub unsafe fn sift_f2_store_zones_exclude(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_part_next(
     p: *mut CSiftStorePart,
     b: *mut CScanBatchView,
 ) -> bool {
     run_store(ptr::null_mut(), false, || store_part_next_impl(p, b))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_scan_next_run(
     s: *mut CSiftStoreScan,
     ordered: bool,
@@ -478,13 +474,11 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_scan_open(
     o: *const CSiftStoreScanOpts,
 ) -> *mut CSiftStoreScan {
     run_store(ptr::null_mut(), ptr::null_mut(), || store_scan_open_impl(o))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
     unsafe {
         run_store(ptr::null_mut(), (), || {
@@ -497,7 +491,6 @@ pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_scan_sink(
     o: *const CSiftStoreScanOpts,
     sink: *mut c_void,
@@ -580,7 +573,6 @@ pub unsafe extern "C" fn sift_f2_store_morsel_stream(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan, view: *const u64) {
     unsafe {
         run_store(ptr::null_mut(), (), || {
@@ -594,7 +586,6 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan,
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_scan_morsel(
     s: *mut CSiftStoreScan,
     refp: *const CSiftParPartRef,
@@ -633,3 +624,16 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_store_scan: sift_pg_base::FnTable<9> =
+    sift_pg_base::FnTable([
+        sift_f2_store_part_next as *const ::core::ffi::c_void,
+        sift_f2_store_part_phys as *const ::core::ffi::c_void,
+        sift_f2_store_scan_close as *const ::core::ffi::c_void,
+        sift_f2_store_scan_morsel as *const ::core::ffi::c_void,
+        sift_f2_store_scan_morsel_begin as *const ::core::ffi::c_void,
+        sift_f2_store_scan_next_run as *const ::core::ffi::c_void,
+        sift_f2_store_scan_open as *const ::core::ffi::c_void,
+        sift_f2_store_scan_sink as *const ::core::ffi::c_void,
+        sift_store_granule_answered as *const ::core::ffi::c_void,
+    ]);

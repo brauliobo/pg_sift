@@ -108,7 +108,6 @@ pub struct CDerivedStatusReadOut {
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_inspect_parts(
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
@@ -198,7 +197,6 @@ pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_
         n
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_note_unusable(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -451,7 +449,6 @@ unsafe extern "C" fn status_due_cb(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_status(
     row: *mut c_void,
     heap: *mut sift_abi::HostRel,

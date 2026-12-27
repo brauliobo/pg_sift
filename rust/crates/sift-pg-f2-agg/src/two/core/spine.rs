@@ -208,7 +208,7 @@ pub(crate) unsafe extern "C" fn two_preagg_joins_ok(
         true
     }
 }
-pub(crate) unsafe extern "C" fn two_preagg_find_month_leaf(
+pub(crate) unsafe fn two_preagg_find_month_leaf(
     u: *const CTwoUnRun,
     ext: *const CSiftTwoExtPlan,
 ) -> c_int {

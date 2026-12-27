@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_rs_col_filter_lane(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
+pub(crate) unsafe fn sift_rs_col_filter_types(
     unit: *const SiftColUnitC,
     col: c_int,
     tagmask: u32,
@@ -464,7 +464,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
+pub(crate) unsafe fn sift_rs_col_ovf_bits(
     unit: *const SiftColUnitC,
     col: c_int,
     bits: *mut u64,
@@ -563,7 +563,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_col_filter_tids(
+pub unsafe fn sift_rs_col_filter_tids(
     unit: *const SiftColUnitC,
     filter: *const c_void,
     sel: *mut SiftColSelC,

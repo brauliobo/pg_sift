@@ -154,7 +154,7 @@ pub(super) unsafe fn preagg_record_covers_offer(
         }
     }
 }
-pub unsafe extern "C" fn sift_preagg_bind_same_layout(
+pub unsafe fn sift_preagg_bind_same_layout(
     layout: *const CSiftPreaggBindLayout,
     pp: *const super::abi::CSiftPreaggPart,
 ) -> bool {
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_preagg_bind_same_layout(
         true
     }
 }
-pub unsafe extern "C" fn sift_preagg_bind_save_layout(
+pub unsafe fn sift_preagg_bind_save_layout(
     layout: *mut CSiftPreaggBindLayout,
     pp: *const super::abi::CSiftPreaggPart,
 ) {
@@ -194,7 +194,6 @@ pub unsafe extern "C" fn sift_preagg_bind_save_layout(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -312,7 +311,6 @@ pub(crate) unsafe fn stored_candidates_inner(
         out.cast()
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_candidates(
     heap: *mut HostRel,
     preferred: u32,
@@ -394,7 +392,6 @@ pub(crate) unsafe fn stored_can_open_inner(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_can_open(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -517,7 +514,6 @@ pub(crate) unsafe fn stored_open_inner(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_open(
     stored: *mut CSiftPreaggStored,
     heap: *mut HostRel,
@@ -532,7 +528,6 @@ pub unsafe extern "C" fn sift_preagg_stored_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_open_shared(
     heap: *mut HostRel,
     base: *mut c_void,

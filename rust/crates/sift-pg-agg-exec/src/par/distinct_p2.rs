@@ -369,7 +369,7 @@ fn keys_out(p: &P2) -> bool {
         true
     }
 }
-pub unsafe extern "C" fn sift_dist_phase2(
+pub unsafe fn sift_dist_phase2(
     d_raw: *mut c_void,
     t: c_int,
     part: u32,

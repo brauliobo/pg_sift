@@ -65,7 +65,6 @@ pub extern "C" fn sift_agg_par_participants(nw: c_int) -> f64 {
     let lp = unsafe { parallel_leader_participation };
     sift_rs_par_participants(nw, lp)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_begin(
     sp: *const CSiftAggSpec,
     desc: *mut c_void,
@@ -123,7 +122,6 @@ pub unsafe fn sift_agg_par_node_set_alone(pn: *mut CSiftAggParNode, a: bool) {
         (*pn).alone = a;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNode) -> u64 {
     unsafe { if (*pn).alone { 0 } else { (*pn).lookup_rows } }
 }
@@ -235,7 +233,6 @@ pub unsafe fn lookup_share(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_summary(
     pn: *const CSiftAggParNode,
     o: *mut CSiftAggParSummary,
@@ -570,7 +567,6 @@ pub unsafe fn sift_agg_par_node_estimate_planned(
 ) -> usize {
     unsafe { pwt_pg_entry(|| estimate_shape(pn, pcxt, 0)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_estimate(
     pn: *mut CSiftAggParNode,
     pcxt: *mut c_void,
@@ -691,3 +687,10 @@ pub unsafe fn rebal_morsels(
     Ok(())
 }
 pub use crate::par::node_exec::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_par_node: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
+    sift_agg_par_node_begin as *const ::core::ffi::c_void,
+    sift_agg_par_node_estimate as *const ::core::ffi::c_void,
+    sift_agg_par_node_lookup_rows as *const ::core::ffi::c_void,
+    sift_agg_par_node_summary as *const ::core::ffi::c_void,
+]);

@@ -270,7 +270,7 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
         sift_f2as_pg_tuplesort_op(sort_ptr, 0, err);
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
+pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
     scan: *mut HostF2Scan,
     s: *mut c_void,
     dir: c_int,
@@ -330,10 +330,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_markpos(
-    s: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     'body: {
         unsafe {
             let os: *mut c_void = rd(s, OFF_S_ORD);
@@ -396,7 +393,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_markpos(
     };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_restrpos(
+pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(
     scan: *mut HostF2Scan,
     s: *mut c_void,
     err: *mut SiftErrBuf,
@@ -473,7 +470,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_restrpos(
     };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2_scan_sort_put(
+pub(crate) unsafe fn sift_r3_rs_f2_scan_sort_put(
     s: *mut c_void,
     schema: *const c_void,
     tid: u64,

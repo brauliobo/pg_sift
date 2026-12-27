@@ -10,7 +10,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 /* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_r3_docmap(
+pub unsafe fn sift_rs_r3_docmap(
     seg: *mut CSiftSegment,
     out: *mut *mut CDocMap,
     err: *mut SiftErrBuf,
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_rs_r3_docmap(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_index_sb(
+pub unsafe fn sift_rs_r3_index_sb(
     seg: *mut CSiftSegment,
     dm: *mut CDocMap,
     err: *mut SiftErrBuf,
@@ -36,7 +36,7 @@ pub unsafe extern "C" fn sift_rs_r3_index_sb(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_load_sb(
+pub unsafe fn sift_rs_r3_load_sb(
     seg: *mut CSiftSegment,
     dm: *mut CDocMap,
     i: i64,
@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_rs_r3_load_sb(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_docref(
+pub unsafe fn sift_rs_r3_docref(
     seg: *mut CSiftSegment,
     dm: *mut CDocMap,
     i: u32,
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_rs_r3_docref(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_loaded(
+pub unsafe fn sift_rs_r3_loaded(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     out: *mut *mut CDocMap,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_r3_loaded(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_indexed(
+pub unsafe fn sift_rs_r3_indexed(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     out: *mut *mut CDocMap,
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_rs_r3_indexed(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_expand_row(
+pub unsafe fn sift_rs_r3_expand_row(
     dm: *mut CDocMap,
     page: c_int,
     err: *mut SiftErrBuf,
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_docs_next(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_sb_dirty(
+pub unsafe fn sift_rs_r3_seg_sb_dirty(
     seg: *mut CSiftSegment,
     sb: u32,
     out: *mut bool,
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_block_dl(
+pub unsafe fn sift_rs_r3_seg_block_dl(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     block: c_int,
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_block_dl(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_nfields(
+pub unsafe fn sift_rs_r3_seg_nfields(
     seg: *mut CSiftSegment,
     out: *mut c_int,
     err: *mut SiftErrBuf,
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_nfields(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_field_sums(
+pub unsafe fn sift_rs_r3_seg_field_sums(
     seg: *mut CSiftSegment,
     sum_dl: *mut u64,
     err: *mut SiftErrBuf,
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_field_sums(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_seg_block_field_dl(
+pub unsafe fn sift_rs_r3_seg_block_field_dl(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     block: c_int,

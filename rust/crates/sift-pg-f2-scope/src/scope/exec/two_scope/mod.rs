@@ -153,14 +153,14 @@ unsafe fn convert_filters<'a>(
         out
     }
 }
-pub unsafe extern "C" fn sift_rs_two_scope_merge_day_spans(sp: *mut DaySpan, n: i32) -> i32 {
+pub unsafe fn sift_rs_two_scope_merge_day_spans(sp: *mut DaySpan, n: i32) -> i32 {
     if sp.is_null() || n <= 0 {
         return 0;
     }
     let s = unsafe { slice::from_raw_parts_mut(sp, n as usize) };
     merge_day_spans(s) as i32
 }
-pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
+pub unsafe fn sift_rs_two_scope_intersect_day_spans(
     a: *const DaySpan,
     na: i32,
     b: *const DaySpan,
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
         res.len() as i32
     }
 }
-pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
+pub unsafe fn sift_rs_two_scope_window_from_days(
     s: *const DaySpan,
     unit: i64,
     out: *mut ScopeMonthWindowC,
@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut TwoScopeCollectorHandle
         drop(unsafe { Box::from_raw(ptr) });
     }
 }
-pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
+pub unsafe fn sift_rs_two_scope_build_group_acc(
     plans: *const TwoScopeAccPlanC,
     naggs: i32,
     g: *const TwoEmitGroupC,

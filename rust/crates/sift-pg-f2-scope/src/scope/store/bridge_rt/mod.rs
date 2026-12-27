@@ -393,7 +393,6 @@ pub unsafe fn sift_f2s_bridge_begin(
         slot
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
     if slot < 0 {
         return;
@@ -413,7 +412,6 @@ pub unsafe extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
         sift_pg_w6a_bridge_cv_broadcast(si);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_bridge_fence(
     rel: *mut HostRel,
     start: u32,
@@ -457,7 +455,6 @@ pub unsafe extern "C" fn sift_f2s_bridge_fence(
 pub unsafe fn sift_f2s_bridge_attach() {
     let _ = bridge_get(false);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
     unsafe {
         let (mut is_col_or_tbl, mut is_scoped, mut has_deps) = (false, false, false);

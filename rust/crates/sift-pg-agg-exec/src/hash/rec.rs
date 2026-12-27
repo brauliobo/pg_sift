@@ -209,10 +209,7 @@ pub(crate) unsafe fn flush(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rec_order_key(
-    sh: *const CSiftRadixShape,
-    rec: *const u8,
-) -> CSiftRecOrderKey {
+pub unsafe fn sift_rec_order_key(sh: *const CSiftRadixShape, rec: *const u8) -> CSiftRecOrderKey {
     unsafe {
         let (shape, kind, key_at) = (
             &*sh,

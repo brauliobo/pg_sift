@@ -99,7 +99,7 @@ unsafe fn prepare_index_plan(s: *mut CAggScan, router: *const c_void) {
         sift_f2_scan_set_scope_router((*s).scan, router);
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_plan_stream(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
     s: *mut c_void,
     router: *const c_void,
     bytes: usize,
@@ -120,7 +120,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_plan_stream(
     }
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_stream(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
     s: *mut c_void,
     lookup: *const c_void,
     arg: *mut c_void,
@@ -138,7 +138,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_stream(
     }
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_set_cdview(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
     s: *mut c_void,
     read_fn: *const c_void,
     arg: *mut c_void,
@@ -151,7 +151,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_set_cdview(
     }
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_plan(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
     s: *mut c_void,
     router: *const c_void,
     out: *mut c_void,
@@ -171,7 +171,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_plan(
     }
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_begin(
+pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
     s: *mut c_void,
     staged_dead: *const u64,
     nstaged: u32,
@@ -245,7 +245,7 @@ unsafe fn mark_slot0_derives(
         }
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
+pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
     spec: *const c_void,
     em: *mut c_void,
     eev: *mut c_void,
@@ -450,7 +450,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_preagg_cover_parts(
+pub unsafe fn sift_r3_rs_preagg_cover_parts(
     heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut HostSnap,
@@ -487,7 +487,7 @@ pub unsafe extern "C" fn sift_r3_rs_preagg_cover_parts(
         finish_out(out, err, res)
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_two_preagg_ctx_finish(
+pub unsafe fn sift_r3_rs_two_preagg_ctx_finish(
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -495,7 +495,7 @@ pub unsafe extern "C" fn sift_r3_rs_two_preagg_ctx_finish(
     err_status(err)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_two_preagg_ctx_init(
+pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
     ctx: *mut c_void,
     u: *mut c_void,
     outer_spec: *const c_void,

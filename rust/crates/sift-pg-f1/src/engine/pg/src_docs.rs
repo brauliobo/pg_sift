@@ -86,7 +86,6 @@ fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftError> {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fetch_row(s: *mut SiftF1SrcC, tag: u64) -> bool {
     let mut out = false;
     unsafe {
@@ -227,7 +226,6 @@ unsafe fn heap_types(
         fetch_types(s, l, &rows[..k], bits, tags)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_filter_types(
     s_p: *mut SiftF1SrcC,
     l_p: *const SiftSrcLeafC,
@@ -264,7 +262,6 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -424,7 +421,6 @@ unsafe fn put_exception(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_put_num_match(
     s_p: *mut SiftF1SrcC,
     i: c_int,
@@ -451,7 +447,6 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
         *s.valid[idx].add(nu >> 6) |= 1u64 << (nu & 63);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, n: c_int, f: f64) {
     unsafe {
         let s = &mut *s_p;
@@ -504,7 +499,6 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
     unsafe { pg_result(ptr::null_mut(), || fill_docs_impl(&mut *s, &*b)) };
 }

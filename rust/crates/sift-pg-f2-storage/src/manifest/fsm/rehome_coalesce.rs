@@ -53,7 +53,7 @@ const fn pages_for(n: usize) -> usize {
 pub unsafe fn sift_fsm_meta_move_set(rel: *mut HostRel) -> *mut c_void {
     MOVING_META.swap(rel.cast(), Ordering::Relaxed)
 }
-pub(crate) unsafe extern "C" fn sift_fsm_meta_move_active(rel: *mut HostRel) -> bool {
+pub(crate) unsafe fn sift_fsm_meta_move_active(rel: *mut HostRel) -> bool {
     ptr::eq(MOVING_META.load(Ordering::Relaxed), rel.cast())
 }
 pub unsafe fn sift_rs_fsm_move_meta_below(

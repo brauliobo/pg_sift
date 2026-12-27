@@ -625,7 +625,7 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
     }
 }
 /* ---- src/agg/exec/scan.c bridges ---- */
-pub unsafe extern "C" fn sift_rs_exec_has_count_rows(spec: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_rs_exec_has_count_rows(spec: *const CSiftAggSpec) -> bool {
     if spec.is_null() {
         return false;
     }
@@ -636,7 +636,7 @@ pub unsafe extern "C" fn sift_rs_exec_has_count_rows(spec: *const CSiftAggSpec) 
         exec_has_count_rows(&kinds)
     }
 }
-pub unsafe extern "C" fn sift_rs_exec_rewrite_count_rows(aggs: *mut CSiftAggCall, naggs: c_int) {
+pub unsafe fn sift_rs_exec_rewrite_count_rows(aggs: *mut CSiftAggCall, naggs: c_int) {
     let n = naggs.max(0) as usize;
     if aggs.is_null() || n == 0 {
         return;
@@ -648,7 +648,7 @@ pub unsafe extern "C" fn sift_rs_exec_rewrite_count_rows(aggs: *mut CSiftAggCall
         a.kind = k;
     }
 }
-pub unsafe extern "C" fn sift_rs_exec_init_path_avg_probe(
+pub unsafe fn sift_rs_exec_init_path_avg_probe(
     src: *const CSiftAggSpec,
     probe_out: *mut CSiftAggSpec,
     aggs_out: *mut CSiftAggCall,
@@ -693,7 +693,7 @@ pub unsafe extern "C" fn sift_rs_exec_init_path_avg_probe(
         n as c_int
     }
 }
-pub unsafe extern "C" fn sift_rs_exec_path_avg_bounds_ok(
+pub unsafe fn sift_rs_exec_path_avg_bounds_ok(
     n: c_int,
     nulls: *const bool,
     vals: *const f64,

@@ -33,7 +33,6 @@ use sift_pg_f2_storage::storage::store::sift_f2_leaf_is_path;
 use sift_pg_table::am::router::sift_tbl_is_f2_oid;
 use std::ffi::CString;
 /* ---- store/schema.c direct PG functions ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_num64_cell(
     d: usize,
     sc: u8,
@@ -78,7 +77,6 @@ pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: *mut SiftErrBuf)
     }
     r.u64s[0]
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     let mut out = 0usize;
     unsafe {
@@ -107,7 +105,6 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
         crate::common::err_status(eb)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_num64_exception_datum(
     p: *const c_char,
     len: u32,

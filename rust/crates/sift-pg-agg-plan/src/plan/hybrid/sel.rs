@@ -1,7 +1,7 @@
 use core::slice;
 use sift_cost::{GranuleSelKind, granule_sel_compose};
 pub use sift_pg_agg_abi::plan_hybrid_sel::SiftGranuleSelC;
-pub unsafe extern "C" fn sift_granule_sel_compose(
+pub unsafe fn sift_granule_sel_compose(
     out: *mut SiftGranuleSelC,
     nrows: u32,
     live: *const u64,

@@ -24,7 +24,7 @@ use sift_abi::col::{
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
-pub unsafe extern "C" fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
+pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
     if len <= 1 {
         return;

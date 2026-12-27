@@ -10,7 +10,7 @@ use sift_bm25::walk_verify::{
 pub type SiftLive2BoundEntry = CLive2BoundEntry;
 pub type SiftPartStats = CPartStats;
 pub type SiftDfClassStats = CDfClassStats;
-pub unsafe extern "C" fn sift_rs_doc_rank(
+pub unsafe fn sift_rs_doc_rank(
     rank_base: u64,
     before_page: u32,
     om: *const u64,
@@ -19,11 +19,11 @@ pub unsafe extern "C" fn sift_rs_doc_rank(
     let om_ref = unsafe { &*(om.cast::<[u64; 8]>()) };
     doc_rank(rank_base, before_page, om_ref, off as usize)
 }
-pub extern "C" fn sift_rs_df_class(df: u32) -> c_int {
+pub fn sift_rs_df_class(df: u32) -> c_int {
     df_class(df)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_walk_account_term(
+pub unsafe fn sift_rs_walk_account_term(
     ps: *mut SiftPartStats,
     packed: bool,
     fmt64: bool,
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_rs_walk_account_term(
         fmt11_bytes,
     );
 }
-pub unsafe extern "C" fn sift_rs_walk_account_df_class(
+pub unsafe fn sift_rs_walk_account_df_class(
     cls: *mut SiftDfClassStats,
     n: u32,
     info: *const SiftTermInfo,
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_rs_walk_account_df_class(
         inf.pos_len,
     );
 }
-pub unsafe extern "C" fn sift_rs_verify_live2_bounds(
+pub unsafe fn sift_rs_verify_live2_bounds(
     entries: *const SiftLive2BoundEntry,
     n: u32,
     sb_lo: u32,
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_rs_verify_live2_bounds(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_walk_check_dl_row(
+pub unsafe fn sift_rs_walk_check_dl_row(
     om: *const u64,
     row: *const u16,
     rowlen: c_int,
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_rs_walk_check_dl_row(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_verify_live2_page(
+pub unsafe fn sift_rs_verify_live2_page(
     om: *const u64,
     live_bytes: *const u8,
     rows_w: usize,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_verify_live2_page(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_sb_dirty_blocks(
+pub unsafe fn sift_rs_sb_dirty_blocks(
     has_row: *const bool,
     maskidx: *const u8,
     om_all: *const u64,
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_sb_dirty_blocks(
     };
     sb_dirty_blocks(hr, mi, om, ro, rows_w)
 }
-pub unsafe extern "C" fn sift_rs_walk_term_prefix(
+pub unsafe fn sift_rs_walk_term_prefix(
     prev: *const u8,
     prevlen: c_int,
     term: *const u8,
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_rs_walk_term_prefix(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_walk_check_tids(
+pub unsafe fn sift_rs_walk_check_tids(
     tids: *const u64,
     k: u32,
     gid: u32,

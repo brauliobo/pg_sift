@@ -114,3 +114,11 @@ pub unsafe extern "C" fn sift_rs_selftest_counts(
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_sift_ffi_selftest: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_rs_selftest_counts as *const ::core::ffi::c_void,
+    sift_rs_selftest_handle_new as *const ::core::ffi::c_void,
+    sift_rs_selftest_host_err as *const ::core::ffi::c_void,
+    sift_rs_selftest_panic as *const ::core::ffi::c_void,
+    sift_rs_selftest_roundtrip as *const ::core::ffi::c_void,
+]);

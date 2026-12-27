@@ -92,7 +92,7 @@ thread_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_ddl_col_map_plan(
+pub unsafe fn sift_rs_f2_ddl_col_map_plan(
     ids: *const CPartColId,
     nids: c_int,
     cur: *const CCurColSpec,
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_f2_ddl_col_map_plan(
         sift_pg_base::guard::write_opt(has_missing_out, has_missing);
     }
 }
-pub extern "C" fn sift_rs_f2_ddl_type_compat(
+pub fn sift_rs_f2_ddl_type_compat(
     headerless: bool,
     from_kind: u8,
     to_kind: u8,
@@ -135,18 +135,18 @@ pub extern "C" fn sift_rs_f2_ddl_type_compat(
         headerless, from_kind, to_kind, from_bare, to_bare, from_num64,
     )
 }
-pub extern "C" fn sift_rs_f2_ddl_is_time(typid: u32) -> bool {
+pub fn sift_rs_f2_ddl_is_time(typid: u32) -> bool {
     ddl_is_time_oid(typid)
 }
-pub extern "C" fn sift_rs_f2_vac_batch_new() -> *mut c_void {
+pub fn sift_rs_f2_vac_batch_new() -> *mut c_void {
     Box::into_raw(Box::new(F2VacDeadBatch::default())).cast::<c_void>()
 }
-pub unsafe extern "C" fn sift_rs_f2_vac_batch_free(b: *mut c_void) {
+pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut c_void) {
     if !b.is_null() {
         let _ = unsafe { Box::from_raw(b.cast::<F2VacDeadBatch>()) };
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_vac_batch_push(
+pub unsafe fn sift_rs_f2_vac_batch_push(
     b: *mut c_void,
     tids: *const u64,
     n: u32,
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_push(
     };
     batch.push_slice(slice, max_tids as usize) as u32
 }
-pub unsafe extern "C" fn sift_rs_f2_vac_batch_stats(
+pub unsafe fn sift_rs_f2_vac_batch_stats(
     b: *const c_void,
     ntids_out: *mut u32,
     total_out: *mut u64,
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_vac_plan_chunks(
+pub unsafe fn sift_rs_f2_vac_plan_chunks(
     parts: *const CVacPartInput,
     np: c_int,
     wanted: *const u64,
@@ -317,7 +317,7 @@ pub fn sift_rs_f2_analyze_blk_range(
     lo < hi
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_page_filter_rows(
+pub unsafe fn sift_rs_f2_page_filter_rows(
     tids: *const u64,
     nrows: u16,
     tids_sorted: bool,
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_rs_f2_page_filter_rows(
     }
     hits.len() as c_int
 }
-pub unsafe extern "C" fn sift_rs_f2_blob_slice_extents(
+pub unsafe fn sift_rs_f2_blob_slice_extents(
     ext: *const CExtent,
     ne: c_int,
     ei: *mut c_int,
@@ -394,6 +394,6 @@ pub unsafe fn sift_rs_f2_dml_coalesce_tids(
     }
     runs.len() as c_int
 }
-pub extern "C" fn sift_rs_f2_sample_granule_dense(glo: u64, ghi: u64, nrows: u32) -> bool {
+pub fn sift_rs_f2_sample_granule_dense(glo: u64, ghi: u64, nrows: u32) -> bool {
     sample_granule_is_dense(glo, ghi, nrows)
 }

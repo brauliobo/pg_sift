@@ -164,7 +164,7 @@ unsafe fn source_record(
         ptr::null()
     }
 }
-pub(super) unsafe extern "C" fn build_parts_cb(
+pub(super) unsafe fn build_parts_cb(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -623,7 +623,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         }
     }
 }
-pub(super) unsafe extern "C" fn checked_epochs_cb(
+pub(super) unsafe fn checked_epochs_cb(
     index: *mut sift_abi::HostRel,
     base_rel: *mut c_void,
     ops: *const c_void,
@@ -661,7 +661,7 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
         derived_epochs_current(index, previous, check)
     }
 }
-pub(super) unsafe extern "C" fn unchanged_sources_cb(
+pub(super) unsafe fn unchanged_sources_cb(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
     plan: *const c_void,
@@ -713,7 +713,7 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         set
     }
 }
-pub(super) unsafe extern "C" fn l1_parts_current_cb(
+pub(super) unsafe fn l1_parts_current_cb(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const c_void,

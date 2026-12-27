@@ -50,10 +50,7 @@ pub struct PeriodicHostOps {
         unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     pub reset_calls: unsafe extern "C" fn(*mut c_void),
 }
-pub unsafe extern "C" fn sift_rs_periodic_to_char_window(
-    fmt: *const c_char,
-    year4: *mut bool,
-) -> c_int {
+pub unsafe fn sift_rs_periodic_to_char_window(fmt: *const c_char, year4: *mut bool) -> c_int {
     unsafe {
         let bytes = CStr::from_ptr(fmt).to_bytes();
         let (win, is_y4) = periodic_to_char_window(bytes);
@@ -63,11 +60,11 @@ pub unsafe extern "C" fn sift_rs_periodic_to_char_window(
         win
     }
 }
-pub unsafe extern "C" fn sift_rs_periodic_field_window(name: *const c_char) -> c_int {
+pub unsafe fn sift_rs_periodic_field_window(name: *const c_char) -> c_int {
     let s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
     periodic_field_window(s)
 }
-pub extern "C" fn sift_rs_periodic_span_ok(win: c_int, min: i64, max: i64) -> bool {
+pub fn sift_rs_periodic_span_ok(win: c_int, min: i64, max: i64) -> bool {
     const SHORTEST: [i64; 6] = [
         0,
         365 * USECS_PER_DAY,
@@ -182,7 +179,7 @@ unsafe fn window_range(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_periodic_windows_ranges(
+pub unsafe fn sift_rs_periodic_windows_ranges(
     ops: *const PeriodicHostOps,
     win: c_int,
     slot: c_int,

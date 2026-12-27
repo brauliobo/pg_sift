@@ -59,10 +59,7 @@ impl RsGjBits {
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_gj_bits_open(
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_gj_bits_open(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut file = ptr::null_mut();
         crate::try_status!(sift_host_buffile_create_temp(false, &mut file, err));
@@ -77,7 +74,7 @@ pub unsafe extern "C" fn sift_rs_gj_bits_open(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_gj_bits_get(
+pub unsafe fn sift_rs_gj_bits_get(
     b: *mut c_void,
     ord: u64,
     val_out: *mut bool,
@@ -92,11 +89,7 @@ pub unsafe extern "C" fn sift_rs_gj_bits_get(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_gj_bits_set(
-    b: *mut c_void,
-    ord: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> SiftStatus {
     let gb = unsafe { &mut *b.cast::<RsGjBits>() };
     crate::try_status!(gb.select_window(ord, err));
     let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
@@ -104,7 +97,7 @@ pub unsafe extern "C" fn sift_rs_gj_bits_set(
     gb.dirty = true;
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_gj_bits_close(b: *mut c_void) {
+pub unsafe fn sift_rs_gj_bits_close(b: *mut c_void) {
     unsafe {
         if b.is_null() {
             return;

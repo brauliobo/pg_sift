@@ -148,7 +148,6 @@ pub(super) unsafe fn prepare_scope(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -376,7 +375,6 @@ pub(super) unsafe fn decide_one(
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
     fz_ptr: *mut CF2ScopeFuse,
     codecs_ptr: *const CBuildSharedCodecs,
@@ -541,7 +539,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_share(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
     heap: *mut HostRel,
     index: *mut HostRel,

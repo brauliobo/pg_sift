@@ -101,10 +101,10 @@ pub unsafe fn sift_cpoint_spec_parse(
 pub unsafe fn sift_cpoint_syntax(opt: *const c_char) -> *const c_char {
     unsafe { sift_cpoint_spec_parse(opt, ptr::null(), ptr::null(), ptr::null_mut()) }
 }
-pub extern "C" fn sift_cpoint_hash(key: i64) -> u64 {
+pub fn sift_cpoint_hash(key: i64) -> u64 {
     fmix64(key as u64)
 }
-pub unsafe extern "C" fn sift_cpoint_pk_bytes(par: *const SiftCPackParC, n: u32) -> u64 {
+pub unsafe fn sift_cpoint_pk_bytes(par: *const SiftCPackParC, n: u32) -> u64 {
     if par.is_null() {
         return 0;
     }
@@ -436,7 +436,7 @@ pub unsafe fn sift_cpoint_build(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cpoint_build_tids(
+pub unsafe fn sift_cpoint_build_tids(
     key: *const i64,
     tid: *const u64,
     n: u32,

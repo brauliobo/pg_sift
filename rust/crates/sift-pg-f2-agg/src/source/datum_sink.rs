@@ -330,10 +330,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         err_status(err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_agg_scan_leaves(
-    s: *const c_void,
-    nleaves: *mut c_int,
-) -> *mut c_int {
+pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> *mut c_int {
     unsafe {
         let ncols = (rd_off::<c_int>(s, OFF_AS_NCOLS)).max(0) as usize;
         let cols = { rd_off::<*const u8>(s, OFF_AS_COLS) };
@@ -374,7 +371,7 @@ pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
         ptr::write_bytes(grans.cast::<u8>(), 0, GRAN_COUNTS_SIZE);
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
+pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
     if s.is_null() {
         return false;
     }
@@ -489,7 +486,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_f2_index_datum(
+pub unsafe fn sift_r3_rs_f2_index_datum(
     def: *const SiftColDef,
     typid: u32,
     typlen: i16,
@@ -507,7 +504,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_index_datum(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_f2_table_datum(
+pub unsafe fn sift_r3_rs_f2_table_datum(
     def: *const SiftColDef,
     typid: u32,
     typlen: i16,

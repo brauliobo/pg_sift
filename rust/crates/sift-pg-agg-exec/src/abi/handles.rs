@@ -95,7 +95,6 @@ pub unsafe fn sift_spill_part_bytes(s: *const CSiftSpillSet, part: u32) -> u64 {
 pub unsafe fn sift_spill_total_bytes(s: *const CSiftSpillSet) -> u64 {
     unsafe { sift_rs_spill_total_bytes((*s).rs) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spill_drop(s: *mut CSiftSpillSet, part: u32) {
     unsafe { sift_rs_spill_drop_part((*s).rs, part) };
 }
@@ -129,7 +128,6 @@ pub struct CSiftWinCarry {
     pub own: *mut c_void,
     pub rs: *mut c_void,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_win_carry_put(c: *mut CSiftWinCarry, b: *const CSiftAggBatch) {
     unsafe { sift_rs_win_carry_put((*c).rs, b) };
 }
@@ -295,7 +293,6 @@ pub struct CSiftAggGSink {
     full: AtomicBool,
     s: [*mut GSinkStream; SIFT_PAR_MAX_THREADS],
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gsink_new(
     cx: *mut HostMemCtx,
     gs: *const CSiftParGroupSpec,
@@ -330,7 +327,6 @@ pub unsafe fn sift_agg_gsink_emit(k: *mut CSiftAggGSink, worker: c_int, row: *co
         );
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gsink_full(k: *const CSiftAggGSink) -> bool {
     unsafe { (*k).full.load(Ordering::Relaxed) }
 }
@@ -363,7 +359,6 @@ unsafe extern "C" fn gsink_drain_chunk(arg: *mut c_void, b: *const u8, len: u32)
         true
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gsink_drain(
     k: *mut CSiftAggGSink,
     fold: Option<GSinkFoldFn>,
@@ -438,7 +433,6 @@ pub unsafe fn group_dist_live_bytes(g: *const c_void) -> u64 {
 pub unsafe fn group_dist_bytes(g: *const c_void) -> u64 {
     unsafe { crate::spill::group::sift_rs_group_dist_bytes(g) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {
@@ -449,7 +443,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_cover(
     quals: *const c_void,
     in_p: *const c_void,
@@ -644,3 +637,15 @@ pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
         _ => x as u64,
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_abi_handles: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+    group_int_datum as *const ::core::ffi::c_void,
+    sift_agg_gsink_drain as *const ::core::ffi::c_void,
+    sift_agg_gsink_full as *const ::core::ffi::c_void,
+    sift_agg_gsink_new as *const ::core::ffi::c_void,
+    sift_agg_vexpr_cover as *const ::core::ffi::c_void,
+    sift_agg_vexpr_dup as *const ::core::ffi::c_void,
+    sift_spill_drop as *const ::core::ffi::c_void,
+    sift_tarena_resize as *const ::core::ffi::c_void,
+    sift_win_carry_put as *const ::core::ffi::c_void,
+]);

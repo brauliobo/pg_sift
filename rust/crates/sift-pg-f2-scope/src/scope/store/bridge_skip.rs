@@ -98,7 +98,6 @@ use super::dj_rt::{
     sift_pg_bridge_unpin_lockrel as sift_f2b_hook_bridge_unpin_lockrel,
     sift_pg_meta_probe_step as sift_f2b_hook_meta_probe_step,
 };
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_bridge_xact_end() {
     crate::ffi_catch_or!((), {
         SKIP_LIST.with(|cell| {
@@ -110,7 +109,6 @@ pub extern "C" fn sift_rs_f2b_bridge_xact_end() {
         });
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_bridge_subxact_end(
     is_abort: bool,
     is_commit: bool,
@@ -133,7 +131,6 @@ pub extern "C" fn sift_rs_f2b_bridge_subxact_end(
         });
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_bridge_unlink(owner: *const c_void) {
     crate::ffi_catch_or!((), {
         let key = owner as usize;

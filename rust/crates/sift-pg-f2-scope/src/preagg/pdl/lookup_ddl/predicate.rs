@@ -1,12 +1,10 @@
 use crate::preagg::pdl::lookup_ddl::*;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_simplify_notnull_coalesce(
     lookup: *mut c_void,
     expr: *mut c_void,
 ) -> *mut c_void {
     mut_simplify_notnull_coalesce(expr, lookup)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
     lookup: *mut c_void,
     clause: *const c_void,
@@ -28,7 +26,6 @@ pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
         && att <= rel_natts(lookup)
         && sift_pdl_not_null(lookup, (att - 1) as usize) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_predicate(
     index: *mut sift_abi::HostRel,
     lookup: *mut c_void,
@@ -42,7 +39,6 @@ pub unsafe extern "C" fn sift_list_lookup_predicate(
         Ok(ok)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_open_index(
     oid: u32,
     ddl: bool,
@@ -67,7 +63,6 @@ pub(crate) unsafe fn sift_list_lookup_resolve(
 ) -> c_int {
     unsafe { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut sift_abi::HostRel) {
     if !list_lookup_option_ptr(index.cast()).is_null() {
         pg_call(|| {

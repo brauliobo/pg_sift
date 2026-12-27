@@ -108,7 +108,6 @@ fn month_buffer(em: &mut CSiftUnEmit, i: usize) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_month_column(
     em: *mut CSiftUnEmit,
     i: c_int,
@@ -227,7 +226,6 @@ fn un_slot_of(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_setup(
     em_ptr: *mut CSiftUnEmit,
     layout_ptr: *const CSiftUnLayout,
@@ -738,3 +736,9 @@ pub unsafe fn sift_un_late_row_gate(
         late_row_gate_inner(pipe, di, read, lazy, on, lazy_out)
     })
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_unnest_pairs: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([
+        sift_un_month_column as *const ::core::ffi::c_void,
+        sift_un_setup as *const ::core::ffi::c_void,
+    ]);

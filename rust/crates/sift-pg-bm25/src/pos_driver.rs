@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_ks_read_open(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
+pub unsafe fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
     if !r.is_null() {
         drop(unsafe { Box::from_raw(r) });
     }
@@ -230,10 +230,10 @@ pub unsafe fn sift_rs_ks_encode_list(
     }
 }
 /* ---- PosCache & PosReader FFI ---- */
-pub extern "C" fn sift_rs_pos_cache_new() -> *mut RsPosCache {
+pub fn sift_rs_pos_cache_new() -> *mut RsPosCache {
     Box::into_raw(Box::new(RsPosCache(PosCache::default())))
 }
-pub unsafe extern "C" fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
+pub unsafe fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
     if !c.is_null() {
         drop(unsafe { Box::from_raw(c) });
     }
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_pos_get(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_pr_open(
+pub unsafe fn sift_rs_pr_open(
     meta: *const SiftPosMetaC,
     inline_pos: *const u8,
 ) -> *mut RsPosReader {
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_pr_open(
         Box::into_raw(Box::new(RsPosReader(PosReaderState::open(m, inl))))
     }
 }
-pub unsafe extern "C" fn sift_rs_pr_drop(r: *mut RsPosReader) {
+pub unsafe fn sift_rs_pr_drop(r: *mut RsPosReader) {
     if !r.is_null() {
         drop(unsafe { Box::from_raw(r) });
     }

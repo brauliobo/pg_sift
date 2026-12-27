@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     }
 }
 /* ---- 3. slot.c & dims.c FFI ---- */
-pub(crate) extern "C" fn sift_rs_f2b_gen_map_cap(expected: u32) -> u32 {
+pub(crate) fn sift_rs_f2b_gen_map_cap(expected: u32) -> u32 {
     gen_map_capacity(expected)
 }
 pub(crate) unsafe fn sift_rs_f2b_gen_map_put(

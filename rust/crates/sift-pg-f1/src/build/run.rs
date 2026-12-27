@@ -63,7 +63,7 @@ pub unsafe fn sift_rs_colb_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
 ///
 /// # Safety
 /// `segs`, `lvl`, `pick_out`, `level_out` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_colb_compact_pick(
+pub unsafe fn sift_rs_colb_compact_pick(
     segs: *const SiftSegEntry,
     lvl: *const u8,
     nsegs: c_int,
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_rs_colb_compact_pick(
 ///
 /// # Safety
 /// `cx_ptrs`, `bytes` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_colb_open_victim(
+pub unsafe fn sift_rs_colb_open_victim(
     cx_ptrs: *const *mut c_void,
     bytes: *const usize,
     n: c_int,

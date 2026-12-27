@@ -303,11 +303,7 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
         false
     }
 }
-pub unsafe extern "C" fn sift_in_set_has_row(
-    set: *const CSiftInSet,
-    v: *const CSiftVec,
-    r: u32,
-) -> bool {
+pub unsafe fn sift_in_set_has_row(set: *const CSiftInSet, v: *const CSiftVec, r: u32) -> bool {
     unsafe {
         let (s, vec) = (&*set, &*v);
         let val = pred_value(vec, r as usize, s.kind);

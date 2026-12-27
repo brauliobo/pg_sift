@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_r3_rank_parallel(
+pub unsafe fn sift_rs_r3_rank_parallel(
     r: *mut Ranker,
     par: *mut c_void,
     err: *mut SiftErrBuf,

@@ -182,7 +182,6 @@ pub fn unique_index_on(
     leaf::close_table(rel, ACCESS_SHARE_LOCK as u64)?;
     Ok(found)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unique_key(
     relid: u32,
     varno: u32,
@@ -204,7 +203,6 @@ pub unsafe extern "C" fn sift_agg_unique_key(
         )
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u32) -> bool {
     ile_pg_entry!(false, {
         let v = native::var_ptr(1, i64::from(attno) as u64, 0, -1i32 as i64 as u64, 0, 0)?;

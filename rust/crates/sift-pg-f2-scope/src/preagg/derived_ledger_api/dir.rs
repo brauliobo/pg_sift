@@ -706,3 +706,10 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
         }
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_derived_ledger_api_dir: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_derived_cursor_find as *const ::core::ffi::c_void,
+        sift_derived_cursor_open as *const ::core::ffi::c_void,
+        sift_derived_dir_read as *const ::core::ffi::c_void,
+    ]);

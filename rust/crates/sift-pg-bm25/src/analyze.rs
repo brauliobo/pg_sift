@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_i
 }
 #[cfg(feature = "host-pg")]
 pub fn sift_analyze_init() {}
-pub unsafe extern "C" fn sift_analyze_stemmer(name: *const c_char) -> u32 {
+pub unsafe fn sift_analyze_stemmer(name: *const c_char) -> u32 {
     let bytes = unsafe { c_str_bytes(name) };
     u32::from(builtin_stemmer(bytes).unwrap_or(SIFT_STEM_TS))
 }
@@ -249,17 +249,14 @@ pub unsafe extern "C" fn sift_analyzer_config_set(
     c.keyword = false;
     refresh_c_config_hash(c);
 }
-pub unsafe extern "C" fn sift_analyzer_config_set_keyword(
-    cfg: *mut SiftAnalyzerConfig,
-    keyword: bool,
-) {
+pub unsafe fn sift_analyzer_config_set_keyword(cfg: *mut SiftAnalyzerConfig, keyword: bool) {
     let Some(c) = (unsafe { cfg.as_mut() }) else {
         return;
     };
     c.keyword = keyword;
     refresh_c_config_hash(c);
 }
-pub unsafe extern "C" fn sift_analyzer_config_set_accent_fold(
+pub unsafe fn sift_analyzer_config_set_accent_fold(
     cfg: *mut SiftAnalyzerConfig,
     accent_fold: bool,
 ) {
@@ -269,10 +266,7 @@ pub unsafe extern "C" fn sift_analyzer_config_set_accent_fold(
     c.accent_fold = accent_fold;
     refresh_c_config_hash(c);
 }
-pub unsafe extern "C" fn sift_analyzer_config_set_stemmer(
-    cfg: *mut SiftAnalyzerConfig,
-    name: *const c_char,
-) {
+pub unsafe fn sift_analyzer_config_set_stemmer(cfg: *mut SiftAnalyzerConfig, name: *const c_char) {
     let Some(c) = (unsafe { cfg.as_mut() }) else {
         return;
     };
@@ -345,7 +339,7 @@ pub unsafe fn sift_rs_analyzer_config_set_synthetic(
     refresh_c_config_hash(c);
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_analyzer_create(
+pub unsafe fn sift_rs_analyzer_create(
     cfg: *const SiftAnalyzerConfig,
     utf8: bool,
     ts: *mut c_void,
@@ -454,7 +448,7 @@ pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
         an.pbuf = Vec::new();
     }
 }
-pub unsafe extern "C" fn sift_rs_field_dl(
+pub unsafe fn sift_rs_field_dl(
     terms: *const SiftTermFreq,
     nterms: c_int,
     nfields: c_int,
@@ -486,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_field_dl(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_term_encode_field(
+pub unsafe fn sift_rs_term_encode_field(
     dst: *mut c_char,
     field: c_int,
     word: *const c_char,
@@ -569,7 +563,7 @@ pub unsafe fn sift_rs_analyze_tokens(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_analyze_next(
+pub unsafe fn sift_rs_analyze_next(
     a: *mut RsAnalyzer,
     ts: *mut SiftTokenStream,
     tok: *mut SiftToken,

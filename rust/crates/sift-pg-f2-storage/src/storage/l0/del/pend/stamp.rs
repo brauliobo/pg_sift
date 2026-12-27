@@ -56,7 +56,6 @@ pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
         scope_free(px);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pdel_idx_release(
     px: *mut CPendDelIndex,
     parent: *const CPendDelIndex,
@@ -65,7 +64,7 @@ pub unsafe extern "C" fn sift_pdel_idx_release(
         unsafe { sift_pdel_idx_free(px) };
     }
 }
-pub unsafe extern "C" fn sift_pend_del_release_until(
+pub unsafe fn sift_pend_del_release_until(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
@@ -76,7 +75,6 @@ pub unsafe extern "C" fn sift_pend_del_release_until(
     }
     unsafe { sift_r3_pend_release_until_quiet(rel, part_id, head, stop) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(
@@ -389,7 +387,7 @@ pub unsafe fn sift_r3_pend_del_settleable(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
+pub unsafe fn sift_r3_pend_del_passthrough(
     op: c_int,
     rel: *mut sift_abi::HostRel,
     a0: u64,
@@ -426,3 +424,10 @@ pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
         crate::guard::run_ffi(err, _f)
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_l0_del_ops_pend_stamp: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_pdel_idx_build as *const ::core::ffi::c_void,
+        sift_pdel_idx_release as *const ::core::ffi::c_void,
+        sift_pend_del_read as *const ::core::ffi::c_void,
+    ]);

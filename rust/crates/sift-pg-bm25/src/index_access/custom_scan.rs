@@ -729,12 +729,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
         })
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl17C([*const core::ffi::c_void; 6]);
-unsafe impl Sync for SiftFnTbl17C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_17_custom_scan: SiftFnTbl17C = SiftFnTbl17C([
+pub static sift_fn_tbl_17_custom_scan: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     sift_rs_bm25a_cscan_begin as *const core::ffi::c_void,
     sift_rs_bm25a_cscan_exec as *const core::ffi::c_void,
     sift_rs_bm25a_cscan_end as *const core::ffi::c_void,

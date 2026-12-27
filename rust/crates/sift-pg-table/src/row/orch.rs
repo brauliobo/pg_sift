@@ -262,7 +262,7 @@ pub unsafe fn row_pack_check_rs(
     }
 }
 /* ---- F2 Row State direct exports & orchestration ---- */
-pub unsafe extern "C" fn sift_row_state_at(
+pub unsafe fn sift_row_state_at(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     loc: *const c_void,
@@ -302,7 +302,7 @@ pub unsafe fn read_row_state_inner(
     row_op(4, &mut io)?;
     Ok(rs)
 }
-pub unsafe extern "C" fn sift_row_sysattr_read(
+pub unsafe fn sift_row_sysattr_read(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     snap: *mut sift_abi::HostSnap,
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_row_sysattr_read(
         })
     }
 }
-pub unsafe extern "C" fn sift_row_version_at(
+pub unsafe fn sift_row_version_at(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     snap: *mut sift_abi::HostSnap,
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
         });
     }
 }
-pub unsafe extern "C" fn sift_row_state_result(
+pub unsafe fn sift_row_state_result(
     rs: *const SiftRowStateC,
     cid: u32,
     tmfd: *mut c_void,
@@ -494,7 +494,7 @@ pub unsafe fn row_part_count_inner(rel: *mut sift_abi::HostRel) -> Result<u32, S
     row_op(11, &mut io)?;
     Ok(io.u32_0)
 }
-pub unsafe extern "C" fn sift_row_dead_to_all(
+pub unsafe fn sift_row_dead_to_all(
     rel: *mut sift_abi::HostRel,
     vistest: *mut c_void,
     tid: u64,

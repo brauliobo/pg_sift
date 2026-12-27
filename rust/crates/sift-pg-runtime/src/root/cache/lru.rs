@@ -80,7 +80,6 @@ fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_find(
     c: *mut SiftCacheLru,
     key: *const c_void,
@@ -96,7 +95,6 @@ pub unsafe extern "C" fn sift_cache_lru_find(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut c_void) {
     unsafe {
         let Some(c) = c.as_mut() else {
@@ -110,7 +108,6 @@ pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut 
         dlist_move_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut HostMemCtx {
     unsafe {
         let Some(c) = c.as_mut() else {
@@ -124,7 +121,6 @@ pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut Ho
         c.cx
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_enter(
     c: *mut SiftCacheLru,
     key: *const c_void,
@@ -169,7 +165,6 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
         entry
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut c_void) {
     unsafe {
         let Some(c) = c.as_mut() else {
@@ -221,3 +216,11 @@ pub unsafe extern "C" fn sift_cache_lru_evict(ctx: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_cache_lru_clear(ctx: *mut c_void) {
     while unsafe { sift_cache_lru_evict(ctx) } {}
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_runtime_root_cache_lru: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_cache_lru_context as *const ::core::ffi::c_void,
+    sift_cache_lru_enter as *const ::core::ffi::c_void,
+    sift_cache_lru_find as *const ::core::ffi::c_void,
+    sift_cache_lru_remove as *const ::core::ffi::c_void,
+    sift_cache_lru_touch as *const ::core::ffi::c_void,
+]);

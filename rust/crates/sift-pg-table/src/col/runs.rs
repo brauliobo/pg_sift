@@ -356,7 +356,7 @@ unsafe fn build_run_vec(
         Some(buf)
     }
 }
-pub unsafe extern "C" fn sift_crun_build(
+pub unsafe fn sift_crun_build(
     def: *const SiftColDef,
     c: *const SiftCPaggColC,
     addr: *const u64,

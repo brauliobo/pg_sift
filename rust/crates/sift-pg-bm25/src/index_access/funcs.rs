@@ -723,12 +723,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_info(
         sift_pg_base::host_result!(build_info_srf_rs(fcinfo))
     })
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl9C([*const core::ffi::c_void; 7]);
-unsafe impl Sync for SiftFnTbl9C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_9_funcs: SiftFnTbl9C = SiftFnTbl9C([
+pub static sift_fn_tbl_9_funcs: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     sift_rs_bm25a_match as *const core::ffi::c_void,
     sift_rs_bm25a_match_any as *const core::ffi::c_void,
     sift_rs_bm25a_key_equal as *const core::ffi::c_void,

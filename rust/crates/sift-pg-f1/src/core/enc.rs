@@ -98,7 +98,7 @@ fn zone_keys_inner(
         z
     }
 }
-pub unsafe extern "C" fn sift_cchunk_zone_keys(
+pub unsafe fn sift_cchunk_zone_keys(
     key: *const i64,
     nulls: *const u64,
     ovf: *const u64,

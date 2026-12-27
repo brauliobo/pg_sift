@@ -40,7 +40,7 @@ pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
         ext.start + (lpage - *sr.pagestart.add(lo as usize))
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_sr_page_block(
+pub(crate) unsafe fn sift_rs_r3_sr_page_block(
     sr: *const CStreamReader,
     lpage: u32,
     hint: *mut i32,
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_sr_ahead(
         sr.pf_limit = (((upto / (SIFT_PAGE_PAYLOAD as u64)) as u32) + 1).min(sr.npages);
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch(
+pub(crate) unsafe fn sift_rs_r3_sr_prefetch(
     sr_ptr: *mut CStreamReader,
     off: u64,
     mut len: u64,
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_rs_r3_sr_read_ranges(
         sift_r3_host_sr_read_ranges(sr, r, n, out_reads, err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
+pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
     ranges: *const CMultiRange,
     n: i32,
     out_reads: *mut u64,

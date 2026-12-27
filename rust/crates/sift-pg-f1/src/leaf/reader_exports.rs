@@ -43,14 +43,12 @@ pub unsafe fn sift_colw_ovf_rows(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(
     index: *mut HostRel,
     st: *mut SiftSrcStatsC,
 ) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_columns(
     i: *mut c_void,
     kn: *const c_char,
@@ -64,7 +62,6 @@ pub unsafe extern "C" fn sift_scope_columns(
     };
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_groups(
     h: *mut c_void,
     i: *mut c_void,
@@ -82,7 +79,6 @@ pub unsafe extern "C" fn sift_scope_groups(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_members(
     h: *mut c_void,
     i: *mut c_void,
@@ -99,7 +95,6 @@ pub unsafe extern "C" fn sift_scope_members(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
@@ -107,7 +102,6 @@ pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_read(
     u: *const SiftColUnitC,
     c: c_int,
@@ -128,7 +122,6 @@ pub unsafe fn sift_col_filter(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe { pg_rs_call_out(ptr::null_mut(), false, |o, eb| sift_rs_col_rescan(s, o, eb)) }
 }
@@ -148,7 +141,6 @@ pub unsafe fn sift_col_begin_zones(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_begin(
     s: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
@@ -158,7 +150,6 @@ pub unsafe extern "C" fn sift_col_begin(
 ) {
     unsafe { sift_col_begin_zones(s, p, np, ptr::null(), 0, lo, hi) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_source_range(
     base: *mut c_void,
     range: *const SiftF1RangeC,
@@ -170,7 +161,6 @@ pub unsafe extern "C" fn sift_f1_source_range(
         })
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,
     index: *mut HostRel,

@@ -333,7 +333,7 @@ unsafe fn sample_zone(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_card_view(
+pub unsafe fn sift_rs_f1_card_view(
     lay: *const SiftSrcLayoutC,
     st: *const SiftSrcStatsC,
     z: *const SiftColZonesC,

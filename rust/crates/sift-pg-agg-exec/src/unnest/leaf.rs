@@ -175,7 +175,6 @@ unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -
         -1
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_group_of(
     r: *const CSiftAggLeaves,
     att: c_int,
@@ -519,7 +518,6 @@ pub unsafe fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
     let v = unsafe { &*iv };
     shift_interval_ok(interval_is_finite(v), v.time, v.day, v.month)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_shift_date(
     d0: i32,
     iv: *const CPgInterval,
@@ -698,3 +696,8 @@ pub fn sift_rs_win_finish_total_cost(
         cpu_operator_cost,
     )
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_unnest_leaf: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_agg_shift_date as *const ::core::ffi::c_void,
+    sift_agg_unnest_group_of as *const ::core::ffi::c_void,
+]);

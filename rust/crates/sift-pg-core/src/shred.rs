@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_like_needle_borrow(
         ptr::write(nd, out);
     }
 }
-pub unsafe extern "C" fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const u8) -> bool {
+pub unsafe fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const u8) -> bool {
     unsafe {
         if nd.is_null() || at.is_null() {
             return false;

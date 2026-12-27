@@ -625,7 +625,7 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
+pub unsafe fn sift_rs_r3_prefix_union_build(
     seg: *mut CSiftSegment,
     m: *mut c_void,
     rf: *const CSiftScoreRef,

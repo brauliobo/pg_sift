@@ -374,7 +374,6 @@ pub unsafe fn pg_reach_groups_rs(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_expr_new(
     cx: *mut c_void,
     ps: *mut c_void,
@@ -394,7 +393,6 @@ pub unsafe fn sift_agg_key_expr_reset(ke: *mut c_void) {
     }
     pg_run_void(|| unsafe { direct::key_expr_reset(ke) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_int) -> bool {
     unsafe {
         let sp = &*spec;
@@ -672,7 +670,6 @@ pub unsafe extern "C" fn sift_agg_pipe_run(
         pg_run_void(|| pipe_run_host(p, fact as usize, bs as usize));
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_unmatched(
     p: *mut CSiftAggPipe,
     d: c_int,
@@ -680,7 +677,15 @@ pub unsafe extern "C" fn sift_agg_pipe_unmatched(
 ) {
     pg_run_void(|| pipe_run_host_unmatched(p, d.max(0) as usize, dim as usize));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_finish(p: *mut CSiftAggPipe) {
     pg_run_void(|| pipe_run_host_finish(p));
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_pipe_exec: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
+    sift_agg_key_expr_new as *const ::core::ffi::c_void,
+    sift_agg_key_takes_nan as *const ::core::ffi::c_void,
+    sift_agg_pipe_eval_expr as *const ::core::ffi::c_void,
+    sift_agg_pipe_finish as *const ::core::ffi::c_void,
+    sift_agg_pipe_run as *const ::core::ffi::c_void,
+    sift_agg_pipe_unmatched as *const ::core::ffi::c_void,
+]);

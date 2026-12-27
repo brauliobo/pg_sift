@@ -133,7 +133,7 @@ fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
         pg_segcache_can_keep(len + SIFT_KERN_PAD),
     )
 }
-pub(crate) unsafe extern "C" fn sift_post_blob_range(
+pub(crate) unsafe fn sift_post_blob_range(
     info: *const SiftTermInfo,
     off: *mut u64,
     len: *mut u64,
@@ -148,7 +148,7 @@ pub(crate) unsafe extern "C" fn sift_post_blob_range(
         !post_stream_preferred(&*(info), blen)
     }
 }
-pub(crate) unsafe extern "C" fn sift_post_blob_cached(
+pub(crate) unsafe fn sift_post_blob_cached(
     sr: *const CSiftStreamReader,
     info: *const SiftTermInfo,
 ) -> bool {
@@ -606,7 +606,7 @@ pub unsafe fn sift_post_open_stream(
         c
     }
 }
-pub(crate) unsafe extern "C" fn sift_post_clone(
+pub(crate) unsafe fn sift_post_clone(
     src: *const CSiftPostingCursor,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {

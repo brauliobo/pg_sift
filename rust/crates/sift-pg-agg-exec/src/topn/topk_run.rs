@@ -336,7 +336,7 @@ pub unsafe fn sift_rs_topk_run_offer_groups(
         result
     }
 }
-pub unsafe extern "C" fn sift_agg_topk_run_worst(
+pub unsafe fn sift_agg_topk_run_worst(
     r: *const CSiftAggTopKRun,
     item: i32,
     value: *mut u64,

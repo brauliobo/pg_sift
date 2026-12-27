@@ -23,7 +23,7 @@ fn cut_horizon() -> u64 {
         0
     }
 }
-pub extern "C" fn sift_store_cut_online(on: bool) {
+pub fn sift_store_cut_online(on: bool) {
     CUT_ONLINE.with(|c| c.set(on));
 }
 pub unsafe fn apply_free(meta: *mut c_void, flpage: *mut c_void, p: &CFreePlan) {

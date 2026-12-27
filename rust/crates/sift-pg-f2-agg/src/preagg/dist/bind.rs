@@ -16,7 +16,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
-pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
+pub unsafe fn sift_agg_preagg_elem_bind_init(
     eb: *mut CSiftPreaggElemBind,
     spec: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_cell_month(
+pub unsafe fn sift_agg_preagg_cell_month(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     dim: c_int,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn cal_value_inner(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_cal_value(
+pub unsafe fn sift_agg_preagg_cal_value(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     dim: c_int,
@@ -342,7 +342,7 @@ pub(super) fn vqual_cell_verdict(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
+pub unsafe fn sift_agg_preagg_elem_bind_cube(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     preds: *const SiftColPred,
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
+pub unsafe fn sift_agg_preagg_elem_cal_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     month_leaf: c_int,

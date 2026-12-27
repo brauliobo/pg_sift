@@ -12,7 +12,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub unsafe extern "C" fn group_group_bytes(g: *const c_void) -> u64 {
+pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let chunk = batch_chunk_cap_impl(g) as u32;

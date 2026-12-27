@@ -49,7 +49,6 @@ fn dead_stat(_idx: usize) {
         sift_col_gdead_stat[_idx] += 1
     };
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dead_oldest() -> u64 {
     let guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     guard
@@ -57,7 +56,6 @@ pub extern "C" fn sift_rs_dead_oldest() -> u64 {
         .and_then(|c| c.lru.first_key_value().map(|(&(tick, _), _)| tick))
         .unwrap_or(u64::MAX)
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dead_evict_one() -> bool {
     let cx = {
         let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -76,7 +74,6 @@ pub extern "C" fn sift_rs_dead_evict_one() -> bool {
         false
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dead_evict_all() {
     let cxs: Vec<*mut HostMemCtx> = {
         let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());

@@ -224,7 +224,6 @@ pub unsafe extern "C" fn sift_f2_journal_resolve(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_bind_lock(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -245,7 +244,6 @@ pub unsafe extern "C" fn sift_f2_journal_bind_lock(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_key(
     heap: *mut HostRel,
     index: *mut HostRel,

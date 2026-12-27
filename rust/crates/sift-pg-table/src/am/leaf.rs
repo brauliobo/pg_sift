@@ -55,7 +55,6 @@ pub fn opt_invalidate_rs(relid: u32) -> Result<(), SiftError> {
     crate::f2::pg::invalidate_class(relid)?;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_read_rows(
     relid: u32,
     missing_ok: bool,
@@ -209,7 +208,6 @@ pub fn identity_tuple_rs(
     let h = identity_of_vals_rs(rel, vals.as_mut_ptr(), isnull.as_mut_ptr())?;
     Ok((h, !h.is_null()))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_slot_old_key(
     rel: *mut sift_abi::HostRel,
     old: *mut c_void,
@@ -235,7 +233,6 @@ pub fn detoast_slot_tuple_rs(
     let a = res?;
     Ok((a.tuple, a.ok))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
@@ -334,12 +331,8 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
         });
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl12C([*const core::ffi::c_void; 6]);
-unsafe impl Sync for SiftFnTbl12C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_12_am_leaf: SiftFnTbl12C = SiftFnTbl12C([
+pub static sift_fn_tbl_12_am_leaf: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     sift_rs_tbl_slot_values as *const core::ffi::c_void,
     sift_rs_tbl_slot_values_free as *const core::ffi::c_void,
     sift_tbl_paths_trg_rs as *const core::ffi::c_void,

@@ -406,7 +406,7 @@ pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_gid_fold_slice(
+pub unsafe fn sift_rs_group_gid_fold_slice(
     g_raw: *mut c_void,
     set_raw: *mut c_void,
     n: u16,

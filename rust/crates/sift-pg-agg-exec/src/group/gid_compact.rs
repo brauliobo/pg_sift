@@ -16,7 +16,7 @@ use core::ptr;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
 use sift_vec::{SEL_SLACK, VEC_LEN};
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
+pub unsafe fn sift_rs_group_compact_gid_fold(
     c_raw: *mut CSiftCompact,
     g_raw: *mut c_void,
     cslots: *const *mut u64,

@@ -391,7 +391,7 @@ where
         visit_ptr!(d.dlen[c], dcap * 4);
     }
 }
-pub unsafe extern "C" fn sift_star_dim_flat_bytes(d: *const CSiftStarDim) -> u64 {
+pub unsafe fn sift_star_dim_flat_bytes(d: *const CSiftStarDim) -> u64 {
     let mut copy = unsafe { *d };
     let mut at = maxalign(size_of::<CSiftStarDim>() as u64);
     each_array(&mut copy, |field, len| {
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_star_dim_flat_bytes(d: *const CSiftStarDim) -> u64
     });
     at
 }
-pub unsafe extern "C" fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *mut c_char) {
+pub unsafe fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *mut c_char) {
     unsafe {
         let head = &mut *dst.cast::<CSiftStarDim>();
         *head = *d;
@@ -424,7 +424,7 @@ pub unsafe extern "C" fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *
         });
     }
 }
-pub unsafe extern "C" fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
+pub unsafe fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
     unsafe {
         let out = &mut *d;
         *out = *src.cast::<CSiftStarDim>();

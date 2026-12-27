@@ -367,7 +367,6 @@ pub fn blk_new_inner(rel: *mut sift_abi::HostRel, blk: u32) -> Result<i32, SiftE
 pub unsafe extern "C" fn sift_blk_new(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
     pg_call_res(rel, || blk_new_inner(rel, blk))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_covered(
     rel: *mut sift_abi::HostRel,
     blks: *const u32,
@@ -381,7 +380,6 @@ pub unsafe extern "C" fn sift_blk_covered(
         Ok(last < rel_nblocks(rel)?)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *const u32, n: c_int) {
     if n == 0 {
         return;
@@ -394,7 +392,6 @@ pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *cons
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_extend_logged(rel: *mut sift_abi::HostRel, nblocks: u32) {
     pg_call_res(rel, || {
         if rel_nblocks(rel)? >= nblocks {

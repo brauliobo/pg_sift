@@ -288,7 +288,6 @@ pub unsafe extern "C" fn sift_maint_run(
     }
 }
 /* ---- 1. Index / 4-Heap Bridge ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_idx_init(m: *mut sift_abi::HostMaintTable) {
     let v = sched_view(m);
     unsafe { sift_rs_maint_idx_init(&v) };
@@ -737,7 +736,6 @@ pub unsafe fn sift_maint_idle(m: *mut sift_abi::HostMaintTable) -> bool {
     }
 }
 /* ---- 4. Tail Cursors & Clean-Relation Stamps ---- */
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_tail_cursor(rel: u32) -> CTailCursor {
     let m = sift_maint_table();
     let mut cursor = CTailCursor::default();
@@ -752,7 +750,6 @@ pub extern "C" fn sift_maint_tail_cursor(rel: u32) -> CTailCursor {
     }
     cursor
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_tail_cursor_set(rel: u32, cursor: *const CTailCursor) {
     let m = sift_maint_table();
     if m.is_null() {

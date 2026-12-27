@@ -297,7 +297,7 @@ pub(super) unsafe fn doccache_init_rs(
     Ok(())
 }
 /* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_r3_doccache_init(
+pub unsafe fn sift_rs_r3_doccache_init(
     dc: *mut CDocCache,
     seg: *mut CSiftSegment,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_rs_r3_doccache_init(
             .unwrap_or(SiftStatus::Ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_sbdocs_get(
+pub unsafe fn sift_rs_r3_sbdocs_get(
     dc: *mut CDocCache,
     sb: u32,
     out: *mut *mut CSBDocs,
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_rs_r3_sbdocs_get(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_r3_sbdocs_raw(
+pub unsafe fn sift_rs_r3_sbdocs_raw(
     dc: *mut CDocCache,
     e: *const CSBDocs,
     key: u64,

@@ -149,11 +149,9 @@ pub unsafe fn sift_agg_fuse_same_parts(
     }
     true
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_fuse_run_active() -> bool {
     !FUSE_ACTIVE_RUNS.with(Cell::get).is_null()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_run_enter(
     scope: *mut CSiftAggFuseRunScope,
     estate: *const sift_abi::PgExecutorState,
@@ -166,7 +164,6 @@ pub unsafe extern "C" fn sift_agg_fuse_run_enter(
     }
     FUSE_ACTIVE_RUNS.with(|c| c.set(scope));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_run_leave(scope: *const CSiftAggFuseRunScope) {
     let prev = unsafe { (*scope).prev };
     FUSE_ACTIVE_RUNS.with(|c| c.set(prev));
@@ -207,7 +204,6 @@ pub fn fuse_reg_get_or_create(
     FUSE_REGS.with(|r| r.borrow_mut().push((estate.cast(), reg)));
     Ok(reg)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_reg(
     estate: *mut sift_abi::PgExecutorState,
 ) -> *mut CSiftAggFuseReg {
@@ -218,7 +214,6 @@ pub unsafe extern "C" fn sift_agg_fuse_reg(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_arm_add(
     estate: *mut sift_abi::PgExecutorState,
     arm: *mut CSiftAggFuseArm,
@@ -358,7 +353,6 @@ pub unsafe fn cohort_arms_ptr(c: *mut CSiftAggFuseCohort) -> *mut *mut CSiftAggF
     let off = leaf_q(1, ptr::null(), ptr::null(), 16) as usize;
     unsafe { c.byte_add(off).cast::<*mut CSiftAggFuseArm>() }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_lead(
     estate: *mut sift_abi::PgExecutorState,
     arm: *mut CSiftAggFuseArm,
@@ -520,7 +514,6 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
         out
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_keep(
     c: *mut CSiftAggFuseCohort,
     mut keep: *const c_void,
@@ -591,7 +584,6 @@ pub fn explain_uint(
     a.arg2 = es;
     a.execute()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_explain(
     arm: *const CSiftAggFuseArm,
     es: *mut sift_abi::PgExplainState,
@@ -628,7 +620,6 @@ pub unsafe extern "C" fn sift_agg_fuse_explain(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_dispatch(
     c: *mut CSiftAggFuseCohort,
     ops: *const c_void,
@@ -674,3 +665,15 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
     consumed
 }
 pub use crate::plan::fuse::show::*;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_fuse_scope: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+    sift_agg_fuse_arm_add as *const ::core::ffi::c_void,
+    sift_agg_fuse_dispatch as *const ::core::ffi::c_void,
+    sift_agg_fuse_explain as *const ::core::ffi::c_void,
+    sift_agg_fuse_keep as *const ::core::ffi::c_void,
+    sift_agg_fuse_lead as *const ::core::ffi::c_void,
+    sift_agg_fuse_reg as *const ::core::ffi::c_void,
+    sift_agg_fuse_run_active as *const ::core::ffi::c_void,
+    sift_agg_fuse_run_enter as *const ::core::ffi::c_void,
+    sift_agg_fuse_run_leave as *const ::core::ffi::c_void,
+]);

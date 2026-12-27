@@ -226,11 +226,7 @@ pub fn sift_relid_is_sift_table(oid: u64) -> Result<bool, SiftError> {
     pg::relid_is_sift_table(oid as u32)
 }
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
-    unsafe extern "C" {
-        #[link_name = "sift_pg_is_parallel_worker"]
-        fn sift_ap_is_parallel_worker() -> bool;
-    }
-    Ok(unsafe { sift_ap_is_parallel_worker() })
+    Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
 }
 pub fn sift_merge_outer_presorted(m: *const c_void) -> Result<u64, SiftError> {
     unsafe extern "C" {

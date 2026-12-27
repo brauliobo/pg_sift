@@ -33,7 +33,6 @@ pub struct CSiftWbufHeaderData {
     pub lanes: [CSiftLaneData; SIFT_LANES],
 }
 const _: () = assert!(size_of::<CSiftWbufHeaderData>() == 104);
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
     unsafe {
         let data = page.add(SIFT_PAGE_DATA_OFFSET);
@@ -69,7 +68,6 @@ pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, 
         sift_f1lt_set_page_used(page, size_of::<CSiftWbufHeaderData>() as u32);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u32 {
     let h = unsafe { &*hdr };
     h.lanes.iter().map(|l| l.npages).sum()

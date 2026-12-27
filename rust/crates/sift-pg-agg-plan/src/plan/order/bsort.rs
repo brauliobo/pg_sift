@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
         sift_apc_bsort_ctx_delete(cx);
     }
 }
-pub unsafe extern "C" fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
+pub unsafe fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
     unsafe { ptr::addr_of!((*s).stats) }
 }
 #[unsafe(no_mangle)]

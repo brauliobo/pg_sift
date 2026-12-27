@@ -165,7 +165,6 @@ pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> 
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_values(
     def: *const SiftColDef,
     d: usize,
@@ -202,7 +201,6 @@ pub unsafe extern "C" fn sift_col_shape_values(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_test(
     def: *const SiftColDef,
     typid: u32,
@@ -344,7 +342,6 @@ fn parity_rows(unit: *const c_void, sh: &SiftColShape, rows: *mut SiftColSel) {
         sift_col_sel_count(rows);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_apply(
     unit: *const c_void,
     t: *const SiftColWTest,

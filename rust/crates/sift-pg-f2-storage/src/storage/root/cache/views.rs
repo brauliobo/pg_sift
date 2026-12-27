@@ -19,7 +19,6 @@ fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
         pos
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_built(
     snap: *const CSiftPlanSnapshot,
     schema_hash: u32,
@@ -27,11 +26,9 @@ pub unsafe extern "C" fn sift_plan_card_built(
     let s = unsafe { &*snap };
     s.card_built && s.card_schema_hash == schema_hash
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_get(snap: *const CSiftPlanSnapshot) -> *const c_void {
     unsafe { (*snap).card_view }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_put(
     snap: *const CSiftPlanSnapshot,
     view: *mut c_void,
@@ -237,3 +234,10 @@ pub unsafe fn sift_plan_preagg_set_cov(
         );
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_root_cache_views: sift_pg_base::FnTable<3> =
+    sift_pg_base::FnTable([
+        sift_plan_card_built as *const ::core::ffi::c_void,
+        sift_plan_card_get as *const ::core::ffi::c_void,
+        sift_plan_card_put as *const ::core::ffi::c_void,
+    ]);

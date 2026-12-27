@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_star_dim_add(
         hash_add(d, row)
     }
 }
-pub unsafe extern "C" fn sift_star_row_hash(d_ptr: *const CSiftStarDim, i: u32) -> u64 {
+pub unsafe fn sift_star_row_hash(d_ptr: *const CSiftStarDim, i: u32) -> u64 {
     unsafe {
         let d = &*d_ptr;
         if d.dense {

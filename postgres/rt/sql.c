@@ -61,6 +61,7 @@
 #include "table/f2/ffi.h"
 #endif
 #include "core/bounds_eval.h"
+#include "postgres/callbacks/rt.h"
 typedef struct SiftArgMeta {
 	Oid			cmp_type, val_type, collation;
 	int16		cmp_len, val_len;

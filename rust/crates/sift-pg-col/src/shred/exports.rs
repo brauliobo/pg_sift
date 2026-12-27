@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool 
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe extern "C" fn sift_shred_target(sh: *const CSiftShred, id: *mut c_int) -> c_int {
+pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: *mut c_int) -> c_int {
     unsafe {
         let sh = &*sh;
         let t = peek_target(sh);

@@ -530,7 +530,6 @@ pub(crate) unsafe fn f1c_new_gen_rs(
     st
 }
 /* ---- Direct C-ABI exports (`core/f1/store/{store,int}.h`, `core/f1/freelist/int.h`) ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -> i32 {
     unsafe {
         pg_rs_call_out(index, INVALID_BUFFER, |b, eb| {
@@ -538,7 +537,6 @@ pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
     let mut v = 0u32;
     unsafe {
@@ -583,7 +581,6 @@ pub unsafe extern "C" fn sift_dir_read_segs(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn store_update(
     index: *mut sift_abi::HostRel,
     chg: *const CSiftDirChange,

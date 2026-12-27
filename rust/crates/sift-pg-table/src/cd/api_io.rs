@@ -31,7 +31,6 @@ use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 /* =========================================================================
  * 2. Point, Scan, IO, MapCache, Maint direct C-ABI exports
  * ========================================================================= */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_data_head(
     d: *mut CSiftColDeltaDiskReader,
     tv: *const c_void,
@@ -92,7 +91,6 @@ pub unsafe fn sift_col_delta_scan_attach(
         crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_scan_attach(ds, e, gb))
     };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_head_mask(
     d: *mut CSiftColDeltaDiskReader,
     tv: *const c_void,
@@ -103,7 +101,6 @@ pub unsafe extern "C" fn sift_col_delta_head_mask(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
     r: *mut c_void,
     e: *const c_void,
@@ -130,7 +127,6 @@ pub unsafe fn sift_col_delta_load_chain(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_delta_load_map_pruned(
     r: *mut c_void,
@@ -148,7 +144,6 @@ pub unsafe extern "C" fn sift_col_delta_load_map_pruned(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_load_part_map_view(
     r: *mut c_void,
     e: *const c_void,
@@ -167,7 +162,6 @@ pub unsafe extern "C" fn sift_col_delta_load_part_map_view(
     };
     unsafe { sift_col_delta_load_map_pruned(r, e, tv, &p, ng, v, smv, ptr::null_mut()) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
     r: *mut c_void,
     e: *const c_void,
@@ -183,7 +177,7 @@ pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fresh_entry_into(
+pub unsafe fn sift_tbl_cd_fresh_entry_into(
     r: *mut c_void,
     pid: u64,
     klo: *const u8,

@@ -26,11 +26,7 @@ fn ord_to_i32(o: Ordering) -> i32 {
         Ordering::Greater => 1,
     }
 }
-pub unsafe extern "C" fn sift_rs_vac_key_cmp(
-    by_key: bool,
-    x: *const CVacKey,
-    y: *const CVacKey,
-) -> i32 {
+pub unsafe fn sift_rs_vac_key_cmp(by_key: bool, x: *const CVacKey, y: *const CVacKey) -> i32 {
     unsafe {
         let (a, b) = (&*x, &*y);
         if by_key {

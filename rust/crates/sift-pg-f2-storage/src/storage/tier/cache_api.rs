@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_tier_quota_total(c: *const CSiftTierCache) -> u64 {
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_tier_cache_quota_add(c: *const CSiftTierCache, delta: i64) {
+pub(crate) unsafe fn sift_tier_cache_quota_add(c: *const CSiftTierCache, delta: i64) {
     if delta == 0 {
         return;
     }
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_tier_cache_forget(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_tier_cache_stage_commit(
+pub(crate) unsafe fn sift_tier_cache_stage_commit(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     stage: *mut CTierReadStage,
@@ -215,7 +215,7 @@ pub(crate) unsafe extern "C" fn sift_tier_cache_stage_commit(
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_tier_cache_stage_abort(
+pub(crate) unsafe fn sift_tier_cache_stage_abort(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     stage: *mut CTierReadStage,

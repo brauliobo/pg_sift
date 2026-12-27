@@ -529,13 +529,11 @@ pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
 pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
     STORE_CACHE.with(|c| c.borrow().cached_handle(relid) as *mut CSiftF2Store)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
     run_store(ptr::null_mut(), ptr::null_mut(), || {
         store_from_oid_impl(relid)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_cell_of_datum(
     store: *const CSiftF2Store,
     att: *mut c_void,
@@ -642,7 +640,6 @@ pub unsafe fn sift_f2_store_pack_row(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
     run_store(ptr::null_mut(), SIFT_CELL_STR as c_int, || {
         let pi = attr_pack_info(ptr::null_mut(), att, 0)?;
@@ -661,11 +658,9 @@ pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
         }
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_leaf_is_path(s: *const CSiftF2Store, leaf: c_int) -> bool {
     leaf_is_path_impl(s, leaf)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut bool {
     unsafe {
         run_store(ptr::null_mut(), ptr::null_mut(), || {
@@ -712,3 +707,12 @@ pub(crate) unsafe fn sift_f2_unnamed_path_ids(
         })
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_storage_storage_store_mod: sift_pg_base::FnTable<5> =
+    sift_pg_base::FnTable([
+        sift_f2_cell_of_datum as *const ::core::ffi::c_void,
+        sift_f2_kind_of_attribute as *const ::core::ffi::c_void,
+        sift_f2_leaf_is_path as *const ::core::ffi::c_void,
+        sift_f2_path_key_leaves as *const ::core::ffi::c_void,
+        sift_f2_store_from_oid as *const ::core::ffi::c_void,
+    ]);

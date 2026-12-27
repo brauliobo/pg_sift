@@ -156,7 +156,6 @@ pub(crate) unsafe fn sift_derived_guard_handle_err(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_scalar_datum(
     store: *const c_void,
     att: *mut c_void,
@@ -181,7 +180,6 @@ pub unsafe extern "C" fn sift_derived_scalar_datum(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_predicate_begin(
     heap: *mut sift_abi::HostRel,
     quals: *mut c_void,
@@ -196,7 +194,6 @@ pub unsafe extern "C" fn sift_derived_predicate_begin(
     pg_call(|| sift_pdl_pg_predicate_init(heap.cast(), quals, (&raw mut p).cast()));
     p
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_predicate_pass(
     p: *const CDerivedPredicate,
     base: *const CDerivedBase,
@@ -218,7 +215,6 @@ pub unsafe extern "C" fn sift_derived_predicate_pass(
         Ok(a != 0)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_predicate_ok(
     predicate: *mut c_void,
     require_leakproof: bool,
@@ -455,3 +451,11 @@ pub(crate) unsafe fn sift_host_derived_note_unusable_pg(
         sift_pdl_pg_agg_arms_noted(index.cast(), arm.cast_mut().cast(), why)
     });
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_ops_mod: sift_pg_base::FnTable<4> =
+    sift_pg_base::FnTable([
+        sift_derived_predicate_begin as *const ::core::ffi::c_void,
+        sift_derived_predicate_ok as *const ::core::ffi::c_void,
+        sift_derived_predicate_pass as *const ::core::ffi::c_void,
+        sift_derived_scalar_datum as *const ::core::ffi::c_void,
+    ]);

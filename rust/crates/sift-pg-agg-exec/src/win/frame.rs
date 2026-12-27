@@ -182,7 +182,7 @@ pub unsafe fn sift_win_needs_frame_buf(spec: *const CSiftWindowSpec) -> bool {
     }
     .unwrap_or(false)
 }
-pub unsafe extern "C" fn sift_rs_win_frame_create(
+pub unsafe fn sift_rs_win_frame_create(
     cxt: *mut HostMemCtx,
     spec: *const CSiftWindowSpec,
     max_bytes: u64,
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_create(
     }
     SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
+pub unsafe fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.row_spill.is_null() {
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
         sift_r3_mcxt_reset(fb.part_cx);
     }
 }
-pub unsafe extern "C" fn sift_win_frame_dict_stats(
+pub unsafe fn sift_win_frame_dict_stats(
     fb_ptr: *const CSiftWinFrameBuf,
     hits: *mut u64,
     entries: *mut u64,
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_win_frame_dict_stats(
         *entries = e;
     }
 }
-pub unsafe extern "C" fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
+pub unsafe fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
     if fb_ptr.is_null() {
         return;
     }
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
         sift_host_free(fb_ptr);
     }
 }
-pub unsafe extern "C" fn sift_win_frame_draining(fb_ptr: *const CSiftWinFrameBuf) -> bool {
+pub unsafe fn sift_win_frame_draining(fb_ptr: *const CSiftWinFrameBuf) -> bool {
     if fb_ptr.is_null() {
         return false;
     }
@@ -533,7 +533,7 @@ unsafe fn arg_cell_bytes(
         Ok(0)
     }
 }
-pub unsafe extern "C" fn sift_rs_win_frame_push(
+pub unsafe fn sift_rs_win_frame_push(
     fb_ptr: *mut CSiftWinFrameBuf,
     b_ptr: *const CSiftWinBatch,
     orig_r: u32,

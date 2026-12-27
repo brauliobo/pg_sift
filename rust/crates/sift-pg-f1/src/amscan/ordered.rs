@@ -849,7 +849,7 @@ pub fn sift_col_ordered_type(oid: u32) -> bool {
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-pub unsafe extern "C" fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
+pub unsafe fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
     unsafe {
         let o = (*so).ord as *mut ColOrd;
         if !(*o).mfile.is_null() {
@@ -869,6 +869,6 @@ pub unsafe extern "C" fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
         (*o).marked = true;
     }
 }
-pub unsafe extern "C" fn sift_col_ordered_restore(so: *mut ColScanOpaqueC) {
+pub unsafe fn sift_col_ordered_restore(so: *mut ColScanOpaqueC) {
     unsafe { (*((*so).ord as *mut ColOrd)).replay = 0 };
 }

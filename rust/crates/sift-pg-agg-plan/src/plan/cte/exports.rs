@@ -59,7 +59,6 @@ pub unsafe extern "C" fn sift_agg_plan_doc_column(
 pub unsafe fn sift_agg_plan_expr_column(p: *mut c_void, e: *mut c_void, o: *mut c_void) -> bool {
     pl_call(17, &[p2u(p), p2u(e), p2u(o)]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_index(p: *mut c_void, r: *mut c_void) {
     let _ = pl_call(18, &[p2u(p), p2u(r)]);
 }
@@ -88,7 +87,6 @@ pub unsafe extern "C" fn sift_agg_plan_read_column(
 pub unsafe fn sift_agg_plan_rows_notnull(p: *mut c_void) -> *mut c_void {
     pl_call(22, &[p2u(p)]) as usize as *mut c_void
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut c_void, r: u32) -> bool {
     pl_call(23, &[p2u(p), u64::from(r)]) != 0
 }
@@ -181,7 +179,6 @@ pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut c_void, q: *mut c_void, q
 pub unsafe extern "C" fn sift_cte_fold_consts(n: *mut c_void, out: *mut c_void) -> bool {
     pl_call(47, &[p2u(n), p2u(out)]) != 0
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_folded_cache() -> *mut c_void {
     pl_call(48, &[0]) as usize as *mut c_void
 }
@@ -285,7 +282,6 @@ pub unsafe extern "C" fn sift_cte_quiet_dimension(
 ) -> u32 {
     pl_call(69, &[p2u(c), p2u(t), p2u(ow), p2u(sq), p2u(fc)]) as u32
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cte_readers_raise_alike(
     t: *mut c_void,
     ow: *mut c_void,
@@ -381,12 +377,8 @@ pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(f: *mut c_void, w: *mut c
 pub unsafe extern "C" fn sift_cte_wrap_rte_offset_zero(r: *mut c_void) {
     let _ = pl_call(89, &[p2u(r)]);
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFnTbl5C([*const core::ffi::c_void; 7]);
-unsafe impl Sync for SiftFnTbl5C {}
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_5_exports: SiftFnTbl5C = SiftFnTbl5C([
+pub static sift_fn_tbl_5_exports: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     sift_agg_drop_unused_laterals as *const core::ffi::c_void,
     sift_agg_plain_grouping_sets as *const core::ffi::c_void,
     sift_agg_prune_grouping_sets as *const core::ffi::c_void,
@@ -394,4 +386,12 @@ pub static sift_fn_tbl_5_exports: SiftFnTbl5C = SiftFnTbl5C([
     sift_cte_probe_once_end as *const core::ffi::c_void,
     sift_cte_probe_once_open as *const core::ffi::c_void,
     sift_cte_restore_join_origins as *const core::ffi::c_void,
+]);
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_cte_exports: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    sift_agg_plan_index as *const ::core::ffi::c_void,
+    sift_agg_plan_table as *const ::core::ffi::c_void,
+    sift_cte_float_agg_ok as *const ::core::ffi::c_void,
+    sift_cte_folded_cache as *const ::core::ffi::c_void,
+    sift_cte_readers_raise_alike as *const ::core::ffi::c_void,
 ]);

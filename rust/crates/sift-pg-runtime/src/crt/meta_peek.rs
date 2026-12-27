@@ -51,7 +51,7 @@ impl MetaPeekState {
 thread_local! {
     static META_STATE: RefCell<MetaPeekState> = const { RefCell::new(MetaPeekState::new()) };
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
+pub(crate) unsafe fn sift_rs_r3_meta_peek_page(
     is_new: bool,
     layout_ok: bool,
     page_type: u16,
@@ -100,7 +100,6 @@ pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
         || peek.status != SIFT_FMT_KNOWN
         || peek.major == SIFT_FORMAT2_MAJOR
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const c_void {
     let (mut f2, mut f1_tbl, mut f1_dir) =
         (core::ptr::null(), core::ptr::null(), core::ptr::null());
@@ -113,7 +112,6 @@ pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const 
         core::ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_quarantine_ops(peek: CMetaPeek) -> *const c_void {
     if peek.status == SIFT_FMT_KNOWN {
         sift_meta_inspect_ops(peek, false)
@@ -121,7 +119,6 @@ pub extern "C" fn sift_meta_quarantine_ops(peek: CMetaPeek) -> *const c_void {
         core::ptr::null()
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_push_new_format(major: u16) {
     META_STATE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -132,7 +129,6 @@ pub extern "C" fn sift_tbl_push_new_format(major: u16) {
         }
     });
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_pop_new_format() {
     META_STATE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -161,7 +157,6 @@ pub fn sift_new_relation_format_major() -> u16 {
     }
     SIFT_FORMAT2_MAJOR
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_new_relation_format_minor() -> u16 {
     sift_r3_host_meta_format_version().min(sift_r3_host_meta_format_write_ceiling()) as u16
 }
@@ -309,7 +304,7 @@ fn is_f2_storage(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftSt
     }
     Ok(false)
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_failed(
+pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(
     rel: *mut HostRel,
     ed: *const c_void,
     err: *mut SiftErrBuf,
@@ -320,7 +315,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_failed(
         Err(st) => st,
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
+pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
     rel: *mut HostRel,
     claim: *const c_void,
     is_track_seal: bool,
@@ -353,7 +348,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
         sift_r3_host_f2_maint_step(rel, claim, out_step, err)
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_r3_quar_meta_info(
+pub(crate) unsafe fn sift_rs_r3_quar_meta_info(
     index: *mut HostRel,
     sqlerrcode: *mut i32,
     reason: *mut c_char,

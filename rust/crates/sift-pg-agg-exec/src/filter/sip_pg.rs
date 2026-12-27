@@ -52,7 +52,7 @@ const _: () = {
 use crate::filter::sip::{
     sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt,
 };
-pub unsafe extern "C" fn sift_agg_sip_start(
+pub unsafe fn sift_agg_sip_start(
     cxt: *mut c_void,
     key_type: u32,
     est_ndv: f64,
@@ -60,10 +60,10 @@ pub unsafe extern "C" fn sift_agg_sip_start(
 ) -> *mut c_void {
     unsafe { sift_sip_create(cxt.cast(), key_type, est_ndv.max(1.0) as u64, max_bytes).cast() }
 }
-pub unsafe extern "C" fn sift_agg_sip_add_key(sip: *mut c_void, key: i64) {
+pub unsafe fn sift_agg_sip_add_key(sip: *mut c_void, key: i64) {
     unsafe { sift_sip_insert_i64(sip.cast(), key) };
 }
-pub unsafe extern "C" fn sift_agg_sip_finish(sip: *mut c_void) {
+pub unsafe fn sift_agg_sip_finish(sip: *mut c_void) {
     unsafe { sift_sip_finalize(sip.cast()) };
 }
 pub unsafe fn sift_rs_sip_filter_batch(
@@ -149,7 +149,7 @@ unsafe extern "C" fn wrap_close(s: *mut CSiftAggSource) {
         sift_host_free(s);
     }
 }
-pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
+pub unsafe fn sift_rs_agg_sip_wrap(
     cxt: *mut HostMemCtx,
     inner: *mut CSiftAggSource,
     sip: *const c_void,
@@ -190,11 +190,7 @@ pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
         SiftStatus::Ok
     }
 }
-pub unsafe extern "C" fn sift_rs_sip_next_active_row(
-    n: u16,
-    mask: *const u64,
-    pos: *mut u16,
-) -> c_int {
+pub unsafe fn sift_rs_sip_next_active_row(n: u16, mask: *const u64, pos: *mut u16) -> c_int {
     unsafe {
         let p = &mut *pos;
         while *p < n {
@@ -211,7 +207,7 @@ pub unsafe extern "C" fn sift_rs_sip_next_active_row(
 const fn typealign(align: usize, val: usize) -> usize {
     (val + (align - 1)) & !(align - 1)
 }
-pub unsafe extern "C" fn sift_rs_sip_dsm_layout(
+pub unsafe fn sift_rs_sip_dsm_layout(
     dsm_hdr_sz: usize,
     n_blocks: u32,
     nrefs: u32,
@@ -236,10 +232,7 @@ pub unsafe extern "C" fn sift_rs_sip_dsm_layout(
     }
     typealign(MAXALIGN, staged_off + staged_sz)
 }
-pub unsafe extern "C" fn sift_rs_sip_flush_stats(
-    dsm_counters: *mut u64,
-    local: *const CSiftSipStats,
-) {
+pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: *const CSiftSipStats) {
     let (atomics, st) = unsafe {
         (
             core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
@@ -251,10 +244,7 @@ pub unsafe extern "C" fn sift_rs_sip_flush_stats(
     atomics[2].fetch_add(st.rows_in, Ordering::Relaxed);
     atomics[3].fetch_add(st.rows_out, Ordering::Relaxed);
 }
-pub unsafe extern "C" fn sift_rs_sip_load_totals(
-    dsm_counters: *const u64,
-    out: *mut CSiftSipStats,
-) {
+pub unsafe fn sift_rs_sip_load_totals(dsm_counters: *const u64, out: *mut CSiftSipStats) {
     let (atomics, dst) = unsafe {
         (
             core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
@@ -266,13 +256,13 @@ pub unsafe extern "C" fn sift_rs_sip_load_totals(
     dst.rows_in = atomics[2].load(Ordering::Acquire);
     dst.rows_out = atomics[3].load(Ordering::Acquire);
 }
-pub extern "C" fn sift_rs_sip_same_domain(a: u32, b: u32, bytes_eq: bool) -> bool {
+pub fn sift_rs_sip_same_domain(a: u32, b: u32, bytes_eq: bool) -> bool {
     let ints = matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID);
     let texts = matches!(a, TEXTOID | VARCHAROID) && matches!(b, TEXTOID | VARCHAROID);
     ints || (texts && bytes_eq)
         || (a == b && matches!(a, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID))
 }
-pub unsafe extern "C" fn sift_rs_sip_kept_share(
+pub unsafe fn sift_rs_sip_kept_share(
     dim_tuples: f64,
     keys: f64,
     kept: f64,
@@ -293,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_sip_kept_share(
     unsafe { sift_pg_base::guard::write_opt(top_excess_out, share) };
     kept * share
 }
-pub extern "C" fn sift_rs_sip_par_div(nworkers: c_int, leader_participation: bool) -> f64 {
+pub fn sift_rs_sip_par_div(nworkers: c_int, leader_participation: bool) -> f64 {
     let nw = f64::from(nworkers);
     let lp = if leader_participation { 1.0 } else { 0.0 };
     1.0 + 0.5 * (nw + (1.0 - 0.3 * nw).max(0.0) * lp - 1.0)

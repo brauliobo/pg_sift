@@ -216,11 +216,9 @@ pub unsafe extern "C" fn sift_wt_bm25_f21(wt: *const HostWriteTarget) -> bool {
 pub unsafe fn sift_wt_bulk_pages(wt: *mut HostWriteTarget, bytes: usize) {
     unsafe { crate::crt::host::leaf::q::wt_set_bulk_pages(wt, bytes as i64) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_expect(wt: *mut HostWriteTarget, bytes: u64) {
     unsafe { crate::crt::host::leaf::q::wt_set_expect(wt, bytes as i64) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_pace_worker(wt: *mut HostWriteTarget) {
     let paced = crate::crt::worker::sift_worker_paced();
     unsafe { crate::crt::host::leaf::q::wt_pace_worker(wt, i64::from(paced)) };
@@ -228,7 +226,6 @@ pub unsafe extern "C" fn sift_wt_pace_worker(wt: *mut HostWriteTarget) {
 pub unsafe fn sift_wt_charge(wt: *mut HostWriteTarget, pages: u64) {
     unsafe { crate::crt::host::leaf::q::wt_charge(wt, pages as i64) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_publish(wt: *mut HostWriteTarget, chg: *const c_void) {
     unsafe {
         pg_rs_call(sift_r3_host_wt_index(wt).cast(), |eb| {
@@ -254,7 +251,6 @@ pub unsafe extern "C" fn sift_wt_begin(index: *mut HostRel, mode: c_int) -> *mut
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_init_meta_ex(
     wt: *mut HostWriteTarget,
     k1: f32,
@@ -304,7 +300,6 @@ pub unsafe extern "C" fn sift_wt_reserve(wt: *mut HostWriteTarget, nblocks: u32)
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_reserve_below(
     wt: *mut HostWriteTarget,
     want: u32,
@@ -392,7 +387,6 @@ pub unsafe extern "C" fn sift_wt_finish(wt: *mut HostWriteTarget) {
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_release(wt: *mut HostWriteTarget, ext: *mut CExtent, n: c_int) {
     unsafe {
         let idx = sift_r3_host_wt_index(wt);

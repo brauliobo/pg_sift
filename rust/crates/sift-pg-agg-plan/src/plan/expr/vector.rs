@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_vx_like_ascii_ic(
     };
     like_ascii_ic(shape, c_ctype, has_ik, nd, sb)
 }
-pub unsafe extern "C" fn sift_rs_vx_concat_valid(
+pub unsafe fn sift_rs_vx_concat_valid(
     d: *mut CSiftVec,
     a: *const CSiftVec,
     b: *const CSiftVec,

@@ -119,7 +119,6 @@ fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
     let st = unsafe { &*DROP_ST.0.get() };
     oid_is_valid(st.concurrent_index)
@@ -156,7 +155,6 @@ pub unsafe fn sift_rs_col_track_clean_orphans(
     *out_clean = clean;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
     event: c_int,
     eb: *mut SiftErrBuf,
@@ -326,7 +324,6 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> 
         res
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_track_convert(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,

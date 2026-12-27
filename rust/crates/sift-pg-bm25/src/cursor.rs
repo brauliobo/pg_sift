@@ -11,7 +11,7 @@ use sift_pg_core::bm25::simd::SiftGrp;
 pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
     unsafe { sift_pg_base::guard::write_opt(err_out, msg) };
 }
-pub unsafe extern "C" fn sift_rs_gallop32(key: *const u32, n: u32, i: u32, v: u64) -> u32 {
+pub unsafe fn sift_rs_gallop32(key: *const u32, n: u32, i: u32, v: u64) -> u32 {
     let keys = unsafe { opt_slice(key, n as usize) };
     bitmap::gallop32(keys, i as usize, v) as u32
 }
@@ -211,7 +211,7 @@ unsafe fn packed_decode(
         cur_found(c, gid, w, pages, (*c).buf, base, n)
     }
 }
-pub unsafe extern "C" fn sift_rs_gr_prep_read(
+pub unsafe fn sift_rs_gr_prep_read(
     c: *const SiftCur,
     lo_out: *mut u64,
     len_out: *mut u32,
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_rs_gr_prep_read(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_gr_decode(
+pub unsafe fn sift_rs_gr_decode(
     c: *mut SiftCur,
     p: *const u8,
     len: u32,
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
         cur_found(c, key >> 8, w, b.pages, (*c).buf, base, n)
     }
 }
-pub unsafe extern "C" fn sift_rs_gr_seek_mem(
+pub unsafe fn sift_rs_gr_seek_mem(
     c: *mut SiftCur,
     target: u32,
     err_out: *mut *const c_char,

@@ -294,7 +294,7 @@ pub(crate) unsafe fn keyspool_encode_list_status(
     }
 }
 /* ---- 2. Position reader & random-access bridge ---- */
-pub(crate) unsafe extern "C" fn sift_pos_skip(
+pub(crate) unsafe fn sift_pos_skip(
     p: *const u8,
     end: *const u8,
     n: *mut u32,
@@ -434,7 +434,7 @@ pub(crate) unsafe fn sift_post_pos_record(
         rec
     }
 }
-pub(crate) unsafe extern "C" fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) -> bool {
+pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) -> bool {
     unsafe {
         let mut ok = false;
         let mut eb = SiftErrBuf::zeroed();
@@ -445,6 +445,6 @@ pub(crate) unsafe extern "C" fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, ra
         ok
     }
 }
-pub(crate) unsafe extern "C" fn sift_post_pos_rest(r: *const CSiftPosReader) -> u64 {
+pub(crate) unsafe fn sift_post_pos_rest(r: *const CSiftPosReader) -> u64 {
     unsafe { sift_rs_pr_rest((*r).rs) }
 }

@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
         gens.len() as c_int
     }
 }
-pub(crate) extern "C" fn sift_derived_dv_base_matches(
+pub(crate) fn sift_derived_dv_base_matches(
     has_rel: bool,
     rel_number: u32,
     spc_oid: u32,
@@ -235,7 +235,7 @@ pub(crate) extern "C" fn sift_derived_dv_base_matches(
 ) -> bool {
     dv_base_identity_matches(has_rel, rel_number, spc_oid, hdr_rel_number, hdr_spc_oid)
 }
-pub(crate) extern "C" fn sift_derived_missing_base_corrupt(
+pub(crate) fn sift_derived_missing_base_corrupt(
     base_manifest_version: u64,
     synced_version: u64,
 ) -> bool {

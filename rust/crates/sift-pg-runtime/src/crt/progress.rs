@@ -719,13 +719,13 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
         });
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_progress_exit() {
+pub(crate) fn sift_rs_r3_progress_exit() {
     sift_r3_host_phase_visit(PhaseVisit::ProgressExit as i32);
     while PROG.with(|c| c.borrow().depth > 0) {
         release_frame(false);
     }
 }
-pub(crate) extern "C" fn sift_rs_r3_progress_xact_end(is_abort: bool) {
+pub(crate) fn sift_rs_r3_progress_xact_end(is_abort: bool) {
     sift_rs_r3_progress_exit();
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -735,7 +735,7 @@ pub(crate) extern "C" fn sift_rs_r3_progress_xact_end(is_abort: bool) {
         st.last.sub = 0;
     });
 }
-pub(crate) extern "C" fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, parent: u32) {
+pub(crate) fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, parent: u32) {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSubxact as i32);
     if is_abort {
         PROG.with(|cell| {

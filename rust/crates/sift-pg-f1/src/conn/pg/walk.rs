@@ -347,14 +347,12 @@ pub unsafe extern "C" fn sift_conn_inserted_rows(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_resolve(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(0, heap, index)) };
 }
 pub unsafe fn sift_conn_alter(index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(2, ptr::null_mut(), index)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_leaves(
     index: *mut HostRel,
     defs: *mut SiftColDef,
@@ -393,11 +391,9 @@ pub unsafe fn sift_conn_find(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_auto(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_auto(heap, index)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_enable(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -412,11 +408,9 @@ pub unsafe extern "C" fn sift_conn_enable(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_horizon(index: *mut HostRel) -> u32 {
     unsafe { pg_result_out(index, 0u32, |out| sift_rs_conn_horizon(index, out)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_tags(
     att: i16,
     keys: *const i64,
@@ -429,7 +423,6 @@ pub unsafe extern "C" fn sift_conn_tags(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_take(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -450,7 +443,6 @@ pub unsafe fn sift_conn_gen(index: *mut HostRel, gen_out: &mut SiftConnGenC) -> 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -463,7 +455,6 @@ pub unsafe extern "C" fn sift_conn_vouches(
         })
     }
 }
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_conn_changed_by(
     heap: *mut HostRel,
@@ -572,7 +563,6 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_found_leaf(
     index: *mut HostRel,
     lay: *const SiftSrcLayoutC,

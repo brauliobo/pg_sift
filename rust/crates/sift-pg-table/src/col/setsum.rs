@@ -159,7 +159,7 @@ pub unsafe fn runs_last(s: &SiftCSetC, i: u32) -> u64 {
 pub unsafe fn exact_at(s: &SiftCSetC, i: u32) -> u64 {
     unsafe { runs_get(s.data, s.aux, i) }
 }
-pub unsafe extern "C" fn sift_cset_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cset_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
         if d.is_null() {
             return false;
@@ -174,10 +174,7 @@ pub unsafe extern "C" fn sift_cset_leaf_ok(s: *const SiftColSchema, d: *const Si
             && dr.col_type == SIFT_COLT_UUID
     }
 }
-pub unsafe extern "C" fn sift_cset_pres_leaf_ok(
-    s: *const SiftColSchema,
-    d: *const SiftColDef,
-) -> bool {
+pub unsafe fn sift_cset_pres_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
         if d.is_null() || !cpagg_dim_ok(s, d) {
             return false;
@@ -318,7 +315,7 @@ pub unsafe extern "C" fn sift_cset_build(
         true
     }
 }
-pub unsafe extern "C" fn sift_cset_build_filter(
+pub unsafe fn sift_cset_build_filter(
     keys: *const i64,
     nd: u32,
     max_bytes: usize,

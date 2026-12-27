@@ -191,7 +191,6 @@ pub unsafe extern "C" fn sift_conn_parse(
         all
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
     unsafe {
         let ar = &*all;
@@ -208,7 +207,6 @@ pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
         host_free(all);
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_conn_integer_type(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 20) // INT2OID, INT4OID, INT8OID
 }

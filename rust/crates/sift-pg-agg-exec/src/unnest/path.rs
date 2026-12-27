@@ -284,7 +284,7 @@ pub fn sift_rs_un_select_elems_type(
     select_elems_leaf_type(fn_kind, holds_text, holds_i2, holds_i4, holds_i8)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_un_resolve_length_leaf(
+pub unsafe fn sift_rs_un_resolve_length_leaf(
     is_table: bool,
     varattno: i16,
     elem_attno: i32,

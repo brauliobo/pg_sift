@@ -76,13 +76,8 @@ pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
 pg_call!(free, sift_ap_free, (value: Ptr), Ptr);
 pg_call!(duplicate, sift_ap_duplicate, (value: Ptr), Ptr);
 pg_call!(duplicate_n, sift_ap_duplicate_n, (value: Ptr, bytes: u64), Ptr);
-unsafe extern "C" {
-    #[link_name = "sift_pg_mcxt_switch"]
-    fn sift_ap_switch(context: Ptr) -> Ptr;
-}
 pub(crate) fn switch(context: Ptr) -> Ptr {
-    // SAFETY: the planner owns both contexts during the switch.
-    unsafe { sift_ap_switch(context) }
+    unsafe { sift_pg_base::pg::mcxt::mcxt_switch(context.cast()).cast() }
 }
 pg_call!(context_alloc, sift_ap_context_alloc, (context: Ptr, bytes: u64), Ptr);
 pg_call!(context_zero, sift_ap_context_zero, (context: Ptr, bytes: u64), Ptr);
@@ -249,7 +244,7 @@ pg_call!(walk_query_children, sift_ap_walk_query_children, (node: Ptr, flags: i3
 pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), u64);
 pg_call!(mutate_query_children, sift_ap_mutate_query_children, (node: Ptr, flags: i32), Ptr);
 pg_call!(mutate_query, sift_ap_mutate_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), Ptr);
-pg_call!(deep_query, sift_ap_deep_query, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64, flags: i32), u64);
+pg_call!(deep_query, sift_pg_walk_query_tree, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64, flags: i32), u64);
 pg_call!(raw_walk_query, sift_ap_raw_walk_query, (node: Ptr, callback: Ptr, context: Ptr), u64);
 pg_call!(walk_rte_children, sift_ap_walk_rte_children, (node: Ptr, flags: i32), Ptr);
 pg_call!(short_mutate, sift_ap_short_mutate, (node: Ptr, callback: Ptr, context: Ptr, root: Ptr, count: Ptr), Ptr);

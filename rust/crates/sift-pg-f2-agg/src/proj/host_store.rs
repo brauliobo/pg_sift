@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: *const CColView, r: c_int) -> CS
         c
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_host_base(
+pub(crate) unsafe fn sift_r3_rs_agg_host_base(
     h: *const c_void,
     plan_p: *mut *const c_void,
     sort_kind: bool,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_plan(
+pub(crate) unsafe fn sift_r3_rs_f2_store_par_plan(
     s: *mut c_void,
     out: *mut c_void,
     err: *mut SiftErrBuf,
@@ -106,7 +106,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_plan(
     };
     err_status(err)
 }
-pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
+pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,
     emit: *const c_void,

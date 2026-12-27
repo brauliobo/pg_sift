@@ -518,7 +518,6 @@ pub unsafe fn sift_rs_two_fold_finish(
         SiftStatus::Ok
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut c_void {
     unsafe { (*f).group }
 }
@@ -601,7 +600,6 @@ pub unsafe fn sift_rs_two_fold_arm(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_ids: u64) {
     unsafe {
         if !f.is_null() && rewrite_ids != 0 {
@@ -630,3 +628,8 @@ pub use sift_two_fold_empty as sift_rs_two_fold_empty;
 pub use sift_two_fold_group as sift_rs_two_fold_group;
 pub use sift_two_fold_partials as sift_rs_two_fold_partials;
 pub use sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches;
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_two_fold: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    sift_two_fold_add_dist_pieces as *const ::core::ffi::c_void,
+    sift_two_fold_group as *const ::core::ffi::c_void,
+]);

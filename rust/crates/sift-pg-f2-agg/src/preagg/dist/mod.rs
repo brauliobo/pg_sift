@@ -215,10 +215,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_dim_kind(
     }
     -1
 }
-pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
-    o: *const CSiftF2GranOffer,
-    part_leaf: u16,
-) -> bool {
+pub unsafe fn sift_agg_preagg_row_dim_leaf(o: *const CSiftF2GranOffer, part_leaf: u16) -> bool {
     unsafe {
         if o.is_null() {
             return false;
@@ -241,7 +238,7 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
         false
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_zone_const_col_ok(
+pub unsafe fn sift_agg_preagg_zone_const_col_ok(
     o: *const CSiftF2GranOffer,
     raw_leaf: c_int,
     phys_leaf: c_int,
@@ -268,7 +265,7 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_col_ok(
             && d.store == SIFT_COLS_INT
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
+pub unsafe fn sift_agg_preagg_zone_const_part_ok(
     o: *const CSiftF2GranOffer,
     raw_leaf: c_int,
     phys_leaf: c_int,
@@ -301,7 +298,7 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
+pub unsafe fn sift_agg_preagg_bind_dist_attr(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     raw_leaf: c_int,
@@ -377,7 +374,7 @@ pub unsafe fn sift_agg_preagg_read_zones(
     unsafe { sift_f2e_pg_part_read_zones_cached(o, phys, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
+pub unsafe fn sift_agg_preagg_dist3_cells_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     cd: *const CSiftPreaggCubeDesc,

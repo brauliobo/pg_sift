@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_win_order_free(spec: *const CSiftWindowSpec) -> bool {
     }
     .unwrap_or(false)
 }
-pub unsafe extern "C" fn sift_rs_win_validate_rolling_frame(
+pub unsafe fn sift_rs_win_validate_rolling_frame(
     fr: *const CSiftWinFrame,
     limit: i32,
     start_out: *mut i32,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_win_validate_rolling_frame(
 pub fn sift_rs_win_spill_state_code(desc: bool, nulls_first: bool, state: u8) -> i16 {
     spill_state_code(desc, nulls_first, state)
 }
-pub unsafe extern "C" fn sift_rs_win_spill_cmp_fixed(
+pub unsafe fn sift_rs_win_spill_cmp_fixed(
     a: *const u8,
     alen: u32,
     ak0: u64,
@@ -130,7 +130,7 @@ const _: () = {
     assert!(core::mem::size_of::<CSiftTwoGranCov>() == 40);
 };
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_two_xdim_keys_match(
+pub unsafe fn sift_rs_two_xdim_keys_match(
     x_mode: u32,
     y_mode: u32,
     x_nkeys: c_int,
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sift_rs_two_xdim_keys_match(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_two_remap_cov_masks(
+pub unsafe fn sift_rs_two_remap_cov_masks(
     entries: *mut CSiftTwoGranCov,
     nentries: c_int,
     stream_pos: *const c_int,
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_rs_two_remap_cov_masks(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_par_distinct_direct_slots(
+pub unsafe fn sift_rs_par_distinct_direct_slots(
     lo: i64,
     hi: i64,
     has_null: bool,

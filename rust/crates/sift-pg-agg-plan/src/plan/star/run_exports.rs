@@ -18,7 +18,6 @@ use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end
 pub unsafe extern "C" fn sift_agg_star_budget(ndims: c_int) -> u64 {
     unsafe { s1_pg_call(0u64, || star_budget_for(ndims)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_begin(
     x: *const CSiftAggExt,
     ch: *const *mut c_void,
@@ -88,7 +87,6 @@ pub unsafe extern "C" fn sift_agg_star_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_fact(
     r: *mut CSiftAggStarRun,
     spec: *const CSiftAggSpec,
@@ -148,7 +146,6 @@ pub unsafe extern "C" fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bo
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_found_col(
     r: *const CSiftAggStarRun,
     d: c_int,
@@ -175,11 +172,9 @@ pub unsafe extern "C" fn sift_agg_star_found_stats(
 ) -> *const CSiftAggFoundStats {
     unsafe { &raw const (*r).fstats }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_joins_none(r: *const CSiftAggStarRun) -> bool {
     unsafe { s1_pg_call(false, || star_joins_none_impl(&*r)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, scans: u32) -> u32 {
     unsafe {
         s1_pg_call(0u32, || {
@@ -203,7 +198,6 @@ pub unsafe extern "C" fn sift_agg_star_open_deferred(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
     unsafe {
         s1_pg_call((), || {
@@ -226,7 +220,6 @@ pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool {
     unsafe {
         s1_pg_call(false, || {
@@ -252,7 +245,6 @@ pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_dim_ps(r: *const CSiftAggStarRun, d: c_int) -> *mut c_void {
     if r.is_null() || d < 0 {
         return ptr::null_mut();
@@ -265,7 +257,6 @@ pub unsafe extern "C" fn sift_agg_star_dim_ps(r: *const CSiftAggStarRun, d: c_in
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> *const c_void {
     if r.is_null() {
         return ptr::null();
@@ -279,7 +270,6 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut c_void) {
     unsafe {
         s1_pg_call((), || {
@@ -320,7 +310,6 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut c_void) {
     unsafe {
         s1_pg_call((), || {
@@ -345,7 +334,6 @@ pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_dim_try(
     r: *const CSiftAggStarRun,
     d: c_int,
@@ -387,7 +375,6 @@ pub unsafe extern "C" fn sift_agg_star_dim(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_one_pass(r: *const CSiftAggStarRun) -> bool {
     unsafe {
         s1_pg_call(false, || {
@@ -426,7 +413,6 @@ unsafe fn build_intersect_in(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_attr_pushes(
     r: *const CSiftAggStarRun,
     att: *mut c_int,
@@ -456,7 +442,6 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_elem_pushes(
     r: *const CSiftAggStarRun,
     elem: *mut c_int,
@@ -538,3 +523,22 @@ pub unsafe extern "C" fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
         });
     }
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_plan_plan_star_run_exports: sift_pg_base::FnTable<15> =
+    sift_pg_base::FnTable([
+        sift_agg_star_attach as *const ::core::ffi::c_void,
+        sift_agg_star_attr_pushes as *const ::core::ffi::c_void,
+        sift_agg_star_begin as *const ::core::ffi::c_void,
+        sift_agg_star_dim_ps as *const ::core::ffi::c_void,
+        sift_agg_star_dim_states as *const ::core::ffi::c_void,
+        sift_agg_star_dim_try as *const ::core::ffi::c_void,
+        sift_agg_star_elem_pushes as *const ::core::ffi::c_void,
+        sift_agg_star_fact as *const ::core::ffi::c_void,
+        sift_agg_star_found_col as *const ::core::ffi::c_void,
+        sift_agg_star_joins_none as *const ::core::ffi::c_void,
+        sift_agg_star_next_raw as *const ::core::ffi::c_void,
+        sift_agg_star_one_pass as *const ::core::ffi::c_void,
+        sift_agg_star_open as *const ::core::ffi::c_void,
+        sift_agg_star_open_raw as *const ::core::ffi::c_void,
+        sift_agg_star_scan_end as *const ::core::ffi::c_void,
+    ]);

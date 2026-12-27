@@ -33,7 +33,7 @@ const GORD_UNIT_FETCH: f64 = 16.0;
 const GORD_VET_PAGE: f64 = 4.0;
 const GORD_NEXT_FETCH: f64 = 0.25;
 const GORD_PLAN_COVER: f64 = 0.9;
-pub unsafe extern "C" fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
+pub unsafe fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
     match op {
         SF1O_LT => c < 0,
         SF1O_LE => c <= 0,
@@ -126,7 +126,7 @@ pub(crate) fn sift_rs_eng_strat_range(strat: c_int, v: i64, lo: &mut i64, hi: &m
     *hi = rhi;
     true
 }
-pub unsafe extern "C" fn sift_rs_eng_walk_budget_calc(
+pub unsafe fn sift_rs_eng_walk_budget_calc(
     rows: f64,
     relpages: f64,
     vis: f64,
@@ -449,3 +449,23 @@ pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
         && cr.typid == INT4OID
         && i32::from(cr.attno) == SIFT_AGG_JHELD_VATT + er.group_leaf
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
+    pg::cube::sift_f1_cube_begin as *const ::core::ffi::c_void,
+    pg::cube::sift_f1_cube_set_group as *const ::core::ffi::c_void,
+    pg::cube::sift_f1_dict_count_begin as *const ::core::ffi::c_void,
+    pg::cube::sift_f1_ktab_begin as *const ::core::ffi::c_void,
+    pg::cube::sift_f1_range_count_begin as *const ::core::ffi::c_void,
+    pg::src_docs::sift_f1_src_fetch_row as *const ::core::ffi::c_void,
+    pg::src_docs::sift_f1_src_fill_docs as *const ::core::ffi::c_void,
+    pg::src_docs::sift_f1_src_filter_types as *const ::core::ffi::c_void,
+    pg::src_docs::sift_f1_src_put_f8_int as *const ::core::ffi::c_void,
+    pg::src_docs::sift_f1_src_put_num_match as *const ::core::ffi::c_void,
+    pg::src_docs::sift_f1_src_read_types as *const ::core::ffi::c_void,
+    pg::src_jsonb::sift_f1_src_bind_tests as *const ::core::ffi::c_void,
+    pg::src_jsonb::sift_f1_src_filter_key as *const ::core::ffi::c_void,
+    pg::src_jsonb::sift_f1_src_read_presence as *const ::core::ffi::c_void,
+    pg::src_jsonb::sift_f1_src_text_pass as *const ::core::ffi::c_void,
+    pg::src_jsonb::sift_f1_src_tid_narrow as *const ::core::ffi::c_void,
+    pg::src_jsonb::sift_f1_src_tid_pages as *const ::core::ffi::c_void,
+]);

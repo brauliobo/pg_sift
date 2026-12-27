@@ -16,10 +16,10 @@ pub struct SiftScopeDimSetC {
     pub missing: bool,
     pub empty: bool,
 }
-pub extern "C" fn sift_scope_quarter_of(month_id: i32) -> i32 {
+pub fn sift_scope_quarter_of(month_id: i32) -> i32 {
     quarter_of_month(month_id)
 }
-pub extern "C" fn sift_scope_quarter_end(quarter_id: i32) -> i64 {
+pub fn sift_scope_quarter_end(quarter_id: i32) -> i64 {
     quarter_end(quarter_id)
 }
 pub unsafe fn sift_f2_scope_dim_set_match(
@@ -51,21 +51,21 @@ pub unsafe fn sift_f2_scope_dim_set_match(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_bin_band_rows(bin_n: *const u64, nnull: u64, bm: u8) -> u64 {
+pub unsafe fn sift_rs_scope_bin_band_rows(bin_n: *const u64, nnull: u64, bm: u8) -> u64 {
     if bin_n.is_null() {
         return 0;
     }
     let b = unsafe { &*bin_n.cast::<[u64; 5]>() };
     bin_band_rows(b, nnull, bm)
 }
-pub unsafe extern "C" fn sift_rs_scope_sort_dedup_i64(vals: *mut i64, n: i32) -> i32 {
+pub unsafe fn sift_rs_scope_sort_dedup_i64(vals: *mut i64, n: i32) -> i32 {
     if vals.is_null() || n <= 0 {
         return 0;
     }
     let sl = unsafe { slice::from_raw_parts_mut(vals, n as usize) };
     sort_dedup_i64(sl) as i32
 }
-pub unsafe extern "C" fn sift_rs_scope_subset_sorted(
+pub unsafe fn sift_rs_scope_subset_sorted(
     sub: *const i64,
     nsub: i32,
     sup: *const i64,
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_rs_scope_subset_sorted(
     };
     subset_sorted_i64(a, b)
 }
-pub unsafe extern "C" fn sift_rs_scope_intersect_keys(
+pub unsafe fn sift_rs_scope_intersect_keys(
     named: *const i64,
     nnamed: u32,
     got: *const i64,
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_rs_scope_intersect_keys(
         n as u32
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_lc_dict_find(
+pub unsafe fn sift_rs_scope_lc_dict_find(
     nstrings: u32,
     offs: *const u32,
     data: *const u8,
@@ -132,17 +132,17 @@ pub unsafe extern "C" fn sift_rs_scope_lc_dict_find(
         lc_dict_find(o, d, s)
     }
 }
-pub extern "C" fn sift_rs_scope_lc_table_new(naggs: i32) -> *mut c_void {
+pub fn sift_rs_scope_lc_table_new(naggs: i32) -> *mut c_void {
     let tab = Box::new(ListCubeExecTable::new(naggs.max(1) as usize));
     Box::into_raw(tab).cast()
 }
-pub unsafe extern "C" fn sift_rs_scope_lc_table_drop(ptr: *mut c_void) {
+pub unsafe fn sift_rs_scope_lc_table_drop(ptr: *mut c_void) {
     if !ptr.is_null() {
         drop(unsafe { Box::from_raw(ptr.cast::<ListCubeExecTable>()) });
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_lc_table_fold(
+pub unsafe fn sift_rs_scope_lc_table_fold(
     ptr: *mut c_void,
     scope_key: i64,
     cells: *const LcCellC,
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_rs_scope_lc_table_fold(
         );
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_lc_table_view(
+pub unsafe fn sift_rs_scope_lc_table_view(
     ptr: *const c_void,
     keys_out: *mut *const LcGroupKeyC,
     aggs_out: *mut *const LcAggAccC,
@@ -215,14 +215,14 @@ pub unsafe extern "C" fn sift_rs_scope_lc_table_view(
         tab.keys.len() as u32
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_topn_sort(rows: *mut TopRowC, n: i32, tie_desc: bool) {
+pub unsafe fn sift_rs_scope_topn_sort(rows: *mut TopRowC, n: i32, tie_desc: bool) {
     if rows.is_null() || n <= 1 {
         return;
     }
     let sl = unsafe { slice::from_raw_parts_mut(rows, n as usize) };
     topn_sort_rows(sl, tie_desc);
 }
-pub unsafe extern "C" fn sift_rs_scope_topn_merge(
+pub unsafe fn sift_rs_scope_topn_merge(
     stream_ptrs: *const *const TopRowC,
     stream_lens: *const i32,
     nstreams: i32,

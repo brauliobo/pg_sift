@@ -80,7 +80,6 @@ pub unsafe fn sift_agg_first_next(f: *mut CSiftAggFirst, sl: *mut c_void) -> boo
     }
     got
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_merge_cells(
     g: *mut CSiftAggGroup,
     kv: *const *mut CSiftVec,
@@ -119,7 +118,6 @@ pub unsafe extern "C" fn sift_agg_group_update_cells(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_update_cells_prov(
     g: *mut CSiftAggGroup,
     bs: *const CSiftBatchSel,
@@ -135,7 +133,6 @@ pub unsafe extern "C" fn sift_agg_group_update_cells_prov(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_merge_dist(
     g: *mut CSiftAggGroup,
     agg: c_int,
@@ -161,7 +158,6 @@ pub unsafe extern "C" fn sift_agg_group_merge_dist(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_update_dist_cells(
     g: *mut CSiftAggGroup,
     agg: c_int,
@@ -189,7 +185,6 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_cells(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_update_dist_cells_prov(
     g: *mut CSiftAggGroup,
     agg: c_int,
@@ -216,7 +211,6 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_cells_prov(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_update_dist_batch(
     g: *mut CSiftAggGroup,
     aggs: *const c_int,
@@ -233,7 +227,6 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_batch(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_window_create(
     cx: *mut HostMemCtx,
     spec: *const CSiftWindowSpec,
@@ -310,7 +303,6 @@ pub unsafe extern "C" fn sift_gtopk_next(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topk_run_new(
     cx: *mut HostMemCtx,
     sp: *const CSiftAggSpec,
@@ -318,7 +310,6 @@ pub unsafe extern "C" fn sift_agg_topk_run_new(
 ) -> *mut CSiftAggTopKRun {
     unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_new(cx, sp, td)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topk_run_next(
     r: *mut CSiftAggTopKRun,
     v: *mut u64,
@@ -326,7 +317,6 @@ pub unsafe extern "C" fn sift_agg_topk_run_next(
 ) -> bool {
     unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_next(r, v, n)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topk_run_groups(
     r: *mut CSiftAggTopKRun,
     g: *mut CSiftAggGroup,
@@ -341,7 +331,6 @@ pub unsafe extern "C" fn sift_agg_topk_run_groups(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_new(
     cx: *mut HostMemCtx,
     sp: *const CSiftAggSpec,
@@ -354,7 +343,6 @@ pub unsafe extern "C" fn sift_agg_rows_new(
     }
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_put(
     r: *mut CSiftAggRows,
     v: *const u64,
@@ -376,7 +364,6 @@ pub unsafe extern "C" fn sift_agg_rows_update(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_put_raw(
     r: *mut CSiftAggRows,
     iv: *const i64,
@@ -391,11 +378,9 @@ pub unsafe extern "C" fn sift_agg_rows_put_raw(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_finish(r: *mut CSiftAggRows) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_agg_rows_finish(r, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_next(
     r: *mut CSiftAggRows,
     sr: *mut u32,
@@ -416,7 +401,6 @@ pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
 pub unsafe extern "C" fn sift_two_hash_probe(h: *mut CTwoHash, cell: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_two_hash_probe(h, cell, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -506,7 +490,6 @@ pub unsafe fn sift_stream_step(se: *mut CSiftStreamExec) -> bool {
     }
     more
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vet_mask(
     v: *mut CSiftAggVet,
     tid: *const u64,
@@ -523,7 +506,6 @@ pub unsafe extern "C" fn sift_agg_vet_mask(
     }
     active
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_tid_mask(
     v: *mut CSiftAggVet,
     lo: u64,
@@ -622,7 +604,6 @@ pub unsafe fn group_gid_fold_slice(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_compact_any(
     g: *const CSiftAggGroup,
     s: *const CAggSet,
@@ -676,7 +657,6 @@ pub unsafe fn group_bulk_next(g: *mut CSiftAggGroup, v: *mut u64, n: *mut bool) 
     }
     got
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_bulk_any(g: *const CSiftAggGroup, fn_cb: *mut c_void) -> bool {
     let mut found = false;
     unsafe {
@@ -715,7 +695,6 @@ pub unsafe fn group_key_datums(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_ht_any(
     g: *const CSiftAggGroup,
     m: u32,
@@ -758,3 +737,30 @@ pub unsafe extern "C" fn group_raise_overflow(
     }
     false
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_agg_exec_abi_entry: sift_pg_base::FnTable<24> = sift_pg_base::FnTable([
+    group_bulk_any as *const ::core::ffi::c_void,
+    group_compact_any as *const ::core::ffi::c_void,
+    group_ht_any as *const ::core::ffi::c_void,
+    sift_agg_group_fold_rec as *const ::core::ffi::c_void,
+    sift_agg_group_merge_cells as *const ::core::ffi::c_void,
+    sift_agg_group_merge_dist as *const ::core::ffi::c_void,
+    sift_agg_group_update_cells_prov as *const ::core::ffi::c_void,
+    sift_agg_group_update_dist_batch as *const ::core::ffi::c_void,
+    sift_agg_group_update_dist_cells as *const ::core::ffi::c_void,
+    sift_agg_group_update_dist_cells_prov as *const ::core::ffi::c_void,
+    sift_agg_rows_finish as *const ::core::ffi::c_void,
+    sift_agg_rows_new as *const ::core::ffi::c_void,
+    sift_agg_rows_next as *const ::core::ffi::c_void,
+    sift_agg_rows_put as *const ::core::ffi::c_void,
+    sift_agg_rows_put_raw as *const ::core::ffi::c_void,
+    sift_agg_tid_mask as *const ::core::ffi::c_void,
+    sift_agg_topk_run_groups as *const ::core::ffi::c_void,
+    sift_agg_topk_run_new as *const ::core::ffi::c_void,
+    sift_agg_topk_run_next as *const ::core::ffi::c_void,
+    sift_agg_vet_mask as *const ::core::ffi::c_void,
+    sift_two_fold_outer_spec as *const ::core::ffi::c_void,
+    sift_two_hash_next as *const ::core::ffi::c_void,
+    sift_two_hash_probe as *const ::core::ffi::c_void,
+    sift_window_create as *const ::core::ffi::c_void,
+]);

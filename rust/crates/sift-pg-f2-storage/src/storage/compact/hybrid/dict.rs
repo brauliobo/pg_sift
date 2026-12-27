@@ -229,7 +229,7 @@ fn preagg_cubes_need_col(
     cubes_read_str_codes(&flags, &enum_leaves, &dims_r, &dists_r, &sks_r, col)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
+pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     rel: *mut HostRel,
     in_parts: *const CSiftHybridIn,
     ngens: c_int,

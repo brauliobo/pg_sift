@@ -69,7 +69,7 @@ fn to_rs_dv_rec(c: &CSiftDvRec) -> RsDvRec {
         data: c.data[..bytes].to_vec(),
     }
 }
-pub unsafe extern "C" fn sift_dv_count(rows: *const u32, n: u32) -> u32 {
+pub unsafe fn sift_dv_count(rows: *const u32, n: u32) -> u32 {
     if n == 0 || rows.is_null() {
         return 0;
     }

@@ -63,14 +63,9 @@ pub unsafe fn sift_cpg_mcxt_create(
 ) -> SiftStatus {
     unsafe { crate::pg_prim::sift_cpg_mcxt_create(parent, name, small, out, err) }
 }
-#[inline]
-pub unsafe fn sift_cpg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::pg_prim::sift_cpg_mcxt_switch(cx) }
-}
-#[inline]
-pub unsafe fn sift_cpg_mcxt_current() -> *mut HostMemCtx {
-    unsafe { crate::pg_prim::sift_cpg_mcxt_current() }
-}
+pub use sift_pg_base::pg::mcxt::{
+    mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
+};
 unsafe extern "C" {
     pub fn sift_col_options(index: *mut HostRel) -> *const c_void;
 }

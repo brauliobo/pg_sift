@@ -457,7 +457,6 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
         out_st
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn keycols_col_stats(
     heap: *mut HostRel,
     hatt: i16,
@@ -471,7 +470,6 @@ pub unsafe extern "C" fn keycols_col_stats(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_auto_paths(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -483,3 +481,8 @@ pub unsafe extern "C" fn sift_col_auto_paths(
         })
     };
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_f1_keycols_pg_sample: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
+    keycols_col_stats as *const ::core::ffi::c_void,
+    sift_col_auto_paths as *const ::core::ffi::c_void,
+]);

@@ -244,7 +244,6 @@ pub unsafe fn srcfold_arms_driver(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_new(a: *const c_void, cx: *mut c_void) -> *mut c_void {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
@@ -252,11 +251,9 @@ pub unsafe extern "C" fn sift_srcfold_new(a: *const c_void, cx: *mut c_void) -> 
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_batch(f: *mut c_void, b: *const c_void) {
     unsafe { pg_result(ptr::null_mut(), || srcfold_batch_driver(f, b, srcfold_cb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_open(
     f: *mut c_void,
     open: *mut c_void,
@@ -268,7 +265,6 @@ pub unsafe extern "C" fn sift_srcfold_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_drain(f: *mut c_void, src: *mut c_void) {
     unsafe {
         if sift_srcfold_joins_none(f) {
@@ -280,7 +276,6 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut c_void, src: *mut c_void) {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_run(
     f: *mut c_void,
     open: *mut c_void,
@@ -295,15 +290,12 @@ pub unsafe extern "C" fn sift_srcfold_run(
         pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_close(src, eb))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_finish(f: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_scan_end(f, eb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_unmatched(f: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_finish(f, eb)) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_arms(
     cohort: *mut c_void,
     arms: *const c_void,
@@ -317,11 +309,9 @@ pub unsafe extern "C" fn sift_srcfold_arms(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_count_chunk(stats: *mut c_void, bridge: *const c_void) {
     unsafe { granules::sift_cm_fold_chunk(stats, bridge.cast_mut()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_scankey_quals(
     index: *mut HostRel,
     keys: *mut c_void,
@@ -344,7 +334,6 @@ pub unsafe extern "C" fn sift_srcfold_scankey_quals(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srcfold_heap_quals(
     host: *mut c_void,
     indexqual: *const c_void,
@@ -375,3 +364,17 @@ unsafe extern "C" {
     pub fn sift_srcfold_nsets(quals: *const c_void) -> c_int;
     pub fn sift_srcfold_nranges(quals: *const c_void, set: c_int) -> c_int;
 }
+#[unsafe(no_mangle)]
+pub static sift_vtbl_col_fold_driver: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
+    sift_srcfold_arms as *const ::core::ffi::c_void,
+    sift_srcfold_batch as *const ::core::ffi::c_void,
+    sift_srcfold_count_chunk as *const ::core::ffi::c_void,
+    sift_srcfold_drain as *const ::core::ffi::c_void,
+    sift_srcfold_finish as *const ::core::ffi::c_void,
+    sift_srcfold_heap_quals as *const ::core::ffi::c_void,
+    sift_srcfold_new as *const ::core::ffi::c_void,
+    sift_srcfold_open as *const ::core::ffi::c_void,
+    sift_srcfold_run as *const ::core::ffi::c_void,
+    sift_srcfold_scankey_quals as *const ::core::ffi::c_void,
+    sift_srcfold_unmatched as *const ::core::ffi::c_void,
+]);

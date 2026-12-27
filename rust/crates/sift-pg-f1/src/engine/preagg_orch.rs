@@ -93,10 +93,7 @@ pub struct PredHostCbs {
         collid: u32,
     ) -> c_int,
 }
-pub unsafe extern "C" fn sift_rs_f1_pred_verdict(
-    p: *const SiftF1PredC,
-    z: *const SiftSrcUnitAggC,
-) -> c_int {
+pub unsafe fn sift_rs_f1_pred_verdict(p: *const SiftF1PredC, z: *const SiftSrcUnitAggC) -> c_int {
     unsafe {
         let pr = &*p;
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
@@ -132,7 +129,7 @@ pub unsafe extern "C" fn sift_rs_f1_pred_verdict(
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_pred_passes(
+pub unsafe fn sift_rs_f1_pred_passes(
     p: *const SiftF1PredC,
     h: *const SiftSrcHistC,
     r: u32,
@@ -219,7 +216,7 @@ pub unsafe fn sift_rs_f1_pred_cell(
         sift_rs_f1_pred_verdict(p, &z)
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
+pub unsafe fn sift_rs_f1_rollup_kept(
     r: *const SiftSrcRollupC,
     pred: *const SiftF1PredC,
     pdim: *const c_int,
@@ -263,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
+pub unsafe fn sift_rs_f1_hist_merge_dist(
     h: *const SiftSrcHistC,
     text: bool,
     vec_len: u32,
@@ -381,7 +378,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         true
     }
 }
-pub unsafe extern "C" fn sift_rs_eng_cube_global_acc(
+pub unsafe fn sift_rs_eng_cube_global_acc(
     g: *const CubeAggFlatC,
     z: *const SiftSrcUnitAggC,
     nrow: i64,
@@ -426,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_eng_cube_global_acc(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_cube_cal_keep(
+pub unsafe fn sift_rs_eng_cube_cal_keep(
     h: *const SiftSrcHistC,
     pred: *const SiftF1PredC,
     npred: c_int,
@@ -464,7 +461,7 @@ pub unsafe extern "C" fn sift_rs_eng_cube_cal_keep(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
+pub unsafe fn sift_rs_eng_cube_fold_loop(
     aggs: *const CubeAggFlatC,
     naggs: c_int,
     h: *const SiftSrcHistC,
@@ -508,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_eng_rollup_put(
+pub unsafe fn sift_rs_eng_rollup_put(
     r: *const SiftSrcRollupC,
     nkeys: c_int,
     kdim: *const c_int,

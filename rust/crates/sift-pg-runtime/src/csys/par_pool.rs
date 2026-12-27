@@ -403,7 +403,7 @@ fn pool_stop_all() {
         guard = p.cv_done.wait(guard).unwrap_or_else(|e| e.into_inner());
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_par_lease_init(lease: *mut CParLease) {
+pub(crate) unsafe fn sift_rs_par_lease_init(lease: *mut CParLease) {
     if lease.is_null() {
         return;
     }
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_par_pool_start(
     drop(guard);
     sift_par_host_aux_workers(leased);
 }
-pub(crate) unsafe extern "C" fn sift_rs_par_pool_wait(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_par_pool_wait(err: *mut SiftErrBuf) -> SiftStatus {
     pool_wait_impl(true, err)
 }
 #[unsafe(no_mangle)]
@@ -498,7 +498,7 @@ pub extern "C" fn sift_par_pool_busy() -> bool {
 pub extern "C" fn sift_par_pool_live() -> c_int {
     pool().mu.lock().unwrap_or_else(|e| e.into_inner()).live
 }
-pub(crate) extern "C" fn sift_rs_par_pool_before_shmem_exit() {
+pub(crate) fn sift_rs_par_pool_before_shmem_exit() {
     let p = pool();
     if p.busy_flag.load(Ordering::Acquire) {
         let guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -513,14 +513,14 @@ pub(crate) extern "C" fn sift_rs_par_pool_before_shmem_exit() {
     p.lease_ptr.store(ptr::null_mut(), Ordering::Release);
     sift_par_host_lease_clear();
 }
-pub(crate) extern "C" fn sift_rs_par_pool_proc_exit() {
+pub(crate) fn sift_rs_par_pool_proc_exit() {
     pool_stop_all();
 }
-pub(crate) extern "C" fn sift_rs_par_pool_fork_child() {
+pub(crate) fn sift_rs_par_pool_fork_child() {
     let fresh = Box::into_raw(Box::new(PoolState::new()));
     POOL_PTR.store(fresh, Ordering::Release);
 }
-pub(crate) extern "C" fn sift_rs_test_par_pool_idle() -> bool {
+pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
     unsafe extern "C" fn idle_job(_worker: c_int, arg: *mut c_void) {
         let jobs = unsafe { &*(arg as *const AtomicU32) };
         jobs.fetch_add(1, Ordering::Relaxed);
