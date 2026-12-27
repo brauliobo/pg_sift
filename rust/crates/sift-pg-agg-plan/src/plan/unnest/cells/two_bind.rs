@@ -281,8 +281,7 @@ fn inspect_dead_dim_plan(
         return Ok(false);
     }
     let mut join: *mut c_void = ptr::null_mut();
-    let mut distinct_ps: *mut c_void = ptr::null_mut();
-    let mut distinct_info = requests::DistinctKeys::default();
+    let mut distinct = None;
     let mut inner = dim_ps;
     loop {
         let ips = node_inspect_hint(inner, 2)?;
@@ -322,19 +321,13 @@ fn inspect_dead_dim_plan(
             if !pl.ptrs[2].is_null() {
                 return Ok(false);
             }
-        } else {
-            let mut dr = requests::DistinctKeys::default();
-            dr.arg0 = ips.ptrs[0];
-            let dout = dr.execute()?;
-            if dout.u64s[0] != 0 {
-                if !distinct_ps.is_null() {
-                    return Ok(false);
-                }
-                distinct_ps = inner;
-                distinct_info = dout;
-            } else if pl.i32s[0] != 8 && !(pl.i32s[0] == 9 && !out.has_limit_one) {
+        } else if let Some(info) = crate::plan::order::first_path::distinct_on_res(ips.ptrs[0])? {
+            if distinct.is_some() {
                 return Ok(false);
             }
+            distinct = Some((inner, info));
+        } else if pl.i32s[0] != 8 && !(pl.i32s[0] == 9 && !out.has_limit_one) {
+            return Ok(false);
         }
         inner = lookup_child(inner)?;
         if inner.is_null() {
@@ -370,16 +363,13 @@ fn inspect_dead_dim_plan(
         _ => return Ok(false),
     };
     let scanrelid = pl.i32s[1] as u32;
-    if !distinct_ps.is_null() {
+    if let Some((distinct_ps, info)) = distinct {
         if !join.is_null() {
             return Ok(false);
         }
         let dchild = lookup_child(distinct_ps)?;
-        let nkey = distinct_info.i32s[0] as usize;
-        let katt = distinct_info.arg0.cast::<i16>();
-        let keq = distinct_info.arg1.cast::<u32>();
-        let kcoll = distinct_info.arg2.cast::<u32>();
-        for k in 0..nkey {
+        let (nkey, katt, keq, kcoll) = info.keys();
+        for k in 0..nkey as usize {
             // SAFETY: `k < nkey`.
             let (att, eqop, coll) = unsafe { (*katt.add(k), *keq.add(k), *kcoll.add(k)) };
             let Some(v) = lookup_var(dchild, inner, i32::from(att))? else {

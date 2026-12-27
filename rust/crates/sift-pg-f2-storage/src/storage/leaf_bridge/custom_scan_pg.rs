@@ -207,7 +207,6 @@ sift_pg_base::pg_leaf_calls! {
         (203, 0, 29) => sift_pg_f2exec_agg_json_payload_member(p[0], p[1], p[2], p[3] out, w[1], w[2] out, b[0] out),
         (203, 0, 30) => sift_pg_f2exec_agg_json_array_length(p[0], p[1], i[0] out, w[1], b[0] out),
         (203, 0, 31) => sift_pg_f2exec_agg_json_array_length_raise(p[0], p[1], w[1]),
-        (203, 0, 32) => sift_pg_f2exec_agg_vec_datum(p[0], u[0] out, w[1], w[2], b[0] out),
         (203, 0, 33) => sift_pg_f2exec_agg_recfn_open(p[0], p[1], p[2], u[0]),
         (203, 0, 34) => sift_pg_f2exec_agg_recfn_next(p[0], p[1], p[2], w[0] out),
         (203, 0, 35) => sift_pg_f2exec_agg_late_keep(p[0] out, p[1], p[2], w[1]),

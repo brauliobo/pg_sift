@@ -28,23 +28,24 @@ use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 
-fn var_at_qstack(var: u64, qstack: &[u64]) -> (u32, i16, i32, u64) {
-    let lvl = read::var_levelsup(var) as i32;
-    let varno = read::var_no(var) as u32;
-    let vatt = read::var_attno(var) as i16;
-    let tq = if (lvl as usize) < qstack.len() {
-        qstack[qstack.len() - 1 - lvl as usize]
-    } else {
-        0
-    };
-    (varno, vatt, lvl, tq)
+impl<'a> QueryLevel<'a> {
+    fn new(query: u64, parent: Option<&'a Self>) -> Self {
+        Self {
+            parent,
+            rtable: read::query_rtable(query),
+            depth: parent.map_or(0, |p| p.depth + 1),
+        }
+    }
+
+    fn ancestor(&self, levels: u64) -> Option<&Self> {
+        (0..levels).try_fold(self, |level, _| level.parent)
+    }
 }
 
 fn col_use_walk(
     n: u64,
-    qstack: &mut Vec<u64>,
+    scope: &QueryLevel<'_>,
     rti: u32,
-    depth: &mut i32,
     attno: &mut i16,
     ok: &mut bool,
 ) -> Result<bool, SiftError> {
@@ -56,15 +57,17 @@ fn col_use_walk(
     }
     let t = tag_of(n);
     if t == TAG_VAR {
-        let (varno, vatt, lvl, tq) = var_at_qstack(n, qstack);
-        if lvl == *depth && varno == rti {
+        let varno = read::var_no(n) as u32;
+        let vatt = read::var_attno(n) as i16;
+        let lvl = read::var_levelsup(n);
+        if lvl == scope.depth && varno == rti {
             if vatt <= 0 || !bms_is_empty(read::var_nulling(n)) || (*attno != 0 && vatt != *attno) {
                 *ok = false;
                 return Ok(true);
             }
             *attno = vatt;
-        } else if tq != 0 {
-            let rt = read::query_rtable(tq);
+        } else if let Some(level) = scope.ancestor(lvl) {
+            let rt = level.rtable;
             if varno >= 1 && (varno as i32) <= list_len(rt) {
                 let jr = rt_fetch(varno, rt)?;
                 if read::rte_kind(jr) == 3 {
@@ -73,46 +76,31 @@ fn col_use_walk(
                         *ok = false;
                         return Ok(true);
                     }
-                    let sd = *depth;
-                    let saved_len = qstack.len();
-                    let removed: Vec<u64> = qstack.drain(saved_len - lvl as usize..).collect();
-                    *depth -= lvl;
-                    let r = col_use_walk(
+                    return col_use_walk(
                         list_nth(jvars, i32::from(vatt) - 1)?,
-                        qstack,
+                        level,
                         rti,
-                        depth,
                         attno,
                         ok,
-                    )?;
-                    qstack.extend(removed);
-                    *depth = sd;
-                    return Ok(r);
+                    );
                 }
             }
         }
         return Ok(false);
     }
-    if t != TAG_QUERY {
-        for k in expr_kids(n, false)? {
-            if col_use_walk(k, qstack, rti, depth, attno, ok)? {
-                return Ok(true);
-            }
-        }
-        return Ok(false);
-    }
-    *depth += 1;
-    qstack.push(n);
-    let mut r = false;
-    for k in query_kids(n, false, QTW_IGNORE_JOINALIASES)? {
-        if col_use_walk(k, qstack, rti, depth, attno, ok)? {
-            r = true;
-            break;
+    let nested;
+    let (level, kids) = if t == TAG_QUERY {
+        nested = QueryLevel::new(n, Some(scope));
+        (&nested, query_kids(n, false, QTW_IGNORE_JOINALIASES)?)
+    } else {
+        (scope, expr_kids(n, false)?)
+    };
+    for k in kids {
+        if col_use_walk(k, level, rti, attno, ok)? {
+            return Ok(true);
         }
     }
-    qstack.pop();
-    *depth -= 1;
-    Ok(r)
+    Ok(false)
 }
 
 fn replace_var_mut(
@@ -172,11 +160,7 @@ fn cte_read_query(
     read: &mut u64,
     all: &mut bool,
 ) -> Result<(), SiftError> {
-    let scope = QueryLevel {
-        parent,
-        rtable: read::query_rtable(n),
-        depth: parent.map_or(0, |p| p.depth + 1),
-    };
+    let scope = QueryLevel::new(n, parent);
     walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut |x| {
         cte_read_visit(x, name, &scope, read, all)
     })?;
@@ -199,13 +183,9 @@ fn cte_read_visit(
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
         let lvl = read::var_levelsup(n);
-        let mut level = scope;
-        for _ in 0..lvl {
-            let Some(parent) = level.parent else {
-                return Ok(WalkCtrl::Skip);
-            };
-            level = parent;
-        }
+        let Some(level) = scope.ancestor(lvl) else {
+            return Ok(WalkCtrl::Skip);
+        };
         let rt = level.rtable;
         if varno < 1 || (varno as i32) > list_len(rt) {
             return Ok(WalkCtrl::Skip);
@@ -338,8 +318,7 @@ fn pk_ext_dispatch(
     let mut out = [0u64; 4];
     match op {
         400 => {
-            let mut qstack = vec![a];
-            let mut depth = 0i32;
+            let scope = QueryLevel::new(a, None);
             let mut attno = 0i16;
             let mut ok = true;
             let gep = group_exprs_ptr(a)?;
@@ -349,12 +328,11 @@ fn pk_ext_dispatch(
             } else {
                 0
             };
-            if ge != 0 && col_use_walk(ge, &mut qstack, b as u32, &mut depth, &mut attno, &mut ok)?
-            {
+            if ge != 0 && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
                 ok = false;
             } else {
                 for k in query_kids(a, false, QTW_IGNORE_JOINALIASES)? {
-                    if col_use_walk(k, &mut qstack, b as u32, &mut depth, &mut attno, &mut ok)? {
+                    if col_use_walk(k, &scope, b as u32, &mut attno, &mut ok)? {
                         break;
                     }
                 }
@@ -477,12 +455,11 @@ fn pk_ext_dispatch(
             node_set(1, a, 10, b, 0);
             let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
             let mut depth = 0i32;
-            let kids = query_kids(a, true, flags)?;
-            let mut nkids = Vec::with_capacity(kids.len());
-            for k in kids {
-                nkids.push(replace_var_mut(k, a, e_rti, cjrti, e_att, av, &mut depth)?);
+            let mut kids = query_kids(a, true, flags)?;
+            for k in &mut kids {
+                *k = replace_var_mut(*k, a, e_rti, cjrti, e_att, av, &mut depth)?;
             }
-            let _ = query_replace_kids(a, &nkids, flags)?;
+            let _ = query_replace_kids(a, &kids, flags)?;
             for rte in list_to_vec(read::query_rtable(a))? {
                 if read::rte_kind(rte) == 3 {
                     let jv = node_get(2, rte, 2)[0];

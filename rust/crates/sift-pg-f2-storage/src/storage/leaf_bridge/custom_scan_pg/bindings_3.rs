@@ -324,14 +324,6 @@ unsafe extern "C" {
         w_1: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_f2exec_agg_vec_datum(
-        p_0: *mut c_void,
-        u_0: *mut u64,
-        w_1: u32,
-        w_2: u32,
-        b_0: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_pg_f2exec_agg_recfn_open(
         p_0: *mut c_void,
         p_1: *mut c_void,

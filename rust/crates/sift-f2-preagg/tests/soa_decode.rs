@@ -81,3 +81,36 @@ fn varint_boundaries_and_truncated_spans() {
         }
     }
 }
+
+#[test]
+fn dense_float_extrema_round_trip() {
+    use sift_f2_preagg::soa_float::{pack_float_meas, unpack_float_meas};
+    use sift_f2_preagg::wire::{PreaggMeasure, SIFT_PM_IS_FLOAT, Span};
+
+    for spread in [0.0, 0.25] {
+        let measures: Vec<_> = (1..=257)
+            .map(|i| {
+                let x = f64::from(i);
+                let mut pm = PreaggMeasure {
+                    count_nonnull: 2,
+                    flags: SIFT_PM_IS_FLOAT,
+                    ..Default::default()
+                };
+                pm.set_float_parts(x * 2.0, 0.0, x - spread, x + spread);
+                pm
+            })
+            .collect();
+        let mut wire = Vec::new();
+        pack_float_meas(&measures, None, &mut wire);
+        let mut span = Span::new(&wire);
+        let mut decoded = vec![PreaggMeasure::default(); measures.len()];
+        assert!(unpack_float_meas(
+            &mut span,
+            measures.len(),
+            None,
+            &mut decoded
+        ));
+        assert!(span.is_empty());
+        assert_eq!(decoded, measures);
+    }
+}

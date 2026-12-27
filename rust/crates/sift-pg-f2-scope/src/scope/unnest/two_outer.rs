@@ -154,6 +154,7 @@ pub struct StreamOuterBatchState {
     const_word: [[i64; SIFT_AGG_MAX_KEYS]; 32],
     const_valid: [u32; 32],
     dynamic_keys: [u32; 32],
+    counts_only: bool,
     groups: Vec<StreamOuterGroup>,
     group_at: Vec<u16>,
     acc: Vec<CAggAcc>,
@@ -350,7 +351,7 @@ impl StreamOuterBatchState {
             return;
         };
 
-        if self.meta.counts.count_ones() as usize == naggs {
+        if self.counts_only {
             self.cells = self.cells.wrapping_add(1);
             for acc in &mut self.acc[group * naggs..][..naggs] {
                 acc.n += 1;
@@ -517,6 +518,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         const_word,
         const_valid,
         dynamic_keys,
+        counts_only: meta.counts.count_ones() == meta.outer_naggs as u32,
         groups: active.groups,
         group_at: vec![0u16; 2 * STREAM_GROUPS],
         acc: active.acc,

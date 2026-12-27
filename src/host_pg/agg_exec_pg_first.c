@@ -56,7 +56,6 @@ typedef struct R3RowsPrefix
 	bool bounded, by_code, simd_key0;
 	uint32 text_items;
 } R3RowsPrefix;
-extern void sift_rs_rows_text_at(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out);
 extern SiftTopKCompare sift_r3_rows_cand_compare_fn(void);
 static Datum
 r3_text_datum_raw(const uint8 *p, uint32 len, char *sbuf)

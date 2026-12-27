@@ -127,7 +127,7 @@ pub use crate::plan::ir::extract_grain::sift_agg_compile_fact;
 pub use crate::plan::node::datum::sift_agg_result_put;
 pub use crate::plan::node::datum::sift_agg_result_vec_type;
 pub use crate::plan::node::datum::sift_agg_type_native;
-pub use crate::plan::node::datum::sift_agg_vec_datum;
+pub use crate::plan::node::datum::vec_datum_res;
 pub use crate::plan::node::explain::sift_agg_explain_join_names;
 pub use crate::plan::node::misc::sift_agg_exec_begin;
 pub use crate::plan::node::misc::sift_agg_exec_reset;

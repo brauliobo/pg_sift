@@ -16,7 +16,7 @@ use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len, pg_list_nth,
     pg_list_nth_int, pg_list_nth_oid, rs_out,
 };
-use crate::plan::order::first_path::{CSiftAggDistinctOn, distinct_on_res};
+use crate::plan::order::first_path::distinct_on_res;
 
 /// C-ABI mirror of `PlanRaiseWalk` (`src/agg/fuse/ffi.h`).
 #[repr(C)]
@@ -612,11 +612,11 @@ impl FusePlanHost for RsFusePlanHost {
             15 => {
                 list = p1.chain_or_operators;
                 list_len = pg_list_len(list)?;
-                let mut d = CSiftAggDistinctOn::default();
-                if distinct_on_res(p, &mut d)? {
+                if let Some(d) = distinct_on_res(p)? {
+                    let (nkey, att, eqop, _) = d.keys();
                     fl |= 1 << 6;
                     if node_bad(p1.keys, m)?
-                        || cols_may_raise(d.input, d.nkey, d.key_att, d.key_eqop)?
+                        || cols_may_raise(d.input, nkey, att, eqop)?
                         || cols_may_raise(
                             d.input,
                             d.first.nord,

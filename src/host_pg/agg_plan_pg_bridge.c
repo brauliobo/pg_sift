@@ -115,15 +115,7 @@ ap_d_unnest_plan(SiftApArgs *a)
 {
 	uint64		sub = a->u[0];
 
-	if (sub == 3)
-	{
-		SiftAggDistinctOn d;
-
-		*a = sift_agg_distinct_on(AP_C(Plan, a->p[0]), &d)
-			? (SiftApArgs) {.p = {unconstify(AttrNumber *, d.key_att), unconstify(Oid *, d.key_eqop), unconstify(Oid *, d.key_coll)}, .u = {1}, .i = {d.nkey}}
-			: (SiftApArgs) {0};
-	}
-	else if (sub == 7)
+	if (sub == 7)
 	{
 		SiftAggRel	ar = sift_agg_plan_rel(AP_C(AggPlan, a->p[0]));
 

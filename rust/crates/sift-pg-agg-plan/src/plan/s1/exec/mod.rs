@@ -67,7 +67,7 @@ use crate::plan::join::shared_dim::sift_agg_shared_dim_open;
 use crate::plan::join::shared_dim::sift_agg_shared_dim_publish;
 use crate::plan::node::datum::sift_agg_native_datum;
 use crate::plan::node::datum::sift_agg_numeric_nan;
-use crate::plan::node::datum::sift_agg_vec_datum;
+use crate::plan::node::datum::vec_datum_res;
 use crate::plan::order::bsort::sift_bsort_end;
 use crate::plan::order::bsort_cursor::sift_bsort_finish;
 use crate::plan::order::bsort_cursor::sift_bsort_get_slot;
@@ -506,15 +506,11 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(op_e(operations::star_exec, 1, ap)?.u[0])
             }
             2 => {
-                let mut nl = false;
-                let d = invoke::call!(
-                    sift_agg_vec_datum,
-                    u64_ptr_u16_u32_int_ptr,
-                    a0,
-                    a1,
-                    a2,
-                    a3 as i32 as i64 as u64,
-                    p2u((&mut nl as *mut bool).cast())
+                let (d, nl) = vec_datum_res(
+                    unsafe { &*(a0 as *const _) },
+                    a1 as u16,
+                    a2 as u32,
+                    a3 as i32,
                 )?;
                 io.out[1] = u64::from(nl);
                 Ok(d)

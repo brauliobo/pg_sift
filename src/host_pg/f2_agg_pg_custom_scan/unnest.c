@@ -95,7 +95,6 @@ extern bool sift_query_touches_sift(PlannerInfo *);
 #define F2C_UNRUN_TRAMP(rel, call) do { UnRun run; SIFT_RS_CALL((rel), (call)); } while (0)
 
 SiftStatus sift_pg_f2exec_agg_json_array_length_raise(void *p_0, void *p_1, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_json_array_length_raise((const char *) p_0, w_1, (MemoryContext) p_1)); }
-SiftStatus sift_pg_f2exec_agg_vec_datum(void *p_0, uint64 *u_0, uint32 w_1, uint32 w_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_agg_vec_datum((const SiftVec *) p_0, (uint16) w_1, (Oid) w_2, 0, b_0))); }
 SiftStatus sift_pg_f2exec_agg_recfn_open(void *p_0, void *p_1, void *p_2, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_recfn_open((SiftAggRecFn *) p_0, (Datum) u_0, (MemoryContext) p_1, (ErrorData **) p_2)); }
 SiftStatus sift_pg_f2exec_agg_recfn_next(void *p_0, void *p_1, void *p_2, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = sift_agg_recfn_next((SiftAggRecFn *) p_0, (MemoryContext) p_1, (SiftVec *) p_2, SIFT_VEC_LEN))); }
 SiftStatus

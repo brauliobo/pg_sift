@@ -99,6 +99,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
             }
             return true;
         };
+        let mut kept = 0usize;
         for c in 0..gr.ncells {
             let grp = gr
                 .cells
@@ -147,7 +148,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                         return false;
                     }
                 }
-                *pl.moff.add(pl.ncells as usize) = mlen;
+                *pl.moff.add(kept) = mlen;
                 ptr::copy_nonoverlapping(
                     mr.match_rows,
                     pl.mrows.add(mlen as usize),
@@ -155,7 +156,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 );
                 mlen += cmatch;
             }
-            let idx = pl.ncells as usize;
+            let idx = kept;
             if has_weights {
                 *pl.mult.add(idx) = w;
             }
@@ -166,8 +167,9 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 *kdim_first.add(idx) = sift_agg_map_dim_kdim_first(m, grp);
             }
             *pl.cells.add(idx) = c;
-            pl.ncells += 1;
+            kept += 1;
         }
+        pl.ncells = kept as u32;
         if !pl.moff.is_null() {
             *pl.moff.add(pl.ncells as usize) = mlen;
         }

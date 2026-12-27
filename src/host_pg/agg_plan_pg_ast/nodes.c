@@ -622,7 +622,21 @@ AP_PG_CALL(sift_ap_ast_increment_levels, (Node *n, int64 index, int64 level, Sif
 AP_PG_CALL(sift_ap_ast_offset_vars, (Node *n, int64 index, int64 level, SiftErrBuf *err), OffsetVarNodes(n, (int) index, (int) level))
 AP_PG_CALL(sift_ap_ast_fix_ops, (Node *n, SiftErrBuf *err), fix_opfuncids(n))
 AP_PG_CALL(sift_ap_ast_set_op, (Node *n, SiftErrBuf *err), set_opfuncid((OpExpr *) n))
-AP_PG_CALL(sift_ap_ast_check_stack, (SiftErrBuf *err), CHECK_FOR_INTERRUPTS(); check_stack_depth())
+SiftStatus
+sift_ap_ast_check_stack(SiftErrBuf *err)
+{
+	SiftStatus st = SIFT_STATUS_OK;
+
+	if (likely(!InterruptPending && !stack_is_too_deep()))
+		return st;
+	SIFT_HOST_TRY(err, st)
+	{
+		CHECK_FOR_INTERRUPTS();
+		check_stack_depth();
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 AP_PG_CALL(sift_ap_ast_varattnos, (Node * n, uint64 first, void **out, SiftErrBuf *err), Bitmapset *vars = NULL;
 		   pull_varattnos(n, (Index) first, &vars); *out = vars)
 AP_PG_CALL(sift_ap_ast_combine_tables, (Query *query, const Query *source, SiftErrBuf *err), CombineRangeTables(&query->rtable, &query->rteperminfos, source->rtable, source->rteperminfos))

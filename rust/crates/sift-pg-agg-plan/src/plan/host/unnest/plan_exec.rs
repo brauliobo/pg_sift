@@ -289,20 +289,6 @@ impl requests::PlanCosts {
     }
 }
 
-impl requests::DistinctKeys {
-    pub(crate) fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        let mut a = SiftApArgs::default();
-        host_op!(a, unnest_plan, u = [3], p = [r.arg0])?;
-        r = Self::default();
-        r.u64s[0] = a.u[0];
-        r.i32s[0] = a.i[0] as i32;
-        [r.arg0, r.arg1, r.arg2] = [a.p[0], a.p[1], a.p[2]];
-
-        Ok(r)
-    }
-}
-
 impl requests::PricePlan {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;

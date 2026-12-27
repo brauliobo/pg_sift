@@ -752,7 +752,6 @@ extern SiftStatus sift_pg_f2exec_f2_agg_doc_cache_get(void **p_0, void *p_1, uin
 extern SiftStatus sift_pg_f2exec_agg_json_payload_member(void *p_0, void *p_1, void *p_2, void **p_3, uint32 w_1, uint32 *w_2, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_json_array_length(void *p_0, void *p_1, int64 *i_0, uint32 w_1, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_json_array_length_raise(void *p_0, void *p_1, uint32 w_1, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2exec_agg_vec_datum(void *p_0, uint64 *u_0, uint32 w_1, uint32 w_2, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_recfn_open(void *p_0, void *p_1, void *p_2, uint64 u_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_recfn_next(void *p_0, void *p_1, void *p_2, uint32 *w_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_late_keep(void **p_0, void *p_1, void *p_2, uint32 w_1, SiftErrBuf *err);

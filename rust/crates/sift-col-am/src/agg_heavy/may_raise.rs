@@ -4,7 +4,8 @@
 use sift_host::SiftError;
 
 use super::tree::{
-    CteRef, OuterRefs, QueryWalk, TAG_AGGREF, TAG_PARAM, TAG_QUERY, TAG_RTE, TreeHost, any_of,
+    CteRef, OuterRefs, QueryWalk, TAG_AGGREF, TAG_PARAM, TAG_QUERY, TAG_RTE, TAG_VAR, TreeHost,
+    any_of,
 };
 
 const TAG_CONST: u64 = 2;
@@ -222,7 +223,7 @@ impl RaiseWalk {
         }
         let tag = host.tag(node)?;
         match tag {
-            TAG_INT_LIST | TAG_OID_LIST | TAG_XID_LIST => return Ok(false),
+            TAG_VAR | TAG_CONST | TAG_INT_LIST | TAG_OID_LIST | TAG_XID_LIST => return Ok(false),
             TAG_RTE => {
                 return Ok(host.rte_raises_itself(node)?
                     || match host.cte_ref(node)? {
@@ -268,7 +269,7 @@ impl RaiseWalk {
         if raises {
             return Ok(!host.indexed_expr(node, self)?);
         }
-        self.any_raises(host, host.children(node)?)
+        host.any_child(node, |child| self.raises(host, child))
     }
 
     fn any_raises(&mut self, host: &impl RaiseHost, nodes: Vec<u64>) -> Result<bool, SiftError> {
@@ -333,12 +334,7 @@ impl RaiseWalk {
         if call.args == 0 {
             return Ok(true);
         }
-        for arg in host.children(call.args)? {
-            if host.tag(arg)? != TAG_CONST {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(!host.any_child(call.args, |arg| Ok(host.tag(arg)? != TAG_CONST))?)
     }
 
     fn user_call_raises(&mut self, host: &impl RaiseHost, call: &Call) -> Result<bool, SiftError> {
@@ -584,7 +580,7 @@ impl RaiseWalk {
         inner.flags.unrun = true;
         raises = raises || inner.raises(host, host.root_parse(sub)?)?;
         self.quiet_ctes = inner.quiet_ctes;
-        Ok(raises || self.any_raises(host, host.children(node)?)?)
+        Ok(raises || host.any_child(node, |child| self.raises(host, child))?)
     }
 
     fn sublink_raises(&mut self, host: &impl RaiseHost, node: u64) -> Result<bool, SiftError> {

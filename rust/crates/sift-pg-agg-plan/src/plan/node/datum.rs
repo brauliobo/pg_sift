@@ -399,21 +399,28 @@ pub unsafe extern "C" fn sift_agg_vec_datum(
     isnull: *mut bool,
 ) -> usize {
     rs_out(|| {
-        // SAFETY: caller guarantees valid `v` and `isnull`.
-        let vec = unsafe { &*v };
-        let idx = usize::from(r);
-        let nan = unsafe { vec_nan_at(vec, idx) };
-        let null = !nan && !unsafe { vec.valid_at(idx) };
+        let (value, null) = vec_datum_res(unsafe { &*v }, r, typid, scale)?;
         unsafe { *isnull = null };
-        if null {
-            return Ok(0);
-        }
-        if nan {
-            datum_numeric_nan_res()
-        } else {
-            native_datum_res(vec, r, typid, scale)
-        }
+        Ok(value as usize)
     })
+}
+
+#[inline]
+pub fn vec_datum_res(
+    vec: &CSiftVec,
+    r: u16,
+    typid: u32,
+    scale: i32,
+) -> Result<(u64, bool), SiftError> {
+    let idx = usize::from(r);
+    let value = if unsafe { vec_nan_at(vec, idx) } {
+        datum_numeric_nan_res()?
+    } else if !unsafe { vec.valid_at(idx) } {
+        return Ok((0, true));
+    } else {
+        native_datum_res(vec, r, typid, scale)?
+    };
+    Ok((value as u64, false))
 }
 
 /// Stores PG Datum `d` into row `n` of vector `v` (`sift_agg_vec_put_datum`).

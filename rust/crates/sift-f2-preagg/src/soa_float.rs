@@ -401,6 +401,18 @@ pub(crate) fn unpack_float_payload_scratch(
         }
     }
 
+    if all_present && has_ext && all_ns && !has_lo {
+        let mins = &sc.mins[..np];
+        let maxs = if max_eq_min { mins } else { &sc.maxs[..np] };
+        for ((pm, &hi), (&mn, &mx)) in dst
+            .iter_mut()
+            .zip(&sc.sum_hi[..np])
+            .zip(mins.iter().zip(maxs))
+        {
+            pm.set_float_parts(hi, 0.0, mn, mx);
+        }
+        return true;
+    }
     if all_present && !has_ext && !has_lo {
         for (pm, &hi) in dst.iter_mut().zip(&sc.sum_hi[..np]) {
             pm.set_float_parts(hi, 0.0, hi, hi);

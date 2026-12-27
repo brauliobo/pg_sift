@@ -47,7 +47,7 @@ use crate::plan::group::node::sift_agg_group_free;
 use crate::plan::group::node::sift_agg_group_new;
 use crate::plan::group::node::sift_agg_group_next;
 use crate::plan::group::node::sift_agg_group_update;
-use crate::plan::node::datum::sift_agg_vec_datum;
+use crate::plan::node::datum::vec_datum_res;
 use crate::plan::node::misc::sift_agg_exec_begin;
 use crate::plan::node::misc::sift_agg_exec_reset;
 use crate::plan::pb::exports::part3::sift_agg_json_exception_read;

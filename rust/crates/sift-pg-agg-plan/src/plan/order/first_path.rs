@@ -2,7 +2,7 @@
 //! (replaces `src/host_pg/agg_exec_first_latest.c`).
 
 use crate::plan::node::ca::{self, Request};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
@@ -12,33 +12,33 @@ use crate::hooks::pg_op;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
 
 use crate::plan::node::{
-    pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_out, rs_void,
+    pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void,
 };
 
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
 
-/// C-ABI mirror of `SiftAggDistinctOn` (`src/agg/first/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggDistinctOn {
+pub(crate) struct DistinctOn {
     pub input: *const c_void,
-    pub nkey: c_int,
-    pub key_att: *const i16,
-    pub key_eqop: *const u32,
-    pub key_coll: *const u32,
     pub first: CSiftAggFirstKeys,
+    unique: Option<ca::Ordering>,
 }
 
-impl Default for CSiftAggDistinctOn {
-    fn default() -> Self {
-        Self {
-            input: ptr::null(),
-            nkey: 0,
-            key_att: ptr::null(),
-            key_eqop: ptr::null(),
-            key_coll: ptr::null(),
-            first: CSiftAggFirstKeys::default(),
+impl DistinctOn {
+    pub fn keys(&self) -> (i32, *const i16, *const u32, *const u32) {
+        match &self.unique {
+            Some(u) => (
+                u.count,
+                u.columns.cast(),
+                u.operators.cast(),
+                u.collations.cast(),
+            ),
+            None => (
+                self.first.nkey,
+                self.first.key_att.as_ptr(),
+                self.first.key_eqop.as_ptr(),
+                self.first.key_coll.as_ptr(),
+            ),
         }
     }
 }
@@ -227,53 +227,24 @@ pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
     Ok(k)
 }
 
-pub fn distinct_on_res(p: *const c_void, d: *mut CSiftAggDistinctOn) -> Result<bool, SiftError> {
-    let p0 = crate::plan::node::snapshot::plan_tree(p.cast_mut(), ptr::null_mut())?;
-    let p2 = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
-    if !p2.collations.is_null() {
-        // Unique (only Unique populates p2.collations = uniqCollations)
-        // SAFETY: caller guarantees `d` is valid.
-        unsafe {
-            *d = CSiftAggDistinctOn {
-                input: p0.left,
-                nkey: p2.count,
-                key_att: p2.columns.cast::<i16>(),
-                key_eqop: p2.operators.cast::<u32>(),
-                key_coll: p2.collations.cast::<u32>(),
-                first: CSiftAggFirstKeys::default(),
-            };
-        }
-        return Ok(true);
+pub(crate) fn distinct_on_res(p: *const c_void) -> Result<Option<DistinctOn>, SiftError> {
+    let unique = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+    if !unique.collations.is_null() {
+        return Ok(Some(DistinctOn {
+            input: crate::plan::node::snapshot::plan_tree(p.cast_mut(), ptr::null_mut())?.left,
+            first: CSiftAggFirstKeys::default(),
+            unique: Some(unique),
+        }));
     }
-    let p1 = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
-    if !p1.first {
-        return Ok(false);
+    let plan = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
+    if !plan.first {
+        return Ok(None);
     }
-    let first = keys_unpack(pg_list_nth(p1.secondary, 0)?)?;
-    let input = pg_list_nth(p1.chain_or_operators, 0)?;
-    // SAFETY: caller guarantees `d` is valid; point slices into `(*d).first`.
-    unsafe {
-        *d = CSiftAggDistinctOn::default();
-        (*d).first = first;
-        (*d).input = input;
-        (*d).nkey = (*d).first.nkey;
-        (*d).key_att = (*d).first.key_att.as_ptr();
-        (*d).key_eqop = (*d).first.key_eqop.as_ptr();
-        (*d).key_coll = (*d).first.key_coll.as_ptr();
-    }
-    Ok(true)
-}
-
-/// Inspects a `Unique` or `Sift Distinct On` plan node (`sift_agg_distinct_on`).
-///
-/// # Safety
-/// `p` and `d` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_distinct_on(
-    p: *const c_void,
-    d: *mut CSiftAggDistinctOn,
-) -> bool {
-    rs_out(|| distinct_on_res(p, d))
+    Ok(Some(DistinctOn {
+        input: pg_list_nth(plan.chain_or_operators, 0)?,
+        first: keys_unpack(pg_list_nth(plan.secondary, 0)?)?,
+        unique: None,
+    }))
 }
 
 fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result<bool, SiftError> {

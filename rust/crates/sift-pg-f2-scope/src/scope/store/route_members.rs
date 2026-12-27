@@ -163,6 +163,21 @@ fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
             );
         }
     }
+    if end.addr() - cur.addr() >= 4 {
+        // SAFETY: four bytes remain in the loaded block.
+        let word = unsafe { cur.cast::<u32>().read_unaligned() }.to_le();
+        let low = u64::from((word & 0x7f) | ((word >> 1) & 0x3f80) | ((word >> 2) & 0x1fc000));
+        if word & 0x0080_0000 == 0 {
+            return (cur.wrapping_add(3), low, false);
+        }
+        if word & 0x8000_0000 == 0 {
+            return (
+                cur.wrapping_add(4),
+                low | u64::from(word >> 24) << 21,
+                false,
+            );
+        }
+    }
     wire_get_var_slow(next, end, b0)
 }
 

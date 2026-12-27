@@ -67,7 +67,6 @@ extern SiftStatus sift_rs_spill_put(void *p, uint32 part, uint64 tag, const uint
 extern SiftStatus sift_rs_spill_get(void *p, uint32 part, uint64 *tag_out, uint8 **buf_io, uint32 *cap_io,
 									uint32 *len_out, bool *found_out, bool *check_int, SiftErrBuf *err);
 extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf), sift_rs_ps_close(void *ps),
-	sift_rs_rows_text_at(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out),
 	sift_rs_agg_par_dsm_layout(const SiftAggParShape *sh, SiftAggParDsmHdr *h), sift_r3_mcxt_reset(void *cx),
 	sift_r3_mcxt_delete(void *cx),
 	sift_r3_ps_vtable(bool (**n)(SiftAggSource *, SiftAggBatch *),

@@ -211,7 +211,6 @@ pub(crate) mod requests {
     request!(JoinPath { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, f64s: [f64;4] });
     request!(PlanTarget { arg0: *mut c_void, arg1: *mut c_void, i32s: [i32;8] });
     request!(PlanCosts { arg0: *mut c_void, arg1: *mut c_void, u64s: [u64;4], i32s: [i32;8] });
-    request!(DistinctKeys { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, u64s: [u64;4], i32s: [i32;8] });
     request!(PricePlan { arg0: *mut c_void, arg1: *mut c_void, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(PlanInput { arg0: *mut c_void, arg1: *mut c_void, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(PlanOutput { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });

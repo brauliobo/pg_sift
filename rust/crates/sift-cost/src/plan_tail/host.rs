@@ -278,6 +278,16 @@ pub trait PlanTailHost {
     fn pg_list_copy(&self, a: u64) -> Result<u64, Self::Error>;
     fn pg_list_copy_tail(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
     fn pg_list_free(&self, a: u64) -> Result<(), Self::Error>;
+    #[inline]
+    fn list_collect(&self, l: u64) -> Result<Vec<u64>, Self::Error> {
+        let n = self.pg_list_len(l)? as usize;
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            out.push(self.pg_list_nth(l, i as u64)?);
+        }
+        Ok(out)
+    }
+
     fn pg_list_len(&self, a: u64) -> Result<u64, Self::Error>;
     fn pg_list_make1(&self, a: u64) -> Result<u64, Self::Error>;
     fn pg_list_make2(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
@@ -531,16 +541,6 @@ pub trait PlanTailExt: PlanTailHost {
     #[inline]
     fn list_make3(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(self.pg_list_make3(a, b, c)?)
-    }
-
-    #[inline]
-    fn list_collect(&self, l: u64) -> Result<Vec<u64>, Self::Error> {
-        let n = self.list_len(l)?;
-        let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            out.push(self.list_nth(l, i)?);
-        }
-        Ok(out)
     }
 
     #[inline]

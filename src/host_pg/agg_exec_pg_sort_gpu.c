@@ -9,6 +9,8 @@
 #include "access/relation.h"
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_statistic.h"
+#include "catalog/pg_operator_d.h"
+#include "utils/pg_locale.h"
 #include "executor/nodeSubplan.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
@@ -47,7 +49,7 @@ typedef struct BsTupleCtx
 	AttrNumber *attnos;
 	SortSupportData *ssup;
 	TupleTableSlot *deform;
-	bool k0_byval, k0_abbrev, direct, all_byval_rest, *byval;
+	bool k0_byval, k0_abbrev, direct, all_byval_rest, *byval, *binary_text;
 	uint32 cmp_ops;
 } BsTupleCtx;
 
@@ -94,6 +96,7 @@ sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, const int16 *at
 			SortSupport ss;
 
 			tc->attnos = palloc((Size)nk * sizeof(AttrNumber));
+			tc->binary_text = palloc0((Size)nk * sizeof(bool));
 			tc->ssup = palloc0((Size)nk * sizeof(SortSupportData));
 			for (int k = 0; k < nk; k++)
 			{
@@ -105,6 +108,8 @@ sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, const int16 *at
 				ss->ssup_attno = atts[k];
 				ss->abbreviate = k == 0;
 				PrepareSortSupportFromOrderingOp(ops[k], ss);
+				tc->binary_text[k] = ops[k] == TextLessOperator && OidIsValid(ss->ssup_collation) &&
+									 sift_collate_is_c(ss->ssup_collation);
 			}
 			ss = &tc->ssup[0];
 			tc->k0_byval = TupleDescAttr(tc->desc, atts[0] - 1)->attbyval;
@@ -220,7 +225,7 @@ sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull
 	kb = (const Datum *)(b + MAXALIGN(((MinimalTuple)b)->t_len));
 	na_vec = (const bool *)(ka + (tc->nkeys - tc->first));
 	nb_vec = (const bool *)(kb + (tc->nkeys - tc->first));
-	if (start == 1)
+	if (start == 1 || (tc->direct && tc->k0_abbrev) || (!tc->k0_byval && !tc->k0_abbrev))
 	{
 		for (; start < tc->nkeys; start++)
 		{
@@ -234,7 +239,23 @@ sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull
 			{
 				Datum x = ka[i], y = kb[i];
 
-				if (ss->comparator == ssup_datum_int32_cmp)
+				if (tc->binary_text[start])
+				{
+					const char *left = (const char *)a + x, *right = (const char *)b + y;
+					int nx, ny;
+
+					if (VARATT_IS_EXTERNAL(left) || VARATT_IS_EXTERNAL(right) ||
+						VARATT_IS_COMPRESSED(left) || VARATT_IS_COMPRESSED(right))
+						break;
+					nx = VARSIZE_ANY_EXHDR(left);
+					ny = VARSIZE_ANY_EXHDR(right);
+					c = memcmp(VARDATA_ANY(left), VARDATA_ANY(right), Min(nx, ny));
+					if (c == 0)
+						c = nx - ny;
+				}
+				else if (!tc->byval[start] || (start == 0 && tc->k0_abbrev))
+					break;
+				else if (ss->comparator == ssup_datum_int32_cmp)
 					c = (DatumGetInt32(x) > DatumGetInt32(y)) - (DatumGetInt32(x) < DatumGetInt32(y));
 				else if (ss->comparator == ssup_datum_signed_cmp)
 					c = (DatumGetInt64(x) > DatumGetInt64(y)) - (DatumGetInt64(x) < DatumGetInt64(y));

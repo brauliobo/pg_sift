@@ -216,16 +216,9 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
         }
         4 if in_u(2) == 8 => {
-            let mut nl = false;
-            a.u[0] = invoke::call!(
-                sift_agg_vec_datum,
-                u64_ptr_u16_u32_int_ptr,
-                p0,
-                b,
-                in_u(0),
-                0,
-                p2u((&raw mut nl).cast())
-            )?;
+            let (value, nl) =
+                vec_datum_res(unsafe { &*(p0 as *const _) }, b as u16, in_u(0) as u32, 0)?;
+            a.u[0] = value;
             a.u[1] = u64::from(nl);
         }
         5 => {

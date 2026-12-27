@@ -353,19 +353,15 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
             unsafe { *match_out.add(r as usize) = 0 };
             continue;
         }
-        let hash = if W == 1 {
-            key.word[0][0].wrapping_mul(31).wrapping_add(key.word[1][0]) ^ u64::from(key.nulls)
-        } else {
-            let mut hash = u64::from(key.nulls);
-            for word in &key.word[..d.shape.nkeys as usize] {
+        let mut hash = u64::from(key.nulls);
+        for word in &key.word {
+            hash = hash.wrapping_mul(31).wrapping_add(word[0]);
+            if W == 2 {
                 hash = hash
-                    .wrapping_mul(31)
-                    .wrapping_add(word[0])
                     .wrapping_mul(0x9e37_79b9_7f4a_7c15)
                     .wrapping_add(word[1]);
             }
-            hash
-        };
+        }
         let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
         let m = match &memo[slot] {
             Some((cached, row)) if key.matches(cached) => *row,
@@ -539,16 +535,14 @@ pub unsafe fn sift_rs_star_probe(
         return if unsafe { probe_memo_eligible(d, p) } {
             // SAFETY: `d`, `p`, and `match_out` are valid.
             unsafe {
-                if d.shape.nkeys == 2 {
-                    if (*p.key[0]).r#type != SVEC_STRVIEW && (*p.key[1]).r#type != SVEC_STRVIEW {
-                        probe_memo::<2, 1>(d, p, match_out)
-                    } else {
-                        probe_memo::<2, 2>(d, p, match_out)
-                    }
-                } else if d.shape.nkeys == 3 {
-                    probe_memo::<3, 2>(d, p, match_out)
-                } else {
-                    probe_memo::<SIFT_STAR_MAX_KEYS, 2>(d, p, match_out)
+                let n = d.shape.nkeys as usize;
+                let strings = p.key[..n].iter().any(|&v| (*v).r#type == SVEC_STRVIEW);
+                match (n, strings) {
+                    (2, false) => probe_memo::<2, 1>(d, p, match_out),
+                    (3, false) => probe_memo::<3, 1>(d, p, match_out),
+                    (2, true) => probe_memo::<2, 2>(d, p, match_out),
+                    (3, true) => probe_memo::<3, 2>(d, p, match_out),
+                    _ => probe_memo::<SIFT_STAR_MAX_KEYS, 2>(d, p, match_out),
                 }
             }
         } else {

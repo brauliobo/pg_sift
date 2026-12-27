@@ -551,6 +551,7 @@ pub(crate) unsafe fn wide_batch_build(
         }
         *slot = WideKeyMeta::from_vec(kv);
     }
+    let all_valid = metas.iter().all(|m| m.all_valid);
     let pre_need = n_usize.saturating_mul(nk_usize).saturating_mul(8);
     // SAFETY: pre-reserves `b.buf` once for the batch.
     unsafe { batch_room(b, pre_need) }?;
@@ -563,7 +564,7 @@ pub(crate) unsafe fn wide_batch_build(
         let mut nulls = 0u64;
         for (i, m) in metas.iter().enumerate() {
             // SAFETY: m covers r.
-            if !unsafe { m.is_valid(r) } {
+            if !all_valid && !unsafe { m.is_valid(r) } {
                 nulls |= 1u64 << i;
             } else if all_fixed {
                 // SAFETY: n * nk * 8 bytes were reserved for fixed-width keys.

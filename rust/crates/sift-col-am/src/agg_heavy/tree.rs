@@ -39,6 +39,13 @@ pub trait TreeHost {
     fn tag(&self, node: u64) -> Result<u64, SiftError>;
     /// The children of an expression; none for a list of constants.
     fn children(&self, node: u64) -> Result<Vec<u64>, SiftError>;
+    fn any_child(
+        &self,
+        node: u64,
+        found: impl FnMut(u64) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
+        any_of(self.children(node)?, found)
+    }
     fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError>;
     fn param_kind(&self, param: u64) -> Result<u32, SiftError>;
     /// `varlevelsup`, `agglevelsup` or `phlevelsup` of the node.
@@ -101,7 +108,7 @@ pub fn contains(host: &impl TreeHost, node: u64, seek: Seek) -> Result<bool, Sif
         }
         _ => {}
     }
-    any_of(host.children(node)?, |child| contains(host, child, seek))
+    host.any_child(node, |child| contains(host, child, seek))
 }
 
 /// Walks for a reference to something above `depth` levels of sub-selects.
@@ -130,7 +137,7 @@ impl OuterRefs {
             }
             _ => {}
         }
-        any_of(host.children(node)?, |child| self.in_node(host, child))
+        host.any_child(node, |child| self.in_node(host, child))
     }
 
     pub fn in_query(&mut self, host: &impl TreeHost, query: u64) -> Result<bool, SiftError> {
@@ -192,5 +199,5 @@ fn sublinks_have_rls(host: &impl TreeHost, node: u64) -> Result<bool, SiftError>
     if host.tag(node)? == TAG_QUERY {
         return query_has_rls(host, node);
     }
-    any_of(host.children(node)?, |child| sublinks_have_rls(host, child))
+    host.any_child(node, |child| sublinks_have_rls(host, child))
 }

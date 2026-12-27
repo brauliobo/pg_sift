@@ -2,6 +2,8 @@
 
 #include "port/pg_bitutils.h"
 #include "utils/datum.h"
+#include "utils/builtins.h"
+#include "agg/group/ffi.h"
 
 #include "agg/ffi.h"
 #include "agg/expr/pg.h"
@@ -9,6 +11,50 @@
 
 extern SiftStatus sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
 										MemoryContext result, const uint64 *mask, int first, int nw, SiftErrBuf *err);
+
+static inline Datum
+pgexpr_input(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnull)
+{
+	if (v->nan || typid == NUMERICOID)
+		return sift_agg_vec_datum(v, r, typid, scale, isnull);
+	*isnull = !is_valid(v, r);
+	if (*isnull)
+		return (Datum)0;
+	switch (v->type)
+	{
+		case SVEC_DATUM:
+			return ((const Datum *)v->data)[r];
+		case SVEC_BOOL:
+		case SVEC_I32:
+		case SVEC_I64:
+		{
+			int64 x = sift_vec_int(v, r);
+
+			if (typid == INT2OID)
+				return (Datum)(uint16)x;
+			if (typid == INT4OID || typid == DATEOID)
+				return (Datum)(uint32)x;
+			return typid == BOOLOID ? BoolGetDatum(x != 0) : (Datum)x;
+		}
+		case SVEC_F64:
+		{
+			double x = ((const double *)v->data)[r];
+
+			return typid == FLOAT4OID ? Float4GetDatum((float4)x) : Float8GetDatum(x);
+		}
+		case SVEC_STRVIEW:
+		case SVEC_DICT32:
+		{
+			const uint8 *bytes;
+			uint32 len;
+
+			sift_rs_rows_text_at(v, r, &bytes, &len);
+			return PointerGetDatum(cstring_to_text_with_len((const char *)bytes, (int)len));
+		}
+		default:
+			return sift_agg_vec_datum(v, r, typid, scale, isnull);
+	}
+}
 
 SiftStatus
 sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
@@ -31,7 +77,7 @@ sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
 				MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
 				ExecClearTuple(slot);
 				for (int i = 0; i < x->nin; i++)
-					slot->tts_values[i] = sift_agg_vec_datum(inputs[i], r, x->in[i].typid,
+					slot->tts_values[i] = pgexpr_input(inputs[i], r, x->in[i].typid,
 															 x->in[i].scale, &slot->tts_isnull[i]);
 				ExecStoreVirtualTuple(slot);
 				value = ExecEvalExpr(x->state, ec, &x->isnull[r]);

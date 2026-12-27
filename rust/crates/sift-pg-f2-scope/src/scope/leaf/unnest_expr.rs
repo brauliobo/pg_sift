@@ -433,15 +433,19 @@ pub(crate) unsafe fn u_pg_scope_row_wanted(
     err: *mut SiftErrBuf,
 ) -> bool {
     let wr = unsafe { &*w.cast::<CSiftScopeWeightsPrefix>() };
-    let mut vd = leaf::custom_scan_pg::AggVecDatum::new(
-        u32::from(row),
+    let v = match sift_pg_agg_plan::plan::node::datum::vec_datum_res(
+        unsafe { &*member },
+        row,
         wr.col.typid,
-        member.cast_mut().cast(),
-    );
-    if unsafe { vd.call(err) } != SiftStatus::Ok || vd.flag0 {
-        return false;
-    }
-    let v = vd.value0 as usize;
+        0,
+    ) {
+        Ok((v, false)) => v as usize,
+        Ok((_, true)) => return false,
+        Err(e) => {
+            unsafe { sift_pg_base::guard::write_error(err, &e) };
+            return false;
+        }
+    };
     let mut idx = if wr.hash.is_null() {
         let mut x = v as u64;
         x ^= x >> 33;

@@ -437,15 +437,11 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
             out = [ok, p2u(f), 0, 0];
         }
         5 => {
-            let mut bf = false;
-            let d = invoke::call!(
-                ext::sift_agg_vec_datum,
-                u64_ptr_u16_u32_int_ptr,
-                a,
-                b,
-                g(0),
-                g(1),
-                p2u((&raw mut bf).cast())
+            let (d, bf) = ext::vec_datum_res(
+                unsafe { &*(a as *const _) },
+                b as u16,
+                g(0) as u32,
+                g(1) as i32,
             )?;
             out = [d, u64::from(bf), 0, 0];
         }

@@ -502,6 +502,8 @@ extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
 /* The next group of the tables, then of the partitions of their spill or of their rows (sift_agg_group_next, but for the groups of a bulk table or held ones) */
 extern bool group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull);
 
+extern void sift_rs_rows_text_at(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out);
+
 static inline bool
 is_valid(const SiftVec *v, uint16 r)
 {

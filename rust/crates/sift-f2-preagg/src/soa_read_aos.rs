@@ -599,18 +599,20 @@ fn decode_block_aos(
     let csize = layout.cell_size;
     assert!(aos_blk.len() == n * csize && csize >= PreaggGroupHdr::WIRE_SIZE);
     let proj_meas_mask = spec.map_or(u16::MAX, |s| s.meas_mask);
-    let mut defaults = [(0usize, 0u32); SIFT_PREAGG_MAX_MEAS];
+    aos_blk.fill(0);
+    let mut defaults = [(0usize, 0u32); SIFT_PREAGG_MAX_MEAS * 2];
     let mut ndefaults = 0;
     for m in 0..layout.nmeas {
-        if proj_meas_mask & (1 << m) == 0 {
-            defaults[ndefaults] = (
-                layout.meas_off + m * PreaggMeasure::WIRE_SIZE,
-                layout.default_meas_flags[m],
-            );
+        let flag_offset = m * PreaggMeasure::WIRE_SIZE + 8;
+        if proj_meas_mask & (1 << m) == 0 && layout.default_meas_flags[m] != 0 {
+            defaults[ndefaults] = (layout.meas_off + flag_offset, layout.default_meas_flags[m]);
+            ndefaults += 1;
+        }
+        if layout.per_fact {
+            defaults[ndefaults] = (layout.fact_meas_off + flag_offset, SIFT_PM_IS_FLOAT);
             ndefaults += 1;
         }
     }
-    assert!(layout.fact_off <= csize);
     let mut flags_or = 0u64;
     let rows_sl = &scratch.rows[..n];
     let flags_sl = &scratch.flags[..n];
@@ -621,31 +623,8 @@ fn decode_block_aos(
         put_u64_le(cell, 0, rv);
         put_u64_le(cell, 8, fv & 0x00ff_ffff);
         flags_or |= fv;
-        cell[16..PreaggGroupHdr::WIRE_SIZE].fill(0);
         for &(off, flags) in &defaults[..ndefaults] {
-            write_measure_at(
-                cell,
-                off,
-                &PreaggMeasure {
-                    flags,
-                    ..Default::default()
-                },
-            );
-        }
-        if layout.has_bins {
-            cell[layout.bins_off..layout.bins_off + PreaggBins::WIRE_SIZE].fill(0);
-        }
-        if layout.fact_off < csize {
-            cell[layout.fact_off..].fill(0);
-        }
-        if layout.per_fact {
-            for m in 0..layout.nmeas {
-                put_u32_le(
-                    cell,
-                    layout.fact_meas_off + m * PreaggMeasure::WIRE_SIZE + 8,
-                    SIFT_PM_IS_FLOAT,
-                );
-            }
+            put_u32_le(cell, off, flags);
         }
     }
 

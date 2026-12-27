@@ -348,8 +348,20 @@ pub fn pg_children(
     flags: i32,
     skip_const_list: bool,
 ) -> Result<Vec<u64>, SiftError> {
+    with_pg_children(node, kind, flags, skip_const_list, |items| {
+        Ok(items.to_vec())
+    })
+}
+
+pub fn with_pg_children<T>(
+    node: u64,
+    kind: i32,
+    flags: i32,
+    skip_const_list: bool,
+    visit: impl FnOnce(&[u64]) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     if node == 0 {
-        return Ok(Vec::new());
+        return visit(&[]);
     }
     let mut stack = [0u64; 32];
     let mut n: c_int = 0;
@@ -370,7 +382,7 @@ pub fn pg_children(
     })?;
     let total = n.max(0) as usize;
     if total <= stack.len() {
-        return Ok(stack[..total].to_vec());
+        return visit(&stack[..total]);
     }
     let mut buf = vec![0u64; total];
     let mut n2: c_int = 0;
@@ -390,5 +402,5 @@ pub fn pg_children(
         }
     })?;
     buf.truncate((n2.max(0) as usize).min(buf.len()));
-    Ok(buf)
+    visit(&buf)
 }
