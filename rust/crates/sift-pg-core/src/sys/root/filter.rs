@@ -153,7 +153,8 @@ pub unsafe extern "C" fn sift_filter_create(mcxt: *mut HostMemCtx) -> *mut SiftF
 /// # Safety
 /// `f` must be a valid `SiftFilter`; when `!lossy && n > 0`, `offs` must point to `n`
 /// readable 1-based heap offsets (`<= SIFT_OFFMASK_WORDS * 64`).
-pub unsafe fn sift_rs_filter_add_tbm_page(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_filter_add_tbm_page(
     f: *mut SiftFilter,
     blockno: u32,
     lossy_in: bool,

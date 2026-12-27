@@ -8,7 +8,8 @@ use core::ptr;
 ///
 /// # Safety
 /// `what` must be null or a NUL-terminated C string; `out` must be writable for `cap` bytes.
-pub unsafe fn sift_rs_span_fail_msg(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_span_fail_msg(
     what: *const c_char,
     need: usize,
     have: usize,
