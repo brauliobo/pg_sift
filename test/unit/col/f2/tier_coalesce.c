@@ -22,21 +22,6 @@ static int	g_get_calls;
 static int	g_batch_calls;
 static int	g_batch_ranges;
 
-void *
-sift_dsm_try(const char *name, Size size, SiftDsmInit init)
-{
-	static void *quota;
-
-	if (strstr(name, "quota") == NULL)
-		return NULL;
-	if (quota == NULL)
-	{
-		quota = calloc(1, size);
-		SIFT_DSM_INIT_CALL(init, quota);
-	}
-	return quota;
-}
-
 int
 sift_tranche_shared(const char *name)
 {
@@ -125,6 +110,9 @@ main(void)
 	{
 		CHUNK = 4096,
 		NCHUNKS = 128,
+		SHARDS = 32,
+		TRAILER = 8,
+		SHARD_BUDGET = NCHUNKS * (CHUNK + TRAILER),
 		OBJ_BYTES = CHUNK * NCHUNKS
 	};
 	char		dir[] = "/tmp/sift-unit-tier-coalesce-XXXXXX";
@@ -140,8 +128,8 @@ main(void)
 	uint64		hits_before_warm;
 
 	SIFT_CHECKF(mkdtemp(dir) != NULL, "scratch directory created");
-	c = sift_tier_cache_open_ext(dir, (uint64) CHUNK * 256, CHUNK, false, &err);
-	SIFT_CHECKF(c != NULL, "FileCache opened");
+	c = sift_tier_cache_open_ext(dir, (uint64) SHARDS * SHARD_BUDGET, CHUNK, false, &err);
+	SIFT_CHECKF(c != NULL && c->use_shm, "shared FileCache opened");
 
 	/*
 	 * 17 scattered range requests across 4 disjoint clusters of adjacent/1-gap chunks:

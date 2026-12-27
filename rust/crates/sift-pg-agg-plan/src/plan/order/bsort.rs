@@ -574,6 +574,7 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
 ///
 /// # Safety
 /// `s` may be null or a valid `SiftBlockSort *`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
     if s.is_null() {
         return;
@@ -612,7 +613,8 @@ pub unsafe extern "C" fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CS
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
     // SAFETY: `s` is valid.
     unsafe { (*s).tape.nruns > 0 }
 }
@@ -621,7 +623,8 @@ pub unsafe fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
     // SAFETY: `s` is valid.
     unsafe { (*s).total_rows }
 }
@@ -630,6 +633,7 @@ pub unsafe fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
 ///
 /// # Safety
 /// `s` must be valid.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
     // SAFETY: `s` is valid.
     unsafe { (*s).spilled_bytes }

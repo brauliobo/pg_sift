@@ -22,7 +22,8 @@ unsafe fn pb_call(op: u32, a: &mut SiftPbLeafArgs) {
     };
 }
 
-pub unsafe fn sift_card_estimate(s: *mut c_void, q: *mut c_void, o: *mut c_void) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_card_estimate(s: *mut c_void, q: *mut c_void, o: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = s;
     _args.p[1] = q;
@@ -691,6 +692,7 @@ pub unsafe extern "C" fn sift_agg_rel_paths(
     unsafe { pb_call(504, &mut _args) };
 }
 
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_spill_cost(
     s: *mut c_void,
     g: f64,

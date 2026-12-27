@@ -369,6 +369,7 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
     });
 }
 
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
     rs_void(|| {
         let info = ga_mode_info(ga)?;
@@ -555,6 +556,7 @@ pub unsafe extern "C" fn agg_osa_take(
     })
 }
 
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_release(ga: *mut c_void) {
     rs_void(|| {
         let info = ga_mode_info(ga)?;

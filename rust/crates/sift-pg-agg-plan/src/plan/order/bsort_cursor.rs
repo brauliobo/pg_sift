@@ -300,7 +300,8 @@ pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe fn sift_bsort_mark(s: *mut CSiftBlockSort) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_bsort_mark(s: *mut CSiftBlockSort) {
     // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };
     sr.rmark = sr.rpos;
@@ -310,7 +311,8 @@ pub unsafe fn sift_bsort_mark(s: *mut CSiftBlockSort) {
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe fn sift_bsort_restore(s: *mut CSiftBlockSort) {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
     // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };
     sr.rpos = sr.rmark;
@@ -322,6 +324,7 @@ pub unsafe fn sift_bsort_restore(s: *mut CSiftBlockSort) {
 ///
 /// # Safety
 /// `parent` must be a valid PG `MemoryContext`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_begin_raw(
     parent: *mut c_void,
     budget: u64,
@@ -396,6 +399,7 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
 ///
 /// # Safety
 /// `s` and `data` (if `len > 0`) must be valid.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_put_raw(
     s: *mut CSiftBlockSort,
     k0: u64,
@@ -442,6 +446,7 @@ pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
 ///
 /// # Safety
 /// `s`, `out`, and `out_len` must be valid.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_next_raw(
     s: *mut CSiftBlockSort,
     out: *mut *const u8,
@@ -497,6 +502,7 @@ pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool
 ///
 /// # Safety
 /// `s` must be valid.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_rescan(s: *mut CSiftBlockSort) {
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {

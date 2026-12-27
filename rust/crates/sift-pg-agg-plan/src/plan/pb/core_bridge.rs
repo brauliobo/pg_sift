@@ -93,7 +93,8 @@ pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
 /// # Safety
 /// `in_ptr`, `startup_out`, and `total_out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_agg_estimate_cost(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_estimate_cost(
     in_ptr: *const SiftCostInputs,
     selectivity: f64,
     is_preagg: bool,

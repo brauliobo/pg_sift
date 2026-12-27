@@ -574,6 +574,7 @@ pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftS
 ///
 /// # Safety
 /// `sp` must be a valid `RsGroupSpill` pointer.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const c_void) -> u32 {
     // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }

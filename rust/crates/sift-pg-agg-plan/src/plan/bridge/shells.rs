@@ -419,11 +419,13 @@ pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
 
 /* ---- Star join engine shells ---- */
 
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
     // SAFETY: `pg_rs_call` catches non-Ok status and raises in PG.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_star_dim_finish(d, eb)) };
 }
 
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     // SAFETY: `d` is valid.
     let lazy = unsafe { (*d).lazy };
