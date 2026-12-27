@@ -1,181 +1,155 @@
 use core::ffi::c_void;
 unsafe extern "C" {
     #[link_name = "GetCurrentTimestamp"]
-    fn sift_pg_maint_read_get_current_timestamp() -> u64;
-    fn sift_pg_maint_read_my_database_id() -> u64;
-    fn sift_pg_maint_read_my_proc_pid() -> u64;
-    fn sift_pg_maint_read_my_proc_number() -> u64;
-    fn sift_pg_maint_read_my_backend_type() -> u64;
+    pub(super) safe fn get_current_timestamp() -> u64;
+    #[link_name = "sift_pg_maint_read_my_database_id"]
+    pub(super) safe fn my_database_id() -> u64;
+    #[link_name = "sift_pg_maint_read_my_proc_pid"]
+    pub(super) safe fn my_proc_pid() -> u64;
+    #[link_name = "sift_pg_maint_read_my_proc_number"]
+    pub(super) safe fn my_proc_number() -> u64;
+    #[link_name = "sift_pg_maint_read_my_backend_type"]
+    pub(super) safe fn my_backend_type() -> u64;
     #[link_name = "RecoveryInProgress"]
-    fn sift_pg_maint_read_recovery_in_progress() -> bool;
-    fn sift_pg_maint_read_is_under_postmaster() -> u64;
+    pub(super) safe fn recovery_in_progress() -> bool;
+    #[link_name = "sift_pg_maint_read_is_under_postmaster"]
+    pub(super) safe fn is_under_postmaster() -> u64;
     #[link_name = "IsInParallelMode"]
-    fn sift_pg_maint_read_is_in_parallel_mode() -> bool;
-    fn sift_pg_maint_read_am_auto_vacuum_worker_process() -> u64;
-    fn sift_pg_maint_read_active_snapshot_set() -> u64;
-    fn sift_pg_maint_read_max_worker_processes() -> u64;
-    fn sift_pg_maint_read_max_wal_senders() -> u64;
-    fn sift_pg_maint_read_sync_rep_requested() -> u64;
-    fn sift_pg_maint_read_xlog_standby_info_active() -> u64;
-    fn sift_pg_maint_read_pg_wal_usage() -> u64;
-    fn sift_pg_maint_read_uintptr_t() -> u64;
-    fn sift_pg_maint_read_config_reload_pending() -> u64;
-    fn sift_pg_maint_read_proc_exit_inprogress() -> u64;
-    fn sift_pg_maint_read_my_beentry() -> u64;
-    fn sift_pg_maint_read_my_proc() -> u64;
-    fn sift_pg_maint_read_max_backends() -> u64;
+    pub(super) safe fn is_in_parallel_mode() -> bool;
+    #[link_name = "sift_pg_maint_read_am_auto_vacuum_worker_process"]
+    pub(super) safe fn am_auto_vacuum_worker_process() -> u64;
+    #[link_name = "sift_pg_maint_read_active_snapshot_set"]
+    pub(super) safe fn active_snapshot_set() -> u64;
+    #[link_name = "sift_pg_maint_read_max_worker_processes"]
+    pub(super) safe fn max_worker_processes() -> u64;
+    #[link_name = "sift_pg_maint_read_max_wal_senders"]
+    pub(super) safe fn max_wal_senders() -> u64;
+    #[link_name = "sift_pg_maint_read_sync_rep_requested"]
+    pub(super) safe fn sync_rep_requested() -> u64;
+    #[link_name = "sift_pg_maint_read_xlog_standby_info_active"]
+    pub(super) safe fn xlog_standby_info_active() -> u64;
+    #[link_name = "sift_pg_maint_read_pg_wal_usage"]
+    pub(super) safe fn pg_wal_usage() -> u64;
+    #[link_name = "sift_pg_maint_read_data_directory"]
+    pub(super) safe fn data_directory() -> *const core::ffi::c_char;
+    #[link_name = "sift_pg_maint_read_config_reload_pending"]
+    pub(super) safe fn config_reload_pending() -> u64;
+    #[link_name = "sift_pg_maint_read_proc_exit_inprogress"]
+    pub(super) safe fn proc_exit_inprogress() -> u64;
+    #[link_name = "sift_pg_maint_read_my_beentry"]
+    pub(super) safe fn my_beentry() -> u64;
+    #[link_name = "sift_pg_maint_read_my_proc"]
+    pub(super) safe fn my_proc() -> u64;
+    #[link_name = "sift_pg_maint_read_max_backends"]
+    pub(super) safe fn max_backends() -> u64;
     #[link_name = "GetCurrentSubTransactionId"]
-    fn sift_pg_maint_read_get_current_sub_transaction_id() -> u32;
+    pub(super) safe fn get_current_sub_transaction_id() -> u32;
     #[link_name = "GetTopTransactionIdIfAny"]
-    fn sift_pg_maint_read_get_top_transaction_id_if_any() -> u32;
-    fn sift_pg_maint_read_async_maintenance() -> u64;
-    fn sift_pg_maint_read_maintenance_naptime() -> u64;
-    fn sift_pg_maint_read_maintenance_cost_delay() -> u64;
-    fn sift_pg_maint_read_maintenance_wal_rate() -> u64;
-    fn sift_pg_maint_read_standby_conflicts() -> u64;
-    fn sift_pg_maint_read_vacuum_rewrite_limit() -> u64;
-    fn sift_pg_maint_read_limit_or() -> u64;
-    fn sift_pg_maint_read_limit() -> u64;
-    fn sift_pg_maint_read_uintptr_t_2_8() -> u64;
-    fn sift_pg_maint_read_pg_cache_line_size() -> u64;
-    fn sift_pg_maint_read_max_derived_workers() -> u64;
-    fn sift_pg_maint_read_bgw_extra() -> u64;
-    fn sift_pg_maint_read_blcksz() -> u64;
-    fn sift_pg_maint_read_get_xlog_insert_rec_ptr() -> u64;
-    fn sift_pg_maint_read_relation_get_relid(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_rd_index(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_rd_rel(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_relation_get_relation_name(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_rd_rel_2_18(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_get_top_transaction_id() -> u64;
-    fn sift_pg_maint_read_get_background_worker_type_by_pid(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_transaction_id_is_valid(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_transaction_id_is_valid_2_22(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_unlock_page(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_relation_needs_wal(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_find_option() -> u64;
-    fn sift_pg_maint_read_instr_time_set_current() -> u64;
-    fn sift_pg_maint_read_sched_getaffinity() -> u64;
-    fn sift_pg_maint_read_sched_setscheduler() -> u64;
-    fn sift_pg_maint_read_proc_exit(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_reset_latch() -> u64;
-    fn sift_pg_maint_read_kill(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_pgstat_begin_read_activity(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_spin_lock_acquire(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_oid_is_valid(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_pg_nargs(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_sqlerrcode(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_strstr(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_resource_id(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_uintptr_t_4_1() -> u64;
-    fn sift_pg_maint_read_shm_lock(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_shm_lock_shared(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_shm_unlock(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_shm_my_procno() -> u64;
-    fn sift_pg_maint_read_maint_options(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_u64set_probe(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_test_watch(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_maint_test_watch_attempt(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_maint_worker_by_pid(p0: *const c_void, p1: *const c_void) -> u64;
-    fn sift_pg_maint_read_pg_atomic_fetch_add_u64(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_merge_locked(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_isnull(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_pid(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_tranche_new(p0: *const c_void) -> u64;
-    fn sift_pg_maint_read_tranche_register(p0: *const c_void, p1: *const c_void) -> u64;
-}
-pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    unsafe {
-        match op {
-            1 => match i0 {
-                0 => sift_pg_maint_read_get_current_timestamp(),
-                1 => sift_pg_maint_read_my_database_id(),
-                2 => sift_pg_maint_read_my_proc_pid(),
-                3 => sift_pg_maint_read_my_proc_number(),
-                4 => sift_pg_maint_read_my_backend_type(),
-                5 => u64::from(sift_pg_maint_read_recovery_in_progress()),
-                6 => sift_pg_maint_read_is_under_postmaster(),
-                7 => u64::from(sift_pg_maint_read_is_in_parallel_mode()),
-                8 => u64::from(sift_pg_base::pg::externs::sift_pg_is_parallel_worker()),
-                9 => sift_pg_maint_read_am_auto_vacuum_worker_process(),
-                10 => sift_pg_maint_read_active_snapshot_set(),
-                11 => sift_pg_maint_read_max_worker_processes(),
-                12 => sift_pg_maint_read_max_wal_senders(),
-                13 => sift_pg_maint_read_sync_rep_requested(),
-                14 => sift_pg_maint_read_xlog_standby_info_active(),
-                15 => sift_pg_maint_read_pg_wal_usage(),
-                16 => sift_pg_maint_read_uintptr_t(),
-                17 => sift_pg_maint_read_config_reload_pending(),
-                18 => sift_pg_maint_read_proc_exit_inprogress(),
-                19 => sift_pg_maint_read_my_beentry(),
-                20 => sift_pg_maint_read_my_proc(),
-                21 => sift_pg_maint_read_max_backends(),
-                22 => u64::from(sift_pg_maint_read_get_current_sub_transaction_id()),
-                _ => u64::from(sift_pg_maint_read_get_top_transaction_id_if_any()),
-            },
-            2 => match i0 {
-                0 => sift_pg_maint_read_async_maintenance(),
-                1 => sift_pg_maint_read_maintenance_naptime(),
-                2 => sift_pg_maint_read_maintenance_cost_delay(),
-                3 => sift_pg_maint_read_maintenance_wal_rate(),
-                4 => sift_pg_maint_read_standby_conflicts(),
-                5 => sift_pg_maint_read_vacuum_rewrite_limit(),
-                6 => sift_pg_maint_read_limit_or(),
-                7 => sift_pg_maint_read_limit(),
-                8 => sift_pg_maint_read_uintptr_t_2_8(),
-                9 => sift_pg_maint_read_pg_cache_line_size(),
-                10 => sift_pg_maint_read_max_derived_workers(),
-                11 => sift_pg_maint_read_bgw_extra(),
-                12 => sift_pg_maint_read_blcksz(),
-                13 => sift_pg_maint_read_get_xlog_insert_rec_ptr(),
-                14 => sift_pg_maint_read_relation_get_relid(p0),
-                15 => sift_pg_maint_read_rd_index(p0),
-                16 => sift_pg_maint_read_rd_rel(p0),
-                17 => sift_pg_maint_read_relation_get_relation_name(p0),
-                18 => sift_pg_maint_read_rd_rel_2_18(p0),
-                19 => sift_pg_maint_read_get_top_transaction_id(),
-                20 => sift_pg_maint_read_get_background_worker_type_by_pid(p0),
-                21 => sift_pg_maint_read_transaction_id_is_valid(p0),
-                _ => sift_pg_maint_read_transaction_id_is_valid_2_22(p0),
-            },
-            3 => match i0 {
-                0 => sift_pg_maint_read_unlock_page(p0, p1),
-                1 => sift_pg_maint_read_relation_needs_wal(p0),
-                2 => sift_pg_maint_read_find_option(),
-                3 => sift_pg_maint_read_instr_time_set_current(),
-                4 => sift_pg_maint_read_sched_getaffinity(),
-                5 => sift_pg_maint_read_sched_setscheduler(),
-                6 => sift_pg_maint_read_proc_exit(p0),
-                7 => sift_pg_maint_read_reset_latch(),
-                8 => sift_pg_maint_read_kill(p0),
-                9 => sift_pg_maint_read_pgstat_begin_read_activity(p0, p1),
-                10 => sift_pg_maint_read_spin_lock_acquire(p0, p1),
-                11 => sift_pg_maint_read_oid_is_valid(p0, p1),
-                12 => sift_pg_maint_read_pg_nargs(p0, p1),
-                13 => sift_pg_maint_read_sqlerrcode(p0, p1),
-                14 => sift_pg_maint_read_strstr(p0, p1),
-                _ => sift_pg_maint_read_resource_id(p0),
-            },
-            4 => match i0 {
-                0 => sift_pg_base::pg::mcxt::mcxt_current() as u64,
-                1 => sift_pg_maint_read_uintptr_t_4_1(),
-                2 => sift_pg_maint_read_shm_lock(p0),
-                3 => sift_pg_maint_read_shm_lock_shared(p0),
-                4 => sift_pg_maint_read_shm_unlock(p0),
-                5 => sift_pg_maint_read_shm_my_procno(),
-                6 => sift_pg_maint_read_maint_options(p0),
-                7 => sift_pg_maint_read_u64set_probe(p0, p1),
-                8 => sift_pg_maint_read_test_watch(p0, p1),
-                9 => sift_pg_maint_read_maint_test_watch_attempt(p0, p1),
-                10 => sift_pg_maint_read_maint_worker_by_pid(p0, p1),
-                11 => sift_pg_maint_read_pg_atomic_fetch_add_u64(p0),
-                12 => sift_pg_maint_read_merge_locked(p0),
-                13 => sift_pg_maint_read_isnull(p0),
-                14 => sift_pg_maint_read_pid(p0),
-                15 => sift_pg_maint_read_tranche_new(p0),
-                _ => sift_pg_maint_read_tranche_register(p0, p1),
-            },
-            _ => 0,
-        }
-    }
+    pub(super) safe fn get_top_transaction_id_if_any() -> u32;
+    #[link_name = "sift_pg_maint_read_async_maintenance"]
+    pub(super) safe fn async_maintenance() -> u64;
+    #[link_name = "sift_pg_maint_read_maintenance_naptime"]
+    pub(super) safe fn maintenance_naptime() -> u64;
+    #[link_name = "sift_pg_maint_read_maintenance_cost_delay"]
+    pub(super) safe fn maintenance_cost_delay() -> u64;
+    #[link_name = "sift_pg_maint_read_maintenance_wal_rate"]
+    pub(super) safe fn maintenance_wal_rate() -> u64;
+    #[link_name = "sift_pg_maint_read_standby_conflicts"]
+    pub(super) safe fn standby_conflicts() -> u64;
+    #[link_name = "sift_pg_maint_read_vacuum_rewrite_limit"]
+    pub(super) safe fn vacuum_rewrite_limit() -> u64;
+    #[link_name = "sift_pg_maint_read_limit_or"]
+    pub(super) safe fn limit_or() -> u64;
+    #[link_name = "sift_pg_maint_read_limit"]
+    pub(super) safe fn limit() -> u64;
+    #[link_name = "sift_pg_maint_read_server_host"]
+    pub(super) safe fn server_host() -> *const crate::shm::maint::types::CMaintHost;
+    #[link_name = "sift_pg_maint_read_max_derived_workers"]
+    pub(super) safe fn max_derived_workers() -> u64;
+    #[link_name = "sift_pg_maint_read_bgw_extra"]
+    pub(super) safe fn bgw_extra() -> *const core::ffi::c_char;
+    #[link_name = "sift_pg_maint_read_blcksz"]
+    pub(super) safe fn blcksz() -> u64;
+    #[link_name = "sift_pg_maint_read_get_xlog_insert_rec_ptr"]
+    pub(super) safe fn get_xlog_insert_rec_ptr() -> u64;
+    #[link_name = "sift_pg_maint_read_relation_get_relid"]
+    pub(super) fn relation_get_relid(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_index_relation_id"]
+    pub(super) fn index_relation_id(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_relation_persistence"]
+    pub(super) fn relation_persistence(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_relation_get_relation_name"]
+    pub(super) fn relation_get_relation_name(p0: *const c_void) -> *const core::ffi::c_char;
+    #[link_name = "sift_pg_maint_read_relation_access_method"]
+    pub(super) fn relation_access_method(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_get_top_transaction_id"]
+    pub(super) safe fn get_top_transaction_id() -> u64;
+    #[link_name = "sift_pg_maint_read_get_background_worker_type_by_pid"]
+    pub(super) safe fn get_background_worker_type_by_pid(p0: i32) -> *const core::ffi::c_char;
+    #[link_name = "sift_pg_maint_read_transaction_in_progress"]
+    pub(super) safe fn transaction_in_progress(p0: u32) -> u64;
+    #[link_name = "sift_pg_maint_read_transaction_aborted"]
+    pub(super) safe fn transaction_aborted(p0: u32) -> u64;
+    #[link_name = "sift_pg_maint_read_unlock_page"]
+    pub(super) fn unlock_page(p0: *const c_void, p1: i32) -> u64;
+    #[link_name = "sift_pg_maint_read_relation_needs_wal"]
+    pub(super) fn relation_needs_wal(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_find_option"]
+    pub(super) safe fn find_option() -> u64;
+    #[link_name = "sift_pg_maint_read_instr_time_set_current"]
+    pub(super) safe fn instr_time_set_current() -> u64;
+    #[link_name = "sift_pg_maint_read_sched_getaffinity"]
+    pub(super) safe fn sched_getaffinity() -> u64;
+    #[link_name = "sift_pg_maint_read_sched_setscheduler"]
+    pub(super) safe fn sched_setscheduler() -> u64;
+    #[link_name = "sift_pg_maint_read_proc_exit"]
+    pub(super) safe fn proc_exit(p0: i32) -> u64;
+    #[link_name = "sift_pg_maint_read_reset_latch"]
+    pub(super) safe fn reset_latch() -> u64;
+    #[link_name = "sift_pg_maint_read_kill"]
+    pub(super) safe fn kill(p0: i32) -> u64;
+    #[link_name = "sift_pg_maint_read_pgstat_begin_read_activity"]
+    pub(super) fn pgstat_begin_read_activity(p0: i32, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_spin_lock_acquire"]
+    pub(super) fn spin_lock_acquire(p0: i32, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_oid_is_valid"]
+    pub(super) safe fn oid_is_valid(p0: u32, p1: u32) -> u64;
+    #[link_name = "sift_pg_maint_read_pg_nargs"]
+    pub(super) fn pg_nargs(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_sqlerrcode"]
+    pub(super) fn sqlerrcode(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_strstr"]
+    pub(super) fn strstr(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_resource_id"]
+    pub(super) safe fn resource_id(p0: i32) -> u64;
+    #[link_name = "sift_pg_maint_read_shm_lock"]
+    pub(super) fn shm_lock(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_shm_lock_shared"]
+    pub(super) fn shm_lock_shared(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_shm_unlock"]
+    pub(super) fn shm_unlock(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_shm_my_procno"]
+    pub(super) safe fn shm_my_procno() -> u64;
+    #[link_name = "sift_pg_maint_read_maint_options"]
+    pub(super) fn maint_options(p0: *const c_void) -> *const super::CMaintOptions;
+    #[link_name = "sift_pg_maint_read_u64set_probe"]
+    pub(super) fn u64set_probe(p0: *const c_void, p1: u64) -> u64;
+    #[link_name = "sift_pg_maint_read_test_watch"]
+    pub(super) fn test_watch(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_maint_test_watch_attempt"]
+    pub(super) fn maint_test_watch_attempt(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_maint_worker_by_pid"]
+    pub(super) fn maint_worker_by_pid(p0: *const c_void, p1: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_pg_atomic_fetch_add_u64"]
+    pub(super) fn pg_atomic_fetch_add_u64(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_merge_locked"]
+    pub(super) fn has_merge_callback(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_isnull"]
+    pub(super) fn isnull(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_pid"]
+    pub(super) fn pid(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_tranche_new"]
+    pub(super) fn tranche_new(p0: *const c_void) -> u64;
+    #[link_name = "sift_pg_maint_read_tranche_register"]
+    pub(super) fn tranche_register(p0: i32, p1: *const c_void) -> u64;
 }

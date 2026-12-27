@@ -441,7 +441,9 @@ impl PgAstRead for PgCteHost {
         client::fd_get(sgc.raw.cast(), FD_SGC_REF) as u32
     }
     fn wc_partition(&self, wc: PgPtr) -> PgPtr {
-        pg_ptr(client::fd_get(wc.raw.cast(), FD_WC_PART))
+        sift_plan_ir::pg_ast::PgPtr {
+            raw: client::field_pointer(wc.raw, FD_WC_PART),
+        }
     }
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         pg_equal(a, b)

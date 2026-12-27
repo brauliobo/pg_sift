@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::{invoke, pg};
 #[derive(Default)]
@@ -124,12 +126,12 @@ pub(crate) struct ProbeQuals {
 impl ProbeQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let jt = u2p(fd_get(
-            u2p(fd_get(a.root, FD_PLANNERINFO_PARSE)),
+        let jt = field_pointer(
+            field_pointer(a.root, FD_PLANNERINFO_PARSE),
             FD_QUERY_JOINTREE,
-        ));
+        );
         let jq = if !jt.is_null() {
-            u2p(fd_get(jt, FD_FROMEXPR_QUALS))
+            field_pointer(jt, FD_FROMEXPR_QUALS)
         } else {
             ptr::null_mut()
         };
@@ -138,10 +140,10 @@ impl ProbeQuals {
         } else {
             ptr::null_mut()
         };
-        let bri = u2p(fd_get(
-            u2p(fd_get(a.shape, FD_SIFTAGGJOINSHAPE_FACT)),
+        let bri = field_pointer(
+            field_pointer(a.shape, FD_SIFTAGGJOINSHAPE_FACT),
             FD_RELOPTINFO_BASERESTRICTINFO,
-        ));
+        );
         if !bri.is_null() {
             let ac = pg::ast_actual_clauses(bri, 0)?;
             qs = pg::concat(qs, ac)?;
@@ -257,15 +259,18 @@ impl JoinPasses {
             return Ok(());
         }
         let dc = u2p(invoke::call!(sift_agg_unnest_path_doc, ptr_ptr, p2u(c))?);
-        let rel_nn = fd_get(u2p(fd_get(p, FD_AGGPLAN_REL)), FD_RELOPTINFO_NOTNULLATTNUMS);
+        let rel_nn = fd_get(
+            field_pointer(p, FD_AGGPLAN_REL),
+            FD_RELOPTINFO_NOTNULLATTNUMS,
+        );
         let nb = node_tags(dc, false).1 != 6
             || !crate::plan::host::client::bitmap(u2p(rel_nn).cast())
                 .member((read::var_attno(dc as u64) as i64) as i32);
         let mut ar = ptr::null_mut();
         for i in 0..list_length(fl.cast()) as i64 {
-            let f = u2p(list_ptr(fl.cast(), i));
+            let f = list_node(fl.cast(), i).cast();
             let [opno, fargs] = fd_batch(f, [FD_OPEXPR_OPNO, FD_OPEXPR_ARGS]);
-            let fa0 = u2p(list_ptr(u2p(fargs).cast(), 0));
+            let fa0 = list_node(u2p(fargs).cast(), 0).cast();
             let bf = pg::bool_const(0, 0)?;
             let eqf = pg::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
             let nt = make_null_test(pg::ast_copy(fa0)?, 0)?;
@@ -343,15 +348,9 @@ impl Residuals {
             p2u(c),
             p2u(&raw mut rs)
         )?);
-        let op0 = u2p(list_ptr(pt.cast(), 0));
-        let op1 = u2p(crate::plan::host::client::list_ptr(
-            u2p(read::op_args(op0 as u64)).cast(),
-            0,
-        ));
-        let dc = u2p(crate::plan::host::client::list_ptr(
-            u2p(read::op_args(op1 as u64)).cast(),
-            0,
-        ));
+        let op0 = list_node(pt.cast(), 0);
+        let op1 = list_node(u2p(read::op_args(op0 as u64)).cast(), 0);
+        let dc = list_node(u2p(read::op_args(op1 as u64)).cast(), 0);
         let lst = if !rs.is_null() {
             pg::append(pt, rs)?
         } else {
@@ -365,8 +364,11 @@ impl Residuals {
                 (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
             ],
         )?;
-        let rel_nn = fd_get(u2p(fd_get(p, FD_AGGPLAN_REL)), FD_RELOPTINFO_NOTNULLATTNUMS);
-        let res = if node_tags(dc, false).1 == 6
+        let rel_nn = fd_get(
+            field_pointer(p, FD_AGGPLAN_REL),
+            FD_RELOPTINFO_NOTNULLATTNUMS,
+        );
+        let res = if node_tags(dc.cast(), false).1 == 6
             && crate::plan::host::client::bitmap(u2p(rel_nn).cast())
                 .member((read::var_attno(dc as u64) as i64) as i32)
         {
@@ -374,7 +376,7 @@ impl Residuals {
         } else {
             let nd = pg::make_or_copy(12, core::ptr::null_mut())?;
             let nc = pg::null_const(16, -1, 0)?;
-            let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
+            let nt = make_null_test(pg::ast_copy(dc.cast())?, 0)?;
             fd_set_batch(
                 nd,
                 [
@@ -456,11 +458,11 @@ impl PlannedVar {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [ps, v] = [a.state, a.variable];
-        let pl = u2p(fd_get(ps, FD_PLANSTATE_PLAN));
+        let pl = field_pointer(ps, FD_PLANSTATE_PLAN);
         let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
         if !v.is_null() && node_tags(pl, false).2 == 19 && read::var_no(v as u64) == idx_var {
             let te = pg::ast_tle_by_resno(
-                u2p(fd_get(pl, FD_INDEXONLYSCAN_INDEXTLIST)),
+                field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST),
                 read::var_attno(v as u64) as i64,
             );
             if !te.is_null() {

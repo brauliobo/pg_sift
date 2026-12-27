@@ -13,6 +13,7 @@ use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
 use crate::ile::safety_pred::agg_planned_virtual_expr_may_raise;
 use crate::ile::unique_key::sift_agg_rel_unique_on;
 use crate::plan::host::client as ap_host;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, read,
     struct_size,
@@ -134,7 +135,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 && crate::plan::host::client::bitmap(u2p(rids).cast()).membership() == 1
                 && invoke::call!(sift_agg_rel_unique_on, bool_ptr_u32_ptr, a1, a3, a2)? != 0;
             fd_set(u2p(a0), FD_AGGPLAN_EXT_NO_FANOUT, u64::from(keep));
-            let dr = u2p(fd_get(u2p(a0), FD_AGGPLAN_DIM_RELS));
+            let dr = field_pointer(u2p(a0), FD_AGGPLAN_DIM_RELS);
             let nw = pg::append(dr, u2p(a1))?;
             fd_set(u2p(a0), FD_AGGPLAN_DIM_RELS, p2u(nw));
             Ok(0)
@@ -269,9 +270,9 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     (FD_AGGPLAN_JEXPR_LAST_ORDER, a3 as i32 as i64 as u64),
                 ],
             );
-            let ext = u2p(fd_get(u2p(a0), FD_AGGPLAN_SPEC_EXT));
+            let ext = field_pointer(u2p(a0), FD_AGGPLAN_SPEC_EXT);
             fd_set(ext, FD_SIFTAGGEXT_JEXPR_ROW, u64::from((a2 & 2) != 0));
-            let cur = u2p(fd_get(ext, FD_SIFTAGGEXT_JEXPR));
+            let cur = field_pointer(ext, FD_SIFTAGGEXT_JEXPR);
             let nw = pg::append(cur, u2p(je))?;
             fd_set(ext, FD_SIFTAGGEXT_JEXPR, p2u(nw));
             io.out[1] = list_length(nw.cast()) - 1;
@@ -282,7 +283,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         18 => invoke::call!(sift_agg_unnest_exists_seed, bool_ptr_ptr, a0, a1),
         19 => {
             fd_set(u2p(a0), FD_AGGPLAN_PG_INPUT, a1);
-            let ops = u2p(fd_get(u2p(a0), FD_AGGPLAN_OPS));
+            let ops = field_pointer(u2p(a0), FD_AGGPLAN_OPS);
             let zn = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
             let features = inspect::features(ops);
             fd_set(
@@ -403,7 +404,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             } else {
                 invoke::call!(sift_agg_scope_route_attach, void_ptr, a0)?;
             }
-            let xs = u2p(fd_get(u2p(a0), FD_AGGPLAN_XSEED));
+            let xs = field_pointer(u2p(a0), FD_AGGPLAN_XSEED);
             let rt = fd_get(xs, FD_SIFTAGGEXT_ROW_TESTS);
             io.out[1] = rt;
             io.out[2] = if rt != 0 {
@@ -453,8 +454,8 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let dis = inspect::disabled(u2p(a1));
             let noted = crate::plan::pb::refuse::arms_noted() && sift_agg_path_is_agg(u2p(a1));
             let pk = pg::pathkeys_contained(
-                u2p(fd_get(u2p(a0), FD_PLANNERINFO_QUERY_PATHKEYS)),
-                u2p(fd_get(u2p(a1), FD_PATH_PATHKEYS)),
+                field_pointer(u2p(a0), FD_PLANNERINFO_QUERY_PATHKEYS),
+                field_pointer(u2p(a1), FD_PATH_PATHKEYS),
             )?;
             Ok(dis | (u64::from(noted) << 1) | (pk << 2))
         }

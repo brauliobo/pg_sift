@@ -6,7 +6,8 @@ use super::safety::{
 };
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::guard::opt_slice;
-use crate::hooks::{pg_children_iter, pg_op};
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_QUERY,
@@ -31,6 +32,7 @@ use sift_agg_vexpr::jsonb_exact::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
 const SET_COMBINE_UNION: u64 = 1;
@@ -64,7 +66,7 @@ fn indpred_checked_before(
         return Ok(true);
     }
     let preds = native::relation_ptr(3, ptr_u64(ir), 0)?;
-    let qlist = u64_ptr::<c_void>(pg_op(7, ptr_u64(quals), 0, 0)?);
+    let qlist = u64_ptr::<c_void>(native_ast::implicit(quals.cast())?);
     for i in 0..list_len(qlist)? {
         let c = list_nth(qlist, i)?;
         if query_expr_may_raise_impl(q.cast_mut(), c)? && !has_non_zero_cost(c)? {
@@ -83,7 +85,7 @@ fn indpred_checked_before(
             if matches!(
                 node_tag(c)?,
                 TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR
-            ) && pg_op(8, ptr_u64(c), 0, 0)? == 0
+            ) && native_ast::volatile(c.cast())? == 0
                 && !query_expr_may_raise_impl(q.cast_mut(), c)?
                 && nodes_equal(c, pred)?
             {
@@ -387,7 +389,7 @@ fn open_exact_host(p: *const c_void) -> Result<*mut c_void, SiftError> {
         let rw = native::rel_info_raw((pw[1]) as *mut _)?;
         let parse = fields::planner(pw[0])[1];
         let actual = native::clauses_ptr((rw[6]) as *mut _)?;
-        let quals = u64_ptr::<c_void>(pg_op(7, ptr_u64(actual), 0, 1)?);
+        let quals = u64_ptr::<c_void>(native_ast::explicit(actual.cast())?);
         if !indpred_checked_before(host, rw[0] as u32, u64_ptr(parse), quals)? {
             leaf::unlock_relation(host, NO_LOCK as u64)?;
             return Ok(ptr::null_mut());
@@ -528,10 +530,10 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if node_tag(u64_ptr(n))? != TAG_RANGETBLREF {
         return Ok(0);
     }
-    let rti = pg_op(23, n, 0, 0)?;
-    let rte = pg_op(22, sub, rti, 0)?;
-    if (pg_op(22, rte, 0, 1)? & 0xff) as u32 == RTE_SUBQUERY {
-        first_union_arm(pg_op(22, rte, 0, 3)?)
+    let rti = native_ast::rtindex(n as *const _);
+    let rte = pg_fields::rte(sub as *const _, (rti) as u32);
+    if (native_ast::rte_flags(rte as *const _)? & 0xff) as u32 == RTE_SUBQUERY {
+        first_union_arm(pg_fields::subquery(rte as *const _))
     } else {
         Ok(0)
     }
@@ -541,9 +543,9 @@ fn shallow_call_raises(n: *mut c_void) -> Result<bool, SiftError> {
     if tag == TAG_FUNCEXPR || tag == TAG_OPEXPR {
         let copy = copy_object(n)?;
         let args = u64_ptr::<c_void>(if tag == TAG_FUNCEXPR {
-            pg_op(13, ptr_u64(copy), 0, 1)?
+            pg_fields::func_args(copy.cast())
         } else {
-            pg_op(12, ptr_u64(copy), 0, 1)?
+            pg_fields::op_args(copy.cast())
         });
         for i in 0..list_len(args)? {
             let a = list_nth(args, i)?;
@@ -561,7 +563,7 @@ pub struct IleExactBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleExactBridge);
 impl JsonbExactHost for IleExactBridge {
     fn const_snap(&mut self, n: PgPtr) -> Result<ConstSnap, SiftError> {
-        let kv = pg_op(11, n, 0, 0)?;
+        let kv = pg_fields::const_info(n as *const _);
         let is_null = (kv >> 32) != 0;
         let typid = kv as u32;
         let mut int_val = 0i64;
@@ -569,7 +571,7 @@ impl JsonbExactHost for IleExactBridge {
         let mut is_empty_text_array = false;
         if !is_null {
             match typid {
-                INT2OID | INT4OID | INT8OID => int_val = pg_op(11, n, 0, 1)? as i64,
+                INT2OID | INT4OID | INT8OID => int_val = pg_fields::const_int(n as *const _) as i64,
                 FLOAT4OID => {
                     let raw = leaf::constant_value(n)?;
                     f64_val = native::relation_f64(17, raw, 0)?;
@@ -606,13 +608,13 @@ impl JsonbExactHost for IleExactBridge {
         Ok((w[0], w[1] as i64 as i16))
     }
     fn aggref_fnoid(&mut self, n: PgPtr) -> Result<u32, SiftError> {
-        Ok(pg_op(16, n, 0, 0)? as u32)
+        Ok(pg_fields::agg_info(n as *const _) as u32)
     }
     fn aggref_raises(&mut self, a: PgPtr, q: PgPtr) -> Result<bool, SiftError> {
         Ok(aggref_raises_impl(u64_ptr(a))? && !native::relation_bool(18, a, q)?)
     }
     fn coalesce_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
-        pg_op(26, n, 0, 0)
+        Ok(native_ast::coalesce_args(n as *const _))
     }
     fn nullif_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
         leaf::nullif_args(n)
@@ -621,7 +623,7 @@ impl JsonbExactHost for IleExactBridge {
         if node_tag(u64_ptr(const_node))? != TAG_CONST {
             return Ok(0);
         }
-        let kv = pg_op(11, const_node, 0, 0)?;
+        let kv = pg_fields::const_info(const_node as *const _);
         if (kv >> 32) != 0 || kv as u32 != TEXTOID {
             return Ok(0);
         }
@@ -649,7 +651,7 @@ impl JsonbExactHost for IleExactBridge {
         query_qual_may_raise_impl(u64_ptr(q), u64_ptr(quals))
     }
     fn query_jointree_quals(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
-        pg_op(21, q, 0, 3)
+        Ok(native_ast::quals(q as *const _))
     }
     fn schema_covers_path(
         &mut self,

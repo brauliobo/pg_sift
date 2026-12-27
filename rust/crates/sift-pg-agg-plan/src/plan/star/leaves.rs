@@ -1,8 +1,10 @@
 //! Full Rust implementation of star leaves, replacing
 //! `agg_plan_star_leaves.c` (586 LOC) and backed by safe `sift_cost::star_leaves`.
 
+use crate::hooks::pg_fields;
 use core::ffi::c_void;
 use core::mem::size_of;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_cost::star::leaves::LeavesHost;
 use sift_cost::star::leaves::leaves_bit_set;
@@ -15,7 +17,6 @@ use sift_cost::star::leaves::leaves_table_col_ok;
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_op};
 use crate::plan::expr::lower::CSiftAggInput;
 use crate::plan::s1::host::{
     S1Io, pg_list_op, s1_ast_6, s1_bms, s1_exec_6, s1_exec_q, s1_special_vars,
@@ -89,25 +90,25 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
         if !c.ok {
             return Ok(Some(0));
         }
-        if pg_op(9, x, 0, 0)? == TAG_VAR {
-            let vp = pg_op(10, x, 0, 0)?;
+        if pg_fields::tag(x as *const _) == TAG_VAR {
+            let vp = pg_fields::var_info(x as *const _);
             let vno = (vp & 0xffff) as u32;
             let vatt = ((vp >> 16) & 0xffff) as i16;
             let vls = ((vp >> 32) & 0xffff) as u32;
-            let itl_len = pg_op(1, c.indextlist, 0, 0)? as i32;
+            let itl_len = pg_fields::length(c.indextlist as *const _) as i32;
             let (_, _, index_v) = s1_special_vars()?;
             match leaves_ios_var_action(vno, vatt, vls, index_v & 0xffff, c.relid, itl_len) {
-                1 => return Ok(Some(pg_op(4, x, 0, 0)?)),
+                1 => return Ok(Some(native_ast::copy(x as *const _)?)),
                 2 => {
-                    let ite = pg_op(2, c.indextlist, 0, i64::from(vatt - 1))?;
-                    let te = pg_op(18, ite, 0, 0)?;
-                    if pg_op(9, te, 0, 0)? == TAG_VAR {
-                        let tvp = pg_op(10, te, 0, 0)?;
+                    let ite = pg_fields::nth(c.indextlist as *const _, i64::from(vatt - 1));
+                    let te = pg_fields::target_expr(ite as *const _);
+                    if pg_fields::tag(te as *const _) == TAG_VAR {
+                        let tvp = pg_fields::var_info(te as *const _);
                         let tvno = (tvp & 0xffff) as u32;
                         let tvatt = ((tvp >> 16) & 0xffff) as i16;
                         let tvls = ((tvp >> 32) & 0xffff) as u32;
                         if leaves_ios_target_var_ok(tvno, tvls, tvatt, c.relid) {
-                            return Ok(Some(pg_op(4, te, 0, 0)?));
+                            return Ok(Some(native_ast::copy(te as *const _)?));
                         }
                     }
                 }
@@ -139,7 +140,7 @@ fn ix_pred(ix: u64, varno: u32) -> Result<u64, SiftError> {
     if pred == 0 {
         return Ok(0);
     }
-    let cp = pg_op(4, pred, 0, 0)?;
+    let cp = native_ast::copy(pred as *const _)?;
     if varno != 1 {
         let _ = s1_ast_6(30, [cp, 1, u64::from(varno), 0, 0, 0], 18, 0)?;
     }
@@ -269,8 +270,10 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 
     fn qual_probe(&mut self, idx: usize, stop_push: bool) -> Result<(bool, bool, bool), SiftError> {
-        let cl = pg_op(2, self.quals, 0, idx as i64)?;
-        let vr = !stop_push && (pg_bool(8, cl, 0, 0)? || pg_bool(8, cl, 0, 3)?);
+        let cl = pg_fields::nth(self.quals as *const _, idx as i64);
+        let vr = !stop_push
+            && ((native_ast::volatile(cl as *const _)? != 0)
+                || (native_ast::raises(cl as *const _)? != 0));
         let (mut comp, mut mok) = (false, false);
         self.try_list = 0;
         if !stop_push && !vr {
@@ -311,7 +314,7 @@ impl LeavesHost for S1LeavesHost<'_> {
             if self.try_list != 0 {
                 let _ = pg_list_op(9, [self.try_list, 0, 0, 0, 0, 0])?;
             }
-            let cl = pg_op(2, self.quals, 0, idx as i64)?;
+            let cl = pg_fields::nth(self.quals as *const _, idx as i64);
             self.residual = pg_list_op(3, [self.residual, cl, 0, 0, 0, 0])?;
         }
         self.try_list = 0;
@@ -539,7 +542,9 @@ pub fn dim_leaves_open(ps: u64, cx: u64) -> Result<u64, SiftError> {
             prefer_oid = i_oid as u32;
         }
     }
-    if pg_bool(8, tlist, 0, 2)? || pg_bool(8, quals, 0, 2)? {
+    if (native_ast::subplans(tlist as *const _)? != 0)
+        || (native_ast::subplans(quals as *const _)? != 0)
+    {
         let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
         return Ok(0);
     }
@@ -551,12 +556,12 @@ pub fn dim_leaves_open(ps: u64, cx: u64) -> Result<u64, SiftError> {
         -1
     };
     let ixl = s1_exec_q(20, heap, 0, 0, 0, 8)?[0];
-    let nix = (pg_op(1, ixl, 0, 0)? as usize).min(127);
+    let nix = (pg_fields::length(ixl as *const _) as usize).min(127);
     let mut oids = [0u32; 128];
     for i in 0..nix {
         oids[i] = s1_exec_6(20, [ixl, 0, 0, 0, 0, 0], 9, i as i64)?[0] as u32;
     }
-    let nquals = pg_op(1, quals, 0, 0)? as usize;
+    let nquals = pg_fields::length(quals as *const _) as usize;
     let estate = s1_exec_q(20, ps, 0, 0, 0, 15)?[0];
     // SAFETY: zero-init C structs inside `RustDimLeaves`.
     let mut rl = Box::new(RustDimLeaves {

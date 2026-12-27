@@ -3,7 +3,7 @@ use super::native;
 use super::safety::planned_support_call_may_raise_impl;
 use crate::abi::consts::BTEQUAL_STRATEGY;
 use crate::guard::cstr_or_empty;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_len, list_nth, node_tag, ptr_u64,
@@ -19,6 +19,7 @@ use core::ptr;
 use sift_abi::pg::{BOOLOID, FIRST_NORMAL_OID, INT4OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_INT4_NUMERIC: u32 = 1744;
 use crate::plan::consts::F_INT8_NUMERIC;
 const F_INT2_NUMERIC: u32 = 1783;
@@ -67,7 +68,7 @@ pub fn hashed_test_raises_with(
     mut raises: impl FnMut(u32, *mut c_void, u32, u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let list = if native::expression_bool(ptr_u64(testexpr), 14, 0)? {
-        u64_ptr::<c_void>(pg_op(14, ptr_u64(testexpr), 0, 1)?)
+        u64_ptr::<c_void>(native_ast::bool_args(testexpr.cast()))
     } else {
         native::expression_ptr(ptr_u64(testexpr), 12, 0)?
     };
@@ -77,11 +78,11 @@ pub fn hashed_test_raises_with(
         if node_tag(t)? != TAG_OPEXPR {
             continue;
         }
-        let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(t), 0, 1)?);
+        let args = u64_ptr::<c_void>(pg_fields::op_args(t.cast()));
         if list_len(args)? != 2 {
             continue;
         }
-        let opno = pg_op(12, ptr_u64(t), 0, 0)? as u32;
+        let opno = pg_fields::operator(t.cast()) as u32;
         let hw = native::operators_raw(0, u64::from(opno), 0, 0, 0)?;
         if hw[0] == 0 {
             continue;
@@ -90,7 +91,7 @@ pub fn hashed_test_raises_with(
         if cw[0] == 0 {
             continue;
         }
-        let icoll = pg_op(12, ptr_u64(t), 0, 2)? as u32;
+        let icoll = pg_fields::op_collation(t.cast()) as u32;
         let a0 = list_nth(args, 0)?;
         let a1 = list_nth(args, 1)?;
         let l1 = native::expression_ptr(ptr_u64(a0), 12, 0)?;
@@ -117,14 +118,14 @@ pub fn op_support_raises_with(
     op: *const c_void,
     mut raises: impl FnMut(u32, *mut c_void, u32, u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let opno = pg_op(12, ptr_u64(op), 0, 0)? as u32;
-    let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(op), 0, 1)?);
+    let opno = pg_fields::operator(op.cast()) as u32;
+    let args = u64_ptr::<c_void>(pg_fields::op_args(op.cast()));
     if opno < FIRST_NORMAL_OID || list_len(args)? != 2 {
         return Ok(false);
     }
     let l = list_nth(args, 0)?;
     let r = list_nth(args, 1)?;
-    let icoll = pg_op(12, ptr_u64(op), 0, 2)? as u32;
+    let icoll = pg_fields::op_collation(op.cast()) as u32;
     let mut raising = false;
     let hw = native::operators_raw(0, u64::from(opno), 0, 0, 0)?;
     if hw[0] != 0 {
@@ -182,17 +183,17 @@ fn collect_merge_ops(
             }
         }
         _ if native::expression_bool(ptr_u64(n), 14, 0)? => {
-            let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(n), 0, 1)?);
+            let args = u64_ptr::<c_void>(native_ast::bool_args(n.cast()));
             for i in 0..list_len(args)? {
                 collect_merge_ops(list_nth(args, i)?.cast(), ops)?;
             }
         }
         TAG_OPEXPR => {
-            let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(n), 0, 1)?);
+            let args = u64_ptr::<c_void>(pg_fields::op_args(n.cast()));
             if list_len(args)? == 2 {
-                let opno = pg_op(12, ptr_u64(n), 0, 0)? as u32;
+                let opno = pg_fields::operator(n.cast()) as u32;
                 let lt = expr_type(list_nth(args, 0)?)?;
-                if pg_op(25, u64::from(opno), u64::from(lt), 4)? != 0 {
+                if native_ast::mergeable(u32::from(opno), u32::from(lt))? != 0 {
                     ops.push(n);
                 }
             }
@@ -210,8 +211,8 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
     }
     let mut user = 0usize;
     for op in ops {
-        let opno = pg_op(12, ptr_u64(op), 0, 0)? as u32;
-        let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(op), 0, 1)?);
+        let opno = pg_fields::operator(op.cast()) as u32;
+        let args = u64_ptr::<c_void>(pg_fields::op_args(op.cast()));
         let lt = expr_type(list_nth(args, 0)?)?;
         let rt = expr_type(list_nth(args, 1)?)?;
         let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
@@ -243,14 +244,17 @@ fn constant_pattern_match(
     let Some(op_idx) = REGEX_OPS.iter().position(|&s| s == name) else {
         return Ok(false);
     };
-    if list_len(args)? != 2 || inputcollid == 0 || pg_op(25, u64::from(inputcollid), 0, 15)? == 0 {
+    if list_len(args)? != 2
+        || inputcollid == 0
+        || native_ast::deterministic(u32::from(inputcollid))? == 0
+    {
         return Ok(false);
     }
     let p = list_nth(args, 1)?;
     if node_tag(p)? != TAG_CONST {
         return Ok(false);
     }
-    let kv = pg_op(11, ptr_u64(p), 0, 0)?;
+    let kv = pg_fields::const_info(p.cast());
     if kv as u32 != TEXTOID {
         return Ok(false);
     }

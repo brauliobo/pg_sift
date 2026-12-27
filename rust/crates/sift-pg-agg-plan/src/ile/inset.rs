@@ -1,5 +1,5 @@
 use crate::guard::opt_slice;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::hooks::{
     sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok,
 };
@@ -15,6 +15,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 1. Inset & array helpers ---- */
 pub fn inset_index_impl(
     keep: *mut sift_abi::HostMemCtx,
@@ -51,7 +52,7 @@ fn array_datum_of(
 ) -> Result<(i32, u64), SiftError> {
     match node_tag(e)? {
         TAG_CONST => {
-            let kv = pg_op(11, ptr_u64(e), 0, 0)?;
+            let kv = pg_fields::const_info(e.cast());
             let nul = (kv >> 32) != 0;
             let raw = leaf::constant_value(ptr_u64(e))?;
             Ok((if nul { 2 } else { 3 }, raw))
@@ -75,7 +76,7 @@ pub fn array_ints_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let et = expr_type(arr)?;
-        let t = pg_op(25, u64::from(et), 0, 11)? as u32;
+        let t = native_ast::element_type(u32::from(et))? as u32;
         if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
             return Ok(false);
         }
@@ -152,10 +153,10 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             if node_tag(sa)? != TAG_SCALAR_ARRAY_OP {
                 return Ok(false);
             }
-            let saw = pg_op(27, ptr_u64(sa), 0, 0)?;
+            let saw = native_ast::scalar_op(sa.cast());
             let opno = saw as u32;
             let use_or = (saw >> 32) != 0;
-            let args = u64_ptr::<c_void>(pg_op(27, ptr_u64(sa), 0, 1)?);
+            let args = u64_ptr::<c_void>(native_ast::scalar_args(sa.cast()));
             if !use_or || list_len(args)? != 2 {
                 return Ok(false);
             }
@@ -167,11 +168,11 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             if node_tag(var)? != TAG_VAR {
                 return Ok(false);
             }
-            let vv = pg_op(10, ptr_u64(var), 0, 0)?;
+            let vv = pg_fields::var_info(var.cast());
             let vno = (vv & 0xffff) as u32;
             let vatt = ((vv >> 16) & 0xffff) as i16;
             let vlup = ((vv >> 32) & 0xffff) as u32;
-            let vtype = pg_op(10, ptr_u64(var), 0, 1)? as u32;
+            let vtype = pg_fields::var_type(var.cast()) as u32;
             if vno != relid || vlup != 0 || vatt <= 0 {
                 return Ok(false);
             }

@@ -7,8 +7,6 @@ pub(super) static TABLE: EngineHost = EngineHost {
     #[cfg(feature = "host-pg")]
     emit_pg_msg: crate::f1::dml::c_prims::emit_pg_msg,
     #[cfg(feature = "host-pg")]
-    jpg_in: crate::agg::plan::join::pg::jpg_in,
-    #[cfg(feature = "host-pg")]
     key_order_check_rs: crate::f1::dml::aux_bulk::key_order_check_rs,
     #[cfg(feature = "host-pg")]
     key_order_notice_rs: crate::f1::dml::aux_bulk::key_order_notice_rs,

@@ -13,7 +13,7 @@ use crate::plan::bridge::pg::{
     lappend, list_copy_head, list_len, list_make3, list_nth, list_to_vec, make_var, tag_of,
 };
 use crate::plan::bridge::rewrite::{p2u, u2p};
-use crate::plan::host::client::fd_get;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::read;
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
 use crate::plan::host::invoke;
@@ -110,7 +110,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let lead = if !p.ops.is_null() {
         let ord = nodes::store_ops(p.ops.cast())[1];
         if ord != 0 {
-            let lf = u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT));
+            let lf = field_pointer(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT);
             invoke::int_u32_bool(lf, u64::from(p.relid), u64::from(p.is_table))? as i64 as i32
         } else {
             0

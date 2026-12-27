@@ -6,7 +6,8 @@ use crate::abi::consts::{
     SIFT_AGG_JPRES_VATT,
 };
 use crate::guard::cstr_or_empty;
-use crate::hooks::{pg_children_iter, pg_op};
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append,
@@ -28,6 +29,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExactQueryCx {
@@ -200,7 +202,7 @@ pub fn jp_const_numeric_impl(
     if n.is_null() || node_tag(n)? != crate::ile::pg::TAG_CONST {
         return Ok(false);
     }
-    let kv = pg_op(11, ptr_u64(n), 0, 0)?;
+    let kv = pg_fields::const_info(n.cast());
     if (kv >> 32) != 0 || (kv as u32) != JSONPATH_OID {
         return Ok(false);
     }
@@ -323,7 +325,7 @@ fn numeric_cast_path(
     if !matches!(node_tag(n)?, TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
         return Ok(false);
     }
-    let et = pg_op(6, ptr_u64(n), 0, 0)? as u32;
+    let et = native_ast::expr_type(n.cast())? as u32;
     if !is_numeric_cast_type(et) {
         return Ok(false);
     }
@@ -394,7 +396,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                     for i in 0..list_len(br)? {
                         let riw = native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?;
                         if (riw[6] & 1) != 0
-                            || pg_op(8, riw[0], 0, 0)? != 0
+                            || native_ast::volatile((riw[0]) as *const _)? != 0
                             || planned_expr_may_raise_after_impl(
                                 root.cast(),
                                 u64_ptr(riw[0]),
@@ -508,7 +510,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         }
         let rel_id = native::rel_info_raw((pw[1]) as *mut _)?[0];
         let rte = native::rte_ptr((pw[0]) as *mut _, rel_id)?;
-        if (pg_op(22, ptr_u64(rte), 0, 1)? & 0xff) as u32 != RTE_RELATION {
+        if (native_ast::rte_flags(rte.cast())? & 0xff) as u32 != RTE_RELATION {
             return Ok(false);
         }
         let mut h = PgAstBridge;
@@ -573,9 +575,9 @@ pub fn quiet_param_impl(n: *const c_void) -> Result<*mut c_void, SiftError> {
     native::parameter_ptr(
         0,
         1,
-        pg_op(6, ptr_u64(n), 0, 0)?,
-        pg_op(6, ptr_u64(n), 0, 1)?,
-        pg_op(6, ptr_u64(n), 0, 2)?,
+        native_ast::expr_type(n.cast())?,
+        native_ast::typmod(n.cast())?,
+        native_ast::collation(n.cast())?,
     )
 }
 pub unsafe extern "C" fn sift_agg_quiet_param(n: *const c_void) -> *mut c_void {
@@ -601,7 +603,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                 match node_tag(n)? {
                     TAG_VAR => {
                         let vatt =
-                            i32::from(((pg_op(10, ptr_u64(n), 0, 0)? >> 16) & 0xffff) as i16);
+                            i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
                         if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
                             && json_check_vatt_safe_impl(p, vatt)?
                         {
@@ -620,7 +622,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                         let jv = native::json_ptr(7, ptr_u64(p), ptr_u64(n), 0, 0, 0, 0)?;
                         if node_tag(jv)? == TAG_VAR {
                             let vatt =
-                                i32::from(((pg_op(10, ptr_u64(jv), 0, 0)? >> 16) & 0xffff) as i16);
+                                i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
                             if json_check_vatt_safe_impl(p, vatt)? {
                                 return Ok(MutAction::Replace(quiet_param_impl(n)?));
                             }

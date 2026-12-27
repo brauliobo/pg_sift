@@ -2,8 +2,10 @@
 //! adaptive routing, heap/visibility verification, and EXPLAIN strategy, driven
 //! directly against `HybShell` (`agg_plan_leaf_hybrid.c`, op 50) and `RustHybState`.
 
+use crate::hooks::pg_fields;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::col::{
     SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_GE, SIFT_COL_CMP_IIN,
@@ -15,7 +17,7 @@ use sift_ht::hybrid_plan::{HYB_OID_INT4ARRAY, HYB_OID_INT8ARRAY};
 use sift_planner::hybrid_scan::{hybrid_btree_op, hybrid_key_set_scale};
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_children_iter, pg_node_list, pg_op};
+use crate::hooks::{pg_children_iter, pg_node_list};
 use crate::plan::s1::host::{s1_ast_6, s1_exec_6, s1_exec_q, s1_special_vars};
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValUnion, SiftColValue};
 
@@ -68,7 +70,9 @@ fn has_extern_param(root: u64) -> Result<bool, SiftError> {
     }
     let mut st = vec![root];
     while let Some(n) = st.pop() {
-        if pg_op(9, n, 0, 0)? == TAG_PARAM && (pg_op(19, n, 0, 0)? & 0xff) == PARAM_EXTERN {
+        if pg_fields::tag(n as *const _) == TAG_PARAM
+            && (native_ast::param(n as *const _) & 0xff) == PARAM_EXTERN
+        {
             return Ok(true);
         }
         for ch in pg_children_iter(n, 0, 0, false)? {
@@ -92,13 +96,13 @@ pub fn map_var_step(node: u64, ctx: u64) -> Result<u64, SiftError> {
     // SAFETY: `ctx` points to live `VarMapCtx` on caller stack.
     let m = unsafe { &*(ctx as usize as *const VarMapCtx<'_>) };
     crate::plan::cte::tree::mutate_expr(node, &mut |x| {
-        if pg_op(9, x, 0, 0)? == TAG_VAR {
-            let vp = pg_op(10, x, 0, 0)?;
+        if pg_fields::tag(x as *const _) == TAG_VAR {
+            let vp = pg_fields::var_info(x as *const _);
             if (vp & 0xffff) == m.index_var16 {
                 let idx = (((vp >> 16) & 0xffff) as i16 - 1) as i64;
-                let te = pg_op(2, m.tlist, 0, idx)?;
-                let v = pg_op(18, te, 0, 0)?;
-                let vatt = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16;
+                let te = pg_fields::nth(m.tlist as *const _, idx);
+                let v = pg_fields::target_expr(te as *const _);
+                let vatt = ((pg_fields::var_info(v as *const _) >> 16) & 0xffff) as i16;
                 let att = match m.att_map {
                     Some(mp) => mp[idx as usize],
                     None => vatt,
@@ -108,9 +112,9 @@ pub fn map_var_step(node: u64, ctx: u64) -> Result<u64, SiftError> {
                         "sift: a column of a qual of the hybrid scan is not in its store",
                     ));
                 }
-                let vt = pg_op(6, v, 0, 0)?;
-                let vtm = pg_op(6, v, 0, 1)? as i32 as i64;
-                let vc = pg_op(6, v, 0, 2)?;
+                let vt = native_ast::expr_type(v as *const _)?;
+                let vtm = native_ast::typmod(v as *const _)? as i32 as i64;
+                let vc = native_ast::collation(v as *const _)?;
                 return Ok(Some(
                     s1_ast_6(101, [m.target_varno, vt, vc, 0, 0, 0], i64::from(att), vtm)?[0],
                 ));
@@ -129,30 +133,30 @@ fn ext_init(
     has_arrlen: bool,
 ) -> Result<Box<RustHybExt>, SiftError> {
     let (collid, akind, col_op, rhs_expr) = if kind == SHQ_IIN {
-        let args = pg_op(27, clause, 0, 1)?;
-        let f = pg_op(2, args, 0, 0)?;
+        let args = native_ast::scalar_args(clause as *const _);
+        let f = pg_fields::nth(args as *const _, 0);
         (
-            pg_op(13, f, 0, 2)? as u32,
+            pg_fields::func_collation(f as *const _) as u32,
             0u64,
             0i32,
-            pg_op(2, args, 0, 1)?,
+            pg_fields::nth(args as *const _, 1),
         )
     } else if kind == SHQ_NOTIN {
-        let args = pg_op(27, clause, 0, 1)?;
+        let args = native_ast::scalar_args(clause as *const _);
         (
-            pg_op(27, clause, 0, 2)? as u32,
+            native_ast::scalar_collation(clause as *const _) as u32,
             0u64,
             0i32,
-            pg_op(2, args, 0, 1)?,
+            pg_fields::nth(args as *const _, 1),
         )
     } else {
-        let args = pg_op(12, clause, 0, 1)?;
-        let l = pg_op(5, pg_op(2, args, 0, 0)?, 0, 0)?;
-        let lt = pg_op(6, l, 0, 0)? as u32;
+        let args = pg_fields::op_args(clause as *const _);
+        let l = pg_fields::strip((pg_fields::nth(args as *const _, 0)) as *const _);
+        let lt = native_ast::expr_type(l as *const _)? as u32;
         let coll = if kind == SHQ_IEQ || kind == SHQ_IPREFIX {
             commuted_fold_collation(clause)?
         } else {
-            pg_op(12, clause, 0, 2)? as u32
+            pg_fields::op_collation(clause as *const _) as u32
         };
         let ak = if lt == HYB_OID_INT4ARRAY {
             SIFT_ARR_INT4
@@ -162,14 +166,14 @@ fn ext_init(
             SIFT_ARR_TEXT
         };
         let op = if kind == SHQ_CARD {
-            let opno = (pg_op(12, clause, 0, 0)? & 0xffff_ffff) as u32;
+            let opno = (pg_fields::operator(clause as *const _) & 0xffff_ffff) as u32;
             hybrid_btree_op(int_op_strat(opno)?) as i32
         } else {
             0
         };
-        (coll, ak, op, pg_op(2, args, 0, 1)?)
+        (coll, ak, op, pg_fields::nth(args as *const _, 1))
     };
-    let rhs_typid = pg_op(6, rhs_expr, 0, 0)? as u32;
+    let rhs_typid = native_ast::expr_type(rhs_expr as *const _)? as u32;
     let rhs_state = s1_exec_6(3, [rhs_expr, sh, 0, 0, 0, 0], 4, 0)?[0];
     Ok(Box::new(RustHybExt {
         kind,
@@ -457,10 +461,10 @@ fn ext_eval(
 pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState, SiftError> {
     let (ptr, p) = hyb_state_attach(sh, estate)?;
     let (cpriv, cexprs, scan_tlist) = (p[4], p[5], p[6]);
-    let ints = pg_op(2, cpriv, 0, 0)?;
-    let qinfo = pg_op(2, cpriv, 0, 1)?;
-    let estc = pg_op(2, cpriv, 0, 2)?;
-    let nints = pg_op(1, ints, 0, 0)? as i64;
+    let ints = pg_fields::nth(cpriv as *const _, 0);
+    let qinfo = pg_fields::nth(cpriv as *const _, 1);
+    let estc = pg_fields::nth(cpriv as *const _, 2);
+    let nints = pg_fields::length(ints as *const _) as i64;
     let g = |idx: i64| -> Result<i32, SiftError> {
         Ok(s1_ast_6(2, [ints, 0, 0, 0, 0, 0], idx, 0)?[0] as i32)
     };
@@ -478,12 +482,12 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
 
     let mut est = [0.0f64; SIFT_NHYBE];
     for (i, slot) in est.iter_mut().enumerate() {
-        let cnode = pg_op(2, estc, 0, i as i64)?;
+        let cnode = pg_fields::nth(estc as *const _, i as i64);
         *slot = f64::from_bits(s1_ast_6(5, [cnode, 0, 0, 0, 0, 0], 0, 0)?[0]);
     }
     let mut queries = Vec::with_capacity(nqueries.max(0) as usize);
     for i in 0..nqueries {
-        let qe = pg_op(2, cexprs, 0, i64::from(i))?;
+        let qe = pg_fields::nth(cexprs as *const _, i64::from(i));
         queries.push(s1_exec_6(3, [qe, sh, 0, 0, 0, 0], 4, 0)?[0]);
     }
     let text_index = s1_exec_6(50, [sh, u64::from(text_oid), 0, 1, 0, 0], 2, 0)?[0];
@@ -504,7 +508,7 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
     let res3 = s1_exec_6(50, [sh, text_index, heap, 0, 0, 0], 3, 0)?;
     let (qual_econtext, rt_econtext, heapslot, cxt) = (res3[0], res3[1], res3[2], res3[3]);
 
-    let ntl = pg_op(1, scan_tlist, 0, 0)? as usize;
+    let ntl = pg_fields::length(scan_tlist as *const _) as usize;
     let mut idx_map = Vec::with_capacity(ntl);
     if !is_table {
         let indnatts = s1_exec_6(50, [sh, 29, store_index, 0, 0, 0], 28, 0)?[0] as usize;
@@ -513,10 +517,10 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
         // SAFETY: `indkey_p` points to `indnatts` `AttrNumber`s.
         let indkey = unsafe { opt_slice(indkey_p, indnatts) };
         for i in 0..ntl {
-            let te = pg_op(2, scan_tlist, 0, i as i64)?;
-            let ex = pg_op(18, te, 0, 0)?;
-            if pg_op(9, ex, 0, 0)? == TAG_VAR {
-                let vatt = ((pg_op(10, ex, 0, 0)? >> 16) & 0xffff) as i16;
+            let te = pg_fields::nth(scan_tlist as *const _, i as i64);
+            let ex = pg_fields::target_expr(te as *const _);
+            if pg_fields::tag(ex as *const _) == TAG_VAR {
+                let vatt = ((pg_fields::var_info(ex as *const _) >> 16) & 0xffff) as i16;
                 let mapped = indkey
                     .iter()
                     .position(|&a| a == vatt)
@@ -552,7 +556,7 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
     let mut ex_forms = Vec::new();
     let mut exts = Vec::new();
 
-    let total_exprs = pg_op(1, cexprs, 0, 0)? as i64;
+    let total_exprs = pg_fields::length(cexprs as *const _) as i64;
     let first_p = if !is_table {
         s1_exec_6(50, [sh, 28, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const c_int
     } else {
@@ -560,7 +564,7 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
     };
     for ei in i64::from(nqueries)..total_exprs {
         let qi = ei - i64::from(nqueries);
-        let q = pg_op(2, cexprs, 0, ei)?;
+        let q = pg_fields::nth(cexprs as *const _, ei);
         let kind = s1_ast_6(2, [qinfo, 0, 0, 0, 0, 0], 3 * qi, 0)?[0] as i32;
         let col = s1_ast_6(2, [qinfo, 0, 0, 0, 0, 0], 3 * qi + 1, 0)?[0] as i32;
         let third = s1_ast_6(2, [qinfo, 0, 0, 0, 0, 0], 3 * qi + 2, 0)?[0] as i32;

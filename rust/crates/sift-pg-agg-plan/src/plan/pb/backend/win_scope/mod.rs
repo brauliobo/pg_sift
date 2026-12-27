@@ -5,6 +5,8 @@ pub mod scope_summary;
 use super::{bridge, p2u, u2p};
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     node_tags, read,
@@ -412,7 +414,7 @@ impl ScopeRelation {
             scope_tbl_oid(sp)?
         };
         if ix == 0 && to == 0 && ops != 0 {
-            let sfn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA));
+            let sfn = field_pointer(u2p(ops), FD_SIFTSTOREOPS_SCHEMA);
             let mut sch = [0u64; 32];
             if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr()))? != 0
             {
@@ -488,11 +490,11 @@ impl ScopeIndex {
             return Ok(());
         }
         for i in 0..list_length(u2p(pred).cast()) as i64 {
-            let pr = u2p(list_ptr(u2p(pred).cast(), i));
+            let pr = list_node(u2p(pred).cast(), i).cast();
             if node_tags(pr, false).1 != 11
                 || fd_get(pr, FD_NULLTEST_NULLTESTTYPE) != 0
                 || fd_get(pr, FD_NULLTEST_ARGISROW) != 0
-                || node_tags(u2p(fd_get(pr, FD_NULLTEST_ARG)), false).1 != 6
+                || node_tags(field_pointer(pr, FD_NULLTEST_ARG), false).1 != 6
             {
                 a.valid = 0;
                 return Ok(());
@@ -544,9 +546,9 @@ impl BindIndex {
         }
         let mut bs = ptr::null_mut();
         if oid != to {
-            let il = u2p(fd_get(rl, FD_RELOPTINFO_INDEXLIST));
+            let il = field_pointer(rl, FD_RELOPTINFO_INDEXLIST);
             for i in 0..list_length(il.cast()) as i64 {
-                let cd = u2p(list_ptr(il.cast(), i));
+                let cd = list_node(il.cast(), i).cast();
                 read_fields!(
                     cd,
                     coid = FD_INDEXOPTINFO_INDEXOID,
@@ -661,24 +663,21 @@ impl UnionColumn {
         let a = self;
         let [so, rtb] = fd_batch(a.query, [FD_QUERY_SETOPERATIONS, FD_QUERY_RTABLE]);
         let rti = fd_get(
-            u2p(fd_get(u2p(so), FD_SETOPERATIONSTMT_LARG)),
+            field_pointer(u2p(so), FD_SETOPERATIONSTMT_LARG),
             FD_RANGETBLREF_RTINDEX,
         );
-        let aq = u2p(fd_get(
-            u2p(list_ptr(u2p(rtb).cast(), rti as i64 - 1)),
+        let aq = field_pointer(
+            list_node(u2p(rtb).cast(), rti as i64 - 1).cast(),
             FD_RANGETBLENTRY_SUBQUERY,
-        ));
+        );
         let [tl, art] = fd_batch(aq, [FD_QUERY_TARGETLIST, FD_QUERY_RTABLE]);
         let [lrel, lkey] = fd_batch(a.group, [FD_SIFTSCOPELEG_REL, FD_SIFTSCOPELEG_KEY]);
         a.column = 0;
         for i in 0..list_length(u2p(tl).cast()) as i64 {
-            let te = u2p(list_ptr(u2p(tl).cast(), i));
+            let te = list_node(u2p(tl).cast(), i);
             let ex = u2p(read::tle_expr(te as u64));
             if node_tags(ex, false).1 == 6 && read::var_attno(ex as u64) == lkey {
-                let vr = u2p(crate::plan::host::client::list_ptr(
-                    u2p(art).cast(),
-                    read::var_no(ex as u64) as i64 - 1,
-                ));
+                let vr = list_node(u2p(art).cast(), read::var_no(ex as u64) as i64 - 1);
                 if read::rte_relid(vr as u64) == lrel {
                     a.column = read::tle_resno(te as u64) as i64;
                     return Ok(());

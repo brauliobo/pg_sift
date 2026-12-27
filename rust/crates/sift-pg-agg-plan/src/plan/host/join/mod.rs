@@ -5,9 +5,8 @@ pub mod ext;
 #[cfg(feature = "host-pg")]
 pub mod structs;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
-use crate::plan::host::client::{
-    SiftApArgs, fd_get, fd_set, list_length, list_ptr, node_tags, read,
-};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, host_op, pointer_op, scalar_op};
 use crate::plan::host::{client as ap_host, inspect, operations, pg};
@@ -80,80 +79,20 @@ pub fn jpg_node_tag(n: *const c_void) -> Result<u64, SiftError> {
         _ => 27,
     })
 }
-pub fn list_item(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = match c {
-        0 => list_length(u2p(a).cast()),
-        1 => list_ptr(u2p(a).cast(), b as i64),
-        2 => crate::plan::host::client::list_oid(u2p(a).cast(), b as i64),
-        _ => crate::plan::host::client::list_int(u2p(a).cast(), b as i64),
-    };
-    Ok(out)
+pub fn list_append_unique_ptr(list: u64, item: u64) -> Result<u64, SiftError> {
+    Ok(p2u(pg::unique_ptr(u2p(list), u2p(item))?))
 }
-pub fn append_list(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = match c {
-        0 => p2u(pg::append(u2p(a), u2p(b))?),
-        1 => p2u(pg::append_int(u2p(a), b as i64)?),
-        2 => p2u(pg::append_oid(u2p(a), b)?),
-        _ => p2u(pg::unique_ptr(u2p(a), u2p(b))?),
-    };
-    Ok(out)
+pub fn list_concat_unique_ptr(left: u64, right: u64) -> Result<u64, SiftError> {
+    Ok(p2u(pg::concat_unique(u2p(left), u2p(right))?))
 }
-pub fn combine_lists(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = match c {
-        0 => p2u(pg::concat_copy(u2p(a), u2p(b))?),
-        1 => p2u(pg::concat_unique(u2p(a), u2p(b))?),
-        2 => p2u(pg::concat(u2p(a), u2p(b))?),
-        3 => p2u(pg::copy_list(u2p(a))?),
-        _ => p2u(pg::copy_head(u2p(a), b as i64)?),
-    };
-    Ok(out)
+pub fn copy_head(list: u64, count: i64) -> Result<u64, SiftError> {
+    Ok(p2u(pg::copy_head(u2p(list), count)?))
 }
-pub fn list_contains(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = match c {
-        0 => crate::plan::host::client::contains_ptr(u2p(a).cast(), u2p(b)),
-        1 => crate::plan::host::client::contains_oid(u2p(a).cast(), b),
-        _ => pg::list_member(u2p(a), u2p(b))?,
-    };
-    Ok(out)
+pub fn add_members(dst: u64, src: u64) -> Result<u64, SiftError> {
+    Ok(p2u(pg::bms_add_members(u2p(dst), u2p(src))?))
 }
-pub fn change_bitmap(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = match c {
-        0 => p2u(pg::bms_add_member(u2p(a), b as i64)?),
-        1 => p2u(pg::bms_del_member(u2p(a), b as i64)?),
-        2 => p2u(pg::bms_copy(u2p(a))?),
-        3 => p2u(pg::bms_union(u2p(a), u2p(b))?),
-        4 => p2u(pg::bms_intersect(u2p(a), u2p(b))?),
-        5 => p2u(pg::bms_add_members(u2p(a), u2p(b))?),
-        _ => p2u(pg::bms_singleton(a as i64)?),
-    };
-    Ok(out)
-}
-pub fn test_bitmap(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    let left = crate::plan::host::client::bitmap(u2p(a).cast());
-    let right = crate::plan::host::client::bitmap(u2p(b).cast());
-    out[0] = match c {
-        0 => u64::from(left.overlaps(right)),
-        1 => u64::from(left.subset(right)),
-        2 => u64::from(left.equals(right)),
-        3 => u64::from(left.member(b as i32)),
-        _ => left.count(),
-    };
-    Ok(out)
-}
-pub fn release_list(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
-    let out = [0u64; 4];
-    if c == 1 {
-        pg::bms_free(u2p(a))?;
-    } else {
-        pg::free_list(u2p(a))?;
-    };
-    Ok(out)
+pub fn bms_singleton(member: u32) -> Result<u64, SiftError> {
+    Ok(p2u(pg::bms_singleton(member.into())?))
 }
 pub fn node_kind(a: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
@@ -247,7 +186,7 @@ pub fn expression_args(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
             if pg::ast_is_not(u2p(a)) != 0 {
                 p2u(pg::ast_not_arg(u2p(a)))
             } else if node_tags(u2p(a), false).1 == 14 {
-                let args = u2p(fd_get(u2p(a), FD_SCALARARRAYOPEXPR_ARGS));
+                let args = field_pointer(u2p(a), FD_SCALARARRAYOPEXPR_ARGS);
                 list_ptr(args.cast(), 0)
             } else {
                 fd_get(u2p(a), FD_BOOLEXPR_ARGS)
@@ -649,7 +588,7 @@ pub fn update_expression(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> 
     if c == 0 {
         fd_set(u2p(a), FD_CASEWHEN_RESULT, b);
     } else {
-        let args = u2p(fd_get(u2p(a), FD_SCALARARRAYOPEXPR_ARGS));
+        let args = field_pointer(u2p(a), FD_SCALARARRAYOPEXPR_ARGS);
         crate::plan::host::client::list_replace(args.cast(), 1, u2p(b));
     };
     Ok(out)

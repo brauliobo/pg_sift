@@ -10,7 +10,7 @@ use super::sched::{
 use super::step_drain::sift_maint_spawn_dynamic;
 use super::{
     B_BACKEND, PGC_S_DATABASE, PGC_S_USER, SIFT_F2_PACE_UNIT_PAGES, SIFT_MAINT_MODE_DYNAMIC,
-    SIFT_SKIP_NONE, fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_pid, now_ts, pg_call,
+    SIFT_SKIP_NONE, fetch_shmem_ptrs, maintenance_reads, my_db_id, my_proc_pid, now_ts, pg_call,
     recovery_in_progress, server_host_ptr, sift_maint_shmem_init, sift_maint_shmem_size,
 };
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_legacy_active};
@@ -73,7 +73,7 @@ pub(super) fn rt_snap() -> RuntimeState {
     RT.with(|r| *r.borrow())
 }
 fn async_guc_source() -> u64 {
-    leaf_q(3, ptr::null(), ptr::null(), 2)
+    maintenance_reads::find_option()
 }
 fn note_dynamic_async(m: *mut sift_abi::HostMaintTable, async_on: bool, src: u64) {
     if !RT.with(|r| r.borrow().launcher_registered) && src < PGC_S_USER {
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostM
         (s.async_on, s.max_workers, s.naptime_ms)
     });
     unsafe {
-        let tr = leaf_q(4, c"SiftMaintShmem".as_ptr().cast(), ptr::null(), 15) as i64 as c_int;
+        let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr().cast()) as i64 as c_int;
         sift_maint_shmem_init(ptr_m, tr, maxw as u32, nap as u32);
         let p = fetch_shmem_ptrs(ptr_m);
         (*p[72].cast::<AtomicU32>()).store(u32::from(async_on), Ordering::Relaxed);
@@ -132,12 +132,7 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
                 st.table_made_here,
                 st.launcher_registered,
             );
-            let _ = leaf_q(
-                4,
-                tranche as isize as usize as *const c_void,
-                c"SiftMaintShmem".as_ptr().cast(),
-                16,
-            );
+            let _ = maintenance_reads::tranche_register(tranche, c"SiftMaintShmem".as_ptr().cast());
             sift_maint_set_limits(tbl.cast(), maxw as u32, nap as u32);
             note_dynamic_async(tbl.cast(), async_on, async_guc_source());
             sift_standby_horizon_attach(p[75].cast());
@@ -152,9 +147,9 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
                 && maxw > 0
                 && async_on
                 && !lreg
-                && leaf_q(1, ptr::null(), ptr::null(), 6) != 0
-                && leaf_q(1, ptr::null(), ptr::null(), 20) != 0
-                && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == i64::from(B_BACKEND)
+                && maintenance_reads::is_under_postmaster() != 0
+                && maintenance_reads::my_proc() != 0
+                && maintenance_reads::my_backend_type() as i64 == i64::from(B_BACKEND)
                 && !sift_maint_idle(tbl.cast())
             {
                 sift_maint_dispatch(tbl.cast(), server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0);
@@ -188,9 +183,9 @@ fn configure(async_on: bool, max_workers: c_int, naptime_ms: c_int, async_src: u
             && max_workers > 0
             && async_on
             && !lreg
-            && leaf_q(1, ptr::null(), ptr::null(), 6) != 0
-            && leaf_q(1, ptr::null(), ptr::null(), 20) != 0
-            && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == i64::from(B_BACKEND)
+            && maintenance_reads::is_under_postmaster() != 0
+            && maintenance_reads::my_proc() != 0
+            && maintenance_reads::my_backend_type() as i64 == i64::from(B_BACKEND)
         {
             let m = sift_maint_table();
             if !m.is_null() && !sift_maint_idle(m) {
@@ -254,7 +249,7 @@ pub unsafe fn sift_maint_set_stepper(step: *const c_void) {
 }
 /* ---- Server host callbacks ---- */
 pub(super) fn reload_config() -> bool {
-    if leaf_q(1, ptr::null(), ptr::null(), 17) == 0 || leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
+    if maintenance_reads::config_reload_pending() == 0 || maintenance_reads::is_in_parallel_mode() {
         return false;
     }
     pg_call(|| {
@@ -271,7 +266,7 @@ pub extern "C" fn sift_rs_maint_host_spawn(db: u32, mut t: CMaintTicket) -> bool
     });
     t.session_launched = if sift_worker_in_queue() {
         wt_sl
-    } else if leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == i64::from(B_BACKEND) {
+    } else if maintenance_reads::my_backend_type() as i64 == i64::from(B_BACKEND) {
         u8::from(async_on && async_guc_source() >= PGC_S_USER)
     } else {
         u8::from(!async_on)
@@ -332,7 +327,7 @@ pub extern "C" fn sift_rs_maint_host_pace(_tier: u32) {
     sift_f2_pace_pay();
 }
 fn count_other_bgworkers() -> c_int {
-    let exiting = leaf_q(1, ptr::null(), ptr::null(), 18) != 0;
+    let exiting = maintenance_reads::proc_exit_inprogress() != 0;
     let my_pid = my_proc_pid();
     let mut n: c_int = 0;
     super::visit_bgw_types(|act, s| {
@@ -353,7 +348,7 @@ pub unsafe extern "C" fn sift_rs_maint_server_effective_max(
     let cfg_max = p.get(4).map_or(0, |&ptr| unsafe {
         (*ptr.cast::<AtomicU32>()).load(Ordering::Relaxed)
     }) as c_int;
-    let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
     sift_rs_sched_effective_cap(
         cfg_max,
         mwp,
@@ -387,7 +382,7 @@ pub(super) fn maint_mode_of(m: *mut sift_abi::HostMaintTable) -> u32 {
     } else {
         cfg_max
     };
-    let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
     let limit = sift_maint_effective_max(configured, mwp, 0);
     let available = !m.is_null() && !unsafe { sift_maint_worker_starts_blocked(m) };
     sift_maint_mode(
@@ -434,7 +429,7 @@ pub extern "C" fn sift_maint_diag() -> CMaintDiag {
     } else {
         0
     };
-    let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
     CMaintDiag {
         mode: maint_mode_of(m),
         configured_max: configured,
@@ -464,7 +459,7 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
     };
     let (lv, la, eff) = if !m.is_null() {
         let p = fetch_shmem_ptrs(m);
-        let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
+        let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
         unsafe {
             (
                 (*p[5].cast::<AtomicU32>()).load(Ordering::Relaxed),

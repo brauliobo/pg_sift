@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{inspect, invoke, operations, pg};
 #[derive(Default)]
@@ -306,7 +307,7 @@ impl CohortArm {
             false,
             0,
         ));
-        let sp = u2p(fd_get(ar, FD_SIFTAGGFUSEARM_SPEC));
+        let sp = field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC);
         let [iq, ext] = fd_batch(sp, [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
         let pp = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(ext)));
         *a = Self {
@@ -365,7 +366,7 @@ impl FuseScanArm {
         let a = self;
         let sp = if a.scan != 0 {
             let arm = (p2u(a.spec) + (a.index as u64) * 40) as usize as *mut c_void; // verify sizeof(SiftAggScanArm)!
-            u2p(fd_get(arm, FD_SIFTAGGSCANARM_SPEC))
+            field_pointer(arm, FD_SIFTAGGSCANARM_SPEC)
         } else {
             let ar = u2p(arr_rw(
                 fd_addr(a.arm, FD_SIFTAGGFUSECOHORT_ARMS),
@@ -374,9 +375,9 @@ impl FuseScanArm {
                 false,
                 0,
             ));
-            u2p(fd_get(ar, FD_SIFTAGGFUSEARM_SPEC))
+            field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC)
         };
-        a.arm = u2p(fd_get(sp, FD_SIFTAGGSPEC_INDEXQUAL));
+        a.arm = field_pointer(sp, FD_SIFTAGGSPEC_INDEXQUAL);
         Ok(())
     }
 }

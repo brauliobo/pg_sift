@@ -223,10 +223,10 @@ impl CteReadEvalHost for PgCteHost {
         Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
     }
     fn having_non_agg_conds(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = ptr_u(expressions::implicit_ands(pg_ptr(client::fd_get(
-            q.raw.cast(),
+        let lp = ptr_u(expressions::implicit_ands(super::leaf::child(
+            q,
             FD_Q_HAVING,
-        )))?);
+        ))?);
         let mut out = Vec::new();
         for cl in p_list_vec(lp) {
             if expressions::aggs_at_level(pg_ptr(cl), 0)? == 0 {
@@ -272,12 +272,7 @@ impl CteReadEvalHost for PgCteHost {
         run_grouped_bounds_ok(self, q)
     }
     fn fold_having_keeps_rows(&mut self, q: PgPtr) -> Result<(bool, bool), SiftError> {
-        let (ok, having) = run_fold_consts(
-            self,
-            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_HAVING)),
-            2,
-            0,
-        )?;
+        let (ok, having) = run_fold_consts(self, super::leaf::child(q, FD_Q_HAVING), 2, 0)?;
         if !ok {
             return Ok((false, false));
         }
@@ -443,10 +438,7 @@ impl CteReadEvalHost for PgCteHost {
         let nq = expressions::alloc_zero(q_sz)?;
         expressions::copy_bytes(nq, ptr_u(chk), q_sz)?;
         fd_set(nq, FD_Q_JOINTREE, 0)?;
-        let r = checks::query_expr_raises(
-            pg_ptr(nq),
-            pg_ptr(client::fd_get(rte.raw.cast(), FD_RTE_FUNCS)),
-        )? != 0;
+        let r = checks::query_expr_raises(pg_ptr(nq), super::leaf::child(rte, FD_RTE_FUNCS))? != 0;
         pg::free(nq as *mut _)?;
         Ok(r)
     }

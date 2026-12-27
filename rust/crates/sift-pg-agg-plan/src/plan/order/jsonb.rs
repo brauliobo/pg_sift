@@ -2,7 +2,7 @@ use crate::abi::consts::{
     SAGG_SRC_ELEM, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
     SIFT_AGG_JVIRT_VATT,
 };
-use crate::hooks::{pg_bool, pg_children, pg_op};
+use crate::hooks::pg_children;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -18,6 +18,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 unsafe extern "C" {
     fn sift_json_order_spec(p: *const c_void) -> u64;
     fn sift_json_order_seed(p: *const c_void) -> u64;
@@ -389,13 +390,16 @@ impl JsonOrderHost for OrderBridge {
     }
     fn case_info(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr, PgPtr), Self::Err> {
         Ok((
-            pg_op(17, n, 0, 0)?,
-            pg_op(17, n, 0, 1)?,
-            pg_op(17, n, 0, 2)?,
+            native_ast::case_arg(n as *const _),
+            native_ast::case_arms(n as *const _),
+            native_ast::case_default(n as *const _),
         ))
     }
     fn casewhen_info(&mut self, w: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
-        Ok((pg_op(17, w, 0, 4)?, pg_op(17, w, 0, 5)?))
+        Ok((
+            native_ast::when_expr(w as *const _),
+            native_ast::when_result(w as *const _),
+        ))
     }
     fn coalesce_first(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
         Ok(unsafe { sift_json_order_coalesce(n as *const _) })
@@ -415,7 +419,7 @@ impl JsonOrderHost for OrderBridge {
         read(|out, err| unsafe { sift_json_order_leaked(n as *mut _, out, err) })
     }
     fn contain_subplans(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
-        pg_bool(8, n, 0, 2)
+        native_ast::subplans(n as *const _).map(|value| value != 0)
     }
     fn clause_cost(&mut self, p: PgPtr, ri: PgPtr) -> Result<f64, Self::Err> {
         read(|out, err| unsafe { sift_json_order_cost(p as *const _, ri as *const _, out, err) })

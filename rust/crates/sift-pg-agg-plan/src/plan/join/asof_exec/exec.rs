@@ -397,7 +397,7 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 let first = join_host::slot(rdesc, 1, 0)?[0];
                 let qcx = join_host::structs::tail::executor(a, 0)?[0];
                 let (raw, slot) = pg_own_box(
-                    qcx,
+                    qcx as *mut _,
                     AggAsofState {
                         own_slot: ptr::null_mut(),
                         hdr,

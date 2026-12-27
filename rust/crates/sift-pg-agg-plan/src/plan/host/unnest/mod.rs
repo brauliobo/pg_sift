@@ -2,7 +2,9 @@
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
-use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags, read};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_batch, fd_get, list_length, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::inspect;
@@ -16,7 +18,7 @@ pub fn u2p(v: u64) -> *mut c_void {
 }
 pub use crate::pg::p2u;
 fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
-    let field_ptr = |id| u2p(fd_get(n, id));
+    let field_ptr = |id| field_pointer(n, id);
     let plan_sk = match plan_tag {
         17 => 1,
         18 => 2,
@@ -89,7 +91,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
             2 => {
                 let cps = field_ptr(FD_CUSTOMSCANSTATE_CUSTOM_PS);
                 if !cps.is_null() {
-                    u2p(list_ptr(cps.cast(), 0))
+                    list_node(cps.cast(), 0).cast()
                 } else {
                     ptr::null_mut()
                 }
@@ -270,7 +272,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         18 => {
             out.tag = 32;
-            out.ptrs[0] = u2p(fd_get(n, FD_COALESCEEXPR_ARGS));
+            out.ptrs[0] = field_pointer(n, FD_COALESCEEXPR_ARGS);
         }
         44 => out.tag = 33,
         40 => {
@@ -293,19 +295,19 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.tag = 35;
             pack!(out, ptrs = [u2p(fe), u2p(ps), u2p(pv)]);
             out.ptrs[3] = if oe != 0 {
-                u2p(fd_get(u2p(oe), FD_JSONBEHAVIOR_EXPR))
+                field_pointer(u2p(oe), FD_JSONBEHAVIOR_EXPR)
             } else {
                 ptr::null_mut()
             };
             out.ptrs[4] = if oer != 0 {
-                u2p(fd_get(u2p(oer), FD_JSONBEHAVIOR_EXPR))
+                field_pointer(u2p(oer), FD_JSONBEHAVIOR_EXPR)
             } else {
                 ptr::null_mut()
             };
         }
         46 => {
             out.tag = 36;
-            out.ptrs[0] = u2p(fd_get(n, FD_ARRAYEXPR_ELEMENTS));
+            out.ptrs[0] = field_pointer(n, FD_ARRAYEXPR_ELEMENTS);
         }
         37 => out.tag = 37,
         47 => {
@@ -322,7 +324,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         25 => {
             out.tag = 39;
-            out.ptrs[0] = u2p(fd_get(n, FD_COMMONTABLEEXPR_CTEQUERY));
+            out.ptrs[0] = field_pointer(n, FD_COMMONTABLEEXPR_CTEQUERY);
         }
         48 => {
             out.tag = 40;

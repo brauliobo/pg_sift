@@ -1,7 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod host;
 use crate::guard::opt_slice;
-use crate::hooks::{pg_node_list, pg_op};
+use crate::hooks::pg_fields;
+use crate::hooks::pg_node_list;
 use crate::plan::consts::{
     PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES, SHQ_EXISTS_LONG as SHQ_EXISTS,
     SHQ_RESIDUAL_LONG as SHQ_RESIDUAL,
@@ -29,6 +30,7 @@ use sift_ht::hybrid_plan::{
     hyb_key_set_cap, hyb_or_cols_readable, hyb_run_agg_paths, hyb_run_scan_pathlist,
 };
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::hybrid_scan::{
     hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost,
 };
@@ -74,18 +76,18 @@ fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     pg_node_list(&vals, false)
 }
 fn initplan_info(root: u64, param: u64) -> Result<(bool, i64, f64), SiftError> {
-    if param == 0 || pg_op(9, param, 0, 0)? != TAG_PARAM {
+    if param == 0 || pg_fields::tag(param as *const _) != TAG_PARAM {
         return Ok((false, 0, 0.0));
     }
-    let pid = ((pg_op(19, param, 0, 0)? >> 8) & 0xffff) as i16 as u64;
+    let pid = ((native_ast::param(param as *const _) >> 8) & 0xffff) as i16 as u64;
     let lists = s1_ast_6(50, [root, 0, 0, 0, 0, 0], 4, 1)?;
     let (init_plans, subplans) = (lists[1], lists[2]);
-    let ni = pg_op(1, init_plans, 0, 0)? as i64;
+    let ni = pg_fields::length(init_plans as *const _) as i64;
     for i in 0..ni {
-        let sp = pg_op(2, init_plans, 0, i)?;
+        let sp = pg_fields::nth(init_plans as *const _, i);
         let r = s1_ast_6(50, [sp, pid, 0, 0, 0, 0], 7, 1)?;
         if r[0] != 0 {
-            let pl = pg_op(2, subplans, 0, (r[1] as i64) - 1)?;
+            let pl = pg_fields::nth(subplans as *const _, (r[1] as i64) - 1);
             let mut io = S1Io {
                 a: [pl, 0, 0, 0, 0, 0],
                 i: [7, 2, 0, 0],
@@ -100,11 +102,11 @@ fn initplan_info(root: u64, param: u64) -> Result<(bool, i64, f64), SiftError> {
 }
 fn min_path_cost(root: u64, rel: u64) -> Result<f64, SiftError> {
     let pl = s1_ast_6(50, [root, rel, 0, 0, 0, 0], 4, 1)?[0];
-    let n = pg_op(1, pl, 0, 0)? as i64;
+    let n = pg_fields::length(pl as *const _) as i64;
     let mut best = f64::MAX;
     for i in 0..n {
         let mut io = S1Io {
-            a: [pg_op(2, pl, 0, i)?, 0, 0, 0, 0, 0],
+            a: [pg_fields::nth(pl as *const _, i), 0, 0, 0, 0, 0],
             i: [7, 4, 0, 0],
             f: [0.0; 4],
             out: [0; 4],
@@ -131,9 +133,9 @@ struct S1HybPlanHost {
 }
 impl S1HybPlanHost {
     fn col_holds_var(&self, ix: u64, colrel: u64, v: u64) -> Result<bool, SiftError> {
-        let vp = pg_op(10, v, 0, 0)?;
+        let vp = pg_fields::var_info(v as *const _);
         let attno = ((vp >> 16) & 0xffff) as i16;
-        let typid = pg_op(10, v, 0, 1)? as u32;
+        let typid = pg_fields::var_type(v as *const _) as u32;
         if ix == 0 && self.is_table {
             let bits = s1_ast_6(
                 50,
@@ -252,8 +254,16 @@ fn prepare_hybrid(root: u64, rel: u64, scratch: u64) -> Result<bool, SiftError> 
         return Ok(false);
     }
     let ixl = sh[3];
-    for i in 0..(pg_op(1, ixl, 0, 0)? as i64) {
-        if (s1_ast_6(50, [pg_op(2, ixl, 0, i)?, 0, 0, 0, 0, 0], 1, 0)?[1] & 1) != 0 {
+    for i in 0..(pg_fields::length(ixl as *const _) as i64) {
+        if (s1_ast_6(
+            50,
+            [pg_fields::nth(ixl as *const _, i), 0, 0, 0, 0, 0],
+            1,
+            0,
+        )?[1]
+            & 1)
+            != 0
+        {
             unsafe { sift_ap_hyb_init(scratch as *mut _) };
             return Ok(true);
         }

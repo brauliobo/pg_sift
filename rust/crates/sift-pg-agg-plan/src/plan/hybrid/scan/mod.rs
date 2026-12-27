@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod rows;
 use crate::guard::opt_slice;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::plan::consts::{SIFT_TIDB_POINT_MAX, TEXTARRAYOID};
 use crate::plan::consts::{TAG_VAR, UUID_LEN};
 use crate::plan::hybrid::bitmask::{
@@ -46,7 +46,7 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
                 st.scanrelid,
             )
         };
-        let ncols = pg_op(1, tlist, 0, 0)? as usize;
+        let ncols = pg_fields::length(tlist as *const _) as usize;
         let mut cols = Vec::with_capacity(ncols);
         let mut leaves = Vec::with_capacity(ncols);
         let (mut covered, mut scored) = (true, false);
@@ -61,12 +61,12 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
         };
         let indkey = opt_slice(indkey_p, indnatts);
         for idx in 0..ncols {
-            let te = pg_op(2, tlist, 0, idx as i64)?;
-            let ex = pg_op(18, te, 0, 0)?;
-            if pg_op(9, ex, 0, 0)? == TAG_VAR {
-                let vp = pg_op(10, ex, 0, 0)?;
+            let te = pg_fields::nth(tlist as *const _, idx as i64);
+            let ex = pg_fields::target_expr(te as *const _);
+            if pg_fields::tag(ex as *const _) == TAG_VAR {
+                let vp = pg_fields::var_info(ex as *const _);
                 let attno = ((vp >> 16) & 0xffff) as i16 as i32;
-                let typid = pg_op(10, ex, 0, 1)? as u32;
+                let typid = pg_fields::var_type(ex as *const _) as u32;
                 if attno == SELF_ITEM_POINTER_ATTNO {
                     cols.push(HybridCol {
                         kind: HC_CTID,

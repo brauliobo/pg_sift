@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::{invoke, operations, pg};
@@ -8,7 +10,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
     match c {
         0 | 1 => {
             let rte = match g(0) {
-                1 => u2p(list_ptr(u2p(a).cast(), (b as i64) - 1)),
+                1 => list_node(u2p(a).cast(), (b as i64) - 1).cast(),
                 2 => u2p(a),
                 _ => {
                     let ap = pg::planner_rte(u2p(a), b)?;
@@ -40,9 +42,9 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
             }
         }
         2 => {
-            let glob = u2p(fd_get(u2p(a), FD_PLANNERINFO_GLOB));
+            let glob = field_pointer(u2p(a), FD_PLANNERINFO_GLOB);
             if b != 0 && !glob.is_null() {
-                let cur = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
+                let cur = field_pointer(glob, FD_PLANNERGLOBAL_RELATIONOIDS);
                 let nw = pg::append_oid(cur, b)?;
                 fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(nw));
             }
@@ -117,7 +119,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
             let mut rinfos = ptr::null_mut();
             let mut first_ri = 0u64;
             for idx in 0..n as i64 {
-                let ic = u2p(list_ptr(u2p(ic_list).cast(), idx));
+                let ic = list_node(u2p(ic_list).cast(), idx).cast();
                 let ri = fd_get(ic, FD_INDEXCLAUSE_RINFO);
                 if idx == 0 {
                     first_ri = ri;

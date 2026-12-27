@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::{pg_bool, pg_op};
+use crate::hooks::pg_fields;
 use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 use crate::plan::s1::host::{
@@ -21,6 +21,7 @@ use sift_cost::star::lazy::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const BT_GE_STRATEGY: u64 = 4;
 const BT_LE_STRATEGY: u64 = 2;
 use crate::plan::consts::{FORWARD_SCAN_INT as FORWARD_SCAN, SKEY_BYTES};
@@ -96,12 +97,7 @@ fn lazy_spec_eq(
     check_kcls: bool,
 ) -> Result<bool, SiftError> {
     let (sa, sb) = unsafe { (*a, *b) };
-    let qeq = pg_bool(
-        3,
-        sa.qual_nodes as usize as u64,
-        sb.qual_nodes as usize as u64,
-        0,
-    )?;
+    let qeq = native_ast::equal(sa.qual_nodes as *const _, sb.qual_nodes as *const _)? != 0;
     Ok(lazy_spec_equal(&sa.into(), &sb.into(), check_kcls, qeq))
 }
 fn collect_chain(mut ps: u64, probed: bool) -> Result<(Vec<u64>, Vec<LazyChainNode>), SiftError> {
@@ -133,11 +129,11 @@ fn trace_var(mut ps: u64, stop: u64, mut resno: i16) -> Result<u64, SiftError> {
         if te == 0 {
             return Ok(0);
         }
-        let e = pg_op(5, pg_op(18, te, 0, 0)?, 0, 0)?;
-        if e == 0 || pg_op(9, e, 0, 0)? != TAG_VAR {
+        let e = pg_fields::strip((pg_fields::target_expr(te as *const _)) as *const _);
+        if e == 0 || pg_fields::tag(e as *const _) != TAG_VAR {
             return Ok(0);
         }
-        let vp = pg_op(10, e, 0, 0)?;
+        let vp = pg_fields::var_info(e as *const _);
         let vno = (vp & 0xffff) as u32;
         let vatt = ((vp >> 16) & 0xffff) as i16;
         let vls = (vp >> 32) & 0xffff;
@@ -228,10 +224,10 @@ fn match_ix(
                 ixe = s1_exec_6(22, [ix, 0, 0, 0, 0, 0], 2, 1)?[1];
                 le = true;
             }
-            if eidx >= pg_op(1, ixe, 0, 0)? as i64 {
+            if eidx >= pg_fields::length(ixe as *const _) as i64 {
                 break;
             }
-            ie = pg_op(4, pg_op(2, ixe, 0, eidx)?, 0, 0)?;
+            ie = native_ast::copy((pg_fields::nth(ixe as *const _, eidx)) as *const _)?;
             eidx += 1;
             if srel != 1 {
                 let _ = s1_ast_6(30, [ie, 1, u64::from(srel), 0, 0, 0], 18, 0)?;
@@ -318,7 +314,7 @@ fn extract_tb(
         if v == 0 {
             return Ok(false);
         }
-        let vp = pg_op(10, v, 0, 0)?;
+        let vp = pg_fields::var_info(v as *const _);
         let (vno, vatt) = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
         if vno != srel || vatt <= 0 {
             return Ok(false);
@@ -359,7 +355,7 @@ fn cols_match(
         if v == 0 {
             return Ok(false);
         }
-        let vp = pg_op(10, v, 0, 0)?;
+        let vp = pg_fields::var_info(v as *const _);
         if (vp & 0xffff) as u32 != srel {
             return Ok(false);
         }
@@ -430,7 +426,7 @@ fn pick_ix(
             spec.dir = FORWARD_SCAN;
         }
         let ixl = s1_exec_q(20, heap, 0, 0, 0, 8)?[0];
-        let nix = pg_op(1, ixl, 0, 0)? as i64;
+        let nix = pg_fields::length(ixl as *const _) as i64;
         for i in 0..nix {
             let ioid = s1_exec_6(20, [ixl, 0, 0, 0, 0, 0], 9, i)?[0] as u32;
             if pix != 0 && ioid == scix {
@@ -441,7 +437,7 @@ fn pick_ix(
             let mut pok =
                 pred0 == 0 || (scix != 0 && s1_exec_q(20, ix, 0, 0, 0, 10)?[0] as u32 == scix);
             if !pok && quals != 0 {
-                let pred = pg_op(4, pred0, 0, 0)?;
+                let pred = native_ast::copy(pred0 as *const _)?;
                 if srel != 1 {
                     let _ = s1_ast_6(30, [pred, 1, u64::from(srel), 0, 0, 0], 18, 0)?;
                 }
@@ -500,7 +496,7 @@ fn pick_ix(
             return Ok(false);
         }
     }
-    let qn = pg_op(4, quals, 0, 0)?;
+    let qn = native_ast::copy(quals as *const _)?;
     if srel != 1 && qn != 0 {
         let _ = s1_ast_6(30, [qn, u64::from(srel), 1, 0, 0, 0], 18, 0)?;
     }

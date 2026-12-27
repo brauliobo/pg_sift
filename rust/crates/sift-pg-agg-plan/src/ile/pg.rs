@@ -1,11 +1,13 @@
 use crate::guard::run_ffi;
-use crate::hooks::{pg_children, pg_op};
+use crate::hooks::pg_children;
+use crate::hooks::pg_fields;
 use crate::ile::{leaf, native};
-use crate::plan::cte::leaf::{p_list_nth_int, p_list_nth_oid};
+use crate::plan::host::client;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 pub type IleMutCb = unsafe extern "C" fn(
     node: *mut c_void,
     ctx: *mut c_void,
@@ -82,19 +84,19 @@ pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
     if l.is_null() {
         return Ok(0);
     }
-    Ok(pg_op(1, ptr_u64(l), 0, 0)? as i32)
+    Ok(pg_fields::length(l.cast()) as i32)
 }
 #[inline]
 pub fn list_nth(l: *const c_void, idx: i32) -> Result<*mut c_void, SiftError> {
-    Ok(u64_ptr(pg_op(2, ptr_u64(l), 0, i64::from(idx))?))
+    Ok(client::list_node(l.cast(), i64::from(idx)).cast())
 }
 #[inline]
 pub fn list_nth_int(l: *const PgList, idx: i32) -> Result<i32, SiftError> {
-    Ok(p_list_nth_int(ptr_u64(l), idx as usize))
+    Ok(client::list_int(l, i64::from(idx)) as i32)
 }
 #[inline]
 pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
-    Ok(p_list_nth_oid(ptr_u64(l), idx as usize))
+    Ok(client::list_oid(l, i64::from(idx)) as u32)
 }
 #[inline]
 pub fn list_append(l: *mut PgList, item: *mut c_void) -> Result<*mut PgList, SiftError> {
@@ -117,23 +119,23 @@ pub fn node_tag(n: *const c_void) -> Result<i32, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
-    Ok(pg_op(9, ptr_u64(n), 0, 0)? as i32)
+    Ok(pg_fields::tag(n.cast()) as i32)
 }
 #[inline]
 pub fn copy_object(n: *const c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u64_ptr(pg_op(4, ptr_u64(n), 0, 0)?))
+    Ok(u64_ptr(native_ast::copy(n.cast())?))
 }
 #[inline]
 pub fn nodes_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(3, ptr_u64(a), ptr_u64(b), 0)? != 0)
+    Ok(native_ast::equal(a.cast(), b.cast())? != 0)
 }
 #[inline]
 pub fn expr_type(n: *const c_void) -> Result<u32, SiftError> {
-    Ok(pg_op(6, ptr_u64(n), 0, 0)? as u32)
+    Ok(native_ast::expr_type(n.cast())? as u32)
 }
 #[inline]
 pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
-    Ok(pg_op(6, u64::from(oid), 0, 3)? as u32)
+    Ok(native_ast::base_type(u32::from(oid))? as u32)
 }
 #[inline]
 pub fn children_of(n: *const c_void, kind: c_int, flags: c_int) -> Result<Vec<u64>, SiftError> {
@@ -205,12 +207,12 @@ pub fn opexpr_binary(
     if n.is_null() || node_tag(n)? != TAG_OPEXPR {
         return Ok(None);
     }
-    let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(n), 0, 1)?);
+    let args = u64_ptr::<c_void>(pg_fields::op_args(n.cast()));
     if list_len(args)? != 2 {
         return Ok(None);
     }
-    let opno = pg_op(12, ptr_u64(n), 0, 0)? as u32;
-    let coll = pg_op(12, ptr_u64(n), 0, 2)? as u32;
+    let opno = pg_fields::operator(n.cast()) as u32;
+    let coll = pg_fields::op_collation(n.cast()) as u32;
     Ok(Some((list_nth(args, 0)?, list_nth(args, 1)?, opno, coll)))
 }
 #[inline]
@@ -231,12 +233,12 @@ pub fn saop_or_binary(
     if n.is_null() || node_tag(n)? != TAG_SCALAR_ARRAY_OP {
         return Ok(None);
     }
-    let s0 = pg_op(27, ptr_u64(n), 0, 0)?;
-    let args = u64_ptr::<c_void>(pg_op(27, ptr_u64(n), 0, 1)?);
+    let s0 = native_ast::scalar_op(n.cast());
+    let args = u64_ptr::<c_void>(native_ast::scalar_args(n.cast()));
     if (s0 >> 32) == 0 || list_len(args)? != 2 {
         return Ok(None);
     }
-    let coll = pg_op(27, ptr_u64(n), 0, 2)? as u32;
+    let coll = native_ast::scalar_collation(n.cast()) as u32;
     Ok(Some((
         list_nth(args, 0)?,
         list_nth(args, 1)?,

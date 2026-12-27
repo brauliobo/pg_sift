@@ -466,16 +466,6 @@ pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
     };
     Ok(out)
 }
-pub fn own(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    let mut out = [0u64; 4];
-    if c == 0 {
-        out[0] = p2u(pg::own(u2p(a), u2p(b), u2p(g(0)))?);
-    } else {
-        pg::drop_owned(u2p(a))?;
-    };
-    Ok(out)
-}
 pub fn dimension_quals(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);

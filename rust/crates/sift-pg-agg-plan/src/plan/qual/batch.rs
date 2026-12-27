@@ -1,5 +1,6 @@
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::hooks::{expr_eval_dispatch, expr_plan_run, pg_list};
-use crate::hooks::{pg_bool, pg_children_iter, pg_op};
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
@@ -28,6 +29,7 @@ use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_BQ_VX: i32 = 1;
 use crate::abi::consts::SIFT_AGG_JF8_VATT;
 use crate::abi::consts::SIFT_AGG_JINT_VATT;
@@ -111,9 +113,9 @@ fn find_input_col(inp: &CSiftAggInput, att: i16) -> Option<c_int> {
         .map(|k| k as c_int)
 }
 fn pgqual_add_col(in_ptr: u64, var: u64) -> Result<c_int, SiftError> {
-    let vp = pg_op(10, var, 0, 0)?;
+    let vp = pg_fields::var_info(var as *const _);
     let varattno = ((vp >> 16) & 0xffff) as i16;
-    let vartype = pg_op(10, var, 0, 1)? as u32;
+    let vartype = pg_fields::var_type(var as *const _) as u32;
     let inp = unsafe { &mut *(in_ptr as usize as *mut CSiftAggInput) };
     let vatt = i32::from(varattno);
     if vatt >= SIFT_AGG_JVIRT_VATT {
@@ -168,13 +170,13 @@ fn pgqual_add_col(in_ptr: u64, var: u64) -> Result<c_int, SiftError> {
     Ok(add_input_col(inp, att, vartype, vty, sc))
 }
 fn pgqual_open_expr(cx: u64, ps: u64, e: u64, vars: u64) -> Result<*mut CSiftAggPgExpr, SiftError> {
-    let n = pg_op(1, vars, 0, 0)? as usize;
+    let n = pg_fields::length(vars as *const _) as usize;
     let mut pin = vec![CSiftAggPgIn { typid: 0, scale: 0 }; n.max(1)];
     for i in 0..n {
-        let v = pg_op(2, vars, 0, i as i64)?;
-        let vt = pg_op(10, v, 0, 1)? as u32;
+        let v = pg_fields::nth(vars as *const _, i as i64);
+        let vt = pg_fields::var_type(v as *const _) as u32;
         let sc = if vt == NUMERICOID {
-            let vm = pg_op(6, v, 0, 1)? as i32;
+            let vm = native_ast::typmod(v as *const _)? as i32;
             s1_ast_6(30, [u64::from(vt), vm as u32 as u64, 0, 0, 0, 0], 2, 0)?[0] as i32
         } else {
             0
@@ -196,7 +198,7 @@ fn pgqual_open_expr(cx: u64, ps: u64, e: u64, vars: u64) -> Result<*mut CSiftAgg
 }
 fn pgqual_conj(quals: u64) -> Result<(u64, u64), SiftError> {
     let cp = pg_list_op(7, [quals, 0, 0, 0, 0, 0])?;
-    let e = pg_op(7, cp, 0, 1)?;
+    let e = native_ast::explicit(cp as *const _)?;
     let (vars, _, ok) =
         unsafe { expr_plan_run(5, e, SIFT_AGG_BQ_RELID, 0, false, ptr::null_mut()) }?;
     if !ok {
@@ -220,10 +222,10 @@ pub fn pgqual_open(
 ) -> Result<*mut RustPgQual, SiftError> {
     let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
     let (e, vars) = pgqual_conj(quals)?;
-    let n = pg_op(1, vars, 0, 0)? as usize;
+    let n = pg_fields::length(vars as *const _) as usize;
     let mut slots = Vec::with_capacity(n);
     for i in 0..n {
-        let sl = pgqual_add_col(in_ptr, pg_op(2, vars, 0, i as i64)?)?;
+        let sl = pgqual_add_col(in_ptr, pg_fields::nth(vars as *const _, i as i64))?;
         if sl < 0 {
             let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
             return Err(SiftError::invalid(
@@ -283,7 +285,7 @@ pub fn pgqual_filter(
 }
 fn pgqual_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     unsafe {
-        if (pg_op(6, clause, 0, 0)? as u32) != BOOLOID {
+        if (native_ast::expr_type(clause as *const _)? as u32) != BOOLOID {
             return Ok(false);
         }
         if !expr_plan_run(4, root, clause, 0, true, ptr::null_mut())?.2 {
@@ -296,10 +298,10 @@ fn pgqual_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError
         }
         let mut sc = *(in_ptr as usize as *const CSiftAggInput);
         let sc_ptr = (&raw mut sc) as usize as u64;
-        let n = pg_op(1, vars, 0, 0)? as i64;
+        let n = pg_fields::length(vars as *const _) as i64;
         let mut ok = true;
         for i in 0..n {
-            if pgqual_add_col(sc_ptr, pg_op(2, vars, 0, i)?)? < 0 {
+            if pgqual_add_col(sc_ptr, pg_fields::nth(vars as *const _, i))? < 0 {
                 ok = false;
                 break;
             }
@@ -313,9 +315,9 @@ fn tree_reads_numeric(root: u64) -> Result<bool, SiftError> {
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if pg_op(9, n, 0, 0)? == TAG_VAR
-            && (pg_op(10, n, 0, 1)? as u32) == NUMERICOID
-            && (pg_op(6, n, 0, 1)? as i32) >= 0
+        if pg_fields::tag(n as *const _) == TAG_VAR
+            && (pg_fields::var_type(n as *const _) as u32) == NUMERICOID
+            && (native_ast::typmod(n as *const _)? as i32) >= 0
         {
             return Ok(true);
         }
@@ -331,8 +333,8 @@ fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if pg_op(9, n, 0, 0)? == TAG_VAR {
-            let att = ((pg_op(10, n, 0, 0)? >> 16) & 0xffff) as i16;
+        if pg_fields::tag(n as *const _) == TAG_VAR {
+            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16;
             if vatt_raises(i32::from(att)) {
                 return Ok(true);
             }
@@ -344,7 +346,9 @@ fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
     Ok(false)
 }
 pub fn bq_machine_eligible(clause: u64) -> Result<bool, SiftError> {
-    Ok(!pg_bool(8, clause, 0, 1)? && !pgexpr_exec(clause)? && !tree_reads_numeric(clause)?)
+    Ok(!(native_ast::mutable(clause as *const _)? != 0)
+        && !pgexpr_exec(clause)?
+        && !tree_reads_numeric(clause)?)
 }
 pub fn bq_machine_runs(in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     if !bq_machine_eligible(clause)? {
@@ -376,26 +380,26 @@ fn bq_clause_stage_impl(in_ptr: u64, clause: u64) -> Result<c_int, SiftError> {
     Ok(bq_clause_stage(has_t, step_pos, has_pgx, mach))
 }
 fn null_test_arg(n: u64) -> Result<Option<(u64, u64)>, SiftError> {
-    if n == 0 || pg_op(9, n, 0, 0)? != TAG_NULLTEST {
+    if n == 0 || pg_fields::tag(n as *const _) != TAG_NULLTEST {
         return Ok(None);
     }
-    let nf = pg_op(15, n, 0, 0)?;
+    let nf = native_ast::null_test(n as *const _);
     if ((nf >> 8) & 1) != 0 {
         return Ok(None);
     }
-    let arg = pg_op(5, pg_op(15, n, 0, 1)?, 0, 0)?;
+    let arg = pg_fields::strip((native_ast::null_arg(n as *const _)) as *const _);
     Ok(Some((nf & 0xff, arg)))
 }
 pub fn eval_null_test(guard: u64, params: u64) -> Result<Option<bool>, SiftError> {
     let Some((tt, arg)) = null_test_arg(guard)? else {
         return Ok(None);
     };
-    let tag = pg_op(9, arg, 0, 0)?;
+    let tag = pg_fields::tag(arg as *const _);
     if tag == TAG_CONST {
-        let isnull = (pg_op(11, arg, 0, 0)? >> 32) != 0;
+        let isnull = (pg_fields::const_info(arg as *const _) >> 32) != 0;
         return Ok(Some(qual_eval_null_test(tt == IS_NULL_TEST, isnull)));
     }
-    if tag == TAG_PARAM && (pg_op(19, arg, 0, 0)? & 0xff) == PARAM_EXTERN {
+    if tag == TAG_PARAM && (native_ast::param(arg as *const _) & 0xff) == PARAM_EXTERN {
         let res = s1_ast_q(8, arg, 0, params, 0, 0)?;
         if res[0] == 1 {
             return Ok(Some(qual_eval_null_test(tt == IS_NULL_TEST, res[2] != 0)));
@@ -405,16 +409,19 @@ pub fn eval_null_test(guard: u64, params: u64) -> Result<Option<bool>, SiftError
 }
 pub fn sq_text_clause(clause: u64, relid: u64) -> Result<bool, SiftError> {
     let vars = s1_bms(12, clause, 0, 0)?;
-    if vars == 0 || pg_bool(8, clause, 0, 0)? || s1_ast_q(30, clause, 0, 0, 0, 16)?[0] != 0 {
+    if vars == 0
+        || (native_ast::volatile(clause as *const _)? != 0)
+        || s1_ast_q(30, clause, 0, 0, 0, 16)?[0] != 0
+    {
         return Ok(false);
     }
-    let n = pg_op(1, vars, 0, 0)? as i64;
+    let n = pg_fields::length(vars as *const _) as i64;
     for i in 0..n {
-        let v = pg_op(2, vars, 0, i)?;
-        let vp = pg_op(10, v, 0, 0)?;
+        let v = pg_fields::nth(vars as *const _, i);
+        let vp = pg_fields::var_info(v as *const _);
         let vno = vp & 0xffff;
         let vls = (vp >> 32) & 0xffff;
-        let vt = pg_op(10, v, 0, 1)? as u32;
+        let vt = pg_fields::var_type(v as *const _) as u32;
         if vno != relid || vls != 0 || (vt != TEXTOID && vt != VARCHAROID) {
             return Ok(false);
         }
@@ -422,10 +429,10 @@ pub fn sq_text_clause(clause: u64, relid: u64) -> Result<bool, SiftError> {
     Ok(true)
 }
 fn bq_uncast(quals: u64) -> Result<u64, SiftError> {
-    let n = pg_op(1, quals, 0, 0)? as i64;
+    let n = pg_fields::length(quals as *const _) as i64;
     let mut kept = Vec::new();
     for i in 0..n {
-        let q = pg_op(2, quals, 0, i)?;
+        let q = pg_fields::nth(quals as *const _, i);
         if !tree_reads_raising(q)? {
             kept.push(q);
         }
@@ -443,10 +450,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             91 => {
                 let (cx, ps, quals, ordered) = (r.a[0], r.a[1], r.a[2], r.i[0] != 0);
                 let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
-                let n = pg_op(1, quals, 0, 0)? as i64;
+                let n = pg_fields::length(quals as *const _) as i64;
                 let mut xq = Vec::new();
                 for i in 0..n {
-                    let cl = pg_op(2, quals, 0, i)?;
+                    let cl = pg_fields::nth(quals as *const _, i);
                     if pgexpr_exec(cl)? {
                         xq.push(cl);
                     }
@@ -489,10 +496,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             97 => r.out[0] = i64::from(bq_clause_stage_impl(r.a[0], r.a[1])?) as u64,
             98 => {
                 let (in_ptr, quals) = (r.a[0], r.a[1]);
-                let n = pg_op(1, quals, 0, 0)? as i64;
+                let n = pg_fields::length(quals as *const _) as i64;
                 let mut mach = Vec::new();
                 for i in 0..n {
-                    let cl = pg_op(2, quals, 0, i)?;
+                    let cl = pg_fields::nth(quals as *const _, i);
                     if bq_clause_stage_impl(in_ptr, cl)? == SIFT_BQ_VX {
                         mach.push(cl);
                     }
@@ -531,10 +538,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let mut inp: CSiftAggInput = core::mem::zeroed();
                 let in_ptr = (&raw mut inp) as usize as u64;
                 let _ = s1_ast_q(30, ix, in_ptr, 0, 0, 24)?;
-                let n = pg_op(1, vqual, 0, 0)? as i64;
+                let n = pg_fields::length(vqual as *const _) as i64;
                 let mut pg = Vec::new();
                 for i in 0..n {
-                    let c = pg_op(2, vqual, 0, i)?;
+                    let c = pg_fields::nth(vqual as *const _, i);
                     let mut sc = inp;
                     let has_t = bq_text_slot((&raw mut sc) as usize as u64, c, 0)? >= 0;
                     if !has_t && (pgexpr_exec(c)? || !bq_machine_runs(in_ptr, c)?) {
@@ -603,16 +610,16 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.out[0] = 0;
             }
             107 => {
-                let neg = pg_op(25, r.a[0], 0, 13)? as u32;
+                let neg = native_ast::negator((r.a[0]) as u32)? as u32;
                 r.out[0] = if neg != 0 {
-                    let st = pg_op(25, u64::from(neg), r.a[1], 14)? as i32;
+                    let st = native_ast::strategy(u32::from(neg), (r.a[1]) as u32)? as i32;
                     i64::from(qual_private_strategy(st)) as u64
                 } else {
                     0
                 };
             }
             108 => {
-                let ci = pg_op(11, r.a[0], 0, 0)?;
+                let ci = pg_fields::const_info((r.a[0]) as *const _);
                 if (ci >> 32) != 0 || s1_ast_q(11, 0, 0, 0, 0, 0)?[0] == 0 {
                     r.out[0] = 0;
                     return Ok(());
@@ -625,14 +632,14 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             109 => {
                 let (ps, jsonqual, index, quals, extra) = (r.a[0], r.a[1], r.a[2], r.a[3], r.i[0]);
                 let outp = r.a[4] as usize as *const u64;
-                let n = pg_op(1, quals, 0, 0)? as i64;
+                let n = pg_fields::length(quals as *const _) as i64;
                 let (mut std_l, mut own_l) = (Vec::new(), Vec::new());
                 for i in 0..n {
-                    let q = pg_op(2, quals, 0, i)?;
-                    if pg_op(9, q, 0, 0)? == TAG_OPEXPR {
-                        let opno = pg_op(12, q, 0, 0)? as u32;
-                        let a0 = pg_op(2, pg_op(12, q, 0, 1)?, 0, 0)?;
-                        let vatt = ((pg_op(10, a0, 0, 0)? >> 16) & 0xffff) as i16;
+                    let q = pg_fields::nth(quals as *const _, i);
+                    if pg_fields::tag(q as *const _) == TAG_OPEXPR {
+                        let opno = pg_fields::operator(q as *const _) as u32;
+                        let a0 = pg_fields::nth((pg_fields::op_args(q as *const _)) as *const _, 0);
+                        let vatt = ((pg_fields::var_info(a0 as *const _) >> 16) & 0xffff) as i16;
                         if s1_ast_6(
                             30,
                             [index, u64::from(opno), 0, 0, 0, 0],
@@ -647,7 +654,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                     std_l.push(q);
                 }
-                let njq = pg_op(1, jsonqual, 0, 0)? as i64;
+                let njq = pg_fields::length(jsonqual as *const _) as i64;
                 let cap_extra = own_l.len() as i64 + njq + extra;
                 let built = s1_ast_6(
                     30,
@@ -705,17 +712,22 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             111 => {
                 let cl = r.a[0];
-                if pg_op(9, cl, 0, 0)? != TAG_BOOLEXPR || pg_op(14, cl, 0, 0)? != OR_EXPR {
+                if pg_fields::tag(cl as *const _) != TAG_BOOLEXPR
+                    || native_ast::bool_kind(cl as *const _) != OR_EXPR
+                {
                     return Ok(());
                 }
-                let args = pg_op(14, cl, 0, 1)?;
-                if pg_op(1, args, 0, 0)? != 2 {
+                let args = native_ast::bool_args(cl as *const _);
+                if pg_fields::length(args as *const _) != 2 {
                     return Ok(());
                 }
-                let (a, b) = (pg_op(2, args, 0, 0)?, pg_op(2, args, 0, 1)?);
+                let (a, b) = (
+                    pg_fields::nth(args as *const _, 0),
+                    pg_fields::nth(args as *const _, 1),
+                );
                 let is_p = |x: u64| -> Result<bool, SiftError> {
                     Ok(
-                        matches!(null_test_arg(x)?, Some((_, arg)) if pg_op(9, arg, 0, 0)? == TAG_PARAM && (pg_op(19, arg, 0, 0)? & 0xff) == PARAM_EXTERN),
+                        matches!(null_test_arg(x)?, Some((_, arg)) if pg_fields::tag(arg as *const _) == TAG_PARAM && (native_ast::param(arg as *const _) & 0xff) == PARAM_EXTERN),
                     )
                 };
                 if is_p(a)? {
@@ -800,12 +812,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             115 => {
                 let (in_ptr, sq) = (r.a[0], r.a[1]);
                 let txt = s1_ast_q(30, sq, 0, 0, 0, 29)?[0];
-                let n = pg_op(1, txt, 0, 0)? as i64;
+                let n = pg_fields::length(txt as *const _) as i64;
                 for i in 0..n {
-                    let vars = s1_bms(12, pg_op(2, txt, 0, i)?, 0, 0)?;
-                    for vi in 0..(pg_op(1, vars, 0, 0)? as i64) {
-                        if (s1_ast_q(30, in_ptr, pg_op(2, vars, 0, vi)?, 0, 0, 30)?[0] as i64
-                            as i32)
+                    let vars = s1_bms(12, pg_fields::nth(txt as *const _, i), 0, 0)?;
+                    for vi in 0..(pg_fields::length(vars as *const _) as i64) {
+                        if (s1_ast_q(30, in_ptr, pg_fields::nth(vars as *const _, vi), 0, 0, 30)?[0]
+                            as i64 as i32)
                             < 0
                         {
                             return Err(SiftError::invalid(

@@ -1,5 +1,5 @@
 use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
-use super::host_cb::{pg_children, pg_node_list, pg_op};
+use super::host_cb::{pg_children, pg_node_list};
 use core::ffi::c_int;
 use sift_col_am::expr_plan::{
     ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars,
@@ -7,6 +7,7 @@ use sift_col_am::expr_plan::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::s1::host::{S1Io, s1_ast};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 struct PgExprPlanHost;
 impl PgExprPlanHost {
     fn leaf(sub: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
@@ -21,28 +22,28 @@ impl PgExprPlanHost {
 }
 impl ExprPlanHost for PgExprPlanHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(9, n, 0, 0)
+        Ok(native_ast::tag(n as *const _))
     }
     fn peel(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(5, n, 0, 0)
+        Ok(native_ast::strip(n as *const _))
     }
     fn list_len(&self, l: u64) -> Result<usize, SiftError> {
-        Ok(pg_op(1, l, 0, 0)? as usize)
+        Ok(native_ast::length(l as *const _) as usize)
     }
     fn list_nth(&self, l: u64, idx: usize) -> Result<u64, SiftError> {
-        pg_op(2, l, 0, idx as i64)
+        Ok(native_ast::nth(l as *const _, idx as i64))
     }
     fn expr_type(&self, n: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(6, n, 0, 0)? as u32)
+        Ok(native_ast::expr_type(n as *const _)? as u32)
     }
     fn base_type(&self, t: u32) -> Result<u32, SiftError> {
-        Ok(pg_op(6, u64::from(t), 0, 3)? as u32)
+        Ok(native_ast::base_type(u32::from(t))? as u32)
     }
     fn children(&self, n: u64) -> Result<Vec<u64>, SiftError> {
         pg_children(n, 0, 0, false)
     }
     fn var_info(&self, v: u64) -> Result<(u32, i16, u32), SiftError> {
-        let p = pg_op(10, v, 0, 0)?;
+        let p = native_ast::var_info(v as *const _);
         Ok((
             (p & 0xffff) as u32,
             ((p >> 16) & 0xffff) as i16,
@@ -50,38 +51,50 @@ impl ExprPlanHost for PgExprPlanHost {
         ))
     }
     fn const_info(&self, c: u64) -> Result<(u32, bool, i64), SiftError> {
-        let p = pg_op(11, c, 0, 0)?;
+        let p = native_ast::const_info(c as *const _);
         let ty = p as u32;
         let isnull = ((p >> 32) & 1) != 0;
         let val = if !isnull && (ty == 21 || ty == 23 || ty == 20) {
-            pg_op(11, c, 0, 1)? as i64
+            native_ast::const_int(c as *const _) as i64
         } else {
             0
         };
         Ok((ty, isnull, val))
     }
     fn param_info(&self, p: u64) -> Result<(u32, i32), SiftError> {
-        let x = pg_op(19, p, 0, 0)?;
+        let x = native_ast::param(p as *const _);
         Ok(((x & 0xff) as u32, ((x >> 8) & 0xffff) as i32))
     }
     fn op_info(&self, o: u64) -> Result<(u32, u64), SiftError> {
-        Ok((pg_op(12, o, 0, 3)? as u32, pg_op(12, o, 0, 1)?))
+        Ok((
+            native_ast::opcode(o as *const _)? as u32,
+            native_ast::op_args(o as *const _),
+        ))
     }
     fn func_info(&self, f: u64) -> Result<(u32, u64), SiftError> {
-        Ok((pg_op(13, f, 0, 0)? as u32, pg_op(13, f, 0, 1)?))
+        Ok((
+            native_ast::function(f as *const _) as u32,
+            native_ast::func_args(f as *const _),
+        ))
     }
     fn case_info(&self, ce: u64) -> Result<(u64, u64, u64), SiftError> {
         Ok((
-            pg_op(17, ce, 0, 0)?,
-            pg_op(17, ce, 0, 1)?,
-            pg_op(17, ce, 0, 2)?,
+            native_ast::case_arg(ce as *const _),
+            native_ast::case_arms(ce as *const _),
+            native_ast::case_default(ce as *const _),
         ))
     }
     fn casewhen_info(&self, cw: u64) -> Result<(u64, u64), SiftError> {
-        Ok((pg_op(17, cw, 0, 4)?, pg_op(17, cw, 0, 5)?))
+        Ok((
+            native_ast::when_expr(cw as *const _),
+            native_ast::when_result(cw as *const _),
+        ))
     }
     fn coalesce_info(&self, ce: u64) -> Result<(u64, u32), SiftError> {
-        Ok((pg_op(26, ce, 0, 0)?, pg_op(26, ce, 0, 1)? as u32))
+        Ok((
+            native_ast::coalesce_args(ce as *const _),
+            native_ast::coalesce_type(ce as *const _) as u32,
+        ))
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
         Ok((Self::leaf(1, rl, 0, 0)?, Self::leaf(1, rl, 0, 1)? as u32))
@@ -140,7 +153,7 @@ pub unsafe fn expr_plan_run(
             let (vars, ok) = run_collect_vars(&host, a, b as u32, c as u32)?;
             let mut copied = Vec::with_capacity(vars.len());
             for v in vars {
-                copied.push(pg_op(4, v, 0, 0)?);
+                copied.push(native_ast::copy(v as *const _)?);
             }
             r_u64 = if copied.is_empty() {
                 0

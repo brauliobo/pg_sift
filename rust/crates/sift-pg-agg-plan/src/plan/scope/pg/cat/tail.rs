@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, operations, pg};
@@ -460,7 +461,7 @@ pub fn cat_ap_part(
                     3 => fd_set(u2p(g(1)), FD_GROUPPATHEXTRADATA_HAVINGQUAL, g(2)),
                     5 => fd_set(u2p(g(1)), FD_PATHTARGET_EXPRS, g(2)),
                     _ => {
-                        let jt = u2p(fd_get(u2p(a), FD_QUERY_JOINTREE));
+                        let jt = field_pointer(u2p(a), FD_QUERY_JOINTREE);
                         fd_set(jt, FD_FROMEXPR_QUALS, g(1));
                     }
                 },

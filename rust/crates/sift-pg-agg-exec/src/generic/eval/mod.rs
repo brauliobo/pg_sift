@@ -15,7 +15,8 @@ use core::ptr;
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_OSA};
 use sift_abi::pg::INT4OID;
 use sift_host::SiftError;
-use sift_pg_core::sys::crt::host_cb::{pg_bool, pg_children_iter, pg_op};
+use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_core::sys::crt::host_cb::pg_children_iter;
 const AGGGEN_NOVAL: i64 = 4;
 const AGGGEN_DONE: i64 = 8;
 const AGGGEN_RNULL: i64 = 16;
@@ -119,7 +120,7 @@ fn tree_has_any_tag(root: u64, tags: &[u64]) -> Result<bool, SiftError> {
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if tags.contains(&pg_op(9, n, 0, 0)?) {
+        if tags.contains(&native_ast::tag(n as *const _)) {
             return Ok(true);
         }
         for ch in pg_children_iter(n, 0, 0, false)? {
@@ -129,7 +130,10 @@ fn tree_has_any_tag(root: u64, tags: &[u64]) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn stable_arg(e: u64) -> Result<bool, SiftError> {
-    if pg_bool(8, e, 0, 0)? || pg_bool(8, e, 0, 2)? || s1_ast_q(16, e, 0, 0, 0, 3)?[0] != 0 {
+    if (native_ast::volatile(e as *const _)? != 0)
+        || (native_ast::subplans(e as *const _)? != 0)
+        || s1_ast_q(16, e, 0, 0, 0, 3)?[0] != 0
+    {
         return Ok(false);
     }
     Ok(!tree_has_any_tag(
@@ -139,10 +143,10 @@ fn stable_arg(e: u64) -> Result<bool, SiftError> {
 }
 fn sort_kb_of(spec: &CSiftAggSpec) -> Result<c_int, SiftError> {
     let genref = spec.genref as usize as u64;
-    let n = pg_op(1, genref, 0, 0)? as i64;
+    let n = native_ast::length(genref as *const _) as i64;
     let mut s: c_int = 0;
     for i in 0..n {
-        let fl = pg_op(16, pg_op(2, genref, 0, i)?, 0, 3)?;
+        let fl = native_ast::agg_flags((native_ast::nth(genref as *const _, i)) as *const _);
         if fl & 0xff != AGGKIND_NORMAL || ((fl >> 10) & 1) != 0 || ((fl >> 11) & 1) != 0 {
             s += 1;
         }
@@ -151,12 +155,12 @@ fn sort_kb_of(spec: &CSiftAggSpec) -> Result<c_int, SiftError> {
     Ok(gen_sort_share_kb(wm, s))
 }
 pub fn anon_rec(ty: u32) -> Result<bool, SiftError> {
-    let b = pg_op(6, u64::from(ty), 0, 3)? as u32;
+    let b = native_ast::base_type(u32::from(ty))? as u32;
     if b == RECORDOID || b == RECORDARRAYOID {
         return Ok(true);
     }
-    let e = pg_op(25, u64::from(b), 0, 11)? as u32;
-    Ok(e != 0 && (pg_op(6, u64::from(e), 0, 3)? as u32) == RECORDOID)
+    let e = native_ast::element_type(u32::from(b))? as u32;
+    Ok(e != 0 && (native_ast::base_type(u32::from(e))? as u32) == RECORDOID)
 }
 fn init_acc(ag: u64, ga: u64, acc: *mut CAggAcc) -> Result<(), SiftError> {
     let f4 = s1_exec_6(7, [ga, 0, 0, 0, 0, 0], 4, 0)?;

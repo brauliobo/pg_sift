@@ -1,5 +1,6 @@
 use crate::generic::eval::*;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let [index, option, ..] = r.i;
@@ -39,15 +40,15 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             63 => {
                 let (p, a, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCall);
-                let fnoid = pg_op(16, a, 0, 0)? as u32;
-                let aggtype = (pg_op(16, a, 0, 0)? >> 32) as u32;
-                let args = pg_op(16, a, 0, 1)?;
-                let fl = pg_op(16, a, 0, 3)?;
+                let fnoid = native_ast::agg_info(a as *const _) as u32;
+                let aggtype = (native_ast::agg_info(a as *const _) >> 32) as u32;
+                let args = native_ast::agg_args(a as *const _);
+                let fl = native_ast::agg_flags(a as *const _);
                 let aggkind = fl & 0xff;
                 let has_distinct = ((fl >> 11) & 1) != 0;
                 let sc = s1_ast_q(25, u64::from(fnoid), 0, 0, 0, 0)?[0];
                 let ck = s1_ast_q(26, p, a, 0, 0, 0)?;
-                let nargs = pg_op(1, args, 0, 0)? as usize;
+                let nargs = native_ast::length(args as *const _) as usize;
                 if (ck[0] & 1) != 0
                     || nargs > FUNC_MAX_ARGS
                     || (sc & 1) != 0
@@ -57,9 +58,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     r.out[0] = 0;
                     return Ok(());
                 }
-                let ndir = pg_op(1, ck[1], 0, 0)? as i64;
+                let ndir = native_ast::length((ck[1]) as *const _) as i64;
                 for i in 0..ndir {
-                    let d = pg_op(2, ck[1], 0, i)?;
+                    let d = native_ast::nth((ck[1]) as *const _, i);
                     if s1_bms(13, d, 0, 0)? != 0
                         || !stable_arg(d)?
                         || tree_has_any_tag(d, &[TAG_PHV])?
@@ -76,12 +77,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     SAGG_OSA
                 };
                 out.restype = aggtype;
-                let aref = pg_op(4, a, 0, 0)?;
-                let rargs = pg_op(16, aref, 0, 1)?;
+                let aref = native_ast::copy(a as *const _)?;
+                let rargs = native_ast::agg_args(aref as *const _);
                 let mut vars: Vec<(u32, i16, u64)> = Vec::new();
                 for i in 0..(nargs as i64) {
-                    let te = pg_op(2, rargs, 0, i)?;
-                    let expr = pg_op(18, te, 0, 0)?;
+                    let te = native_ast::nth(rargs as *const _, i);
+                    let expr = native_ast::target_expr(te as *const _);
                     if !stable_arg(expr)? {
                         r.out[0] = 0;
                         return Ok(());
@@ -97,9 +98,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         0,
                         i64::from(pg_layout().pvc_recurse_placeholders),
                     )?;
-                    for vi in 0..(pg_op(1, vl, 0, 0)? as i64) {
-                        let v = pg_op(2, vl, 0, vi)?;
-                        let vp = pg_op(10, v, 0, 0)?;
+                    for vi in 0..(native_ast::length(vl as *const _) as i64) {
+                        let v = native_ast::nth(vl as *const _, vi);
+                        let vp = native_ast::var_info(v as *const _);
                         let pair = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
                         if !vars.iter().any(|&(no, att, _)| (no, att) == pair) {
                             vars.push((pair.0, pair.1, v));
@@ -126,8 +127,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 out.nxcols = (vars.len() as c_int - 2).max(0);
                 let mut gen_vars = s1_ast_q(26, p, 0, 0, 0, 7)?[0];
                 for i in 0..(nargs as i64) {
-                    let te = pg_op(2, rargs, 0, i)?;
-                    let ne = gen_attr_step(pg_op(18, te, 0, 0)?, &raw mut gen_vars)?;
+                    let te = native_ast::nth(rargs as *const _, i);
+                    let ne =
+                        gen_attr_step(native_ast::target_expr(te as *const _), &raw mut gen_vars)?;
                     let _ = s1_ast_q(26, te, ne, 0, 0, 9)?;
                 }
                 let _ = s1_ast_q(26, p, gen_vars, 0, 0, 8)?;
@@ -136,8 +138,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             64 => {
                 let (root, a) = (r.a[0], r.a[1]);
-                let fnoid = pg_op(16, a, 0, 0)? as u32;
-                let fl = pg_op(16, a, 0, 3)?;
+                let fnoid = native_ast::agg_info(a as *const _) as u32;
+                let fl = native_ast::agg_flags(a as *const _);
                 let kind = fl & 0xff;
                 let has_ord = ((fl >> 10) & 1) != 0;
                 let has_dist = ((fl >> 11) & 1) != 0;
@@ -208,7 +210,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let (genref, mut at) = (spec.genref as usize as u64, 0i64);
                 for j in 0..(spec.naggs.max(0) as usize) {
                     if is_gen_call(&*spec.agg.add(j)) {
-                        let aref = pg_op(2, genref, 0, at)?;
+                        let aref = native_ast::nth(genref as *const _, at);
                         at += 1;
                         let ga = gen_agg_new(ag_u64, aref, j)?;
                         if (*(ga as usize as *const CAggGenAggHead)).sorted {
@@ -236,20 +238,23 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                     for &ga in sift_pg_base::guard::opt_slice(ag.agg, spec.naggs.max(0) as usize) {
                         if !ga.is_null() {
-                            let rargs = pg_op(16, (*ga).r#ref as usize as u64, 0, 1)?;
-                            for ti in 0..(pg_op(1, rargs, 0, 0)? as i64) {
+                            let rargs = native_ast::agg_args(((*ga).r#ref) as *const _);
+                            for ti in 0..(native_ast::length(rargs as *const _) as i64) {
                                 let vl = s1_bms(
                                     12,
-                                    pg_op(18, pg_op(2, rargs, 0, ti)?, 0, 0)?,
+                                    native_ast::target_expr(
+                                        (native_ast::nth(rargs as *const _, ti)) as *const _,
+                                    ),
                                     0,
                                     i64::from(pg_layout().pvc_recurse_placeholders),
                                 )?;
-                                for vi in 0..(pg_op(1, vl, 0, 0)? as i64) {
-                                    let v = pg_op(2, vl, 0, vi)?;
-                                    let att = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16 as u64;
-                                    let vt = pg_op(10, v, 0, 1)?;
-                                    let vm = pg_op(6, v, 0, 1)? as i64;
-                                    let vc = pg_op(10, v, 0, 2)?;
+                                for vi in 0..(native_ast::length(vl as *const _) as i64) {
+                                    let v = native_ast::nth(vl as *const _, vi);
+                                    let att = ((native_ast::var_info(v as *const _) >> 16) & 0xffff)
+                                        as i16 as u64;
+                                    let vt = native_ast::var_type(v as *const _);
+                                    let vm = native_ast::typmod(v as *const _)? as i64;
+                                    let vc = native_ast::var_collation(v as *const _);
                                     let _ = s1_exec_6(
                                         2,
                                         [desc, att, c"a".as_ptr() as usize as u64, vt, 0, 0],

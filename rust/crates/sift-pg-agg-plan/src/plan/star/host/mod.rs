@@ -1,7 +1,6 @@
 #[cfg(feature = "host-pg")]
 pub mod key_filters;
 use crate::guard::opt_slice;
-use crate::hooks::pg_op;
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SSC_STR, sift_star_dim_flat_map,
 };

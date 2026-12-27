@@ -6,10 +6,11 @@ use core::ptr;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
+use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::{
     OID_DATE, OID_TIMESTAMP, SAGG_RCAT_EVAL_ORDER, SIFT_AGG_ARM_SINGLE, SIFT_AGG_REFUSE_JSON_ORDER,
-    jpg, jpg_in, jpg4, list_append, list_len, list_make_ptrs, list_nth, p_u64, pc_u64, pg_call,
-    pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
+    list_append, list_len, list_make_ptrs, list_nth, p_u64, pc_u64, pg_call, pg_call_ret,
+    pg_cost_gucs, pg_var_info, u64_p, u64_pm,
 };
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
@@ -83,12 +84,11 @@ pub fn join_charge_and_lift(
     Ok(f64::from_bits(ov[0]))
 }
 pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<(), SiftError> {
-    let p0 = jpg4(89, p, 0, 0, &[])?;
-    let p1 = jpg4(90, p, 0, 0, &[])?;
-    let p2 = jpg4(91, p, 0, 0, &[])?;
-    let p3 = jpg4(92, p, 0, 0, &[])?;
-    let res = jpg4(
-        507,
+    let p0 = join_host::structs::tail::aggregate_plan(p)?;
+    let p1 = join_host::structs::tail::element_plan(p)?;
+    let p2 = join_host::structs::tail::aggregate_ops(p)?;
+    let p3 = join_host::structs::tail::aggregate_flags(p)?;
+    let res = join_host::complex::tail::lookup(
         p0[0],
         p0[1],
         2,
@@ -101,7 +101,7 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
             .key_share
     };
     if share < cur_share {
-        jpg_in(152, p, share.to_bits(), 4, &[keys as i32 as i64 as u64])?;
+        join_host::ext::tail::set_element(p, share.to_bits(), 4, &[keys as i32 as i64 as u64])?[0];
     }
     Ok(())
 }
@@ -116,8 +116,7 @@ pub fn join_add_result(
     input_rows: f64,
 ) -> Result<(), SiftError> {
     if topk > 0 {
-        jpg_in(
-            147,
+        join_host::ext::tail::join_callbacks(
             p,
             u64::from(topk),
             1,
@@ -127,10 +126,9 @@ pub fn join_add_result(
                 startup.to_bits(),
                 total.to_bits(),
             ],
-        )?;
+        )?[0];
     } else {
-        jpg_in(
-            147,
+        join_host::ext::tail::join_callbacks(
             p,
             group_exprs,
             2,
@@ -141,7 +139,7 @@ pub fn join_add_result(
                 total.to_bits(),
                 input_rows.to_bits(),
             ],
-        )?;
+        )?[0];
     }
     Ok(())
 }
@@ -150,7 +148,7 @@ pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
     Ok(call_join(25, &[tlist, u64::from(varno), i64::from(varattno) as u64])? as i32)
 }
 pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
-    let exprs = jpg(25, target, 0, 5)?;
+    let exprs = join_host::sort(target, 0, 5, &[])?[0];
     let (varno, varattno, _, _, _, _, _) = pg_var_info(v)?;
     Ok(call_join(26, &[exprs, u64::from(varno), i64::from(varattno) as u64])? != 0)
 }
@@ -216,11 +214,11 @@ pub fn join_placeholder_in_quals(root: u64, base: u64) -> Result<bool, SiftError
     Ok(call_join(62, &[root, base])? != 0)
 }
 pub fn join_seed_resid(p: u64, sh: u64) -> Result<bool, SiftError> {
-    let root = jpg4(89, p, 0, 0, &[])?[0];
+    let root = join_host::structs::tail::aggregate_plan(p)?[0];
     Ok(call_join(63, &[p, root, sh])? != 0)
 }
 pub fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<bool, SiftError> {
-    let root = jpg4(89, p, 0, 0, &[])?[0];
+    let root = join_host::structs::tail::aggregate_plan(p)?[0];
     Ok(call_join(80, &[p, root, sh, extra, u64::from(allow_tests)])? != 0)
 }
 pub fn join_prep_test_dim(
@@ -237,13 +235,12 @@ pub(crate) fn join_test_dims_reordered(_p: u64, sh: u64) -> Result<bool, SiftErr
     let td_bad = unsafe { (&*pc_u64::<CSiftAggJoinShape>(sh)).td_bad };
     if td_bad {
         let msg = b"EXISTS test dimension error-order proof failed\0";
-        jpg_in(
-            146,
+        join_host::ext::tail::pg_expression(
             u64_p(SIFT_AGG_ARM_SINGLE.as_ptr()),
             u64::from(SIFT_AGG_REFUSE_JSON_ORDER),
             3,
             &[u64::from(SAGG_RCAT_EVAL_ORDER), u64_p(msg.as_ptr())],
-        )?;
+        )?[0];
     }
     Ok(td_bad)
 }
@@ -251,17 +248,19 @@ pub fn join_cut_rels(root: u64, out_rel: u64) -> Result<u64, SiftError> {
     call_join(100, &[root, out_rel])
 }
 pub fn join_raise_order_ok(p: u64, sh: u64, cut: u64) -> Result<bool, SiftError> {
-    let p0 = jpg4(89, p, 0, 0, &[])?;
+    let p0 = join_host::structs::tail::aggregate_plan(p)?;
     Ok(call_join(102, &[p, p0[0], p0[2], sh, cut])? != 0)
 }
 pub fn join_rows_quiet(p: u64, sh: u64) -> Result<bool, SiftError> {
-    let root = jpg4(89, p, 0, 0, &[])?[0];
+    let root = join_host::structs::tail::aggregate_plan(p)?[0];
     Ok(call_join(103, &[p, root, sh])? != 0)
 }
 fn par_paths(o: u64) -> Result<u64, SiftError> {
     let gucs = pg_cost_gucs()?;
-    if ((jpg4(58, o, 0, 0, &[])?[0] >> 19) & 1) != 0 && gucs.max_parallel_workers_per_gather > 0 {
-        Ok(jpg4(60, o, 0, 0, &[])?[1])
+    if ((join_host::structs::relation(o)?[0] >> 19) & 1) != 0
+        && gucs.max_parallel_workers_per_gather > 0
+    {
+        Ok(join_host::structs::relation_paths(o)?[1])
     } else {
         Ok(0)
     }
@@ -317,15 +316,15 @@ pub(crate) fn join_probe_empty_reads(
     Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
 }
 pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
-    let bri = jpg4(58, fact, 0, 0, &[])?[2];
-    let ord = jpg(134, root, bri, 0)?;
+    let bri = join_host::structs::relation(fact)?[2];
+    let ord = join_host::ext::ordered_quals(root, bri, 0, &[])?[0];
     let n = list_len(ord)?;
     let mut quals = 0u64;
     for i in 0..n {
         let ri = list_nth(ord, i)?;
-        quals = list_append(quals, jpg4(48, ri, 0, 0, &[])?[0])?;
+        quals = list_append(quals, join_host::structs::restriction(ri, 0)?[0])?;
     }
-    jpg(105, quals, 0, 0)?;
+    join_host::prepare_expression(quals, 0, 0)?[0];
     Ok(quals)
 }
 pub extern "C" fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool {
@@ -542,7 +541,7 @@ fn run_joinrel_entry(
     extra: *mut c_void,
 ) {
     pg_call(|| {
-        let jtc = jpg(18, jointype as u64, 0, 7)?;
+        let jtc = join_host::operator_family(jointype as u64, 0, 7, &[])?[0];
         let mut ov = [0u64; 1];
         run_join(
             op,
@@ -574,11 +573,11 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
     restrictlist: *mut *mut c_void,
 ) -> bool {
     pg_call_ret(false, || {
-        let info = jpg4(153, u64_p(cp), 0, 0, &[])?;
+        let info = join_host::ext::tail::custom_path(u64_p(cp))?;
         if (info[0] & 4) == 0 || list_len(info[2])? < 7 || info[1] == 0 {
             return Ok(false);
         }
-        let jt = jpg(14, list_nth(info[2], 5)?, 0, 3)? as i64 as c_int;
+        let jt = join_host::make_value(list_nth(info[2], 5)?, 0, 3, &[])?[0] as i64 as c_int;
         let rl = list_nth(info[2], 6)?;
         unsafe {
             *jointype = jt;
@@ -604,8 +603,8 @@ pub extern "C" fn sift_agg_join_is_sip_path(p: *const c_void) -> bool {
     pg_call_ret(false, || {
         let a = u64_p(p);
         Ok(a != 0
-            && (jpg4(504, a, 0, 3, &[])?[0] & 0xff) == 13
-            && (jpg4(153, a, 0, 0, &[])?[0] & 8) != 0)
+            && (join_host::complex::tail::range_table(a, 0, 3, &[])?[0] & 0xff) == 13
+            && (join_host::ext::tail::custom_path(a)?[0] & 8) != 0)
     })
 }
 pub extern "C" fn sift_agg_join_has_custom_path(p: *const c_void) -> bool {
@@ -641,7 +640,9 @@ pub extern "C" fn sift_agg_pair_expr(p: *mut c_void, e: *mut c_void) -> *mut c_v
     })
 }
 pub extern "C" fn sift_agg_join_whole_input(p: *mut c_void) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || Ok(p_u64(jpg(21, u64_pm(p), 0, 0)?)))
+    pg_call_ret(ptr::null_mut(), || {
+        Ok(p_u64(join_host::subpath(u64_pm(p), 0)?[0]))
+    })
 }
 pub extern "C" fn sift_agg_join_own_paths(r: *mut c_void, o: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
@@ -658,7 +659,7 @@ pub extern "C" fn sift_agg_join_first_quals(
 }
 pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
-        let root = jpg4(89, u64_pm(p), 0, 0, &[])?[0];
+        let root = join_host::structs::tail::aggregate_plan(u64_pm(p))?[0];
         Ok(p_u64(call_join(81, &[u64_pm(p), root])?))
     })
 }
@@ -696,7 +697,7 @@ pub unsafe extern "C" fn sift_agg_join_dim_guards(
 }
 pub extern "C" fn sift_agg_join_scan_path(p: *const c_void) -> bool {
     pg_call_ret(false, || {
-        Ok(((jpg4(504, u64_p(p), 0, 3, &[])?[0] >> 8) & 1) != 0)
+        Ok(((join_host::complex::tail::range_table(u64_p(p), 0, 3, &[])?[0] >> 8) & 1) != 0)
     })
 }
 pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut c_void {

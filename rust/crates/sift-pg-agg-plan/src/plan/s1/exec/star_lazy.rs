@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::{invoke, operations, pg};
@@ -8,7 +9,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
     match sub {
         0 => {
-            let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
+            let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
             let pt = node_tags(pl, false).2;
             let tag: u64 = match pt {
                 18 => 1,
@@ -70,10 +71,10 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         1 => match i1 {
             0 => Ok(p2u(pg::ast_tle_by_resno(
-                u2p(fd_get(
-                    u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN)),
+                field_pointer(
+                    field_pointer(u2p(a0), FD_PLANSTATE_PLAN),
                     FD_PLAN_TARGETLIST,
-                )),
+                ),
                 a1 as i64,
             ))),
             1 => {
@@ -81,7 +82,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(op_e(operations::star_build, 6, ap)?.u[0])
             }
             2 => {
-                let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
+                let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
                 io.out[1..3].copy_from_slice(&[
                     fd_get(pl, FD_NL_NESTPARAMS),
                     fd_get(u2p(a0), FD_SCANSTATE_SS_CURRENTRELATION),
@@ -89,7 +90,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(fd_get(pl, FD_SCAN_SCANRELID))
             }
             3 => {
-                let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
+                let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
                 let pt = node_tags(pl, false).2;
                 if pt == 19 {
                     let [iq, itl, dir] = fd_batch(pl, STAR_INDEX_ONLY_SCAN_FIELDS);
@@ -101,7 +102,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     Ok(fd_get(u2p(a0), FD_INDEXSCANSTATE_ISS_RELATIONDESC))
                 } else if pt == 25 {
                     let [bmo, q] = fd_batch(pl, [FD_BITMAPHEAPSCAN_BITMAPQUALORIG, FD_PLAN_QUAL]);
-                    let lt = u2p(fd_get(u2p(a0), FD_PLANSTATE_LEFTTREE));
+                    let lt = field_pointer(u2p(a0), FD_PLANSTATE_LEFTTREE);
                     io.out[1..3].copy_from_slice(&[bmo, q]);
                     io.out[3] = if !lt.is_null() && node_tags(lt, false).2 == 38 {
                         fd_get(lt, FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC)
@@ -115,7 +116,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 }
             }
             4 => {
-                let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
+                let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
                 read_fields!(
                     pl,
                     nc = FD_SORT_NUMCOLS,
@@ -127,11 +128,11 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(nc as u32 as u64)
             }
             5 => Ok(fd_get(
-                u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN)),
+                field_pointer(u2p(a0), FD_PLANSTATE_PLAN),
                 FD_SORT_NULLSFIRST,
             )),
             6 => {
-                let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
+                let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
                 io.out[1] = fd_get(pl, FD_UNIQUE_UNIQCOLIDX);
                 Ok(fd_get(pl, FD_UNIQUE_NUMCOLS) as u32 as u64)
             }
@@ -276,7 +277,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         4 => match i1 {
             0 => {
                 let snap = fd_get(
-                    u2p(fd_get(u2p(a4), FD_PLANSTATE_STATE)),
+                    field_pointer(u2p(a4), FD_PLANSTATE_STATE),
                     FD_ESTATE_ES_SNAPSHOT,
                 );
                 fd_set_batch(

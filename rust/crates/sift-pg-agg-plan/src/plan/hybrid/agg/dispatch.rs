@@ -1,4 +1,5 @@
 use super::*;
+use crate::hooks::pg_fields;
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
@@ -6,7 +7,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let (sh, estate) = (r.a[0], r.a[1]);
                 let (_, p) = hyb_shell_ptrs(sh)?;
                 let cpriv = p[4];
-                let ints = pg_op(2, cpriv, 0, 0)?;
+                let ints = pg_fields::nth(cpriv as *const _, 0);
                 let host = s1_ast_6(2, [ints, 0, 0, 0, 0, 0], 1, 0)?[0] as u32;
                 let store_oid = s1_ast_6(2, [ints, 0, 0, 0, 0, 0], 3, 0)?[0] as u32;
                 let heap_oid = if host == SIFT_HYB_HOST_TABLE {
@@ -16,8 +17,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 };
                 let heap = s1_exec_6(50, [sh, heap_oid, 1, 1, 0, 0], 2, 0)?[0];
                 let ptr = hybrid_open(sh, estate, heap)?;
-                let spec_list = pg_op(2, cpriv, 0, 3)?;
-                let ng_node = pg_op(2, cpriv, 0, 4)?;
+                let spec_list = pg_fields::nth(cpriv as *const _, 3);
+                let ng_node = pg_fields::nth(cpriv as *const _, 4);
                 let sp = s1_exec_6(50, [sh, 0, spec_list, ng_node, 0, 0], 28, 0)?;
                 let spec = sp[0];
                 let group_desc = sp[1];

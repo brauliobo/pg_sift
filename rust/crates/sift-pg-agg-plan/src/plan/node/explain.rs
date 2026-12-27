@@ -4,8 +4,9 @@ use super::{
 };
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::guard::opt_slice;
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::hooks::sift_agg_spec_fold_set;
-use crate::hooks::{pg_children_iter, pg_op};
 use crate::plan::consts::{
     RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT,
 };
@@ -181,8 +182,8 @@ fn reads_json_type(node: *const c_void) -> Result<bool, SiftError> {
         if cur == 0 {
             continue;
         }
-        if pg_op(9, cur, 0, 0)? == 1 {
-            let vp = pg_op(10, cur, 0, 0)?;
+        if pg_fields::tag(cur as *const _) == 1 {
+            let vp = pg_fields::var_info(cur as *const _);
             let attno = ((vp >> 16) & 0xffff) as i16;
             if attno >= SIFT_AGG_JTYPE_VATT {
                 return Ok(true);
@@ -572,7 +573,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let mut keys = ptr::null_mut();
             for i in 0..nkeys {
                 let tle = pg_list_nth(tlist.cast(), i)?;
-                let e = pg_op(18, tle as usize as u64, 0, 0)? as usize as *mut c_void;
+                let e = pg_fields::target_expr(tle as *const _) as usize as *mut c_void;
                 let col = &*spec.key.add(i);
                 let mut comp = col.derive > 0;
                 for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {
@@ -580,7 +581,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                         comp = true;
                     }
                 }
-                let is_var = pg_op(9, e as usize as u64, 0, 0)? == 1;
+                let is_var = pg_fields::tag(e as *const _) == 1;
                 let has_vars = if comp && spec.ext.is_null() && !is_var {
                     let va = crate::plan::node::snapshot::calendar(e)?;
                     !va.var.is_null()
@@ -683,7 +684,7 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
             }
             .run()?;
             let e = ca.arg1;
-            let s = if pg_op(9, e as usize as u64, 0, 0)? == 1 {
+            let s = if pg_fields::tag(e as *const _) == 1 {
                 deparse_expr(e, dpctx, false, None)?
             } else {
                 explain_computed_key(e, dpctx)?
@@ -731,7 +732,7 @@ fn collect_aggs_preorder(node: *mut c_void, out: &mut Vec<*mut c_void>) -> Resul
     if node.is_null() {
         return Ok(());
     }
-    let tag = pg_op(9, node as usize as u64, 0, 0)?;
+    let tag = pg_fields::tag(node as *const _);
     if tag == 12 {
         out.push(node);
         return Ok(());

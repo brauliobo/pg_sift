@@ -19,6 +19,7 @@ use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::group::node::{
     sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next,
 };
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
 };
@@ -52,7 +53,7 @@ pub fn hyb_serves(ops: *mut c_void) -> bool {
     if ops.is_null() {
         return false;
     }
-    let hy = u2p(fd_get(ops, FD_SIFTSTOREOPS_HYBRID));
+    let hy = field_pointer(ops, FD_SIFTSTOREOPS_HYBRID);
     !hy.is_null()
         && fd_get(hy, FD_SIFTHYBRIDOPS_SCAN) != 0
         && fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BEGIN) != 0
@@ -81,7 +82,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             io.out[3] = il;
             let is_part = invoke::call!(is_partition, bool_ptr, a1)?;
             let sing = crate::plan::host::client::bitmap(
-                u2p(fd_get(u2p(a0), FD_PLANNERINFO_ALL_BASERELS)).cast(),
+                field_pointer(u2p(a0), FD_PLANNERINFO_ALL_BASERELS).cast(),
             )
             .membership()
                 == 1;
@@ -134,7 +135,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             io.out[1] = pc | (vol << 1) | (is_or << 2) | (has_sc << 3);
             io.out[2] = if is_or != 0 {
                 crate::plan::host::client::list_length(
-                    u2p(fd_get(u2p(cl), FD_BOOLEXPR_ARGS)).cast(),
+                    field_pointer(u2p(cl), FD_BOOLEXPR_ARGS).cast(),
                 )
             } else {
                 0
@@ -158,7 +159,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             io.out[2] = if sub != 0 {
                 fd_get(
-                    u2p(fd_get(u2p(a0), FD_PLANNERINFO_GLOB)),
+                    field_pointer(u2p(a0), FD_PLANNERINFO_GLOB),
                     FD_PLANNERGLOBAL_SUBPLANS,
                 )
             } else {
@@ -179,7 +180,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     fd_get(u2p(a1), FD_RELOPTINFO_PATHLIST)
                 } else {
                     fd_get(
-                        u2p(fd_get(u2p(a1), FD_RELOPTINFO_RELTARGET)),
+                        field_pointer(u2p(a1), FD_RELOPTINFO_RELTARGET),
                         FD_PATHTARGET_EXPRS,
                     )
                 }
@@ -196,11 +197,15 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             };
             let tbl = hyb_serves(ops)
                 && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
-                && invoke::bool_u32_bool_ptr(u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA)), rid, 1, a1)?
-                    != 0;
+                && invoke::bool_u32_bool_ptr(
+                    field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA),
+                    rid,
+                    1,
+                    a1,
+                )? != 0;
             let nk = tbl
                 && fd_get(
-                    u2p(fd_get(ops, FD_SIFTSTOREOPS_HYBRID)),
+                    field_pointer(ops, FD_SIFTSTOREOPS_HYBRID),
                     FD_SIFTHYBRIDOPS_NUMERIC_KEYS,
                 ) != 0;
             io.out[1] = rid;
@@ -280,7 +285,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             1 => {
                 io.out[1] = fd_get(u2p(a0), FD_SUBPLAN_PLAN_ID) as u32 as u64;
                 Ok(crate::plan::host::client::contains_int(
-                    u2p(fd_get(u2p(a0), FD_SUBPLAN_SETPARAM)).cast(),
+                    field_pointer(u2p(a0), FD_SUBPLAN_SETPARAM).cast(),
                     a1 as i32 as i64,
                 ))
             }

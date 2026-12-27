@@ -1,6 +1,8 @@
 #![cfg(feature = "host-pg")]
 use super::*;
-use crate::plan::host::client::{SiftApArgs, list_ptr, read};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
+use crate::plan::host::client::{SiftApArgs, read};
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{invoke, pg};
 pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
@@ -253,19 +255,17 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     m
                 )?;
             }
-            let scan_args = || [p0, in_u(9), p1, in_u(0), in_u(5), nkeys as u64, in_u(10)];
+            let scan_callback = |group, method| field_pointer(field_pointer(ops, group), method);
             if in_u(12) != 0 {
-                let jb = u2p(fd_get(ops, FD_SIFTSTOREOPS_JSONB));
-                let [src, ix, plan, spec, rel, count, keys] = scan_args();
                 invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                    u2p(fd_get(jb, FD_SIFTJSONBOPS_UNNEST_RUN)),
-                    src,
-                    ix,
-                    plan,
-                    spec,
-                    rel,
-                    count,
-                    keys,
+                    scan_callback(FD_SIFTSTOREOPS_JSONB, FD_SIFTJSONBOPS_UNNEST_RUN),
+                    p0,
+                    in_u(9),
+                    p1,
+                    in_u(0),
+                    in_u(5),
+                    nkeys as u64,
+                    in_u(10),
                     in_u(3),
                     in_u(13),
                     0,
@@ -290,17 +290,15 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 0
             };
             if w == 0 {
-                let zn = u2p(fd_get(ops, FD_SIFTSTOREOPS_ZONE));
-                let [src, ix, plan, spec, rel, count, keys] = scan_args();
                 invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_SCAN_RUN)),
-                    src,
-                    ix,
-                    plan,
-                    spec,
-                    rel,
-                    count,
-                    keys,
+                    scan_callback(FD_SIFTSTOREOPS_ZONE, FD_SIFTZONEOPS_SCAN_RUN),
+                    p0,
+                    in_u(9),
+                    p1,
+                    in_u(0),
+                    in_u(5),
+                    nkeys as u64,
+                    in_u(10),
                     0,
                     0,
                     in_u(3),
@@ -382,7 +380,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     invoke::ptr_ptr_ptr_int_ptr_ptr_int_ptr(u2p(fp), a0, a1, a2, a3, a4, a5, a6)?;
             } else if b == 2 {
                 a.u[0] = invoke::ptr_ptr_ptr_ptr(
-                    u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_INTERSECT)),
+                    field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_INTERSECT),
                     in_u(0),
                     in_u(1),
                     in_u(2),
@@ -390,7 +388,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else if b == 3 {
                 let (mut kp, mut tot) = (0i64, 0i64);
                 invoke::void_ptr_ptr_ptr(
-                    u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_COUNTS)),
+                    field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_COUNTS),
                     in_u(0),
                     p2u(&raw mut kp),
                     p2u(&raw mut tot),
@@ -405,7 +403,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 };
             } else if b == 4 {
                 a.u[0] = invoke::bool_ptr_ptr(
-                    u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_EQUAL)),
+                    field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_EQUAL),
                     in_u(0),
                     in_u(1),
                 )?;
@@ -448,7 +446,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let (mut ord_v, mut ks, mut sm): (c_int, *mut c_void, u32) =
                     (0, ptr::null_mut(), 0);
                 a.u[0] = invoke::bool_ptr_ptr_ptr_ptr_i16_i16_ptr_ptr_ptr(
-                    u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTE_KEY)),
+                    field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTE_KEY),
                     in_u(0),
                     in_u(1),
                     in_u(2),
@@ -532,7 +530,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     4 => fd_get(a.p[0], FD_SIFTSCOPEOPS_EXEC),
                     5 => fd_get(
-                        u2p(fd_get(a.p[0], FD_SIFTSTOREOPS_SCOPE)),
+                        field_pointer(a.p[0], FD_SIFTSTOREOPS_SCOPE),
                         FD_SIFTSCOPEOPS_EXEC,
                     ),
                     _ => fd_get(a.p[0], FD_SIFTSTOREOPS_SCOPE),
@@ -541,7 +539,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let o = a.p[0];
                 a.u[0] = match b {
                     10 => invoke::bool_u32_bool_int_int(
-                        u2p(fd_get(o, FD_SIFTSTOREOPS_LEAF_HOLDS)),
+                        field_pointer(o, FD_SIFTSTOREOPS_LEAF_HOLDS),
                         in_u(0),
                         u64::from(in_u(1) != 0),
                         in_u(2),
@@ -559,7 +557,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         let ord = fd_get(o, FD_SIFTSTOREOPS_ORDER);
                         if ord != 0 {
                             invoke::int_u32_bool(
-                                u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT)),
+                                field_pointer(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT),
                                 in_u(0),
                                 u64::from(in_u(1) != 0),
                             )?
@@ -568,20 +566,20 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         }
                     }
                     13 => invoke::int_u32_bool_int_ptr(
-                        u2p(fd_get(
-                            u2p(fd_get(o, FD_SIFTSTOREOPS_JSONB)),
+                        field_pointer(
+                            field_pointer(o, FD_SIFTSTOREOPS_JSONB),
                             FD_SIFTJSONBOPS_KEY_LEAF,
-                        )),
+                        ),
                         in_u(0),
                         u64::from(in_u(1) != 0),
                         in_u(2),
                         in_u(3),
                     )?,
                     14 => invoke::ptr_ptr_ptr_ptr_ptr(
-                        u2p(fd_get(
-                            u2p(fd_get(o, FD_SIFTSTOREOPS_ZONE)),
+                        field_pointer(
+                            field_pointer(o, FD_SIFTSTOREOPS_ZONE),
                             FD_SIFTZONEOPS_COMPILE_QUALS,
-                        )),
+                        ),
                         in_u(0),
                         in_u(1),
                         in_u(2),
@@ -589,10 +587,10 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?,
                     15 => {
                         invoke::void_ptr_ptr_ptr(
-                            u2p(fd_get(
-                                u2p(fd_get(o, FD_SIFTSTOREOPS_ZONE)),
+                            field_pointer(
+                                field_pointer(o, FD_SIFTSTOREOPS_ZONE),
                                 FD_SIFTZONEOPS_BIND_QUALS,
-                            )),
+                            ),
                             in_u(0),
                             in_u(1),
                             in_u(2),
@@ -601,10 +599,10 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     16 => {
                         invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                            u2p(fd_get(
-                                u2p(fd_get(o, FD_SIFTSTOREOPS_ZONE)),
+                            field_pointer(
+                                field_pointer(o, FD_SIFTSTOREOPS_ZONE),
                                 FD_SIFTZONEOPS_SCAN_TABLE,
-                            )),
+                            ),
                             in_u(0),
                             in_u(1),
                             in_u(2),
@@ -621,10 +619,10 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     17 => {
                         invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                            u2p(fd_get(
-                                u2p(fd_get(o, FD_SIFTSTOREOPS_JSONB)),
+                            field_pointer(
+                                field_pointer(o, FD_SIFTSTOREOPS_JSONB),
                                 FD_SIFTJSONBOPS_UNNEST_RUN,
-                            )),
+                            ),
                             in_u(0),
                             in_u(1),
                             in_u(2),
@@ -640,10 +638,10 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     _ => {
                         invoke::void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(
-                            u2p(fd_get(
-                                u2p(fd_get(o, FD_SIFTSTOREOPS_SCOPE)),
+                            field_pointer(
+                                field_pointer(o, FD_SIFTSTOREOPS_SCOPE),
                                 FD_SIFTSCOPEOPS_KEY_MEMBERS,
-                            )),
+                            ),
                             in_u(0),
                             in_u(1),
                             in_u(2),
@@ -787,15 +785,18 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?)
         }
         9 => {
-            let rt = u2p(fd_get(a.p[0], FD_ESTATE_ES_RANGE_TABLE));
-            let rte = u2p(list_ptr(rt.cast(), a.u[1] as i64 - 1));
+            let rt = field_pointer(a.p[0], FD_ESTATE_ES_RANGE_TABLE);
+            let rte = list_node(rt.cast(), a.u[1] as i64 - 1);
             a.u[0] = read::rte_relid(rte as u64);
         }
         12 => {
             let ops = a.p[0];
             if a.i[0] == 0 {
                 let mut pidx = 0u32;
-                let fp = fd_get(u2p(fd_get(ops, FD_SIFTSTOREOPS_CONN)), FD_SIFTCONNOPS_CONN);
+                let fp = fd_get(
+                    field_pointer(ops, FD_SIFTSTOREOPS_CONN),
+                    FD_SIFTCONNOPS_CONN,
+                );
                 let [a0, a1, a2, a3, a4] = core::array::from_fn(in_u);
                 a.i[0] = invoke::int_ptr_ptr_i16_u32_i16_ptr(
                     u2p(fp),
@@ -809,7 +810,10 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.u[0] = u64::from(pidx);
             } else if a.i[0] == 1 {
                 let mut bf = false;
-                let fp = fd_get(u2p(fd_get(ops, FD_SIFTSTOREOPS_CONN)), FD_SIFTCONNOPS_PROOF);
+                let fp = fd_get(
+                    field_pointer(ops, FD_SIFTSTOREOPS_CONN),
+                    FD_SIFTCONNOPS_PROOF,
+                );
                 a.p[0] = u2p(invoke::ptr_ptr_int_ptr_ptr(
                     u2p(fp),
                     in_u(0),
@@ -819,27 +823,27 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?);
                 a.u[0] = u64::from(bf);
             } else if a.i[0] == 2 {
-                let zn = u2p(fd_get(ops, FD_SIFTSTOREOPS_ZONE));
+                let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
                 let [iq, jq] = fd_batch(
                     u2p(in_u(0)),
                     [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_JSONQUAL],
                 );
                 let g0 = crate::plan::host::snapshot::planner_settings();
                 let sq = invoke::ptr_ptr_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
+                    field_pointer(zn, FD_SIFTZONEOPS_COMPILE_QUALS),
                     in_u(1),
                     iq,
                     jq,
                     p2u(g0.current_context),
                 )?;
                 invoke::void_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_BIND_QUALS)),
+                    field_pointer(zn, FD_SIFTZONEOPS_BIND_QUALS),
                     in_u(1),
                     sq,
                     in_u(2),
                 )?;
                 invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_SCAN_TABLE)),
+                    field_pointer(zn, FD_SIFTZONEOPS_SCAN_TABLE),
                     in_u(0),
                     in_u(3),
                     in_u(1),
@@ -853,7 +857,7 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     0,
                 )?;
             } else {
-                let zn = u2p(fd_get(ops, FD_SIFTSTOREOPS_ZONE));
+                let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
                 let [iq, jq] = fd_batch(
                     u2p(in_u(0)),
                     [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_JSONQUAL],
@@ -884,7 +888,7 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let rtr = invoke::call!(sift_agg_scope_router, ptr_ptr, in_u(0))?;
                 invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_SCAN_RUN)),
+                    field_pointer(zn, FD_SIFTZONEOPS_SCAN_RUN),
                     in_u(0),
                     in_u(4),
                     in_u(5),
@@ -903,17 +907,17 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
         }
         13 => a.u[0] = u64::from(crate::plan::host::inlines::is_parallel_worker()?),
-        14 => a.u[0] = invoke::bool_ptr_ptr(u2p(fd_get(a.p[0], FD_SIFTAGGSOURCE_NEXT)), p0, p1)?,
+        14 => a.u[0] = invoke::bool_ptr_ptr(field_pointer(a.p[0], FD_SIFTAGGSOURCE_NEXT), p0, p1)?,
         15 => {
             if a.i[0] == 1 {
                 invoke::void_ptr_int_u64(
-                    u2p(fd_get(a.p[0], FD_SIFTAGGSOURCE_RAISE)),
+                    field_pointer(a.p[0], FD_SIFTAGGSOURCE_RAISE),
                     p0,
                     a.u[1],
                     a.u[2],
                 )?;
             } else {
-                invoke::void_ptr(u2p(fd_get(a.p[0], FD_SIFTAGGSOURCE_CLOSE)), p0)?;
+                invoke::void_ptr(field_pointer(a.p[0], FD_SIFTAGGSOURCE_CLOSE), p0)?;
             }
         }
         _ => return Ok(false),

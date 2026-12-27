@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{inspect, invoke, pg};
 pub(crate) fn sort_support(
@@ -338,7 +339,7 @@ pub(crate) fn bind_pipe(
 }
 pub(crate) fn strategy(relation: *mut c_void, operator: u64, index: u64) -> Result<u64, SiftError> {
     let opf = arr_rw(
-        u2p(fd_get(relation, FD_RELATIONDATA_RD_OPFAMILY)),
+        field_pointer(relation, FD_RELATIONDATA_RD_OPFAMILY),
         4,
         index,
         false,

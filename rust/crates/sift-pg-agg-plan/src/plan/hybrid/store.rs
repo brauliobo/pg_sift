@@ -1,4 +1,4 @@
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::plan::consts::TAG_VAR;
 use crate::plan::consts::{SIFT_HYB_ARRAY_GUESS, SIFT_TIDB_POINT_MAX};
 use crate::plan::hybrid::bitmask::{
@@ -569,12 +569,12 @@ pub fn hybrid_heap_check(sh: u64, key: u64, quals: bool) -> Result<bool, SiftErr
         return Ok(true);
     }
     let _ = s1_exec_q(2, scan_slot, 0, 0, 0, 6)?;
-    let ntl = pg_op(1, scan_tlist, 0, 0)? as i64;
+    let ntl = pg_fields::length(scan_tlist as *const _) as i64;
     for i in 0..ntl {
-        let te = pg_op(2, scan_tlist, 0, i)?;
-        let ex = pg_op(18, te, 0, 0)?;
-        if pg_op(9, ex, 0, 0)? == TAG_VAR {
-            let vatt = ((pg_op(10, ex, 0, 0)? >> 16) & 0xffff) as i16 as i64;
+        let te = pg_fields::nth(scan_tlist as *const _, i);
+        let ex = pg_fields::target_expr(te as *const _);
+        if pg_fields::tag(ex as *const _) == TAG_VAR {
+            let vatt = ((pg_fields::var_info(ex as *const _) >> 16) & 0xffff) as i16 as i64;
             let got = s1_exec_q(2, heapslot, vatt as u64, 0, 0, 8)?;
             let _ = s1_exec_q(2, scan_slot, i as u64, got[0], got[1], 9)?;
         } else {

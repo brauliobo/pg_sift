@@ -2,7 +2,7 @@ use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::native;
 use super::safety_host::IleSafetyHost;
 use crate::abi::consts::RTE_RELATION;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::hooks::{
     agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe,
     sift_rs_rls_memo_evict, sift_rs_rls_memo_get, sift_rs_rls_memo_put,
@@ -20,6 +20,7 @@ use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
 use sift_col_am::agg_heavy::tree::query_has_rls;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const FRAMEOPTION_RANGE: u32 = 0x0000_0002;
 const TYPTYPE_BASE: u64 = b'b' as u64;
 const TYPTYPE_RANGE: u64 = b'r' as u64;
@@ -54,13 +55,13 @@ pub unsafe extern "C" fn agg_window_frame_raises(
     ile_pg_entry!(true, { window_frame_raises_impl(fo, s, e) })
 }
 fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
-    let mut t = pg_op(6, u64::from(typid), 0, 3)? as u32;
+    let mut t = native_ast::base_type(u32::from(typid))? as u32;
     if t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_RANGE {
         t = leaf::range_subtype(t)? as u32;
     }
     Ok(t < FIRST_NORMAL_OID
         && leaf::type_kind(t)? == TYPTYPE_BASE
-        && (pg_op(25, u64::from(t), 0, 7)? & 1) == 0)
+        && (native_ast::type_flags(u32::from(t))? & 1) == 0)
 }
 fn cmp_raises(t: u32, sgc: *const c_void) -> Result<bool, SiftError> {
     let w = fields::sort_group(ptr_u64(sgc));
@@ -82,7 +83,7 @@ pub fn sort_raises_impl(
 ) -> Result<bool, SiftError> {
     for i in 0..list_len(clauses.cast())? {
         let sgc = list_nth(clauses.cast(), i)?;
-        let ex = u64_ptr::<c_void>(pg_op(24, ptr_u64(sgc), ptr_u64(tlist), 3)?);
+        let ex = u64_ptr::<c_void>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
         if cmp_raises(expr_type(ex)?, sgc)? {
             return Ok(true);
         }
@@ -112,8 +113,8 @@ fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     Ok(set_op_sorts_raise(u64_ptr(w[2]))? || set_op_sorts_raise(u64_ptr(w[3]))?)
 }
 pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
-    let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
-    let wcs = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 4)?);
+    let tl = u64_ptr::<c_void>(pg_fields::targets(q.cast()));
+    let wcs = pg_fields::windows(q.cast()).cast();
     for i in 0..list_len(wcs)? {
         let wc = list_nth(wcs, i)?;
         let w = fields::window_clause(ptr_u64(wc));
@@ -124,26 +125,26 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
             return Ok(true);
         }
     }
-    let grp = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 7)?);
-    let dst = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 5)?);
-    let srt = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 6)?);
+    let grp = pg_fields::groups(q.cast());
+    let dst = u64_ptr::<c_void>(pg_fields::distinct(q.cast()));
+    let srt = u64_ptr::<c_void>(pg_fields::sort(q.cast()));
     let sop = u64_ptr::<c_void>(fields::query(ptr_u64(q))[4]);
-    Ok(sort_raises_impl(grp.cast(), tl.cast())?
+    Ok(sort_raises_impl(grp, tl.cast())?
         || sort_raises_impl(dst.cast(), tl.cast())?
         || sort_raises_impl(srt.cast(), tl.cast())?
         || set_op_sorts_raise(sop)?)
 }
 pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
-    let a0 = pg_op(16, ptr_u64(a), 0, 0)?;
+    let a0 = pg_fields::agg_info(a.cast());
     let fnoid = a0 as u32;
-    let flags = pg_op(16, ptr_u64(a), 0, 3)?;
+    let flags = native_ast::agg_flags(a.cast());
     let kind = flags & 0xff;
     let star = ((flags >> 8) & 1) != 0;
     let variadic = ((flags >> 9) & 1) != 0;
     let aw = fields::aggregate(ptr_u64(a));
     let args = u64_ptr::<c_void>(aw[3]);
     let arg = if list_len(args)? == 1 {
-        u64_ptr::<c_void>(pg_op(18, ptr_u64(list_nth(args, 0)?), 0, 0)?)
+        u64_ptr::<c_void>(pg_fields::target_expr((list_nth(args, 0)?) as *const _))
     } else {
         ptr::null_mut()
     };
@@ -159,24 +160,24 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     if (fnoid == F_AVG_FLOAT8 || fnoid == F_SUM_FLOAT8)
         && !arg.is_null()
         && node_tag(arg)? == TAG_FUNCEXPR
-        && sift_rs_agg_float8_widened_fn(pg_op(13, ptr_u64(arg), 0, 0)? as u32)
+        && sift_rs_agg_float8_widened_fn(pg_fields::function(arg.cast()) as u32)
     {
         return Ok(false);
     }
     if fnoid == F_SUM_NUMERIC || fnoid == F_AVG_NUMERIC {
         return Ok(arg.is_null()
             || node_tag(arg)? != TAG_VAR
-            || (pg_op(6, ptr_u64(arg), 0, 1)? as i64 as i32) < VARHDRSZ);
+            || (native_ast::typmod(arg.cast())? as i64 as i32) < VARHDRSZ);
     }
     if (fnoid == F_JSON_AGG || fnoid == F_JSON_AGG_STRICT) && !variadic && !star && !args.is_null()
     {
         let n = list_len(args)?;
         let te0 = list_nth(args, 0)?;
-        let mut one = (pg_op(18, ptr_u64(te0), 0, 1)? & 1) == 0;
+        let mut one = (pg_fields::target_info(te0.cast()) & 1) == 0;
         for i in 1..n {
-            one &= (pg_op(18, ptr_u64(list_nth(args, i)?), 0, 1)? & 1) != 0;
+            one &= (pg_fields::target_info((list_nth(args, i)?) as *const _) & 1) != 0;
         }
-        let ex0 = u64_ptr::<c_void>(pg_op(18, ptr_u64(te0), 0, 0)?);
+        let ex0 = u64_ptr::<c_void>(pg_fields::target_expr(te0.cast()));
         return Ok(!one || !json_value_type_safe(expr_type(ex0)?, false));
     }
     Ok(agg_fn_raises(fnoid))
@@ -186,11 +187,11 @@ pub unsafe extern "C" fn agg_aggref_raises(a: *const c_void) -> bool {
 }
 pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
     ile_pg_entry!(true, {
-        let fnoid = pg_op(16, ptr_u64(a), 0, 0)? as u32;
+        let fnoid = pg_fields::agg_info(a.cast()) as u32;
         if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
             return aggref_raises_impl(a);
         }
-        let kind = pg_op(16, ptr_u64(a), 0, 3)? & 0xff;
+        let kind = native_ast::agg_flags(a.cast()) & 0xff;
         let aw = fields::aggregate(ptr_u64(a));
         let args = u64_ptr::<c_void>(aw[3]);
         Ok(kind != AGGKIND_NORMAL
@@ -359,7 +360,7 @@ pub fn initplan_of_impl(
     prm: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
     let inits = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[3]);
-    let pid = ((pg_op(19, ptr_u64(prm), 0, 0)? >> 8) & 0xffff) as i16 as i32;
+    let pid = ((native_ast::param(prm.cast()) >> 8) & 0xffff) as i16 as i32;
     for i in 0..list_len(inits)? {
         let sp = list_nth(inits, i)?;
         let set_p = fields::subplan(ptr_u64(sp))[7];

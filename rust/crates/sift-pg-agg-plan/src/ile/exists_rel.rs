@@ -2,7 +2,7 @@ use super::native;
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION};
 use crate::abi::consts::{BMS_SINGLETON, JOIN_ANTI, PARAM_EXTERN};
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_ALT_SUBPLAN, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SUBPLAN, TAG_VAR,
@@ -19,6 +19,7 @@ use core::ptr;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::exists_rel_plan::{
     EXISTS_REL_ACT_ADD_ON, EXISTS_REL_ACT_EQUI_A, EXISTS_REL_ACT_EQUI_B, EXISTS_REL_ACT_PUSH_BASE,
     EXISTS_REL_ACT_REJECT, EXISTS_REL_ACT_SKIP_LATER_DIM, classify_exists_rel_clause,
@@ -37,7 +38,7 @@ fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, Si
         match node_tag(cur)? {
             TAG_VAR => {
                 let v = copy_object(cur)?;
-                let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+                let vv = pg_fields::var_info(v.cast());
                 let vno = (vv & 0xffff) as u32;
                 let vatt = ((vv >> 16) & 0xffff) as i16;
                 let vlup = ((vv >> 32) & 0xffff) as u32;
@@ -49,7 +50,7 @@ fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, Si
                 return Ok(MutAction::Replace(v));
             }
             TAG_PARAM => {
-                if (pg_op(19, ptr_u64(cur), 0, 0)? & 0xff) as u32 == PARAM_EXTERN {
+                if (native_ast::param(cur.cast()) & 0xff) as u32 == PARAM_EXTERN {
                     return Ok(MutAction::Replace(copy_object(cur)?));
                 }
                 ok = false;
@@ -77,7 +78,7 @@ fn rel_key_side(
         return Ok(None);
     }
     if node_tag(side)? == TAG_VAR {
-        let vv = pg_op(10, ptr_u64(side), 0, 0)?;
+        let vv = pg_fields::var_info(side.cast());
         if (vv & 0xffff) as u32 == relid
             && ((vv >> 32) & 0xffff) == 0
             && ((vv >> 16) & 0xffff) as i16 > 0
@@ -86,7 +87,7 @@ fn rel_key_side(
         }
     }
     if node_may_raise_impl(side)?
-        || pg_op(8, ptr_u64(side), 0, 0)? != 0
+        || native_ast::volatile(side.cast())? != 0
         || !native::upper_bool(24, ptr_u64(root), ptr_u64(side), 0, 0, 0, 0, 0)?
     {
         return Ok(None);
@@ -94,9 +95,9 @@ fn rel_key_side(
     let mv = native::var_ptr(
         u64::from(relid),
         0,
-        pg_op(6, ptr_u64(side), 0, 0)?,
-        pg_op(6, ptr_u64(side), 0, 1)?,
-        pg_op(6, ptr_u64(side), 0, 2)?,
+        native_ast::expr_type(side.cast())?,
+        native_ast::typmod(side.cast())?,
+        native_ast::collation(side.cast())?,
         0,
     )?;
     Ok(Some((mv.cast_const(), side.cast_const())))
@@ -112,7 +113,7 @@ fn clause_has_later_dim(
     let mut roles = Vec::with_capacity(n.max(0) as usize);
     for i in 0..n {
         let v = list_nth(vars, i)?;
-        let vno = (pg_op(10, ptr_u64(v), 0, 0)? & 0xffff) as u32;
+        let vno = (pg_fields::var_info(v.cast()) & 0xffff) as u32;
         let r = if vno == relid {
             at
         } else {
@@ -138,16 +139,16 @@ fn add_rel_equi_keys(
         let cl = u64_ptr::<c_void>(native::restriction_raw(c as *mut _)?[0]);
         let is_op = node_tag(cl)? == TAG_OPEXPR;
         let may_raise = node_may_raise_impl(cl)?;
-        let is_vol = pg_op(8, ptr_u64(cl), 0, 0)? != 0;
+        let is_vol = native_ast::volatile(cl.cast())? != 0;
         let c_rels = native::varnos_ptr(root as *mut _, cl as *mut _)?;
         let singleton = bitmap(c_rels.cast()).membership() == BMS_SINGLETON
             && leaf::singleton_member(ptr_u64(c_rels))? as u32 == relid;
         bms_free(c_rels)?;
         let (nargs, opno, icoll, coll_det, op_ok, a, b) = if is_op {
-            let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(cl), 0, 1)?);
+            let args = u64_ptr::<c_void>(pg_fields::op_args(cl.cast()));
             let na = list_len(args)?;
-            let on = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
-            let ic = pg_op(12, ptr_u64(cl), 0, 2)? as u32;
+            let on = pg_fields::operator(cl.cast()) as u32;
+            let ic = pg_fields::op_collation(cl.cast()) as u32;
             let cd = native::guc_bool(2, u64::from(ic))?;
             let ok = na == 2
                 && on < FIRST_NORMAL_OID
@@ -208,7 +209,7 @@ fn add_rel_equi_keys(
                 let eff_op = if is_a {
                     opno
                 } else {
-                    pg_op(25, u64::from(opno), 0, 12)? as u32
+                    native_ast::commutator(u32::from(opno))? as u32
                 };
                 let probe = if is_a { b } else { a };
                 let role = leaf::expression_role(sh.cast(), probe)? as i64 as i32;
@@ -271,7 +272,7 @@ pub fn exists_plain_rel_dim_impl(
         || (rw[2] & 4) != 0
         || (rw[2] & 8) != 0
         || (rw[2] & 16) != 0
-        || pg_op(8, ptr_u64(base_clauses), 0, 0)? != 0
+        || native_ast::volatile(base_clauses.cast())? != 0
         || !add_rel_equi_keys(
             root,
             sh,
@@ -298,7 +299,7 @@ pub fn exists_plain_rel_dim_impl(
     let quals = if qlist.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(pg_op(7, ptr_u64(qlist), 0, 1)?)
+        u64_ptr::<c_void>(native_ast::explicit(qlist.cast())?)
     };
     let tbl = native::close_ptr(0, rw[1], ACCESS_SHARE_LOCK as u64)?;
     let tw = native::close_raw(4, ptr_u64(tbl), 0)?;
@@ -384,7 +385,7 @@ pub fn exists_plain_rel_dim_impl(
     let rt_exprs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[1]);
     for i in 0..list_len(rt_exprs)? {
         let n = list_nth(rt_exprs, i)?;
-        if node_tag(n)? != TAG_VAR || ((pg_op(10, ptr_u64(n), 0, 0)? >> 16) & 0xffff) as i16 <= 0 {
+        if node_tag(n)? != TAG_VAR || ((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16 <= 0 {
             return Ok(false);
         }
         let col = copy_object(n)?;
@@ -399,7 +400,7 @@ pub fn exists_plain_rel_dim_impl(
             let vars = native::vars_ptr((ptr_u64(jd.kexpr[k])) as *mut _)?;
             for j in 0..list_len(vars)? {
                 let v = list_nth(vars, j)?;
-                let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+                let vv = pg_fields::var_info(v.cast());
                 if (vv & 0xffff) as u32 == relid && ((vv >> 16) & 0xffff) as i16 > 0 {
                     leaf::add_new_column(target, copy_object(v)?)?;
                 }
@@ -411,7 +412,7 @@ pub fn exists_plain_rel_dim_impl(
         let vars = native::vars_ptr(cl as *mut _)?;
         for j in 0..list_len(vars)? {
             let v = list_nth(vars, j)?;
-            let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+            let vv = pg_fields::var_info(v.cast());
             if (vv & 0xffff) as u32 == relid && ((vv >> 16) & 0xffff) as i16 > 0 {
                 leaf::add_new_column(target, copy_object(v)?)?;
             }

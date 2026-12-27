@@ -25,6 +25,13 @@ fn u2p(v: u64) -> *mut c_void {
 }
 
 #[inline]
+pub fn child(node: PgPtr, field: u16) -> PgPtr {
+    PgPtr {
+        raw: ap_host::field_pointer(node.raw, field),
+    }
+}
+
+#[inline]
 pub fn fd_get(p: u64, id: u16) -> u64 {
     ap_host::fd_get(u2p(p), id)
 }

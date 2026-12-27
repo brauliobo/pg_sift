@@ -778,7 +778,7 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 let qcx = join_host::structs::tail::executor(a, 0)?[0];
                 let has_kexpr = [ke0.iter().any(|&e| e != 0), ke1.iter().any(|&e| e != 0)];
                 let (raw, own_slot) = pg_own_box(
-                    qcx,
+                    qcx as *mut _,
                     AggJoinState {
                         own_slot: ptr::null_mut(),
                         node,

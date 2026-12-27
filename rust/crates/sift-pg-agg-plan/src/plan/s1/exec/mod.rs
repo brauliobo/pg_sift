@@ -1,4 +1,6 @@
 use crate::hooks::{sift_agg_pct_cont_of, sift_agg_pct_disc_of};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::{invoke, operations, pg};
 #[cfg(feature = "host-pg")]
@@ -30,7 +32,7 @@ use crate::plan::expr::lower::{
 };
 use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, node_tags, read,
 };
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
@@ -168,7 +170,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 op_e(operations::star_build, 6, ca)?.u[0]
             };
             io.out[1] = if pc || pdisc {
-                let c0 = u2p(list_ptr(u2p(da).cast(), 0));
+                let c0 = list_node(u2p(da).cast(), 0);
                 read::const_value(c0 as u64)
             } else {
                 0.0f64.to_bits()
@@ -278,7 +280,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         18 => invoke::call!(agg_osa_take, ptr_ptr_ptr_ptr_ptr, a0, a1, a2, a3),
         19 => {
             invoke::call!(agg_osa_release, void_ptr, a0)?;
-            pack!(ap, p = [u2p(fd_get(u2p(a0), FD_AGGGENAGG_CX))], i = [5]);
+            pack!(ap, p = [field_pointer(u2p(a0), FD_AGGGENAGG_CX)], i = [5]);
             op_e(operations::star_exec, 1, ap).map(|_| 0)
         }
         20 => {
@@ -386,7 +388,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         3 => match i0 {
             0 => {
                 if a0 != 0 {
-                    let ap = pg::expr_context(u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE)))?;
+                    let ap = pg::expr_context(field_pointer(u2p(a0), FD_PLANSTATE_STATE))?;
                     Ok(p2u(ap))
                 } else {
                     ap.i[0] = 4;
@@ -512,7 +514,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(p2u(op_e(operations::star_exec, 1, ap)?.p[0]))
             }
             _ => {
-                let items = u2p(fd_get(u2p(a0), FD_SIFTAGGEXEC_ITEM));
+                let items = field_pointer(u2p(a0), FD_SIFTAGGEXEC_ITEM);
                 Ok(arr_rw(items, 8, i1 as u64, false, 0))
             }
         },

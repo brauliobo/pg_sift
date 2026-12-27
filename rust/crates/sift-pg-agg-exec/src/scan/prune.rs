@@ -13,7 +13,7 @@ use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::sys::pg_layout;
-use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::analytical_plan::part_prune_outcome;
 const EXEC_FLAG_EXPLAIN_GENERIC: c_int = 0x0002;
 const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
                     continue;
                 } else {
                     let condition = c_try(|| crate::abi::pg_sys::copyObjectImpl(guard.cast()))?;
-                    let tag = host_op(9, p_u64(other), 0, 0)?;
+                    let tag = native_ast::tag(other as *const _);
                     #[repr(C)]
                     struct CBoolExpr {
                         _tag: c_int,

@@ -156,7 +156,7 @@ impl CteBarrierHost for PgCteHost {
     fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {
         (
             client::fd_get(nt.raw.cast(), FD_NTEST_ISROW) != 0,
-            pg_ptr(client::fd_get(nt.raw.cast(), FD_NTEST_ARG)),
+            super::leaf::child(nt, FD_NTEST_ARG),
         )
     }
     fn unwrap_relabel(&self, n: PgPtr) -> PgPtr {

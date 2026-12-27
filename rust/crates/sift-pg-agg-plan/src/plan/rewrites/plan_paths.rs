@@ -21,9 +21,11 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::fuse::api::sift_agg_fuse_plan_ok;
-use crate::plan::host::client::fd_get;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::read;
-use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS};
+use crate::plan::host::fields::{
+    FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE,
+};
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
@@ -627,22 +629,21 @@ pub fn upper_paths_impl(
         )?;
         return Ok(());
     }
+    let scope_callbacks = |field| {
+        (0..sift_store_ops_count())
+            .map(move |i| {
+                let scope = field_pointer(sift_store_ops_at(i), FD_SIFTSTOREOPS_SCOPE);
+                field_pointer(scope, field)
+            })
+            .filter(|callback| !callback.is_null())
+    };
     if stage == ur.ordered as u32 {
         if snapshot::planner_settings().flags & 1 != 0 {
             topk_paths_impl(root, input_rel, output_rel)?;
             add_rows_paths_impl(root, input_rel, output_rel)?;
         }
-        for i in 0..sift_store_ops_count() {
-            let ops = sift_store_ops_at(i);
-            if !ops.is_null() {
-                let sc = nodes::store_ops(ops.cast())[3];
-                if sc != 0 {
-                    let tp_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_TOPK_PATHS));
-                    if !tp_fn.is_null() {
-                        let _ = invoke::void_ptr_ptr_ptr(tp_fn, root, input_rel, output_rel)?;
-                    }
-                }
-            }
+        for callback in scope_callbacks(FD_SIFTSCOPEOPS_TOPK_PATHS) {
+            invoke::void_ptr_ptr_ptr(callback, root, input_rel, output_rel)?;
         }
         return Ok(());
     }
@@ -667,19 +668,8 @@ pub fn upper_paths_impl(
     } else if kind == RELOPT_JOINREL {
         if invoke::call!(sift_agg_rels_have_index, bool_ptr_ptr, root, ir0[1])? != 0 {
             let group_exprs = invoke::call!(sift_agg_group_exprs_of, ptr_ptr, root)?;
-            for i in 0..sift_store_ops_count() {
-                let ops = sift_store_ops_at(i);
-                if !ops.is_null() {
-                    let sc = nodes::store_ops(ops.cast())[3];
-                    if sc != 0 {
-                        let up_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_UPPER_PATHS));
-                        if !up_fn.is_null() {
-                            let _ = invoke::void_ptr_ptr_ptr_ptr(
-                                up_fn, root, input_rel, output_rel, extra,
-                            )?;
-                        }
-                    }
-                }
+            for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
+                invoke::void_ptr_ptr_ptr_ptr(callback, root, input_rel, output_rel, extra)?;
             }
             let mut prev_skip: *const c_void = ptr::null();
             let summary_scopes = invoke::call!(

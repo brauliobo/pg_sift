@@ -16,7 +16,7 @@ use super::{
     B_BG_WORKER, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR,
     SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP,
     SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_STANDBY_DEFER_LAG, leaf_q, my_db_id, now_ts, pg_call, sift_am_oid_is_derived,
+    SIFT_STANDBY_DEFER_LAG, maintenance_reads, my_db_id, now_ts, pg_call, sift_am_oid_is_derived,
     sift_damage_caught, wal_bytes_now,
 };
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
@@ -71,10 +71,10 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
         if sift_maint_step_lock_yielded() {
             return true;
         }
-        if leaf_q(1, ptr::null(), ptr::null(), 17) != 0
-            && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == B_BG_WORKER
+        if maintenance_reads::config_reload_pending() != 0
+            && maintenance_reads::my_backend_type() as i64 == B_BG_WORKER
         {
-            if leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
+            if maintenance_reads::is_in_parallel_mode() {
                 sift_maint_skip(SIFT_SKIP_PAUSED);
                 sift_rs_maint_step_set_lock_yielded(true);
                 return true;
@@ -93,13 +93,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
         let nrels = sift_rs_maint_step_watch_list(rels.as_mut_ptr()) as usize;
         let db = my_db_id();
         for &r in rels.iter().take(nrels) {
-            if leaf_q(
-                3,
-                db as usize as *const c_void,
-                r as usize as *const c_void,
-                11,
-            ) != 0
-            {
+            if maintenance_reads::oid_is_valid(db, r) != 0 {
                 sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
                 sift_rs_maint_step_set_lock_yielded(true);
                 sift_pacer_note_lock_yield(r);
@@ -184,11 +178,11 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             return SIFT_MSTEP_DONE;
         }
         let mut ti = [0u64; 6];
-        let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+        let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
         let crash_nm = ti[2] as usize as *const c_char;
         if !crash_nm.is_null() {
             let cs = CStr::from_ptr(crash_nm).to_bytes();
-            let rn = leaf_q(2, rel.cast(), ptr::null(), 17) as usize as *const c_char;
+            let rn = maintenance_reads::relation_get_relation_name(rel.cast());
             if !cs.is_empty() && cs == CStr::from_ptr(rn).to_bytes() {
                 std::process::abort();
             }
@@ -223,7 +217,9 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                 }
                 return Ok(());
             }
-            let derived = sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32);
+            let derived = sift_am_oid_is_derived(maintenance_reads::relation_access_method(
+                rel.cast(),
+            ) as u32);
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
                 let mut reclaim = pg::DerivedReclaim {
                     arg0: (rel).cast(),
@@ -377,7 +373,7 @@ pub unsafe fn sift_maint_classify_error(
             return false;
         }
         let mut ei = [0u64; 3];
-        let _ = leaf_q(3, err, ei.as_mut_ptr().cast(), 13);
+        let _ = maintenance_reads::sqlerrcode(err, ei.as_mut_ptr().cast());
         let (mut skip, mut step) = (0u32, 0u32);
         let transient = sift_rs_maint_classify_pg_error(
             ei[0] as i32,
@@ -409,7 +405,7 @@ pub unsafe fn sift_maint_handle_step_error(
         }
         if was_stepping {
             let mut ei = [0u64; 3];
-            let _ = leaf_q(3, err, ei.as_mut_ptr().cast(), 13);
+            let _ = maintenance_reads::sqlerrcode(err, ei.as_mut_ptr().cast());
             let det = ei[2] as usize as *const c_char;
             let msg = ei[1] as usize as *const c_char;
             let detail = if !det.is_null() && *det != 0 {

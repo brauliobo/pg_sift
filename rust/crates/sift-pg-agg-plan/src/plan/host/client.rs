@@ -137,7 +137,6 @@ pub(crate) mod read {
         relopt_reltablespace => pg_relopt_reltablespace;
         relopt_pages => pg_relopt_pages;
         relopt_tuples => pg_relopt_tuples, to_bits;
-        func_retset => pg_func_retset;
         var_nosyn => pg_var_nosyn;
         const_typmod => pg_const_typmod;
         const_collid => pg_const_collid;
@@ -213,6 +212,10 @@ pub(crate) mod read {
         row_args => pg_row_args;
         rte_tablefunc => pg_rte_tablefunc;
     }
+}
+#[inline]
+pub(crate) fn field_pointer<T>(base: *const T, id: u16) -> *mut T {
+    unsafe { pg::pg_ap_field(id).read_pointer(base) }
 }
 #[inline]
 pub fn fd_get(p: *const c_void, id: u16) -> u64 {
@@ -300,8 +303,16 @@ pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
     unsafe { pg::pg_list_len(l.cast()) as u64 }
 }
 #[inline]
+pub(crate) fn list_node(l: *const sift_abi::PgList, idx: i64) -> *mut sift_abi::PgNode {
+    unsafe {
+        pg::pg_list_nth_ptr(l.cast(), idx as usize)
+            .expect("valid list index")
+            .cast()
+    }
+}
+#[inline]
 pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    unsafe { pg::pg_list_nth_ptr(l.cast(), idx as usize).expect("valid list index") as u64 }
+    list_node(l, idx) as u64
 }
 #[inline]
 pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut c_void] {

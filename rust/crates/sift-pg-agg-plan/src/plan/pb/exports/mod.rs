@@ -5,7 +5,7 @@ pub mod card;
 pub mod join;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+pub(crate) fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
     unsafe {
         pg_global::call_out(T::default(), |out, err| {
             let _f = || {

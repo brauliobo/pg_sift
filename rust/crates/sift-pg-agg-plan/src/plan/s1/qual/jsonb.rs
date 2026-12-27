@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::{inspect, invoke, pg};
@@ -244,7 +245,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             23 => Ok(u64::from(
                 crate::plan::host::client::bitmap(
-                    u2p(fd_get(u2p(a0), FD_SIFTAGGREL_NOTNULL)).cast(),
+                    field_pointer(u2p(a0), FD_SIFTAGGREL_NOTNULL).cast(),
                 )
                 .member((i1) as i32),
             )),
@@ -394,7 +395,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             33 => {
                 if node_tags(u2p(a0), false).1 == 21
-                    && u2p(fd_get(u2p(a0), FD_PLACEHOLDERVAR_PHNULLINGRELS)).is_null()
+                    && field_pointer(u2p(a0), FD_PLACEHOLDERVAR_PHNULLINGRELS).is_null()
                 {
                     Ok(fd_get(u2p(a0), FD_PLACEHOLDERVAR_PHEXPR))
                 } else {

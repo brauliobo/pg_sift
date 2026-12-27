@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines::{read_fields, scalar_array};
 use crate::plan::host::{inspect, invoke, pg};
 pub fn bind_marker(
@@ -8,14 +9,14 @@ pub fn bind_marker(
 ) -> Result<(), SiftError> {
     let s = spec;
     let es = estate;
-    let m = u2p(fd_get(s, FD_SIFTAGGSPEC_MARKER));
+    let m = field_pointer(s, FD_SIFTAGGSPEC_MARKER);
     if m.is_null() || (fd_get(m, FD_SIFTAGGMARKER_ORD) as i64) < 0 || (flags & 1) != 0 {
         return Ok(());
     }
     let relid = fd_get(s, FD_SIFTAGGSPEC_RELID);
     let ix = u2p(invoke::call!(index_open, ptr_u32_u32, relid, 1)?);
     let indrelid = fd_get(
-        u2p(fd_get(ix, FD_RELATIONDATA_RD_INDEX)),
+        field_pointer(ix, FD_RELATIONDATA_RD_INDEX),
         FD_FORMDATA_PG_INDEX_INDRELID,
     );
     let hp = u2p(invoke::call!(table_open, ptr_u32_u32, indrelid, 1)?);
@@ -47,7 +48,7 @@ pub fn bind_marker(
         relid,
         0
     )?);
-    let sc = u2p(fd_get(ops, FD_SIFTSTOREOPS_SCOPE));
+    let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
     let [snap, qcx] = fd_batch(es.cast(), [FD_ESTATE_ES_SNAPSHOT, FD_ESTATE_ES_QUERY_CXT]);
     let mut mm = SiftScopeMembers {
         n: 0,
@@ -55,7 +56,7 @@ pub fn bind_marker(
         nkeys: ptr::null_mut(),
     };
     invoke::void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(
-        u2p(fd_get(sc, FD_SIFTSCOPEOPS_KEY_MEMBERS)),
+        field_pointer(sc, FD_SIFTSCOPEOPS_KEY_MEMBERS),
         p2u(hp),
         p2u(ix),
         ord,
@@ -107,13 +108,13 @@ pub fn bind_marker(
     let cn = pg::make_const(arr_ty, -1, 0, -1, p2u(ca), 0, 0)?;
     let sa = scalar_array(vr, cn, eq, oc.function, at_coll)?;
     fd_set(m, FD_SIFTAGGMARKER_QUAL, p2u(sa));
-    let iq = pg::append(u2p(fd_get(s, FD_SIFTAGGSPEC_INDEXQUAL)), sa)?;
+    let iq = pg::append(field_pointer(s, FD_SIFTAGGSPEC_INDEXQUAL), sa)?;
     fd_set(s, FD_SIFTAGGSPEC_INDEXQUAL, p2u(iq));
     let rtr = fd_get(m, FD_SIFTAGGMARKER_ROUTER);
     if rtr != 0 {
         let (mut kp, mut tt) = (0i64, 0i64);
         invoke::void_ptr_ptr_ptr(
-            u2p(fd_get(sc, FD_SIFTSCOPEOPS_ROUTER_COUNTS)),
+            field_pointer(sc, FD_SIFTSCOPEOPS_ROUTER_COUNTS),
             rtr,
             p2u(&raw mut kp),
             p2u(&raw mut tt),
@@ -327,9 +328,9 @@ pub fn star_keys(
     Ok(result)
 }
 pub fn scope_readable(plan: *mut c_void, relation: *mut c_void) -> Result<u64, SiftError> {
-    let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));
+    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     Ok(invoke::bool_ptr(
-        u2p(fd_get(sc, FD_SIFTSCOPEOPS_READABLE)),
+        field_pointer(sc, FD_SIFTSCOPEOPS_READABLE),
         p2u(relation),
     )?)
 }
@@ -338,22 +339,26 @@ pub fn scope_readiness(
     base: *mut c_void,
     summary: *mut c_void,
 ) -> Result<u64, SiftError> {
-    let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));
+    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     let dr = fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
     let snap = invoke::call!(GetActiveSnapshot, ptr)?;
     let result = if dr != 0 {
         invoke::u32_ptr_ptr_ptr(u2p(dr), p2u(base), p2u(summary), snap)?
     } else {
-        invoke::u32_ptr_ptr(u2p(fd_get(sc, FD_SIFTSCOPEOPS_READINESS)), p2u(base), snap)?
+        invoke::u32_ptr_ptr(
+            field_pointer(sc, FD_SIFTSCOPEOPS_READINESS),
+            p2u(base),
+            snap,
+        )?
     };
     Ok(result)
 }
 pub fn scope_count(plan: *mut c_void, relation: *mut c_void) -> Result<i64, SiftError> {
-    let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));
-    Ok(invoke::int_ptr(u2p(fd_get(sc, FD_SIFTSCOPEOPS_NSCOPES)), p2u(relation))? as i64)
+    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
+    Ok(invoke::int_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES), p2u(relation))? as i64)
 }
 pub fn scope_flags(plan: *mut c_void) -> Result<u64, SiftError> {
-    let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));
+    let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     let result = u64::from(fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_LAYOUT) != 0)
         | (u64::from(fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS) != 0) << 1);
     Ok(result)
@@ -404,9 +409,9 @@ pub fn answer_fraction(
     index_id: u64,
 ) -> Result<f64, SiftError> {
     let ops = store;
-    let pa = u2p(fd_get(ops, FD_SIFTSTOREOPS_PREAGG));
+    let pa = field_pointer(ops, FD_SIFTSTOREOPS_PREAGG);
     let result = f64::from_bits(invoke::f64_u32_bool_ptr_ptr(
-        u2p(fd_get(pa, FD_SIFTPREAGGOPS_ANSWERED)),
+        field_pointer(pa, FD_SIFTPREAGGOPS_ANSWERED),
         index_id,
         0,
         p2u(spec),

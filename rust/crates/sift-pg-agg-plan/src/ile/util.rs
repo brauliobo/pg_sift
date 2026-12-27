@@ -1,6 +1,6 @@
 use super::native;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::hooks::{
     sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
 };
@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const CSTRINGOID: u32 = 2275;
 #[repr(C)]
 struct CSiftGjBits {
@@ -352,13 +353,13 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
             Ok(h)
         }
         TAG_PARAM => {
-            let pv = pg_op(19, ptr_u64(n), 0, 0)?;
+            let pv = native_ast::param(n.cast());
             let kind = pv & 0xff;
             let id = ((pv >> 8) & 0xffff) as i16 as i64 as u64;
             Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, kind), id))
         }
         TAG_VAR => {
-            let vv = pg_op(10, ptr_u64(n), 0, 0)?;
+            let vv = pg_fields::var_info(n.cast());
             let varno = vv & 0xffff;
             let attno = ((vv >> 16) & 0xffff) as i16 as i64 as u64;
             Ok(sift_rs_hash_combine64(
@@ -371,13 +372,22 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
             Ok(sift_rs_hash_combine64(h, sh))
         }
         TAG_OPEXPR | TAG_FUNCEXPR | TAG_BOOLEXPR => {
-            let op = match tag {
-                TAG_OPEXPR => 12,
-                TAG_FUNCEXPR => 13,
-                _ => 14,
+            let (head, args) = match tag {
+                TAG_OPEXPR => (
+                    pg_fields::operator(n as *const _),
+                    pg_fields::op_args(n as *const _),
+                ),
+                TAG_FUNCEXPR => (
+                    pg_fields::function(n as *const _),
+                    pg_fields::func_args(n as *const _),
+                ),
+                _ => (
+                    native_ast::bool_kind(n as *const _),
+                    native_ast::bool_args(n as *const _),
+                ),
             };
-            let head = pg_op(op, ptr_u64(n), 0, 0)? & 0xffff_ffff;
-            let args = u64_ptr::<c_void>(pg_op(op, ptr_u64(n), 0, 1)?);
+            let head = head & 0xffff_ffff;
+            let args = u64_ptr::<c_void>(args);
             Ok(sift_rs_hash_combine64(
                 sift_rs_hash_combine64(h, head),
                 node_hash_impl(args)?,
@@ -441,9 +451,9 @@ fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
             }
         }
         TAG_FUNCEXPR => {
-            let res_t = pg_op(13, ptr_u64(n), 0, 3)? as u32;
+            let res_t = pg_fields::result_type(n.cast()) as u32;
             if res_t == CSTRINGOID {
-                let args = u64_ptr::<c_void>(pg_op(13, ptr_u64(n), 0, 1)?);
+                let args = u64_ptr::<c_void>(pg_fields::func_args(n.cast()));
                 if list_len(args)? != 1 {
                     return Ok(true);
                 }
@@ -501,9 +511,9 @@ fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, Sift
         | TAG_BITSTRING => Ok(false),
         _ => {
             if volatile_only {
-                Ok(pg_op(8, ptr_u64(n), 0, 0)? != 0)
+                Ok(native_ast::volatile(n.cast())? != 0)
             } else {
-                Ok(session_value_walk(n)? || pg_op(8, ptr_u64(n), 0, 1)? != 0)
+                Ok(session_value_walk(n)? || native_ast::mutable(n.cast())? != 0)
             }
         }
     }

@@ -1,5 +1,7 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_length;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{read_fields, scalar_array};
 use crate::plan::host::{invoke, pg};
 pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
@@ -30,7 +32,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     Ok(p != 0)
                 };
                 let oex = fd_get(
-                    u2p(fd_get(u2p(a2), FD_RELOPTINFO_RELTARGET)),
+                    field_pointer(u2p(a2), FD_RELOPTINFO_RELTARGET),
                     FD_PATHTARGET_EXPRS,
                 );
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
@@ -120,7 +122,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 let ls = u2p(a4);
-                let l = |i| u2p(list_ptr(ls.cast(), i));
+                let l = |i| list_node(ls.cast(), i).cast();
                 let ni = pg::make_integer((a5 >> 32) as i32 as i64)?;
                 let l5 = pg::list2(l(3), ni)?;
                 let pk = crate::ile::host_spec::spec_pack_impl(ps_buf.cast())?;
@@ -169,7 +171,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         15 => {
             let ls = u2p(a2);
-            let ints = u2p(list_ptr(ls.cast(), 0));
+            let ints = list_node(ls.cast(), 0);
             let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
             read_fields!(
                 u2p(a1),
@@ -203,8 +205,8 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     (FD_CUSTOMSCAN_METHODS, p2u(meth)),
                 ],
             );
-            let glob = u2p(fd_get(u2p(a0), FD_PLANNERINFO_GLOB));
-            let roids = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
+            let glob = field_pointer(u2p(a0), FD_PLANNERINFO_GLOB);
+            let roids = field_pointer(glob, FD_PLANNERGLOBAL_RELATIONOIDS);
             let r1 = pg::append_oid(roids, crate::plan::host::client::list_int(ints.cast(), 0))?;
             let r2 = pg::append_oid(r1, crate::plan::host::client::list_int(ints.cast(), 1))?;
             fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(r2));
@@ -244,7 +246,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     [(FD_QUERY_TARGETLIST, p2u(tl1)), (FD_QUERY_LIMITCOUNT, a5)],
                 );
                 fd_set(
-                    u2p(fd_get(s, FD_QUERY_JOINTREE)),
+                    field_pointer(s, FD_QUERY_JOINTREE),
                     FD_FROMEXPR_QUALS,
                     p2u(mq),
                 );
@@ -311,7 +313,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             7 => {
                 let mq = pg::ast_ands_explicit(u2p(a1))?;
                 fd_set(
-                    u2p(fd_get(u2p(a0), FD_QUERY_JOINTREE)),
+                    field_pointer(u2p(a0), FD_QUERY_JOINTREE),
                     FD_FROMEXPR_QUALS,
                     p2u(mq),
                 );
@@ -346,7 +348,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     Ok(2)
                 } else if t == 28 {
                     io.out[1] = crate::plan::host::client::list_ptr(
-                        u2p(fd_get(u2p(a0), FD_ALTERNATIVESUBPLAN_SUBPLANS)).cast(),
+                        field_pointer(u2p(a0), FD_ALTERNATIVESUBPLAN_SUBPLANS).cast(),
                         0,
                     );
                     Ok(1)
@@ -369,7 +371,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             let st_len = list_length(stl.cast());
             if sub != 0 {
                 let ls = u2p(a2);
-                let l = |i| u2p(list_ptr(ls.cast(), i));
+                let l = |i| list_node(ls.cast(), i).cast();
                 let ni = pg::make_integer(st_len as i64)?;
                 let l5 = pg::list2(l(3), ni)?;
                 let pk = crate::ile::host_spec::spec_pack_impl(sp.cast())?;

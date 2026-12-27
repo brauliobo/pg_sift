@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::{p2u, u2p};
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, struct_size,
 };
@@ -478,19 +479,19 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         1 if a.i[0] != 0 => {
             if a.i[0] == 1 {
-                let tfc = u2p(fd_get(ga, FD_AGGGENAGG_TFC));
+                let tfc = field_pointer(ga, FD_AGGGENAGG_TFC);
                 fc_set_arg(tfc, a.u[1] as usize, a.u[2], a.u[3] != 0);
                 return Ok(true);
             }
             let acc = a.p[2];
-            let fc = u2p(fd_get(
+            let fc = field_pointer(
                 ga,
                 if a.i[0] == 2 {
                     FD_AGGGENAGG_TFC
                 } else {
                     FD_AGGGENAGG_CFC
                 },
-            ));
+            );
             let ov = fd_get(acc, FD_AGGACC_V0);
             let f = a.i[1];
             fc_set_arg(fc, 0, ov, (f & 2) != 0);
@@ -540,7 +541,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ],
             );
             if a.i[0] == 3 {
-                crate::plan::host::inlines::reset_expr_context(u2p(fd_get(gn, FD_AGGGEN_TMP)))?;
+                crate::plan::host::inlines::reset_expr_context(field_pointer(gn, FD_AGGGEN_TMP))?;
             }
             Ok(true)
         }

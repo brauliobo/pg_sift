@@ -7,8 +7,8 @@ use super::runtime::{sift_maint_step_active, sift_maint_table, sift_maint_waitin
 use super::sched::{sift_maint_begin, sift_maint_end};
 use super::step_drain::{sift_maint_step_cap_yield, sift_maint_step_lock_waiter};
 use super::{
-    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, leaf_q, my_proc_pid,
-    now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
+    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, maintenance_reads,
+    my_proc_pid, now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
@@ -89,7 +89,7 @@ sift_pg_base::pg_backend_local! {
 }
 /* ---- 1. Standby Sender Evaluation ---- */
 pub unsafe extern "C" fn sift_standby_sender_active(w: *const c_void) -> bool {
-    leaf_q(4, w, ptr::null(), 14) != 0
+    (unsafe { maintenance_reads::pid(w) }) != 0
 }
 fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
     let mut res = CStandbyResult {
@@ -99,16 +99,16 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
         replay_floor_lsn: u64::MAX,
     };
     let mut ti = [0u64; 6];
-    let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+    let _ = unsafe { maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast()) };
     if ti[1] != 0 {
         return res;
     }
-    let n = leaf_q(1, ptr::null(), ptr::null(), 12) as i64 as i32;
-    if n <= 0 || (sync_only && leaf_q(1, ptr::null(), ptr::null(), 13) == 0) {
+    let n = maintenance_reads::max_wal_senders() as i64 as i32;
+    if n <= 0 || (sync_only && maintenance_reads::sync_rep_requested() == 0) {
         return res;
     }
     let insert = if need_insert {
-        leaf_q(2, ptr::null(), ptr::null(), 13)
+        maintenance_reads::get_xlog_insert_rec_ptr()
     } else {
         0
     };
@@ -123,10 +123,10 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
             write_lsn: 0,
             flush_lsn: 0,
         };
-        let _ = leaf_q(3, i as usize as *const c_void, (&raw mut s).cast(), 10);
+        let _ = unsafe { maintenance_reads::spin_lock_acquire(i, (&raw mut s).cast()) };
         buf.push(s);
     }
-    let conflicts = leaf_q(2, ptr::null(), ptr::null(), 4) != 0;
+    let conflicts = maintenance_reads::standby_conflicts() != 0;
     sift_rs_standby_evaluate(insert, &buf[..n as usize], sync_only, conflicts, &mut res);
     res
 }
@@ -195,8 +195,8 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
     let now = now_ts();
     let lagged = with_ring(|r| {
         let _ = unsafe { sift_horizon_ring_record(r, now, raw) };
-        if leaf_q(1, ptr::null(), ptr::null(), 14) == 0
-            || leaf_q(2, ptr::null(), ptr::null(), 4) == 0
+        if maintenance_reads::xlog_standby_info_active() == 0
+            || maintenance_reads::standby_conflicts() == 0
             || urgent_freeze
             || !unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
             || urgent_wrap
@@ -209,14 +209,14 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
     lagged
 }
 pub fn sift_standby_horizon_streaming() -> bool {
-    leaf_q(1, ptr::null(), ptr::null(), 14) != 0
-        && leaf_q(2, ptr::null(), ptr::null(), 4) != 0
+    maintenance_reads::xlog_standby_info_active() != 0
+        && maintenance_reads::standby_conflicts() != 0
         && unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
 }
 pub fn sift_standby_horizon_watchable() -> bool {
-    leaf_q(1, ptr::null(), ptr::null(), 14) != 0
-        && leaf_q(2, ptr::null(), ptr::null(), 4) != 0
-        && (leaf_q(1, ptr::null(), ptr::null(), 12) as i64) > 0
+    maintenance_reads::xlog_standby_info_active() != 0
+        && maintenance_reads::standby_conflicts() != 0
+        && (maintenance_reads::max_wal_senders() as i64) > 0
 }
 pub fn sift_standby_horizon_heartbeat() {
     if !sift_standby_horizon_streaming() {
@@ -239,7 +239,7 @@ pub extern "C" fn sift_f2_step_budget() -> u64 {
 }
 pub fn sift_f2_pace_active() -> bool {
     sift_worker_paced()
-        || leaf_q(1, ptr::null(), ptr::null(), 9) != 0
+        || maintenance_reads::am_auto_vacuum_worker_process() != 0
         || PACE.with(|p| {
             let s = p.borrow();
             s.par_paced || s.fg_wal_only
@@ -434,7 +434,7 @@ fn wal_debit(now_us: u64) {
 }
 pub fn sift_f2_pace_reset() {
     if PACE.with(|p| p.borrow().wal_started) && sift_f2_pace_active() {
-        wal_debit(leaf_q(3, ptr::null(), ptr::null(), 3));
+        wal_debit(maintenance_reads::instr_time_set_current());
     }
     PACE.with(|p| {
         let mut s = p.borrow_mut();
@@ -446,17 +446,17 @@ pub fn sift_f2_pace_reset() {
     });
 }
 fn pace_should_yield() -> bool {
-    let in_par = leaf_q(1, ptr::null(), ptr::null(), 7) != 0;
+    let in_par = maintenance_reads::is_in_parallel_mode();
     let par_p = PACE.with(|p| p.borrow().par_paced);
     sift_maint_step_lock_waiter()
         || (!in_par && sift_maint_step_cap_yield())
         || (!sift_maint_async_enabled() && (sift_worker_paced() || par_p))
 }
 fn reload_pending() -> Result<(), sift_host::SiftError> {
-    let reload = leaf_q(1, ptr::null(), ptr::null(), 17) != 0;
-    let in_par = leaf_q(1, ptr::null(), ptr::null(), 7) != 0;
-    let btype = leaf_q(1, ptr::null(), ptr::null(), 4) as i64;
-    let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
+    let reload = maintenance_reads::config_reload_pending() != 0;
+    let in_par = maintenance_reads::is_in_parallel_mode();
+    let btype = maintenance_reads::my_backend_type() as i64;
+    let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
     if reload && !in_par && (btype == B_BG_WORKER || is_av) {
         let mut a = pg::ProcessConfigFile { value1: 1 };
         a.execute()?;
@@ -469,7 +469,7 @@ pub extern "C" fn sift_f2_pace_pay() {
         return;
     }
     sift_f2_pace_begin();
-    let now_us = leaf_q(3, ptr::null(), ptr::null(), 3);
+    let now_us = maintenance_reads::instr_time_set_current();
     wal_debit(now_us);
     if unsafe { sift_part_lock_held() } {
         return;
@@ -527,7 +527,7 @@ pub extern "C" fn sift_f2_pace_pay() {
                 if pace_should_yield() {
                     break;
                 }
-                wait = (due as i64) - (leaf_q(3, ptr::null(), ptr::null(), 3) as i64);
+                wait = (due as i64) - (maintenance_reads::instr_time_set_current() as i64);
                 if wait <= 0 {
                     break;
                 }
@@ -561,7 +561,7 @@ fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
 pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintClaim) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
-        let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+        let dd = maintenance_reads::data_directory();
         let rc = unsafe {
             let c = &*claim;
             sift_rs_crash_begin(
@@ -584,7 +584,7 @@ pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintC
 pub(crate) fn sift_maint_crash_end(worker: c_int) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
-        let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+        let dd = maintenance_reads::data_directory();
         let rc = sift_rs_crash_end(dd, worker, err.as_mut_ptr(), err.len());
         if rc != 0 {
             return crash_raise(rc, &err);
@@ -595,7 +595,7 @@ pub(crate) fn sift_maint_crash_end(worker: c_int) {
 pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
-        let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+        let dd = maintenance_reads::data_directory();
         let rc = sift_rs_crash_count_delete(dd, db, rel, kind, err.as_mut_ptr(), err.len());
         if rc != 0 {
             return crash_raise(rc, &err);
@@ -608,7 +608,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
     host: *const CMaintHost,
 ) {
     unsafe {
-        if leaf_q(1, ptr::null(), ptr::null(), 6) == 0 {
+        if maintenance_reads::is_under_postmaster() == 0 {
             return;
         }
         pg_call(|| {
@@ -625,7 +625,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
             let mut n = 0u32;
             let mut err: [c_char; 512] = [0; 512];
             let now = now_ts();
-            let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+            let dd = maintenance_reads::data_directory();
             let rc = sift_rs_crash_reap_leftovers(
                 dd,
                 my_proc_pid(),
@@ -705,7 +705,7 @@ pub(crate) fn sift_maint_crash_quarantine_reason(
     let mut found = false;
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
-        let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+        let dd = maintenance_reads::data_directory();
         let rc = sift_rs_crash_walk_rel(dd, db, rel, false, buf, sz, err.as_mut_ptr(), err.len());
         if rc < 0 {
             return crash_raise(rc, &err);
@@ -718,7 +718,7 @@ pub(crate) fn sift_maint_crash_quarantine_reason(
 pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
-        let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+        let dd = maintenance_reads::data_directory();
         let rc = sift_rs_crash_walk_rel(
             dd,
             db,

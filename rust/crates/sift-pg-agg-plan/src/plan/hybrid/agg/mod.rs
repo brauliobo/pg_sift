@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod dispatch;
 use crate::guard::opt_slice;
-use crate::hooks::{pg_op, sift_agg_group_mode};
+use crate::hooks::sift_agg_group_mode;
 use crate::plan::consts::{
     PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES, SIFT_RADIX_DSM_POOL_MAX_BYTES, SIFT_TIDB_POINT_MAX,
 };

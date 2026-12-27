@@ -1,4 +1,6 @@
 use super::*;
+use crate::hooks::pg_fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 impl IleLatHost {
     pub(super) fn pack_side(
         &self,
@@ -8,15 +10,15 @@ impl IleLatHost {
     ) -> Result<(LatSideIr, *const c_void, *mut c_void), SiftError> {
         let key = native::plain_var_ptr(inner as *mut _)?;
         let r = lat_levels_of_impl(outer)?;
-        let vol = pg_op(8, ptr_u64(outer), 0, 0)? != 0;
+        let vol = native_ast::volatile(outer.cast())? != 0;
         let (mut lok, mut agr) = (false, false);
         let mut probe: *mut c_void = ptr::null_mut();
         let (kno, katt, kty) = if !key.is_null() {
-            let vv = pg_op(10, ptr_u64(key), 0, 0)?;
+            let vv = pg_fields::var_info(key.cast());
             (
                 (vv & 0xffff) as u32,
                 ((vv >> 16) & 0xffff) as i16,
-                pg_op(10, ptr_u64(key), 0, 1)? as u32,
+                pg_fields::var_type(key.cast()) as u32,
             )
         } else {
             (0, 0, 0)

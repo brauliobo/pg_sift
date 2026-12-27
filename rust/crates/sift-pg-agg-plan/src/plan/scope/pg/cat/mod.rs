@@ -6,7 +6,8 @@ use super::cat_walk::{
     var_mut_cb,
 };
 use super::{p2u, u2p};
-use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{SiftApArgs, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, host_op, new_node};
 use crate::plan::host::scope::shape::checks;
@@ -148,8 +149,8 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 pg::add_path(u2p(a), u2p(g(0)))?;
             }
             23 => {
-                let glob = u2p(fd_get(u2p(a), FD_PLANNERINFO_GLOB));
-                let cur = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
+                let glob = field_pointer(u2p(a), FD_PLANNERINFO_GLOB);
+                let cur = field_pointer(glob, FD_PLANNERGLOBAL_RELATIONOIDS);
                 let nw = pg::append_oid(cur, g(0))?;
                 fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(nw));
             }

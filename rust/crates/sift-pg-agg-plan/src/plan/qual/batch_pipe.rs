@@ -1,5 +1,5 @@
+use crate::hooks::pg_fields;
 use crate::hooks::pg_list;
-use crate::hooks::{pg_bool, pg_op};
 use crate::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
@@ -22,6 +22,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
 pub struct RustBqText {
     pub slot: c_int,
@@ -72,68 +73,75 @@ pub struct S1QualPipeHost {
 }
 impl QualPipeHost for S1QualPipeHost {
     fn list_len(&self, l: u64) -> Result<usize, SiftError> {
-        Ok(pg_op(1, l, 0, 0)? as usize)
+        Ok(pg_fields::length(l as *const _) as usize)
     }
     fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError> {
-        pg_op(2, l, 0, i as i64)
+        Ok(pg_fields::nth(l as *const _, i as i64))
     }
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(9, n, 0, 0)
+        Ok(pg_fields::tag(n as *const _))
     }
     fn peel(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(5, n, 0, 0)
+        Ok(pg_fields::strip(n as *const _))
     }
     fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(6, e, 0, 0)? as u32)
+        Ok(native_ast::expr_type(e as *const _)? as u32)
     }
     fn base_type(&self, t: u32) -> Result<u32, SiftError> {
-        Ok(pg_op(6, u64::from(t), 0, 3)? as u32)
+        Ok(native_ast::base_type(u32::from(t))? as u32)
     }
     fn elem_type(&self, t: u32) -> Result<u32, SiftError> {
-        Ok(pg_op(25, u64::from(t), 0, 11)? as u32)
+        Ok(native_ast::element_type(u32::from(t))? as u32)
     }
     fn bool_info(&self, b: u64) -> Result<(u64, u64), SiftError> {
-        Ok((pg_op(14, b, 0, 0)?, pg_op(14, b, 0, 1)?))
+        Ok((
+            native_ast::bool_kind(b as *const _),
+            native_ast::bool_args(b as *const _),
+        ))
     }
     fn nulltest_info(&self, nt: u64) -> Result<(u8, bool, u64), SiftError> {
-        let f = pg_op(15, nt, 0, 0)?;
-        Ok(((f & 0xff) as u8, ((f >> 8) & 1) != 0, pg_op(15, nt, 0, 1)?))
+        let f = native_ast::null_test(nt as *const _);
+        Ok((
+            (f & 0xff) as u8,
+            ((f >> 8) & 1) != 0,
+            native_ast::null_arg(nt as *const _),
+        ))
     }
     fn param_kind(&self, p: u64) -> Result<u8, SiftError> {
-        Ok((pg_op(19, p, 0, 0)? & 0xff) as u8)
+        Ok((native_ast::param(p as *const _) & 0xff) as u8)
     }
     fn op_info(&self, op: u64) -> Result<(u32, u64, u32), SiftError> {
         Ok((
-            (pg_op(12, op, 0, 0)? & 0xffff_ffff) as u32,
-            pg_op(12, op, 0, 1)?,
-            pg_op(12, op, 0, 2)? as u32,
+            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
+            pg_fields::op_args(op as *const _),
+            pg_fields::op_collation(op as *const _) as u32,
         ))
     }
     fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64, u32), SiftError> {
-        let p = pg_op(27, sa, 0, 0)?;
+        let p = native_ast::scalar_op(sa as *const _);
         Ok((
             (p & 0xffff_ffff) as u32,
             (p >> 32) != 0,
-            pg_op(27, sa, 0, 1)?,
-            pg_op(27, sa, 0, 2)? as u32,
+            native_ast::scalar_args(sa as *const _),
+            native_ast::scalar_collation(sa as *const _) as u32,
         ))
     }
     fn var_info(&self, v: u64) -> Result<(u16, i16, u32), SiftError> {
-        let p = pg_op(10, v, 0, 0)?;
+        let p = pg_fields::var_info(v as *const _);
         Ok((
             (p & 0xffff) as u16,
             ((p >> 16) & 0xffff) as i16,
-            pg_op(10, v, 0, 1)? as u32,
+            pg_fields::var_type(v as *const _) as u32,
         ))
     }
     fn commutator(&self, opno: u32) -> Result<u32, SiftError> {
-        Ok(pg_op(25, u64::from(opno), 0, 12)? as u32)
+        Ok(native_ast::commutator(u32::from(opno))? as u32)
     }
     fn text_bytes_eq(&self, coll: u32) -> Result<bool, SiftError> {
-        pg_bool(25, u64::from(coll), 0, 8)
+        native_ast::byte_equal(u32::from(coll)).map(|value| value != 0)
     }
     fn agg_class(&self, t: u32) -> Result<i32, SiftError> {
-        Ok(pg_op(25, u64::from(t), 0, 10)? as i32)
+        Ok(native_ast::type_class(u32::from(t))? as i32)
     }
     fn bq_has_exec(&self, clause: u64) -> Result<bool, SiftError> {
         pgexpr_exec(clause)
@@ -359,7 +367,7 @@ impl QualPipeHost for S1QualPipeHost {
             }
         }
         if is_txt {
-            let batch = pg_op(4, clause, 0, 0)?;
+            let batch = native_ast::copy(clause as *const _)?;
             let _ = s1_ast_6(30, [batch, self.relid, SIFT_AGG_BQ_RELID, 0, 0, 0], 18, 0)?;
             if self.root == 0 || bq_plan_ok(self.root, self.split_in, batch)? {
                 let _ = s1_ast_6(30, [self.split_out, batch, 0, 0, 0, 0], 19, 0)?;

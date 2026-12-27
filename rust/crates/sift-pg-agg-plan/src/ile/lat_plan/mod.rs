@@ -4,7 +4,7 @@ use super::lat_keys::{
 use super::lat_memo::{CSiftAggLatLevels, lat_levels_query, lat_levels_walk};
 use super::native;
 use crate::abi::consts::TIDOID;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CONST, TAG_PROJECTION_PATH, TAG_VAR, copy_object, expr_type, index_opt_keys, list_append,
@@ -28,6 +28,7 @@ use core::ptr;
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
 #[derive(Default, Debug)]
 pub struct Ties {
@@ -48,11 +49,11 @@ pub fn count_of(n: *mut c_void) -> Result<i64, SiftError> {
     if c.is_null() || node_tag(c)? != TAG_CONST {
         return Ok(-1);
     }
-    let kv = pg_op(11, ptr_u64(c), 0, 0)?;
+    let kv = pg_fields::const_info(c.cast());
     if (kv >> 32) != 0 || kv as u32 != INT8OID {
         return Ok(-1);
     }
-    Ok(pg_op(11, ptr_u64(c), 0, 1)? as i64)
+    Ok(pg_fields::const_int(c.cast()) as i64)
 }
 pub fn needed_column(attrs: *const c_void, attno: i16, fl_low: i32) -> Result<bool, SiftError> {
     Ok(
@@ -65,24 +66,24 @@ pub fn visible_outputs(
     q: *mut c_void,
     fl_low: i32,
 ) -> Result<(*mut c_void, *mut sift_abi::PgList), SiftError> {
-    let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
+    let tl = u64_ptr::<c_void>(pg_fields::targets(q.cast()));
     let mut visible: *mut sift_abi::PgList = ptr::null_mut();
     let mut junk: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(tl)? {
         let te = list_nth(tl, i)?;
-        let meta = pg_op(18, ptr_u64(te), 0, 1)?;
+        let meta = pg_fields::target_info(te.cast());
         if (meta & 1) != 0 {
             junk = list_append(junk, te)?;
         } else {
             let sgref = ((meta >> 1) & 0xffff_ffff) as u32;
             let resno = ((meta >> 33) & 0xffff) as i16;
             if sgref == 0 && !needed_column(attrs, resno, fl_low)? {
-                let ex = pg_op(18, ptr_u64(te), 0, 0)?;
+                let ex = pg_fields::target_expr(te.cast());
                 let nul = native::operand_ptr(
                     16,
-                    pg_op(6, ex, 0, 0)?,
-                    pg_op(6, ex, 0, 1)?,
-                    pg_op(6, ex, 0, 2)?,
+                    native_ast::expr_type(ex as *const _)?,
+                    native_ast::typmod(ex as *const _)?,
+                    native_ast::collation(ex as *const _)?,
                     core::ptr::null_mut(),
                 )?;
                 fd_set(te, FD_TARGETENTRY_EXPR, ptr_u64(nul));
@@ -137,7 +138,9 @@ pub fn init_dim_query(
     let rq = if t.rest.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(pg_op(7, ptr_u64(copy_object(t.rest.cast())?), 0, 1)?)
+        u64_ptr::<c_void>(native_ast::explicit(
+            (copy_object(t.rest.cast())?) as *const _,
+        )?)
     };
     set_join_quals(q, ptr_u64(rq));
     fd_set(q, FD_QUERY_LIMITCOUNT, 0);
@@ -183,7 +186,7 @@ pub fn dimension_query(
     fl_low: i32,
 ) -> Result<*mut c_void, SiftError> {
     let (q, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
-    let mut tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
+    let mut tl = u64_ptr::<c_void>(pg_fields::targets(q.cast()));
     if unique {
         fd_set(q, FD_QUERY_SORTCLAUSE, 0);
     } else {
@@ -200,7 +203,7 @@ pub fn dimension_query(
                 }
             }
             fd_set(q, FD_QUERY_DISTINCTCLAUSE, ptr_u64(list_copy(order)?));
-            let mut sc = list_concat(order, u64_ptr(pg_op(21, ptr_u64(q), 0, 6)?))?;
+            let mut sc = list_concat(order, u64_ptr(pg_fields::sort(q.cast())))?;
             if !add_sort_clause(q, tid, &mut sc)? {
                 return Ok(ptr::null_mut());
             }
@@ -209,16 +212,16 @@ pub fn dimension_query(
             let ix5 = native::join_path_raw(1, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
             let nk = ix5[1] as usize;
             let iks = unsafe { index_opt_keys(ix5[7], nk) };
-            let r1 = u64_ptr::<c_void>(pg_op(22, ptr_u64(q), 1, 0)?);
-            let relid = pg_op(22, ptr_u64(r1), 0, 2)?;
+            let r1 = u64_ptr::<c_void>(pg_fields::rte(q.cast(), 1));
+            let relid = pg_fields::relid(r1.cast());
             for &ik in iks {
                 let ik16 = ik as i16;
                 let mut found: *mut c_void = ptr::null_mut();
                 for j in 0..list_len(tl)? {
                     let o = list_nth(tl, j)?;
-                    let ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(o), 0, 0)?);
+                    let ex = u64_ptr::<c_void>(pg_fields::target_expr(o.cast()));
                     if node_tag(ex)? == TAG_VAR {
-                        let vv = pg_op(10, ptr_u64(ex), 0, 0)?;
+                        let vv = pg_fields::var_info(ex.cast());
                         if ((vv >> 16) & 0xffff) as i16 == ik16 && ((vv >> 32) & 0xffff) == 0 {
                             found = o;
                             break;
@@ -283,7 +286,7 @@ pub fn ranked_query(
         c"sift_rank".as_ptr() as usize as u64,
         0,
     )?;
-    let mut in_tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(inn), 0, 1)?);
+    let mut in_tl = u64_ptr::<c_void>(pg_fields::targets(inn.cast()));
     in_tl = list_append(list_concat(list_append(in_tl.cast(), r_te)?, junk)?, tid)?.cast();
     fd_set(inn, FD_QUERY_TARGETLIST, ptr_u64(in_tl));
     let mut part = ptr::null_mut();
@@ -292,7 +295,7 @@ pub fn ranked_query(
             return Ok(ptr::null_mut());
         }
     }
-    let mut ord = list_copy(u64_ptr(pg_op(21, ptr_u64(inn), 0, 6)?))?;
+    let mut ord = list_copy(u64_ptr(pg_fields::sort(inn.cast())))?;
     if !add_sort_clause(inn, tid, &mut ord)? {
         return Ok(ptr::null_mut());
     }
@@ -315,7 +318,7 @@ pub fn ranked_query(
     for i in 0..list_len(in_tl)? {
         let te = list_nth(in_tl, i)?;
         fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
-        if (pg_op(18, ptr_u64(te), 0, 1)? & 1) == 0 {
+        if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, ptr_u64(te), 2, 0, 0, 0, 0, 0, 0)?;
             let cn = if rn.is_null() {
                 c"c".as_ptr() as usize as u64
@@ -323,7 +326,7 @@ pub fn ranked_query(
                 ptr_u64(rn)
             };
             cols = list_append(cols, native::string_ptr(cn as *mut _)?)?;
-            if pg_op(18, ptr_u64(te), 0, 0)? != ptr_u64(rank) {
+            if pg_fields::target_expr(te.cast()) != ptr_u64(rank) {
                 let v = native::operand_ptr(20, 1, ptr_u64(te), 0, core::ptr::null_mut())?;
                 leaf::add_target((&raw mut tlist).cast(), v, ptr_u64(rn))?;
             }
@@ -380,7 +383,7 @@ pub fn ranked_query(
     )?;
     let b1 = native::operand_ptr(21, gt_op, 16, ptr_u64(copy_object(rv)?), c_from as *mut _)?;
     let b2 = native::operand_ptr(21, le_op, 16, ptr_u64(copy_object(rv)?), c_to as *mut _)?;
-    let qual = u64_ptr::<c_void>(pg_op(7, ptr_u64(b1), ptr_u64(b2), 2)?);
+    let qual = u64_ptr::<c_void>(native_ast::conjunction(b1.cast(), b2.cast())?);
     native::upper_ptr(15, ptr_u64(rte), 0, ptr_u64(qual), ptr_u64(tlist), 0, 0, 0)
 }
 pub fn keyed_query(
@@ -404,21 +407,21 @@ pub fn keyed_query(
     )?;
     let q = native::upper_ptr(14, ptr_u64(rtes), 0, ptr_u64(from), 0, 0, 0, 0)?;
     let mut tl: *mut c_void = ptr::null_mut();
-    let stl = u64_ptr::<c_void>(pg_op(21, ptr_u64(s), 0, 1)?);
+    let stl = u64_ptr::<c_void>(pg_fields::targets(s.cast()));
     for i in 0..list_len(stl)? {
         let te = list_nth(stl, i)?;
-        let meta = pg_op(18, ptr_u64(te), 0, 1)?;
+        let meta = pg_fields::target_info(te.cast());
         if (meta & 1) == 0 {
             let resno = ((meta >> 33) & 0xffff) as i16;
             let ex = if needed_column(attrs, resno, fl_low)? {
                 native::operand_ptr(20, 2, ptr_u64(te), 0, core::ptr::null_mut())?
             } else {
-                let oe = pg_op(18, ptr_u64(te), 0, 0)?;
+                let oe = pg_fields::target_expr(te.cast());
                 native::operand_ptr(
                     16,
-                    pg_op(6, oe, 0, 0)?,
-                    pg_op(6, oe, 0, 1)?,
-                    pg_op(6, oe, 0, 2)?,
+                    native_ast::expr_type(oe as *const _)?,
+                    native_ast::typmod(oe as *const _)?,
+                    native_ast::collation(oe as *const _)?,
                     core::ptr::null_mut(),
                 )?
             };
@@ -451,7 +454,7 @@ pub fn dimension_rel(
     let ptl = u64_ptr::<c_void>(native::make_raw(11, ptr_u64(sub), 0, 0, 0, 0, 0, 0, 0)?[2]);
     let mut nvis = 0i32;
     for i in 0..list_len(ptl)? {
-        if (pg_op(18, ptr_u64(list_nth(ptl, i)?), 0, 1)? & 1) == 0 {
+        if (pg_fields::target_info((list_nth(ptl, i)?) as *const _) & 1) == 0 {
             nvis += 1;
         }
     }
@@ -459,7 +462,7 @@ pub fn dimension_rel(
     let lexprs = u64_ptr::<c_void>(native::rel_paths_raw(lateral as *mut _)?[1]);
     for i in 0..list_len(lexprs)? {
         let n = list_nth(lexprs, i)?;
-        if node_tag(n)? != TAG_VAR || ((pg_op(10, ptr_u64(n), 0, 0)? >> 16) & 0xffff) as i16 <= 0 {
+        if node_tag(n)? != TAG_VAR || ((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16 <= 0 {
             return Ok(ptr::null_mut());
         }
         let col = copy_object(n)?;
@@ -473,14 +476,14 @@ pub fn dimension_rel(
         if kte.is_null() {
             return Ok(ptr::null_mut());
         }
-        let kex = pg_op(18, ptr_u64(kte), 0, 0)?;
-        let ktype = pg_op(6, kex, 0, 0)? as u32;
+        let kex = pg_fields::target_expr(kte.cast());
+        let ktype = native_ast::expr_type(kex as *const _)? as u32;
         let col = native::var_ptr(
             u64::from(relid),
             i64::from(attno) as u64,
             u64::from(ktype),
-            pg_op(6, kex, 0, 1)?,
-            pg_op(6, kex, 0, 2)?,
+            native_ast::typmod(kex as *const _)?,
+            native_ast::collation(kex as *const _)?,
             0,
         )?;
         leaf::add_column(target, col)?;
@@ -530,7 +533,9 @@ pub fn ungated_sub(
     fl_low: i32,
 ) -> Result<*mut c_void, SiftError> {
     let q = copy_object(sub)?;
-    let conjs = u64_ptr::<c_void>(pg_op(7, pg_op(21, ptr_u64(sub), 0, 3)?, 0, 0)?);
+    let conjs = u64_ptr::<c_void>(native_ast::implicit(
+        (native_ast::quals(sub.cast())) as *const _,
+    )?);
     let mut quals: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(conjs)? {
         let ql = list_nth(conjs, i)?;
@@ -544,7 +549,7 @@ pub fn ungated_sub(
             quals = list_append(quals, copy_object(ql)?)?;
         }
     }
-    let qn = u64_ptr::<c_void>(pg_op(7, ptr_u64(quals), 0, 1)?);
+    let qn = u64_ptr::<c_void>(native_ast::explicit(quals.cast())?);
     set_join_quals(q, ptr_u64(qn));
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
     fd_set(

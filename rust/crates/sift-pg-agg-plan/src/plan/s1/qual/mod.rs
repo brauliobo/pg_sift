@@ -1,6 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 use super::{op_d, p2u, u2p};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
     struct_size,
@@ -163,7 +165,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(0)
         }
         19 => {
-            let cur = u2p(fd_get(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT));
+            let cur = field_pointer(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT);
             let nw = pg::append(cur, u2p(a1))?;
             fd_set(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT, p2u(nw));
             Ok(0)
@@ -246,19 +248,19 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             } else {
                 let args = u2p(read::op_args(a2));
-                let v = u2p(list_ptr(args.cast(), 0));
-                let arg = u2p(list_ptr(args.cast(), 1));
+                let v = list_node(args.cast(), 0);
+                let arg = list_node(args.cast(), 1);
                 let vatt = read::var_attno(v as u64) as i64;
                 let [opno, coll] = fd_batch(u2p(a2), [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID]);
                 let opf = arr_rw(
-                    u2p(fd_get(u2p(a1), FD_RELATIONDATA_RD_OPFAMILY)),
+                    field_pointer(u2p(a1), FD_RELATIONDATA_RD_OPFAMILY),
                     4,
                     (vatt - 1) as u64,
                     false,
                     0,
                 );
                 let strat = invoke::call!(sift_agg_qual_private_strategy, int_u32_u32, opno, opf)?;
-                let aty = pg::expression_info(arg)?;
+                let aty = pg::expression_info(arg.cast())?;
                 let k = u2p(a3 + (i1 as u64) * sk_sz);
                 unsafe { ptr::write_bytes(k.cast::<u8>(), 0, sk_sz as usize) };
                 fd_set_batch(
@@ -270,11 +272,11 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                         (FD_SCANKEYDATA_SK_COLLATION, coll),
                     ],
                 );
-                if node_tags(arg, false).1 == 7 {
+                if node_tags(arg.cast(), false).1 == 7 {
                     fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(arg as u64));
                     Ok(0)
                 } else {
-                    let ei = pg::init_expr(arg, u2p(a0))?;
+                    let ei = pg::init_expr(arg.cast(), u2p(a0))?;
                     let ti = pg::type_layout(aty.ty as u32)?;
                     let rk = u2p(a4 + a5 * rt_sz);
                     fd_set_batch(

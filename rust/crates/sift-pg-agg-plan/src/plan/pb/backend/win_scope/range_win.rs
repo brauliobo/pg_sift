@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{new_node, read_fields};
 use crate::plan::host::{invoke, pg};
 #[derive(Default)]
@@ -100,7 +102,7 @@ impl Periods {
             for k in 0..ntd as i64 {
                 qs = pg::append(
                     qs,
-                    u2p(fd_get(bridge::topk_dimension(s, k), FD_SCOPETOPKDIM_QUALS)),
+                    field_pointer(bridge::topk_dimension(s, k), FD_SCOPETOPKDIM_QUALS),
                 )?;
             }
             let items = if lc != 0 || (nbb as i64) > 0 {
@@ -364,14 +366,14 @@ impl WindowTarget {
             opno,
             16,
             0,
-            u2p(list_ptr(u2p(sargs).cast(), 0)),
+            list_node(u2p(sargs).cast(), 0).cast(),
             pm,
             0,
             coll,
             1,
         )?;
         let inn = pg::make_or_copy(19, core::ptr::null_mut())?;
-        let sub2 = fd_get(u2p(list_ptr(u2p(sargs).cast(), 1)), FD_SUBLINK_SUBSELECT);
+        let sub2 = fd_get(list_node(u2p(sargs).cast(), 1).cast(), FD_SUBLINK_SUBSELECT);
         fd_set_batch(
             inn,
             [

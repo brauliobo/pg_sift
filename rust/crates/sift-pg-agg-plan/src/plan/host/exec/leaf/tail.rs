@@ -1,5 +1,7 @@
 use super::*;
-use crate::plan::host::client::{list_ptr, read};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
+use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{invoke, operations, pg};
 pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
@@ -34,16 +36,18 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         a.u[0] = 0;
                         return Ok(true);
                     }
-                    let heap = u2p(fd_get(ps, FD_SCANSTATE_SS_CURRENTRELATION));
+                    let heap = field_pointer(ps, FD_SCANSTATE_SS_CURRENTRELATION);
                     let scanrelid = fd_get(u2p(pl), FD_SCAN_SCANRELID);
-                    let es = u2p(fd_get(ps, FD_PLANSTATE_STATE));
+                    let es = field_pointer(ps, FD_PLANSTATE_STATE);
                     let rte = if !heap.is_null() {
-                        let rtbl = u2p(fd_get(es, FD_ESTATE_ES_RANGE_TABLE));
-                        u2p(list_ptr(rtbl.cast(), scanrelid as i64 - 1))
+                        let rtbl = field_pointer(es, FD_ESTATE_ES_RANGE_TABLE);
+                        list_node(rtbl.cast(), scanrelid as i64 - 1)
                     } else {
                         ptr::null_mut()
                     };
-                    let vo = if !rte.is_null() && fd_get(rte, FD_RANGETBLENTRY_PERMINFOINDEX) > 0 {
+                    let vo = if !rte.is_null()
+                        && fd_get(rte.cast(), FD_RANGETBLENTRY_PERMINFOINDEX) > 0
+                    {
                         let perms = fd_get(es, FD_ESTATE_ES_RTEPERMINFOS);
                         let pi = u2p(invoke::call!(
                             getRTEPermissionInfo,
@@ -62,8 +66,8 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     };
                     let bad = heap.is_null()
                         || read::rte_kind(rte as u64) != 0
-                        || fd_get(rte, FD_RANGETBLENTRY_SECURITY_BARRIER) != 0
-                        || fd_get(rte, FD_RANGETBLENTRY_SECURITYQUALS) != 0
+                        || fd_get(rte.cast(), FD_RANGETBLENTRY_SECURITY_BARRIER) != 0
+                        || fd_get(rte.cast(), FD_RANGETBLENTRY_SECURITYQUALS) != 0
                         || invoke::call!(check_enable_rls, int_u32_u32_bool, relid, vo, 1)? == 2
                         || (vo != 0
                             && invoke::call!(check_enable_rls, int_u32_u32_bool, relid, 0, 1)?
@@ -71,8 +75,8 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     if bad {
                         a.u[0] = 0;
                     } else {
-                        let td = u2p(fd_get(heap, FD_RELATIONDATA_RD_ATT));
-                        let tl = u2p(fd_get(u2p(pl), FD_PLAN_TARGETLIST));
+                        let td = field_pointer(heap, FD_RELATIONDATA_RD_ATT);
+                        let tl = field_pointer(u2p(pl), FD_PLAN_TARGETLIST);
                         *a = SiftApArgs::default()
                             .ptrs((heap, td, tl))
                             .with_u(&[kind | (scanrelid << 8) | (((-7i32) as u32 as u64) << 32)]);
@@ -88,20 +92,20 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         match node_tags(a.p[0], false).2 {
                             38 => {
                                 *a = SiftApArgs::default()
-                                    .ptrs((u2p(fd_get(
+                                    .ptrs((field_pointer(
                                         a.p[0],
                                         FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC,
-                                    )),))
+                                    ),))
                                     .with_u(&[1])
                             }
                             49 => {
                                 *a = SiftApArgs::default()
-                                    .ptrs((u2p(fd_get(a.p[0], FD_BITMAPANDSTATE_BITMAPPLANS)),))
+                                    .ptrs((field_pointer(a.p[0], FD_BITMAPANDSTATE_BITMAPPLANS),))
                                     .with_u(&[2, fd_get(a.p[0], FD_BITMAPANDSTATE_NPLANS)])
                             }
                             50 => {
                                 *a = SiftApArgs::default()
-                                    .ptrs((u2p(fd_get(a.p[0], FD_BITMAPORSTATE_BITMAPPLANS)),))
+                                    .ptrs((field_pointer(a.p[0], FD_BITMAPORSTATE_BITMAPPLANS),))
                                     .with_u(&[3, fd_get(a.p[0], FD_BITMAPORSTATE_NPLANS)])
                             }
                             _ => a.u[0] = 0,
@@ -149,14 +153,14 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 3 => {
                     let ix = a.p[0];
                     let opf = arr_rw(
-                        u2p(fd_get(ix, FD_RELATIONDATA_RD_OPFAMILY)),
+                        field_pointer(ix, FD_RELATIONDATA_RD_OPFAMILY),
                         4,
                         a.u[1],
                         false,
                         0,
                     );
                     let opc = arr_rw(
-                        u2p(fd_get(ix, FD_RELATIONDATA_RD_OPCINTYPE)),
+                        field_pointer(ix, FD_RELATIONDATA_RD_OPCINTYPE),
                         4,
                         a.u[1],
                         false,

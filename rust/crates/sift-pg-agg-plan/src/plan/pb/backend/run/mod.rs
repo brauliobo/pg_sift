@@ -15,6 +15,7 @@ use crate::plan::cte::exports::{
     sift_cte_folded_query_cached, sift_cte_inlined, sift_cte_planner_replaces,
     sift_cte_prune_materialized_outputs, sift_cte_quals_ec_safe,
 };
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     pull_vars, read, struct_size,
@@ -147,7 +148,7 @@ pub fn unique_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     let vars = expression_vars(expr)?;
     let mut unique = ptr::null_mut();
     for i in 0..list_length(vars.cast()) as i64 {
-        unique = pg::append_unique(unique, u2p(list_ptr(vars.cast(), i)))?;
+        unique = pg::append_unique(unique, list_node(vars.cast(), i).cast())?;
     }
     Ok(unique)
 }

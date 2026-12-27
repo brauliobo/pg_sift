@@ -2,7 +2,8 @@ use super::native;
 use super::safety::{index_complete_impl, query_has_rls_root_impl, rel_security_ok_impl};
 use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-use crate::hooks::{pg_op, sift_rs_table_spec_prune_adjust};
+use crate::hooks::pg_fields;
+use crate::hooks::sift_rs_table_spec_prune_adjust;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, list_nth, node_tag, pg_alloc_in,
@@ -19,6 +20,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_agg_exec::shared::fields;
 pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 1. source_rel ---- */
 pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     let col_am = native::catalog_raw()?[1] as u32;
@@ -63,7 +65,7 @@ fn rel_is_tbl(
 ) -> Result<bool, SiftError> {
     let rti = native::rel_info_raw(rel as *mut _)?[0];
     let rte = native::rte_ptr(root as *mut _, rti)?;
-    let oid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
+    let oid = pg_fields::relid(rte.cast()) as u32;
     Ok(unsafe { sift_agg_rel_owned(oid, true) })
 }
 pub fn rel_has_source_impl(
@@ -97,7 +99,7 @@ pub fn base_rel_ok_impl(
     }
     let rti = native::rel_info_raw(rel as *mut _)?[0];
     let rte = native::rte_ptr(root as *mut _, rti)?;
-    let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+    let rfl = native_ast::rte_flags(rte.cast())?;
     let stored = (rfl & 0xff) as u32 == RTE_RELATION
         && matches!(
             ((rfl >> 8) & 0xff) as u32,
@@ -348,7 +350,7 @@ pub(super) fn rel_sources(
         .cast::<CSiftAggRelSource>();
         let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
         let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
-        let heapoid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
+        let heapoid = pg_fields::relid(rte.cast()) as u32;
         let mut n = 0usize;
         if rel_is_tbl(root, rel)? {
             let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;

@@ -1,7 +1,8 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
-    struct_size,
+    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, list_length, node_tags, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::invoke;
@@ -656,7 +657,7 @@ pub fn sift_scope_pack_sjs(
     };
     let pp = pool.cast::<SiftScopeRtiPool>();
     for i in 0..n {
-        let sj = u2p(list_ptr(list, i));
+        let sj = list_node(list, i).cast();
         let [jt, oj, mlh, slh, mrh, srh] = fd_batch(
             sj,
             [
@@ -704,7 +705,7 @@ pub fn sift_star_dim_peak_extra(d: *const c_void) -> u64 {
 }
 pub fn sift_strip_relabel_const(mut n: *const c_void) -> *const c_void {
     while !n.is_null() && node_tags(n, false).0 == 16 {
-        n = u2p(fd_get(n, FD_RELABELTYPE_ARG));
+        n = field_pointer(n, FD_RELABELTYPE_ARG);
     }
     n
 }

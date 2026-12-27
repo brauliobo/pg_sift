@@ -167,7 +167,7 @@ fn push_begin(node: u64, estate: u64, eflags: c_int) -> Result<(), SiftError> {
         join_host::structs::tail::update_state(node, cps, 1)?[0];
         let stats: CSiftAggScanStats = core::mem::zeroed();
         let (raw, own_slot) = pg_own_box(
-            qcx,
+            qcx as *mut _,
             PushState {
                 own_slot: ptr::null_mut(),
                 spec,

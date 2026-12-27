@@ -1,10 +1,12 @@
 //! Full Rust implementation of `src/agg/expr/{pg,num}.h`, replacing
 //! `agg_plan_expr_eval.c` (676 LOC) and `agg_plan_expr_num.c` (387 LOC).
 
+use crate::hooks::pg_fields;
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::host_result;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::pg::{
     BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
@@ -15,8 +17,8 @@ use sift_host::SiftError;
 
 use crate::hooks::expr_eval_dispatch;
 use crate::hooks::expr_plan_run;
+use crate::hooks::pg_node_list;
 use crate::hooks::{expr_num_derive, expr_num_rewrite};
-use crate::hooks::{pg_bool, pg_node_list, pg_op};
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
@@ -95,11 +97,11 @@ pub fn pgexpr_resolve(x: &mut CSiftAggPgExpr) -> Result<u32, SiftError> {
 }
 
 fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Result<(), SiftError> {
-    let item = pg_op(2, s.pgexpr as usize as u64, 0, i64::from(at))?;
-    out.expr = pg_op(2, item, 0, 0)? as *mut core::ffi::c_void;
-    let ints = pg_op(2, item, 0, 1)?;
+    let item = pg_fields::nth(s.pgexpr as *const _, i64::from(at));
+    out.expr = pg_fields::nth(item as *const _, 0) as *mut core::ffi::c_void;
+    let ints = pg_fields::nth(item as *const _, 1);
     out.restype = s1_ast_q(2, ints, 0, 0, 0, 0)?[0] as u32;
-    let ilen = pg_op(1, ints, 0, 0)? as i64;
+    let ilen = pg_fields::length(ints as *const _) as i64;
     let nin = ((ilen - 1) / SIFT_AGG_PGX_INTS).max(0) as usize;
     out.nin = nin as c_int;
     for i in 0..nin {
@@ -178,7 +180,7 @@ fn pgexpr_open_pg(cx: u64, ps: u64, e: u64, xr: &mut CSiftAggPgExpr) -> Result<(
     let ec = s1_exec_q(3, ps, 0, 0, 0, 0)?[0];
     let _ = s1_exec_q(3, ec, slot, 1, 0, 11)?;
     let state = s1_exec_q(3, e, ps, 0, 0, 4)?[0];
-    let ety = pg_op(6, e, 0, 0)?;
+    let ety = native_ast::expr_type(e as *const _)?;
     let tb = s1_ast_q(21, ety, 0, 0, 0, 1)?[0];
     xr.slot = slot as usize as *mut core::ffi::c_void;
     xr.econtext = ec as usize as *mut sift_abi::PgExprContext;
@@ -217,7 +219,7 @@ fn pgexpr_open(
         let n = (nin.max(0) as usize).min(MAX_COLS);
         for i in 0..n {
             let mut p = *pin.add(i);
-            p.typid = pg_op(6, u64::from(p.typid), 0, 3)? as u32;
+            p.typid = native_ast::base_type(u32::from(p.typid))? as u32;
             xr.inputs[i] = p;
         }
         let _ = pgexpr_open_pg(cx, ps, e, xr)?;
@@ -231,7 +233,7 @@ fn pgexpr_open(
             )?;
         } else if nin == 1
             && !xr.coal.active
-            && !pg_bool(8, e, 0, 0)?
+            && !(native_ast::volatile(e as *const _)? != 0)
             && matches!(
                 xr.inputs[0].typid,
                 DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID
@@ -291,11 +293,11 @@ fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {
         nodes.push(p as usize as u64);
     }
     let ew = x.elem_where as usize as u64;
-    let ewn = pg_op(1, ew, 0, 0)? as i64;
+    let ewn = pg_fields::length(ew as *const _) as i64;
     for i in 0..ewn {
-        let step = pg_op(2, ew, 0, i)?;
-        let item = if pg_op(9, step, 0, 0)? == TAG_LIST {
-            pg_op(2, step, 0, 0)?
+        let step = pg_fields::nth(ew as *const _, i);
+        let item = if pg_fields::tag(step as *const _) == TAG_LIST {
+            pg_fields::nth(step as *const _, 0)
         } else {
             step
         };
@@ -309,10 +311,10 @@ fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {
 
 fn spec_expr_serial_why(root: u64, s: &CSiftAggSpec) -> Result<u64, SiftError> {
     let pgl = s.pgexpr as usize as u64;
-    let npg = pg_op(1, pgl, 0, 0)? as i64;
+    let npg = pg_fields::length(pgl as *const _) as i64;
     for i in 0..npg {
-        let item = pg_op(2, pgl, 0, i)?;
-        if leader_only(root, pg_op(2, item, 0, 0)?)? {
+        let item = pg_fields::nth(pgl as *const _, i);
+        if leader_only(root, pg_fields::nth(item as *const _, 0))? {
             return Ok(WHY_EXPR_UNSAFE.as_ptr() as usize as u64);
         }
     }
@@ -353,17 +355,17 @@ fn aggref_is_plain_var_or_star(a: u64) -> Result<bool, SiftError> {
     if a == 0 {
         return Ok(true);
     }
-    if pg_op(16, a, 0, 2)? != 0 {
+    if pg_fields::agg_filter(a as *const _) != 0 {
         return Ok(false);
     }
-    let args = pg_op(16, a, 0, 1)?;
+    let args = pg_fields::agg_args(a as *const _);
     if args == 0 {
         return Ok(true);
     }
-    if pg_op(1, args, 0, 0)? == 1 {
-        let te = pg_op(2, args, 0, 0)?;
-        let expr = pg_op(18, te, 0, 0)?;
-        return Ok(pg_op(9, expr, 0, 0)? == TAG_VAR);
+    if pg_fields::length(args as *const _) == 1 {
+        let te = pg_fields::nth(args as *const _, 0);
+        let expr = pg_fields::target_expr(te as *const _);
+        return Ok(pg_fields::tag(expr as *const _) == TAG_VAR);
     }
     Ok(false)
 }
@@ -388,15 +390,15 @@ pub fn pgexpr_renumber(e: u64, relid: u64, elem_relid: u64, vars: u64) -> Result
 
 fn renum_step(n: u64, ctx: &RenumCtx) -> Result<u64, SiftError> {
     crate::plan::cte::tree::mutate_expr(n, &mut |x| {
-        if pg_op(9, x, 0, 0)? == TAG_VAR {
-            let vp = pg_op(10, x, 0, 0)?;
+        if pg_fields::tag(x as *const _) == TAG_VAR {
+            let vp = pg_fields::var_info(x as *const _);
             let vno = (vp & 0xffff) as u32;
             let vatt = ((vp >> 16) & 0xffff) as i16;
             if vno == ctx.relid || (ctx.elem_relid != 0 && vno == ctx.elem_relid) {
-                let nv = pg_op(1, ctx.vars, 0, 0)? as i64;
+                let nv = pg_fields::length(ctx.vars as *const _) as i64;
                 for k in 0..nv {
-                    let w = pg_op(2, ctx.vars, 0, k)?;
-                    let wp = pg_op(10, w, 0, 0)?;
+                    let w = pg_fields::nth(ctx.vars as *const _, k);
+                    let wp = pg_fields::var_info(w as *const _);
                     if (wp & 0xffff) as u32 == vno && ((wp >> 16) & 0xffff) as i16 == vatt {
                         return Ok(Some(s1_ast_q(19, x, SIFT_AGG_PGX_RELID, 0, 0, k + 1)?[0]));
                     }
@@ -412,9 +414,9 @@ fn renum_step(n: u64, ctx: &RenumCtx) -> Result<u64, SiftError> {
 
 fn num_mut_step(n: u64, mode: i64) -> Result<u64, SiftError> {
     crate::plan::cte::tree::mutate_expr(n, &mut |x| {
-        if pg_op(9, x, 0, 0)? == TAG_AGGREF {
+        if pg_fields::tag(x as *const _) == TAG_AGGREF {
             let r = if aggref_is_plain_var_or_star(x)? {
-                pg_op(4, x, 0, 0)?
+                native_ast::copy(x as *const _)?
             } else {
                 expr_num_rewrite(mode as c_int, x, false)?
             };
@@ -430,7 +432,7 @@ fn vn_rewrite_aggs(expr: u64, rewrite: bool) -> Result<u64, SiftError> {
     if !rewrite || expr == 0 {
         return Ok(expr);
     }
-    let tag = pg_op(9, expr, 0, 0)?;
+    let tag = pg_fields::tag(expr as *const _);
     if tag == TAG_VAR
         || tag == TAG_CONST
         || (tag == TAG_AGGREF && aggref_is_plain_var_or_star(expr)?)
@@ -481,7 +483,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     (r.a[0], r.a[1], r.a[2], r.a[3], r.a[4], r.a[5]);
                 let needs_col = r.i[0] != 0;
                 let elem_relid = s1_ast_q(20, rs, 0, 0, 0, 0)?[0];
-                if pg_op(9, e, 0, 0)? == TAG_VAR
+                if pg_fields::tag(e as *const _) == TAG_VAR
                     || !expr_plan_run(4, root, e, 0, false, ptr::null_mut())?.2
                 {
                     r.out[0] = 0;
@@ -493,13 +495,14 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     r.out[0] = 0;
                     return Ok(());
                 }
-                let rt = pg_op(6, pg_op(6, e, 0, 0)?, 0, 3)? as u32;
+                let rt =
+                    native_ast::base_type((native_ast::expr_type(e as *const _)?) as u32)? as u32;
                 r.out[1] = u64::from(rt);
                 let mut ints = pg_list_op(0, [u64::from(rt), 0, 0, 0, 0, 0])?;
-                let nvars = pg_op(1, vars, 0, 0)? as i64;
+                let nvars = pg_fields::length(vars as *const _) as i64;
                 let d = &mut *(d_ptr as usize as *mut CSiftAggDerive);
                 for i in 0..nvars {
-                    let v = pg_op(2, vars, 0, i)?;
+                    let v = pg_fields::nth(vars as *const _, i);
                     let mut col = CSiftAggCol::default();
                     let res = s1_ast_q(
                         20,
@@ -531,11 +534,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let renum = pgexpr_renumber(e, relid, elem_relid, vars)?;
                 let item = pg_list_op(2, [renum, ints, 0, 0, 0, 0])?;
                 let items = *(items_ptr as usize as *const u64);
-                let nitems = pg_op(1, items, 0, 0)? as i64;
+                let nitems = pg_fields::length(items as *const _) as i64;
                 let mut at = 0i64;
                 while at < nitems {
-                    let seen = pg_op(2, items, 0, at)?;
-                    if pg_bool(3, seen, item, 0)? {
+                    let seen = pg_fields::nth(items as *const _, at);
+                    if native_ast::equal(seen as *const _, item as *const _)? != 0 {
                         break;
                     }
                     at += 1;
@@ -755,10 +758,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 } else {
                     s.genref as usize as u64
                 };
-                let n = pg_op(1, list, 0, 0)? as i64;
+                let n = pg_fields::length(list as *const _) as i64;
                 for i in 0..n {
-                    let a = pg_op(2, list, 0, i)?;
-                    let fnoid = pg_op(16, a, 0, 0)? as u32;
+                    let a = pg_fields::nth(list as *const _, i);
+                    let fnoid = pg_fields::agg_info(a as *const _) as u32;
                     if matches!(
                         fnoid,
                         F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8
@@ -812,7 +815,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             // 47: sift_vn_filter_to_case(a)
             47 => {
                 let a = r.a[0];
-                r.out[0] = if a == 0 || pg_op(16, a, 0, 2)? == 0 {
+                r.out[0] = if a == 0 || pg_fields::agg_filter(a as *const _) == 0 {
                     0
                 } else {
                     expr_num_rewrite(1, a, false)?
@@ -844,13 +847,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             51 => {
                 let tlist = r.a[0];
                 let rewrite = r.i[0] != 0;
-                let n = pg_op(1, tlist, 0, 0)? as i64;
+                let n = pg_fields::length(tlist as *const _) as i64;
                 let mut out_nodes = Vec::with_capacity(n.max(0) as usize);
                 for i in 0..n {
-                    let te = pg_op(2, tlist, 0, i)?;
-                    let flags = pg_op(18, te, 0, 1)?;
+                    let te = pg_fields::nth(tlist as *const _, i);
+                    let flags = pg_fields::target_info(te as *const _);
                     let sgref = ((flags >> 1) & 0xffff_ffff) as u32;
-                    let expr = pg_op(18, te, 0, 0)?;
+                    let expr = pg_fields::target_expr(te as *const _);
                     let new_expr = if sgref != 0 {
                         expr
                     } else {
@@ -865,10 +868,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let target = r.a[0];
                 let rewrite = r.i[0] != 0;
                 let exprs = s1_ast_6(21, [target, 0, 0, 0, 0, 0], 6, -1)?[0];
-                let n = pg_op(1, exprs, 0, 0)? as i64;
+                let n = pg_fields::length(exprs as *const _) as i64;
                 let mut out_nodes = Vec::with_capacity(n.max(0) as usize);
                 for i in 0..n {
-                    let e = pg_op(2, exprs, 0, i)?;
+                    let e = pg_fields::nth(exprs as *const _, i);
                     let sgref = s1_ast_6(21, [target, 0, 0, 0, 0, 0], 6, i)?[0];
                     out_nodes.push(if sgref != 0 {
                         e

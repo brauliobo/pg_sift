@@ -1,5 +1,7 @@
+use crate::hooks::pg_fields;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 #[cfg(feature = "host-pg")]
 pub mod callbacks;
 #[cfg(feature = "host-pg")]
@@ -32,7 +34,6 @@ pub use crate::abi::consts::{
     RECORDOID, SAGG_SRC_ATTR, SIFT_STAR_MAX_DIMS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR,
 };
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::hooks::pg_op;
 pub use crate::plan::consts::{
     DEFAULT_COLLATION_OID, FIRST_NORMAL_OBJECT_ID, PG_CATALOG_NAMESPACE,
     SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM,
@@ -233,14 +234,14 @@ pub fn pg_mcxt_create(
 #[inline]
 pub fn base_type(typid: u32) -> Result<u32, SiftError> {
     if typid >= FIRST_NORMAL_OBJECT_ID {
-        Ok(pg_op(6, u64::from(typid), 0, 3)? as u32)
+        Ok(native_ast::base_type(u32::from(typid))? as u32)
     } else {
         Ok(typid)
     }
 }
 #[inline]
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
-    Ok(pg_op(25, u64::from(collid), 0, 8)? != 0)
+    Ok(native_ast::byte_equal(u32::from(collid))? != 0)
 }
 pub use crate::hooks::sift_r3_sp_agg_class as agg_class;
 #[inline]
@@ -254,11 +255,11 @@ pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
     if list.is_null() {
         return Ok(0);
     }
-    Ok(pg_op(1, list as usize as u64, 0, 0)? as usize)
+    Ok(pg_fields::length(list as *const _) as usize)
 }
 #[inline]
 pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(2, list as usize as u64, 0, idx as i64)? as usize as *mut c_void)
+    Ok(pg_fields::nth(list as *const _, idx as i64) as usize as *mut c_void)
 }
 #[inline]
 pub fn pg_list_nth_int(list: *const sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {

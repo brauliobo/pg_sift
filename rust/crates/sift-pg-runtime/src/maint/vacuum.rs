@@ -2,8 +2,8 @@ use super::pacer::sift_pacer_defer;
 use super::runtime::sift_maint_enqueue_here;
 use super::step_drain::{sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end};
 use super::{
-    EXCLUSIVE_LOCK, RELPERSISTENCE_TEMP, SIFT_JOB_VACUUM, SIFT_WK_BM25_READ_PROMOTE, leaf_q,
-    maint_opts, my_db_id, pg_call, recovery_in_progress, rel_id, sift_dir_clear_order,
+    EXCLUSIVE_LOCK, RELPERSISTENCE_TEMP, SIFT_JOB_VACUUM, SIFT_WK_BM25_READ_PROMOTE, maint_opts,
+    maintenance_reads, my_db_id, pg_call, recovery_in_progress, rel_id, sift_dir_clear_order,
     sift_dir_free, sift_xid_unassignable,
 };
 use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
@@ -124,7 +124,7 @@ fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(),
 }
 fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut ca = pg::MemAllocsetCreate {
-        arg0: (leaf_q(4, ptr::null(), ptr::null(), 0) as usize as *mut c_void),
+        arg0: unsafe { sift_pg_base::pg::mcxt::mcxt_current() }.cast(),
         arg1: (ptr::null_mut::<c_void>()),
         arg2: (c"sift index vacuum".as_ptr().cast_mut()).cast(),
         ..Default::default()
@@ -240,20 +240,20 @@ pub unsafe extern "C" fn sift_mops_bulkdelete(
             stats,
             callback,
             callback_state,
-            caller: leaf_q(4, ptr::null(), ptr::null(), 1) as usize as *mut c_void,
+            caller: unsafe { sift_pg_base::pg::externs::CurrentResourceOwner },
         };
         quarantine_run(unsafe { (*info).index.cast() }, 0, &mut bd)
     });
     stats
 }
 pub extern "C" fn sift_vacuum_rewrite_cap() -> u64 {
-    sift_rs_vacuum_rewrite_cap(leaf_q(2, ptr::null(), ptr::null(), 5) as i64 as i32)
+    sift_rs_vacuum_rewrite_cap(maintenance_reads::vacuum_rewrite_limit() as i64 as i32)
 }
 pub extern "C" fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64 {
     sift_rs_vacuum_rewrite_budget(
-        leaf_q(2, ptr::null(), ptr::null(), 5) as i64 as i32,
+        maintenance_reads::vacuum_rewrite_limit() as i64 as i32,
         aggressive,
-        leaf_q(1, ptr::null(), ptr::null(), 9) != 0,
+        maintenance_reads::am_auto_vacuum_worker_process() != 0,
     )
 }
 pub extern "C" fn sift_vacuum_say_deferred(message_level: c_int, written: u64) {
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             pa.arg1 = c"merge".as_ptr().cast_mut().cast();
             pa.execute()?;
             let mut ti = [0u64; 6];
-            let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+            let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
             let mut limited = false;
             if ti[4] == 0 {
                 sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             sift_progress_end(began);
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
-            let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
+            let pers = maintenance_reads::relation_persistence(index.cast()) as u8;
             if limited
                 && worker_kind == SIFT_WK_BM25_READ_PROMOTE
                 && (*maint_opts(index.cast())).enabled
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
             let index = (*(*vc).info).index;
             let relid = rel_id(index.cast());
             let (cx, old) = vac_alloc_switch_ctx()?;
-            let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
+            let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
             let vac_hold = !is_av && sift_maint_rel_vacuum_begin(relid, true);
             let mut st = VacCleanupState {
                 vc,
@@ -550,12 +550,12 @@ fn owe(
     true
 }
 pub fn sift_vacuum_snapshot_blocked() -> bool {
-    leaf_q(1, ptr::null(), ptr::null(), 7) != 0
-        && sift_rs_vacuum_parallel_defer(true, leaf_q(1, ptr::null(), ptr::null(), 10) != 0)
+    maintenance_reads::is_in_parallel_mode()
+        && sift_rs_vacuum_parallel_defer(true, maintenance_reads::active_snapshot_set() != 0)
 }
 pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSnap {
-    if leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
-        if leaf_q(1, ptr::null(), ptr::null(), 10) == 0 {
+    if maintenance_reads::is_in_parallel_mode() {
+        if maintenance_reads::active_snapshot_set() == 0 {
             return ptr::null_mut();
         }
         let mut out = ptr::null_mut();
@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_vacuum_defer(
     arg: *const c_void,
 ) -> bool {
     sift_vacuum_snapshot_blocked()
-        && leaf_q(1, ptr::null(), ptr::null(), 8) == 0
+        && !unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() }
         && owe(info, space, arg)
 }
 fn online_shrink_impl(

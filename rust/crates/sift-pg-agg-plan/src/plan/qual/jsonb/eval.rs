@@ -1,4 +1,6 @@
 use super::*;
+use crate::hooks::pg_fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 #[inline]
 fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
     if items.is_empty() {
@@ -16,7 +18,7 @@ pub fn keys_to_pg_list(keys: &[Vec<u8>]) -> Result<u64, SiftError> {
 }
 impl JqVarsHost for S1JqHost<'_> {
     fn mut_info(&mut self, n: JqNodeId) -> Result<JqMutNodeInfo, SiftError> {
-        let tag = pg_op(9, n.0, 0, 0)?;
+        let tag = pg_fields::tag(n.0 as *const _);
         let is_booltest = tag == TAG_BOOLTEST;
         let not_arg = if is_booltest {
             0
@@ -30,7 +32,8 @@ impl JqVarsHost for S1JqHost<'_> {
             (0, not_arg)
         };
         let is_truth_container = tag == TAG_LIST
-            || (tag == TAG_BOOLEXPR && matches!(pg_op(14, n.0, 0, 0)?, AND_EXPR | OR_EXPR));
+            || (tag == TAG_BOOLEXPR
+                && matches!(native_ast::bool_kind(n.0 as *const _), AND_EXPR | OR_EXPR));
         Ok(JqMutNodeInfo {
             is_booltest,
             bt_type,
@@ -64,7 +67,7 @@ impl JqVarsHost for S1JqHost<'_> {
     }
     fn make_var(&mut self, vatt: i32, typid: u32, orig: JqNodeId) -> Result<JqNodeId, SiftError> {
         let relid = s1_ast_q(31, self.rel, 0, 0, 0, 1)?[0] & 0xffff_ffff;
-        let coll = pg_op(6, orig.0, 0, 2)?;
+        let coll = native_ast::collation(orig.0 as *const _)?;
         Ok(JqNodeId(
             s1_ast_6(
                 101,
@@ -94,17 +97,17 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(false)
     }
     fn copy_node(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        Ok(JqNodeId(pg_op(4, n.0, 0, 0)?))
+        Ok(JqNodeId(native_ast::copy(n.0 as *const _)?))
     }
     fn null_test_folded(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
         Ok(JqNodeId(null_test_folded(self.rel, n.0)?))
     }
     fn negate_copy(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        let cp = pg_op(4, n.0, 0, 0)?;
+        let cp = native_ast::copy(n.0 as *const _)?;
         Ok(JqNodeId(pg_list_op(10, [cp, 2, 0, 0, 0, 0])?))
     }
     fn doc_nullable(&mut self, doc: JqNodeId) -> Result<bool, SiftError> {
-        let vatt = ((pg_op(10, doc.0, 0, 0)? >> 16) & 0xffff) as i16;
+        let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16;
         Ok(s1_ast_6(31, [self.rel, 0, 0, 0, 0, 0], 23, i64::from(vatt))?[0] == 0)
     }
     fn build_presence_keys(
@@ -183,11 +186,11 @@ impl JqVarsHost for S1JqHost<'_> {
                 if kind == 1 {
                     pg_list_op(10, [tl, 0, 0, 0, 0, 0])?
                 } else {
-                    pg_op(7, tl, 0, 1)?
+                    native_ast::explicit(tl as *const _)?
                 }
             }
         };
-        let is_const = pres != 0 && pg_op(9, pres, 0, 0)? == TAG_CONST;
+        let is_const = pres != 0 && pg_fields::tag(pres as *const _) == TAG_CONST;
         let const_true = is_const && (s1_ast_q(5, pres, 0, 0, 0, 0)?[0] & 0xff) != 0;
         Ok((JqNodeId(pres), is_const, const_true))
     }
@@ -203,7 +206,7 @@ impl JqVarsHost for S1JqHost<'_> {
             4 | 5 => pg_make_node(
                 5,
                 [
-                    pg_op(4, doc.0, 0, 0)?,
+                    native_ast::copy(doc.0 as *const _)?,
                     if act == 4 {
                         IS_NULL_TEST
                     } else {
@@ -217,7 +220,18 @@ impl JqVarsHost for S1JqHost<'_> {
                 0,
             )?,
             6 => {
-                let nt = pg_make_node(5, [pg_op(4, doc.0, 0, 0)?, IS_NULL_TEST, 0, 0, 0, 0], 0)?;
+                let nt = pg_make_node(
+                    5,
+                    [
+                        native_ast::copy(doc.0 as *const _)?,
+                        IS_NULL_TEST,
+                        0,
+                        0,
+                        0,
+                        0,
+                    ],
+                    0,
+                )?;
                 pg_list_op(
                     10,
                     [pg_list_op(2, [pres.0, nt, 0, 0, 0, 0])?, 0, 0, 0, 0, 0],
@@ -225,9 +239,19 @@ impl JqVarsHost for S1JqHost<'_> {
             }
             _ => {
                 let notp = pg_list_op(10, [pres.0, 1, 0, 0, 0, 0])?;
-                let nt =
-                    pg_make_node(5, [pg_op(4, doc.0, 0, 0)?, IS_NOT_NULL_TEST, 0, 0, 0, 0], 0)?;
-                pg_op(7, notp, nt, 2)?
+                let nt = pg_make_node(
+                    5,
+                    [
+                        native_ast::copy(doc.0 as *const _)?,
+                        IS_NOT_NULL_TEST,
+                        0,
+                        0,
+                        0,
+                        0,
+                    ],
+                    0,
+                )?;
+                native_ast::conjunction(notp as *const _, nt as *const _)?
             }
         };
         Ok(JqNodeId(out))
@@ -235,17 +259,17 @@ impl JqVarsHost for S1JqHost<'_> {
     fn try_contains(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
         let tests = contains_quals(self.rel, n.0)?;
         if tests != 0 {
-            return Ok(JqNodeId(pg_op(7, tests, 0, 1)?));
+            return Ok(JqNodeId(native_ast::explicit(tests as *const _)?));
         }
         Ok(JqNodeId(map_contains(self.vs.as_ref().expect("vs"), n.0)?))
     }
     fn mutate_case(&mut self, n: JqNodeId, fl: JqVarsFlags) -> Result<JqNodeId, SiftError> {
         let vs: &mut VarsState = self.vs.as_deref_mut().expect("vs");
         let (old_t, old_g) = (vs.truth, vs.guarded);
-        let carg0 = pg_op(17, n.0, 0, 0)?;
-        let cargs = pg_op(17, n.0, 0, 1)?;
-        let cdef0 = pg_op(17, n.0, 0, 2)?;
-        let ctc = pg_op(17, n.0, 0, 3)?;
+        let carg0 = native_ast::case_arg(n.0 as *const _);
+        let cargs = native_ast::case_arms(n.0 as *const _);
+        let cdef0 = native_ast::case_default(n.0 as *const _);
+        let ctc = native_ast::case_type(n.0 as *const _);
         let carg = if carg0 != 0 {
             vs.truth = false;
             vs.guarded = fl.guarded;
@@ -253,16 +277,16 @@ impl JqVarsHost for S1JqHost<'_> {
         } else {
             0
         };
-        let nw = pg_op(1, cargs, 0, 0)? as i64;
+        let nw = pg_fields::length(cargs as *const _) as i64;
         let mut out_whens = Vec::with_capacity(nw as usize);
         for i in 0..nw {
-            let w = pg_op(2, cargs, 0, i)?;
-            let we = pg_op(17, w, 0, 4)?;
-            let wr = pg_op(17, w, 0, 5)?;
+            let w = pg_fields::nth(cargs as *const _, i);
+            let we = native_ast::when_expr(w as *const _);
+            let wr = native_ast::when_result(w as *const _);
             let pg = if carg0 == 0 && i == 0 {
                 let phexpr = s1_ast_q(31, we, 0, 0, 0, 33)?[0];
-                if phexpr != 0 && pg_op(9, phexpr, 0, 0)? == TAG_CONST {
-                    let ci = pg_op(11, phexpr, 0, 0)?;
+                if phexpr != 0 && pg_fields::tag(phexpr as *const _) == TAG_CONST {
+                    let ci = pg_fields::const_info(phexpr as *const _);
                     (ci as u32) == BOOLOID
                         && (ci >> 32) == 0
                         && (s1_ast_q(5, phexpr, 0, 0, 0, 0)?[0] & 0xff) != 0
@@ -292,15 +316,15 @@ impl JqVarsHost for S1JqHost<'_> {
     fn mutate_coalesce(&mut self, n: JqNodeId, fl: JqVarsFlags) -> Result<JqNodeId, SiftError> {
         let vs: &mut VarsState = self.vs.as_deref_mut().expect("vs");
         let (old_t, old_g) = (vs.truth, vs.guarded);
-        let args = pg_op(26, n.0, 0, 0)?;
-        let cty = pg_op(26, n.0, 0, 1)?;
-        let ccoll = pg_op(6, n.0, 0, 2)?;
-        let na = pg_op(1, args, 0, 0)? as i64;
+        let args = native_ast::coalesce_args(n.0 as *const _);
+        let cty = native_ast::coalesce_type(n.0 as *const _);
+        let ccoll = native_ast::collation(n.0 as *const _)?;
+        let na = pg_fields::length(args as *const _) as i64;
         let mut out_args = Vec::with_capacity(na as usize);
         for i in 0..na {
             vs.truth = false;
             vs.guarded = fl.guarded || i > 0;
-            out_args.push(vars_step(pg_op(2, args, 0, i)?, vs)?);
+            out_args.push(vars_step(pg_fields::nth(args as *const _, i), vs)?);
         }
         vs.truth = old_t;
         vs.guarded = old_g;
@@ -345,8 +369,8 @@ pub fn collect_vatt_tree(root: u64, out: &mut Vec<i32>) -> Result<(), SiftError>
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if pg_op(9, n, 0, 0)? == TAG_VAR {
-            let att = ((pg_op(10, n, 0, 0)? >> 16) & 0xffff) as i16 as i32;
+        if pg_fields::tag(n as *const _) == TAG_VAR {
+            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16 as i32;
             if att >= SIFT_AGG_JLEAF_VATT {
                 out.push(att);
             }
@@ -371,9 +395,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     jb as usize as *mut u8,
                     len as usize,
                 );
-                let nk = pg_op(1, keys, 0, 0)? as i64;
+                let nk = pg_fields::length(keys as *const _) as i64;
                 for i in 0..nk {
-                    let step = s1_ast_q(31, jb, pg_op(2, keys, 0, i)?, 0, 0, 34)?;
+                    let step = s1_ast_q(31, jb, pg_fields::nth(keys as *const _, i), 0, 0, 34)?;
                     jb = step[0];
                     jlen = step[1];
                     if jb == 0 {
@@ -446,7 +470,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             133 => {
                 let (rel, e, mfn, marg) = (r.a[0], r.a[1], r.a[2], r.a[3]);
                 if e == 0 || !expr_has_jsonb(e)? {
-                    r.out[0] = pg_op(4, e, 0, 0)?;
+                    r.out[0] = native_ast::copy(e as *const _)?;
                     return Ok(());
                 }
                 let mut vs = VarsState {
@@ -467,8 +491,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             134 => {
                 let (rel, v, out_ptr) = (r.a[0], r.a[1], r.a[2]);
-                let vatt = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16 as i32;
-                let vt = pg_op(10, v, 0, 1)? as u32;
+                let vatt = ((pg_fields::var_info(v as *const _) >> 16) & 0xffff) as i16 as i32;
+                let vt = pg_fields::var_type(v as *const _) as u32;
                 let sch = rel_leaves_schema(rel)?;
                 let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
                 if !sch.is_null() && leaf >= 0 && leaf < (*sch).ncols {
@@ -499,9 +523,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             135 => {
                 let s = &*(r.a[0] as usize as *const CSiftAggSpec);
                 let (mut vatts, pgl) = (Vec::new(), s.pgexpr as usize as u64);
-                for i in 0..(pg_op(1, pgl, 0, 0)? as i64) {
-                    let ints = pg_op(2, pg_op(2, pgl, 0, i)?, 0, 1)?;
-                    let ilen = pg_op(1, ints, 0, 0)? as i64;
+                for i in 0..(pg_fields::length(pgl as *const _) as i64) {
+                    let ints = pg_fields::nth((pg_fields::nth(pgl as *const _, i)) as *const _, 1);
+                    let ilen = pg_fields::length(ints as *const _) as i64;
                     let mut at = 1i64;
                     while at < ilen {
                         let va = s1_ast_q(2, ints, 0, 0, 0, at)?[0] as i32;
@@ -512,8 +536,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                 }
                 let vql = s.vqual as usize as u64;
-                for i in 0..(pg_op(1, vql, 0, 0)? as i64) {
-                    collect_vatt_tree(pg_op(2, vql, 0, i)?, &mut vatts)?;
+                for i in 0..(pg_fields::length(vql as *const _) as i64) {
+                    collect_vatt_tree(pg_fields::nth(vql as *const _, i), &mut vatts)?;
                 }
                 r.out[0] = u64::from(jsonb_spec_type_clash(s, &vatts));
             }
@@ -528,7 +552,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             137 => {
                 let (rel, op) = (r.a[0], r.a[1]);
                 if let Some((p, _)) = jq_run(8, 0, rel, op)? {
-                    let coll = pg_op(12, op, 0, 2)?;
+                    let coll = pg_fields::op_collation(op as *const _);
                     let (_, _, index_v) = s1_special_vars()?;
                     let v = s1_ast_6(
                         101,
@@ -536,8 +560,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         i64::from(SIFT_AGG_JTEXT_VATT + p.leaf),
                         -1,
                     )?[0];
-                    let rhs = pg_op(4, p.aux.0, 0, 0)?;
-                    let cp = pg_op(4, op, 0, 0)?;
+                    let rhs = native_ast::copy(p.aux.0 as *const _)?;
+                    let cp = native_ast::copy(op as *const _)?;
                     r.out[0] = s1_ast_6(
                         31,
                         [cp, pg_list_op(2, [v, rhs, 0, 0, 0, 0])?, 0, 0, 0, 0],
@@ -552,9 +576,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     return Ok(());
                 }
                 let is_table = r.i[0] != 0;
-                let n = pg_op(1, jsonqual, 0, 0)? as i64;
+                let n = pg_fields::length(jsonqual as *const _) as i64;
                 for i in 0..n {
-                    let q = pg_op(2, jsonqual, 0, i)?;
+                    let q = pg_fields::nth(jsonqual as *const _, i);
                     let _ = s1_ast_6(
                         31,
                         [q, reloid, u64::from(is_table), keys, nkeys_ptr, 0],

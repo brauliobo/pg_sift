@@ -1,7 +1,7 @@
 use super::native;
 use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, PARAM_EXTERN, RELKIND_INDEX};
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::hooks::{
     sift_rs_agg_search_key_first_cmp, sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
@@ -32,6 +32,7 @@ use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
 use crate::abi::consts::BT_EQUAL_STRATEGY;
@@ -119,7 +120,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if node_tag(clause)? != TAG_OPEXPR {
                 return Ok(false);
             }
-            let op_args = u64_ptr::<c_void>(pg_op(12, ptr_u64(clause), 0, 1)?);
+            let op_args = u64_ptr::<c_void>(pg_fields::op_args(clause.cast()));
             if list_len(op_args)? != 2 {
                 return Ok(false);
             }
@@ -131,15 +132,15 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if node_tag(l)? != TAG_FUNCEXPR {
                 return Ok(false);
             }
-            let f_args = u64_ptr::<c_void>(pg_op(13, ptr_u64(l), 0, 1)?);
+            let f_args = u64_ptr::<c_void>(pg_fields::func_args(l.cast()));
             if list_len(f_args)? != 2 {
                 return Ok(false);
             }
-            let fid = pg_op(13, ptr_u64(l), 0, 0)? as u32;
+            let fid = pg_fields::function(l.cast()) as u32;
             let (x, ttype, win, year4) = match fid {
                 F_TO_CHAR_TIMESTAMP_TEXT | F_TO_CHAR_TIMESTAMPTZ_TEXT => {
                     let k = list_nth(f_args, 1)?;
-                    if node_tag(k)? != TAG_CONST || (pg_op(11, ptr_u64(k), 0, 0)? >> 32) != 0 {
+                    if node_tag(k)? != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
                         return Ok(false);
                     }
                     let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
@@ -161,7 +162,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 | F_DATE_PART_TEXT_TIMESTAMP
                 | F_DATE_PART_TEXT_TIMESTAMPTZ => {
                     let k = list_nth(f_args, 0)?;
-                    if node_tag(k)? != TAG_CONST || (pg_op(11, ptr_u64(k), 0, 0)? >> 32) != 0 {
+                    if node_tag(k)? != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
                         return Ok(false);
                     }
                     let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
@@ -184,30 +185,30 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if node_tag(var)? != TAG_VAR {
                 return Ok(false);
             }
-            let vv = pg_op(10, ptr_u64(var), 0, 0)?;
+            let vv = pg_fields::var_info(var.cast());
             let vno = (vv & 0xffff) as u32;
             let vlup = ((vv >> 32) & 0xffff) as u32;
-            let vtype = pg_op(10, ptr_u64(var), 0, 1)? as u32;
+            let vtype = pg_fields::var_type(var.cast()) as u32;
             if vno != relid || vlup != 0 || vtype != ttype {
                 return Ok(false);
             }
             let f_copy = copy_object(l)?;
-            let fc_args = u64_ptr::<c_void>(pg_op(13, ptr_u64(f_copy), 0, 1)?);
+            let fc_args = u64_ptr::<c_void>(pg_fields::func_args(f_copy.cast()));
             let zero_ts =
                 native::constant_ptr(u64::from(ttype), (-1i32) as i64 as u64, 0, 8, 0, 0, 1)?;
             crate::plan::host::client::list_replace(fc_args.cast(), x as i64, zero_ts);
-            let res_t = pg_op(13, ptr_u64(f_copy), 0, 3)? as u32;
-            let opno = pg_op(12, ptr_u64(clause), 0, 0)? as u32;
-            let icoll = pg_op(12, ptr_u64(clause), 0, 2)? as u32;
-            if res_t == TEXTOID && pg_op(25, u64::from(icoll), 0, 8)? == 0 {
+            let res_t = pg_fields::result_type(f_copy.cast()) as u32;
+            let opno = pg_fields::operator(clause.cast()) as u32;
+            let icoll = pg_fields::op_collation(clause.cast()) as u32;
+            if res_t == TEXTOID && native_ast::byte_equal(u32::from(icoll))? == 0 {
                 return Ok(false);
             }
             let opf = leaf::default_family(res_t)?;
-            if pg_op(25, u64::from(opno), opf, 14)? != BT_EQUAL_STRATEGY {
+            if native_ast::strategy(u32::from(opno), (opf) as u32)? != BT_EQUAL_STRATEGY {
                 return Ok(false);
             }
             let (operand, isnull) = if node_tag(r)? == TAG_CONST {
-                let kv = pg_op(11, ptr_u64(r), 0, 0)?;
+                let kv = pg_fields::const_info(r.cast());
                 let nul = (kv >> 32) != 0;
                 let val = if nul {
                     0
@@ -345,11 +346,11 @@ pub(crate) fn text_index_ok(ix: *const c_void) -> Result<bool, SiftError> {
 fn text_query_given(q: *const c_void) -> Result<bool, SiftError> {
     match node_tag(q)? {
         TAG_PARAM => {
-            let pv = pg_op(19, ptr_u64(q), 0, 0)?;
+            let pv = native_ast::param(q.cast());
             Ok((pv & 0xff) == u64::from(PARAM_EXTERN) && (pv >> 32) as u32 == TEXTOID)
         }
         TAG_CONST => {
-            let kv = pg_op(11, ptr_u64(q), 0, 0)?;
+            let kv = pg_fields::const_info(q.cast());
             Ok((kv >> 32) == 0 && (kv as u32) == TEXTOID)
         }
         _ => Ok(false),
@@ -377,10 +378,10 @@ pub unsafe extern "C" fn sift_agg_text_match(
                 return Ok(ptr::null_mut());
             }
             let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-            let is_or =
-                node_tag(clause)? == TAG_BOOLEXPR && pg_op(14, ptr_u64(clause), 0, 0)? == OR_EXPR;
+            let is_or = node_tag(clause)? == TAG_BOOLEXPR
+                && native_ast::bool_kind(clause.cast()) == OR_EXPR;
             let clauses = if is_or {
-                u64_ptr::<c_void>(pg_op(14, ptr_u64(clause), 0, 1)?)
+                u64_ptr::<c_void>(native_ast::bool_args(clause.cast()))
             } else {
                 list_append(ptr::null_mut(), clause)?.cast()
             };
@@ -483,18 +484,18 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
                 let mut other: *mut c_void = ptr::null_mut();
                 match node_tag(cl)? {
                     TAG_NULLTEST => {
-                        col = u64_ptr(pg_op(15, ptr_u64(cl), 0, 1)?);
+                        col = u64_ptr(native_ast::null_arg(cl.cast()));
                     }
                     TAG_OPEXPR => {
-                        let oargs = u64_ptr::<c_void>(pg_op(12, ptr_u64(cl), 0, 1)?);
-                        let opno = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
+                        let oargs = u64_ptr::<c_void>(pg_fields::op_args(cl.cast()));
+                        let opno = pg_fields::operator(cl.cast()) as u32;
                         if list_len(oargs)? == 2
                             && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
                         {
                             let a0 = list_nth(oargs, 0)?;
                             let a1 = list_nth(oargs, 1)?;
                             if node_tag(a0)? == TAG_VAR
-                                && (pg_op(10, ptr_u64(a0), 0, 0)? & 0xffff) as u32 == relid
+                                && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid
                             {
                                 col = a0;
                                 other = a1;
@@ -507,7 +508,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
                     _ => {}
                 }
                 if !col.is_null() && node_tag(col)? == TAG_VAR {
-                    let vv = pg_op(10, ptr_u64(col), 0, 0)?;
+                    let vv = pg_fields::var_info(col.cast());
                     let vno = (vv & 0xffff) as u32;
                     let vatt = ((vv >> 16) & 0xffff) as i16;
                     if vno == relid && vatt == key0 {

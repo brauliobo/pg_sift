@@ -16,13 +16,6 @@ unsafe extern "C" {
     pub(super) fn sift_leaf_finish_eval(h: *mut c_void);
     pub(super) fn sift_leaf_close_hash(h: *mut c_void);
     pub(super) fn sift_leaf_hash_slot(h: *mut c_void, tup: *mut c_void) -> *mut c_void;
-    pub(super) fn sift_leaf_own(
-        cx: *mut sift_abi::HostMemCtx,
-        ptr: *mut c_void,
-        drop: unsafe extern "C" fn(*mut c_void),
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_leaf_install(set: *mut c_void);
     pub(crate) fn sift_leaf_text(
         datum: u64,

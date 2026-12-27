@@ -1,7 +1,7 @@
 use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_i64, pg_op};
+use crate::hooks::pg_fields;
 use crate::hooks::{
     sift_rs_date_apply_strat, sift_rs_date_or_ts_safe, sift_rs_date_pli_window,
     sift_rs_extract_date_field, sift_rs_int_narrow_by, sift_rs_int_op_parse, sift_rs_int_op_range,
@@ -23,6 +23,7 @@ use sift_abi::pg::{
 use sift_col_am::bounds_eval::{BoundsHost, IRange};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_DATERANGE_DATE_DATE: u32 = 3941;
 const F_DATERANGE_DATE_DATE_TEXT: u32 = 3942;
 pub fn append_and_quals_impl(
@@ -39,7 +40,7 @@ pub fn append_and_quals_impl(
         return Ok(q.cast());
     }
     if native::expression_bool(ptr_u64(n), 14, 0)? {
-        let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(n), 0, 1)?);
+        let args = u64_ptr::<c_void>(native_ast::bool_args(n.cast()));
         for i in 0..list_len(args)? {
             q = append_and_quals_impl(q, list_nth(args, i)?)?.cast();
         }
@@ -57,7 +58,7 @@ pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, Sift
     if n.is_null() || node_tag(n)? != TAG_CONST {
         return Ok(None);
     }
-    let kv = pg_op(11, ptr_u64(n), 0, 0)?;
+    let kv = pg_fields::const_info(n.cast());
     let ctype = kv as u32;
     let isnull = (kv >> 32) != 0;
     if isnull {
@@ -78,12 +79,12 @@ fn same_date_var(n: u64, v: u64) -> Result<bool, SiftError> {
     if node_tag(u64_ptr(n))? != TAG_VAR {
         return Ok(false);
     }
-    let a0 = pg_op(10, n, 0, 0)?;
-    let v0 = pg_op(10, v, 0, 0)?;
+    let a0 = pg_fields::var_info(n as *const _);
+    let v0 = pg_fields::var_info(v as *const _);
     if (a0 & 0xffff_ffff_ffff) != (v0 & 0xffff_ffff_ffff) {
         return Ok(false);
     }
-    if pg_op(10, n, 0, 1)? != pg_op(10, v, 0, 1)? {
+    if pg_fields::var_type(n as *const _) != pg_fields::var_type(v as *const _) {
         return Ok(false);
     }
     let an = leaf::nulling_rels(n)?;
@@ -101,7 +102,7 @@ fn values_row_const(
     if c.is_null() || node_tag(c)? != TAG_CONST {
         return Ok(None);
     }
-    let kv = pg_op(11, ptr_u64(c), 0, 0)?;
+    let kv = pg_fields::const_info(c.cast());
     Ok(Some((kv as u32, (kv >> 32) != 0, c)))
 }
 fn date_operand_bounds(
@@ -110,7 +111,7 @@ fn date_operand_bounds(
 ) -> Result<Option<(i32, i32, bool, bool)>, SiftError> {
     match node_tag(u64_ptr(other))? {
         TAG_CONST => {
-            let kv = pg_op(11, other, 0, 0)?;
+            let kv = pg_fields::const_info(other as *const _);
             if (kv >> 32) != 0 || (kv as u32) != DATEOID {
                 return Ok(None);
             }
@@ -125,7 +126,7 @@ fn date_operand_bounds(
             Ok(Some((d, d, false, false)))
         }
         TAG_VAR if rtable != 0 => {
-            let vv = pg_op(10, other, 0, 0)?;
+            let vv = pg_fields::var_info(other as *const _);
             let vno = (vv & 0xffff) as i32;
             let vatt = ((vv >> 16) & 0xffff) as i16;
             let vlup = ((vv >> 32) & 0xffff) as u32;
@@ -177,7 +178,7 @@ fn date_operand_bounds(
     }
 }
 fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32)>, SiftError> {
-    let mut vv = pg_op(10, v, 0, 0)?;
+    let mut vv = pg_fields::var_info(v as *const _);
     let vno = (vv & 0xffff) as i32;
     let mut vatt = ((vv >> 16) & 0xffff) as i16;
     let vlup = ((vv >> 32) & 0xffff) as u32;
@@ -210,16 +211,16 @@ fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32
                     }
                     let inner = list_nth(u64_ptr(qw[1]), 0)?;
                     let irw = fields::rte(ptr_u64(inner));
-                    let tlist = pg_op(21, ptr_u64(q), 0, 1)?;
+                    let tlist = pg_fields::targets(q.cast());
                     let te = native::expression_ptr(tlist, 15, i64::from(vatt) as u64)?;
                     if (irw[0] != u64::from(RTE_SUBQUERY) && irw[0] != RTE_VALUES) || te.is_null() {
                         return Ok(None);
                     }
-                    let te_expr = pg_op(18, ptr_u64(te), 0, 0)?;
+                    let te_expr = pg_fields::target_expr(te.cast());
                     if node_tag(u64_ptr(te_expr))? != TAG_VAR {
                         return Ok(None);
                     }
-                    vv = pg_op(10, te_expr, 0, 0)?;
+                    vv = pg_fields::var_info(te_expr as *const _);
                     if ((vv >> 32) & 0xffff) != 0 {
                         return Ok(None);
                     }
@@ -227,7 +228,7 @@ fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32
                     if irw[0] == RTE_VALUES {
                         return Ok(Some((irw[5], i32::from(vatt))));
                     }
-                    q = u64_ptr(pg_op(22, ptr_u64(inner), 0, 3)?);
+                    q = u64_ptr(pg_fields::subquery(inner.cast()));
                 }
                 return Ok(None);
             }
@@ -242,7 +243,7 @@ fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
     if e == 0 {
         return Ok(None);
     }
-    if node_tag(u64_ptr(e))? == TAG_CONST && (pg_op(11, e, 0, 0)? >> 32) == 0 {
+    if node_tag(u64_ptr(e))? == TAG_CONST && (pg_fields::const_info(e as *const _) >> 32) == 0 {
         let w = native::literal_raw(e as *mut _, 6, u64::from(DATEOID))?;
         if w[0] != 0 {
             let fl = w[1];
@@ -267,16 +268,16 @@ fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
         }
     }
     if node_tag(u64_ptr(e))? == TAG_FUNCEXPR {
-        let fid = pg_op(13, e, 0, 0)? as u32;
-        let args = u64_ptr::<c_void>(pg_op(13, e, 0, 1)?);
+        let fid = pg_fields::function(e as *const _) as u32;
+        let args = u64_ptr::<c_void>(pg_fields::func_args(e as *const _));
         if (fid == F_DATERANGE_DATE_DATE || fid == F_DATERANGE_DATE_DATE_TEXT)
             && list_len(args)? >= 2
         {
             let cl = list_nth(args, 0)?;
             let ch = list_nth(args, 1)?;
             if node_tag(cl)? == TAG_CONST && node_tag(ch)? == TAG_CONST {
-                let kl = pg_op(11, ptr_u64(cl), 0, 0)?;
-                let kh = pg_op(11, ptr_u64(ch), 0, 0)?;
+                let kl = pg_fields::const_info(cl.cast());
+                let kh = pg_fields::const_info(ch.cast());
                 if (kl >> 32) == 0 && (kh >> 32) == 0 {
                     let dl = native::literal_raw(cl as *mut _, 0, 0)?;
                     let dh = native::literal_raw(ch as *mut _, 0, 0)?;
@@ -310,71 +311,81 @@ impl BoundsHost for IleBoundsHost {
         (self.min_d, self.max_date_d, self.max_ts_d)
     }
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(9, n, 0, 0)
+        Ok(pg_fields::tag(n as *const _))
     }
     fn peel(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(5, n, 0, 0)
+        Ok(pg_fields::strip(n as *const _))
     }
     fn list_len(&self, l: u64) -> Result<usize, SiftError> {
-        Ok(pg_op(1, l, 0, 0)? as usize)
+        Ok(pg_fields::length(l as *const _) as usize)
     }
     fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError> {
-        pg_op(2, l, 0, i as i64)
+        Ok(pg_fields::nth(l as *const _, i as i64))
     }
     fn equal(&self, a: u64, b: u64) -> Result<bool, SiftError> {
-        pg_bool(3, a, b, 0)
+        native_ast::equal(a as *const _, b as *const _).map(|value| value != 0)
     }
     fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(6, e, 0, 0)? as u32)
+        Ok(native_ast::expr_type(e as *const _)? as u32)
     }
     fn contain_volatile(&self, n: u64) -> Result<bool, SiftError> {
-        pg_bool(8, n, 0, 0)
+        native_ast::volatile(n as *const _).map(|value| value != 0)
     }
     fn op_info(&self, op: u64) -> Result<(u32, u64, u32), SiftError> {
         Ok((
-            (pg_op(12, op, 0, 0)? & 0xffff_ffff) as u32,
-            pg_op(12, op, 0, 1)?,
-            pg_op(12, op, 0, 3)? as u32,
+            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
+            pg_fields::op_args(op as *const _),
+            native_ast::opcode(op as *const _)? as u32,
         ))
     }
     fn func_info(&self, f: u64) -> Result<(u32, u64), SiftError> {
         Ok((
-            (pg_op(13, f, 0, 0)? & 0xffff_ffff) as u32,
-            pg_op(13, f, 0, 1)?,
+            (pg_fields::function(f as *const _) & 0xffff_ffff) as u32,
+            pg_fields::func_args(f as *const _),
         ))
     }
     fn const_info(&self, c: u64) -> Result<(u32, bool, i64), SiftError> {
-        let p = pg_op(11, c, 0, 0)?;
+        let p = pg_fields::const_info(c as *const _);
         let ty = p as u32;
         let isnull = (p >> 32) != 0;
         let iv = if !isnull && matches!(ty, INT2OID | INT4OID | INT8OID) {
-            pg_i64(11, c, 0, 1)?
+            native_ast::const_int(c as *const _) as i64
         } else {
             0
         };
         Ok((ty, isnull, iv))
     }
     fn var_info(&self, v: u64) -> Result<(u16, i16, u16, u32), SiftError> {
-        let p = pg_op(10, v, 0, 0)?;
+        let p = pg_fields::var_info(v as *const _);
         Ok((
             (p & 0xffff) as u16,
             ((p >> 16) & 0xffff) as i16,
             ((p >> 32) & 0xffff) as u16,
-            pg_op(10, v, 0, 1)? as u32,
+            pg_fields::var_type(v as *const _) as u32,
         ))
     }
     fn case_info(&self, ce: u64) -> Result<(u64, u64), SiftError> {
-        Ok((pg_op(17, ce, 0, 1)?, pg_op(17, ce, 0, 2)?))
+        Ok((
+            native_ast::case_arms(ce as *const _),
+            native_ast::case_default(ce as *const _),
+        ))
     }
     fn casewhen_result(&self, cw: u64) -> Result<u64, SiftError> {
-        pg_op(17, cw, 0, 5)
+        Ok(native_ast::when_result(cw as *const _))
     }
     fn bool_info(&self, b: u64) -> Result<(u64, u64), SiftError> {
-        Ok((pg_op(14, b, 0, 0)?, pg_op(14, b, 0, 1)?))
+        Ok((
+            native_ast::bool_kind(b as *const _),
+            native_ast::bool_args(b as *const _),
+        ))
     }
     fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64), SiftError> {
-        let p = pg_op(27, sa, 0, 0)?;
-        Ok((p as u32, (p >> 32) != 0, pg_op(27, sa, 0, 1)?))
+        let p = native_ast::scalar_op(sa as *const _);
+        Ok((
+            p as u32,
+            (p >> 32) != 0,
+            native_ast::scalar_args(sa as *const _),
+        ))
     }
     fn int_op_parse_fid(&self, fid: u32) -> Result<(i64, i32), SiftError> {
         let nm = native::funcname_ptr(u64::from(fid))?.cast::<c_char>();
@@ -450,7 +461,7 @@ impl BoundsHost for IleBoundsHost {
         Ok(out)
     }
     fn rte_values_int_range(&self, v: u64, rtable: u64) -> Result<Option<IRange>, SiftError> {
-        let vv = pg_op(10, v, 0, 0)?;
+        let vv = pg_fields::var_info(v as *const _);
         let vno = (vv & 0xffff) as i32;
         let vatt = ((vv >> 16) & 0xffff) as i16;
         if ((vv >> 32) & 0xffff) != 0 || vno < 1 || vno > list_len(u64_ptr(rtable))? || vatt < 1 {
@@ -471,7 +482,7 @@ impl BoundsHost for IleBoundsHost {
                 return Ok(None);
             }
             if !isnull {
-                let x = pg_i64(11, ptr_u64(k), 0, 1)?;
+                let x = native_ast::const_int(k.cast()) as i64;
                 lo = lo.min(x);
                 hi = hi.max(x);
             }
@@ -479,7 +490,7 @@ impl BoundsHost for IleBoundsHost {
         Ok((lo <= hi).then_some(IRange { lo, hi }))
     }
     fn rte_func_call(&self, v: u64, rtable: u64) -> Result<Option<(u32, u64)>, SiftError> {
-        let vv = pg_op(10, v, 0, 0)?;
+        let vv = pg_fields::var_info(v as *const _);
         let vno = (vv & 0xffff) as i32;
         let vatt = ((vv >> 16) & 0xffff) as i16;
         if ((vv >> 32) & 0xffff) != 0 || vatt != 1 || vno < 1 || vno > list_len(u64_ptr(rtable))? {
@@ -495,32 +506,32 @@ impl BoundsHost for IleBoundsHost {
         if node_tag(fexpr)? != TAG_FUNCEXPR {
             return Ok(None);
         }
-        let f0 = pg_op(13, ptr_u64(fexpr), 0, 0)?;
+        let f0 = pg_fields::function(fexpr.cast());
         if (f0 >> 32) == 0 {
             return Ok(None);
         }
-        Ok(Some((f0 as u32, pg_op(13, ptr_u64(fexpr), 0, 1)?)))
+        Ok(Some((f0 as u32, pg_fields::func_args(fexpr.cast()))))
     }
     fn const_int_array_bounds(&self, sa: u64) -> Result<Option<IRange>, SiftError> {
-        let args = u64_ptr::<c_void>(pg_op(27, sa, 0, 1)?);
+        let args = u64_ptr::<c_void>(native_ast::scalar_args(sa as *const _));
         let k = list_nth(args, 1)?;
-        let kv = pg_op(11, ptr_u64(k), 0, 0)?;
+        let kv = pg_fields::const_info(k.cast());
         if (kv >> 32) != 0 {
             return Ok(None);
         }
-        let opno = pg_op(27, sa, 0, 0)? as u32;
+        let opno = native_ast::scalar_op(sa as *const _) as u32;
         let raw_d = leaf::constant_value(ptr_u64(k))?;
         let aw = native::array_raw(raw_d)?;
         let arr = u64_ptr::<c_void>(aw[0]);
         let arr_t = expr_type(k)?;
-        let et = pg_op(25, u64::from(arr_t), 0, 11)? as u32;
+        let et = native_ast::element_type(u32::from(arr_t))? as u32;
         if !matches!(et, INT2OID | INT4OID | INT8OID) {
             if aw[1] != 0 {
                 pg_free(arr)?;
             }
             return Ok(None);
         }
-        let fid = pg_op(12, sa, 0, 3).unwrap_or(0) as u32;
+        let fid = native_ast::opcode(sa as *const _).unwrap_or(0) as u32;
         let _ = fid;
         let op_fid = native::opcode_raw(u64::from(opno))?[0] as u32;
         if op_fid == 0 || op_fid >= FIRST_NORMAL_OID {
@@ -571,7 +582,7 @@ impl BoundsHost for IleBoundsHost {
         Ok((w[1] as u32 == DATEOID).then_some(w[0]))
     }
     fn const_date_info(&self, c: u64) -> Result<Option<(bool, bool, bool, i32)>, SiftError> {
-        let kv = pg_op(11, c, 0, 0)?;
+        let kv = pg_fields::const_info(c as *const _);
         if (kv >> 32) != 0 {
             return Ok(Some((true, false, false, 0)));
         }
@@ -582,7 +593,7 @@ impl BoundsHost for IleBoundsHost {
         Ok(Some((false, dw[1] != 0, dw[2] != 0, dw[0] as i64 as i32)))
     }
     fn const_ts_info(&self, c: u64) -> Result<Option<(bool, bool, i64)>, SiftError> {
-        let kv = pg_op(11, c, 0, 0)?;
+        let kv = pg_fields::const_info(c as *const _);
         if (kv >> 32) != 0 {
             return Ok(Some((true, false, 0)));
         }
@@ -593,7 +604,7 @@ impl BoundsHost for IleBoundsHost {
         Ok(Some((false, tw[1] != 0, tw[0] as i64)))
     }
     fn const_interval_days(&self, c: u64) -> Result<Option<(i64, i64)>, SiftError> {
-        let kv = pg_op(11, c, 0, 0)?;
+        let kv = pg_fields::const_info(c as *const _);
         if (kv as u32) != INTERVALOID {
             return Ok(None);
         }
@@ -618,7 +629,7 @@ impl BoundsHost for IleBoundsHost {
         if c == 0 || node_tag(u64_ptr(c))? != TAG_CONST {
             return Ok(-1);
         }
-        let kv = pg_op(11, c, 0, 0)?;
+        let kv = pg_fields::const_info(c as *const _);
         if (kv >> 32) != 0 || (kv as u32) != TEXTOID {
             return Ok(-1);
         }
@@ -653,8 +664,8 @@ impl BoundsHost for IleBoundsHost {
         if node_tag(u64_ptr(c))? != TAG_OPEXPR {
             return Ok(None);
         }
-        let opno = pg_op(12, c, 0, 0)? as u32;
-        let args = u64_ptr::<c_void>(pg_op(12, c, 0, 1)?);
+        let opno = pg_fields::operator(c as *const _) as u32;
+        let args = u64_ptr::<c_void>(pg_fields::op_args(c as *const _));
         if list_len(args)? != 2 || opno >= FIRST_NORMAL_OID {
             return Ok(None);
         }
@@ -666,7 +677,7 @@ impl BoundsHost for IleBoundsHost {
         }
         let opf = native::type_cache_raw(u64::from(typid))?[0];
         let mut strat = if opf != 0 {
-            pg_op(25, u64::from(opno), opf, 14)? as i32
+            native_ast::strategy(u32::from(opno), (opf) as u32)? as i32
         } else {
             0
         };
@@ -706,7 +717,7 @@ impl BoundsHost for IleBoundsHost {
                 || (dlo >= -2_451_545 + 366_002
                     && (!check_hi || (rhh && dhi <= self.max_ts_d - 366_002))));
         }
-        if node_tag(u64_ptr(e))? != TAG_CONST || (pg_op(11, e, 0, 0)? >> 32) != 0 {
+        if node_tag(u64_ptr(e))? != TAG_CONST || (pg_fields::const_info(e as *const _) >> 32) != 0 {
             return Ok(false);
         }
         let w = native::literal_raw(e as *mut _, 6, u64::from(et))?;

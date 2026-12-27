@@ -45,7 +45,9 @@ static inline bool agg_node_colls_det(const Node *n) {
 #define AP_C(T, x) ((const T *) (x))
 #define AP_M(T, x) ((T *) (x))
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
-extern SiftStatus sift_rs_pl_cte_call(uint16_t op, const uint64_t *a, uint32_t na, uint64_t *o, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_member_att(void *arg, const void *expr, int *att, Oid *typid, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_probe_stats(PlannerInfo *root, void *rte, AttrNumber att, void *stats, bool *out, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_resolve_datum(void *cx, const void *expr, bool numeric, void *column, bool *out, SiftErrBuf *err);
 #define sift_rs_union_ix_cache_inval_cb ((void (*)(void)) sift_vtbl_agg_plan_host_pg[404])
 static bool ap_union_inval_reg = false;
 static void ap_union_ix_inval_cb(Datum a pg_attribute_unused(), int cid pg_attribute_unused(), uint32 hv pg_attribute_unused()) { sift_rs_union_ix_cache_inval_cb(); }
@@ -63,10 +65,6 @@ typedef struct ApNamedCte {
 	CteName		key;
 	const CommonTableExpr *cte;
 } ApNamedCte;
-static uint64_t ap_pl_cte_cb(uint16_t op, const uint64_t *a, uint32_t na, uint64_t *o) {
-	SIFT_RS_CALL(NULL, sift_rs_pl_cte_call(op, a, na, o, &_sift_eb));
-	return o[0];
-}
 static Node * ap_unnest_elem_mut(Node *n, ApUnnestMutCx *c) {
 	SiftAggCol	col;
 	if (n == NULL)
@@ -76,19 +74,19 @@ static Node * ap_unnest_elem_mut(Node *n, ApUnnestMutCx *c) {
 	return sift_agg_short_mutator(n, (Node *(*) (Node *, void *)) ap_unnest_elem_mut, c, c->p->root, &c->in_short);
 }
 static int ap_member_vatt_cb(void *arg, const Expr *e, Oid *typid) {
-	uint64_t	o[8] = {0};
-	ap_pl_cte_cb(83, (const uint64_t[]) {SIFT_U64_PTR(arg), SIFT_U64_PTR(e)}, 2, o);
-	if ((int32_t) o[0] != InvalidAttrNumber)
-		*typid = (Oid) o[1];
-	return (int) (int32_t) o[0];
+	int att;
+	SIFT_RS_CALL(NULL, sift_rs_cte_member_att(arg, e, &att, typid, &_sift_eb));
+	return att;
 }
 static bool ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, VariableStatData *v) {
-	uint64_t	o[8] = {0};
-	return ap_pl_cte_cb(84, (const uint64_t[]) {SIFT_U64_PTR(r), SIFT_U64_PTR(e), (uint64_t) (int64_t) a, SIFT_U64_PTR(v)}, 4, o) != 0;
+	bool found;
+	SIFT_RS_CALL(NULL, sift_rs_cte_probe_stats(r, e, a, v, &found, &_sift_eb));
+	return found;
 }
 static bool ap_resolve_datum_col_c(void *c, const Expr *e, bool n, SiftAggCol *o) {
-	uint64_t	out[8] = {0};
-	return ap_pl_cte_cb(88, (const uint64_t[]) {SIFT_U64_PTR(c), SIFT_U64_PTR(e), n, SIFT_U64_PTR(o)}, 4, out) != 0;
+	bool resolved;
+	SIFT_RS_CALL(NULL, sift_rs_cte_resolve_datum(c, e, n, o, &resolved, &_sift_eb));
+	return resolved;
 }
 static void ap_d_unnest_plan(SiftApArgs *a) {
 	uint64		sub = a->u[0];

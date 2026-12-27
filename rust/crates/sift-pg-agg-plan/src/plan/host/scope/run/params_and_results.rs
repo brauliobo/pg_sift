@@ -1,4 +1,5 @@
-use crate::plan::host::client::list_ptr;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::scope::run::*;
 use crate::plan::host::{inspect, invoke, operations, pg};
@@ -163,15 +164,15 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.u[1],
                 u64::from(a.u[2] != 0)
             )?);
-            let jb = u2p(fd_get(ops, FD_SIFTSTOREOPS_JSONB));
-            let kl = u2p(fd_get(jb, FD_SIFTJSONBOPS_KEY_LEAF));
+            let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
+            let kl = field_pointer(jb, FD_SIFTJSONBOPS_KEY_LEAF);
             let key = if kind == 3 {
                 ptr::null_mut()
             } else {
-                u2p(fd_get(u2p(list_ptr(q.cast(), 2)), FD_STRING_SVAL))
+                field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL)
             };
             let leaf: i64 = if !key.is_null() {
-                let dup = copy_string(key)?;
+                let dup = copy_string(key.cast())?;
                 let snode = pg::make_string(dup, 0)?;
                 let l1 = pg::list1(snode)?;
                 invoke::int_u32_bool_int_ptr(
@@ -197,7 +198,7 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let nn = u64::from(int_val(q, 4) as u32);
                 (33u64, ((leaf as u64) << 36) | ((st & 0xF) << 32) | nn)
             } else if kind == 1 {
-                (30u64, cstr_to_text(key)?)
+                (30u64, cstr_to_text(key.cast())?)
             } else {
                 let mask = int_val(q, 3) as u32 as u64;
                 (32u64, ((leaf as u64) << 16) | mask)
@@ -314,7 +315,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             (1, 3) => {
-                let rsi = u2p(fd_get(a.p[0], FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO));
+                let rsi = field_pointer(a.p[0], FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO);
                 invoke::call!(InitMaterializedSRF, void_ptr_u32, p2u(a.p[0]), 0)?;
                 let [sr, sd] =
                     fd_batch(rsi, [FD_RETURNSETINFO_SETRESULT, FD_RETURNSETINFO_SETDESC]);
@@ -503,7 +504,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             (3, 4) => {
-                let ctes = fd_get(u2p(fd_get(a.p[2], FD_CTEWALK_MEMO)), FD_SCANMEMO_CTES);
+                let ctes = fd_get(field_pointer(a.p[2], FD_CTEWALK_MEMO), FD_SCANMEMO_CTES);
                 let k = CteKey {
                     owner: a.p[0],
                     cte: a.p[1],
@@ -618,7 +619,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
 }
 fn int_val(q: *mut c_void, i: i64) -> i64 {
-    inspect::integer_value(u2p(list_ptr(q.cast(), i))) as i64
+    inspect::integer_value(list_node(q.cast(), i).cast()) as i64
 }
 fn put_values(a: &SiftApArgs, v: &[u64], n: &[bool]) -> Result<(), SiftError> {
     invoke::call!(

@@ -28,7 +28,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::SIFT_OPEN_OPS;
-use crate::plan::host::client::fd_get;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::read;
 use crate::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_ROWS};
 use crate::plan::host::invoke;
@@ -290,7 +290,7 @@ pub fn rows_index_price_impl(
     let ix_oid = nodes::index(ix as *const _)[0] as u32;
     let ord = invoke::call!(sift_store_order_ops, ptr_u32_bool, u64::from(ix_oid), 0)?;
     let walk_fn: *mut c_void = if ord != 0 {
-        u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_WALK_ROWS))
+        field_pointer(u2p(ord), FD_SIFTORDEROPS_WALK_ROWS)
     } else {
         ptr::null_mut()
     };
@@ -356,7 +356,7 @@ fn rows_table_scan(
     let lead = if !ap.ops.is_null() {
         let ord = nodes::store_ops(ap.ops.cast())[1];
         if ord != 0 {
-            let lf = u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT));
+            let lf = field_pointer(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT);
             invoke::int_u32_bool(lf, u64::from(ap.relid), 1)? as i64 as i16
         } else {
             0

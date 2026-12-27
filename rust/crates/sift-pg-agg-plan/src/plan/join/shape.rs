@@ -160,7 +160,7 @@ pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Resul
         let mr = bms_members(s0[3])?;
         let inner = join_host::structs::planner_relation(root, u64::from(mr[0]))?[0];
         let inner_relids = join_host::structs::relation(inner)?[1];
-        let jids = join_host::change_bitmap(bms_union(dim, inner_relids)?, s0[1], 0)?[0];
+        let jids = crate::plan::join::pg::bms_add(bms_union(dim, inner_relids)?, s0[1] as i32)?;
         if join_host::base_relation(root, jids, 1, &[])?[0] != 0 {
             continue;
         }

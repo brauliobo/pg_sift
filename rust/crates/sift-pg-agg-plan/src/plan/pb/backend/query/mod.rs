@@ -6,7 +6,7 @@ use super::{p2u, u2p};
 use crate::hooks::sift_cache_used_in_xact;
 use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
+    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::read_fields;

@@ -4,9 +4,9 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::sched::{sift_maint_reap, sift_maint_request_seq};
 use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
 use super::{
-    ACCESS_SHARE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, fetch_shmem_ptrs, leaf_q,
-    my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr,
-    sift_dsm_code_id,
+    ACCESS_SHARE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, fetch_shmem_ptrs,
+    maintenance_reads, my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id,
+    server_host_ptr, sift_dsm_code_id,
 };
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
@@ -101,7 +101,10 @@ pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
     });
 }
 pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool {
-    if relid == 0 || recovery_in_progress() || leaf_q(1, ptr::null(), ptr::null(), 8) != 0 {
+    if relid == 0
+        || recovery_in_progress()
+        || unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() }
+    {
         return false;
     }
     let db = my_db_id();
@@ -133,7 +136,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
             return false;
         }
     }
-    let sub = leaf_q(1, ptr::null(), ptr::null(), 22) as u32;
+    let sub = maintenance_reads::get_current_sub_transaction_id();
     let held = sift_rs_vac_holds_push(db, relid, sub);
     pg_call(|| {
         let mut ta = pg::RsMaintVaccleanupBodyCb {
@@ -207,7 +210,7 @@ fn terminate_sift_workers(db: u32) -> c_int {
     let mut n: c_int = 0;
     super::visit_bgw_types(|act, s| {
         if act.db == db && s.starts_with(b"sift ") {
-            let _ = leaf_q(3, act.pid as usize as *const c_void, ptr::null(), 8);
+            let _ = maintenance_reads::kill(act.pid);
             n += 1;
         }
     });
@@ -317,7 +320,7 @@ pub unsafe fn sift_maint_spawn_dynamic(
 }
 pub fn sift_maint_check_worker_build() {
     unsafe {
-        let extra = leaf_q(2, ptr::null(), ptr::null(), 11) as usize as *const c_char;
+        let extra = maintenance_reads::bgw_extra();
         let build = extra.add(SIFT_BGW_BUILD_OFFSET);
         let local = sift_dsm_code_id();
         if sift_rs_maint_build_matches(build, local, SIFT_DSM_CODE_ID_BYTES) {
@@ -326,7 +329,7 @@ pub fn sift_maint_check_worker_build() {
         if *build != 0 {
             let inc = sift_dsm_find_build(c"sift_maint".as_ptr(), build, ptr::null_mut());
             if !inc.is_null() && (*inc.cast::<AtomicU32>()).swap(1, Ordering::AcqRel) != 0 {
-                let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+                let _ = maintenance_reads::proc_exit(0);
                 return;
             }
         }
@@ -339,7 +342,7 @@ pub fn sift_maint_check_worker_build() {
             };
             la.execute()
         });
-        let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+        let _ = maintenance_reads::proc_exit(0);
     }
 }
 pub extern "C" fn sift_rs_maint_startup_rescan_main() {
@@ -367,7 +370,7 @@ pub extern "C" fn sift_rs_maint_startup_rescan_main() {
             unsafe { wake((l as i32) - 1) };
         }
     }
-    let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+    let _ = maintenance_reads::proc_exit(0);
 }
 #[repr(C, align(8))]
 struct ErrCtxScratch([u8; 256]);
@@ -376,7 +379,7 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
     let mut args = [0u64; 4];
-    let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
+    let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
     pg_call(|| {
         let mut wa = pg::RequireWritable {
             arg0: (c"sift.promote()".as_ptr().cast_mut()).cast(),
@@ -409,7 +412,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
     unsafe {
         let mut n: c_int = 0;
         let mut args = [0u64; 4];
-        let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
+        let _ = maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast());
         let force = args[0] > 1 && args[3] != 0;
         pg_call(|| {
             let mut wa = pg::RequireWritable {
@@ -426,7 +429,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
             let _ = promote_locked(ops, index.cast(), force && force_seals, true);
         }
         pg_call(|| {
-            let has_ml = leaf_q(4, ops.cast(), ptr::null(), 12) != 0;
+            let has_ml = maintenance_reads::has_merge_callback(ops.cast()) != 0;
             if has_ml {
                 let mut ma = pg::MergeLocked {
                     arg0: ops.cast_mut().cast(),
@@ -476,7 +479,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
     let idx = oa.value1 as usize as *mut c_void;
     let ops = unsafe { sift_mops_of(idx.cast()) };
     if ops.is_null() {
-        let rn = leaf_q(2, idx, ptr::null(), 17) as usize as *const c_char;
+        let rn = unsafe { maintenance_reads::relation_get_relation_name(idx) };
         let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
         let mut ca = pg::RelationClose {
             arg0: (idx),
@@ -503,7 +506,7 @@ pub(super) fn sql_f2_or_f1_maint(
     is_merge: bool,
 ) -> usize {
     let mut args = [0u64; 4];
-    let _ = leaf_q(3, fcinfo.cast(), args.as_mut_ptr().cast(), 12);
+    let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
     let oid = args[2] as u32;
     let force = is_merge && args[0] > 1 && args[3] != 0;
     let mut count = 0i32;

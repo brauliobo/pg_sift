@@ -6,7 +6,7 @@ use crate::abi::consts::{
     BMS_SINGLETON, JOIN_LEFT, JOIN_SEMI, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION,
     SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS,
 };
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::hooks::{sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_rs_sip_same_domain};
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -25,6 +25,7 @@ use sift_cost::model::SIFT_TABLE_VET_OPS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_enable_agg;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_AGG_SIP_DIM_ROWS: f64 = (1u32 << 20) as f64;
 const SIFT_AGG_SIP_DIM_KEEP: f64 = 0.5;
 const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
@@ -129,7 +130,7 @@ fn sip_path(
         nc,
         cslots.as_mut_ptr(),
     )?;
-    let fk_att = ((pg_op(10, ptr_u64(j.fact_key), 0, 0)? >> 16) & 0xffff) as i16;
+    let fk_att = ((pg_fields::var_info(j.fact_key.cast()) >> 16) & 0xffff) as i16;
     let price = |filter_only| keys_src::source_price(root, rel, source, fk_att, filter_only);
     let (cover_open, mut cover_scan) = if cover { price(false)? } else { (0.0, 0.0) };
     let (mut open, mut scan) = if !cover || is_table {
@@ -169,13 +170,13 @@ fn sip_path(
                 let vars = native::vars_ptr(rt_exprs as *mut _)?;
                 for i in 0..list_len(vars)? {
                     let v = list_nth(vars, i)?;
-                    let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+                    let vv = pg_fields::var_info(v.cast());
                     let vno = (vv & 0xffff) as u32;
                     let vatt = ((vv >> 16) & 0xffff) as i16;
                     if vno == rel_relid && vatt > 0 {
-                        let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
+                        let vt = pg_fields::var_type(v.cast()) as u32;
                         let w = leaf::average_width(heapoid, i64::from(vatt) as u64)? as i64 as i32;
-                        let typlen = pg_op(25, u64::from(vt), 0, 5)? as i64 as i32;
+                        let typlen = native_ast::typlen(u32::from(vt))? as i64 as i32;
                         if vt == JSONBOID || (typlen == -1 && w > 128) {
                             nto += 1;
                             if w > 200 {
@@ -207,8 +208,8 @@ fn sip_path(
     let dim_rows = f64::from_bits(dw[5]);
     let dim_br = u64_ptr::<c_void>(dw[6]);
     let dim_rte = native::rte_ptr(root as *mut _, u64::from(dim_rti))?;
-    let dim_relid = pg_op(22, ptr_u64(dim_rte), 0, 2)? as u32;
-    let dk_att = ((pg_op(10, ptr_u64(j.dim_key), 0, 0)? >> 16) & 0xffff) as i16;
+    let dim_relid = pg_fields::relid(dim_rte.cast()) as u32;
+    let dk_att = ((pg_fields::var_info(j.dim_key.cast()) >> 16) & 0xffff) as i16;
     let mut ints: *mut c_void = ptr::null_mut();
     for v in [
         reloid as i32,
@@ -306,17 +307,17 @@ fn sip_try_join(
         }
         let rw = native::rel_info_raw(rel as *mut _)?;
         let rel_relid = rw[0] as u32;
-        let lvv = pg_op(10, ptr_u64(lv), 0, 0)?;
-        let rvv = pg_op(10, ptr_u64(rv), 0, 0)?;
+        let lvv = pg_fields::var_info(lv.cast());
+        let rvv = pg_fields::var_info(rv.cast());
         let l_no = (lvv & 0xffff) as u32;
         let r_no = (rvv & 0xffff) as u32;
         let l_up = ((lvv >> 32) & 0xffff) as u32;
         let r_up = ((rvv >> 32) & 0xffff) as u32;
         let l_nul_empty = (lvv >> 48) != 0;
         let r_nul_empty = (rvv >> 48) != 0;
-        let l_type = pg_op(10, ptr_u64(lv), 0, 1)? as u32;
-        let r_type = pg_op(10, ptr_u64(rv), 0, 1)? as u32;
-        let bytes_eq = pg_op(25, u64::from(collid), 0, 8)? != 0;
+        let l_type = pg_fields::var_type(lv.cast()) as u32;
+        let r_type = pg_fields::var_type(rv.cast()) as u32;
+        let bytes_eq = native_ast::byte_equal(u32::from(collid))? != 0;
         if l_no != rel_relid
             || r_no == rel_relid
             || l_up != 0
@@ -365,7 +366,7 @@ fn sip_try_join(
             return Ok(false);
         }
         let rte = native::rte_ptr(root as *mut _, u64::from(dim_relid))?;
-        let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+        let rfl = native_ast::rte_flags(rte.cast())?;
         let rtekind = (rfl & 0xff) as u32;
         let relkind = ((rfl >> 8) & 0xff) as u32;
         let inh = ((rfl >> 16) & 1) != 0;
@@ -383,7 +384,10 @@ fn sip_try_join(
         for i in 0..list_len(dim_br)? {
             let ri = list_nth(dim_br, i)?;
             let riw = native::restriction_raw(ri as *mut _)?;
-            if (riw[6] & 1) != 0 || pg_op(8, riw[0], 0, 0)? != 0 || pg_op(8, riw[0], 0, 2)? != 0 {
+            if (riw[6] & 1) != 0
+                || native_ast::volatile((riw[0]) as *const _)? != 0
+                || native_ast::subplans((riw[0]) as *const _)? != 0
+            {
                 return Ok(false);
             }
         }
@@ -394,8 +398,8 @@ fn sip_try_join(
             kept: 0.0,
         };
         let keys = native::distinct_f64(root as *mut _, rv as *mut _, false, true)?.max(1.0);
-        let l_coll = pg_op(10, ptr_u64(lv), 0, 2)? as u32;
-        let r_coll = pg_op(10, ptr_u64(rv), 0, 2)? as u32;
+        let l_coll = pg_fields::var_collation(lv.cast()) as u32;
+        let r_coll = pg_fields::var_collation(rv.cast()) as u32;
         let same_t = l_type == r_type && l_coll == r_coll;
         let dk_att = ((rvv >> 16) & 0xffff) as i16;
         let fk_att = ((lvv >> 16) & 0xffff) as i16;
@@ -450,8 +454,8 @@ fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
     if node_tag(cl)? != TAG_OPEXPR || mops.is_null() {
         return Ok(false);
     }
-    let opno = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
-    let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(cl), 0, 1)?);
+    let opno = pg_fields::operator(cl.cast()) as u32;
+    let args = u64_ptr::<c_void>(pg_fields::op_args(cl.cast()));
     if list_len(args)? != 2 || opno >= FIRST_NORMAL_OID {
         return Ok(false);
     }
@@ -475,7 +479,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
         }
         let g = pg_globals()?;
         let rw = native::rel_info_raw(rel as *mut _)?;
-        let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+        let rfl = native_ast::rte_flags(rte.cast())?;
         if !sift_enable_agg.load(Ordering::Relaxed)
             || g.planning_without_sift_agg
             || (rfl & 0xff) as u32 != RTE_RELATION
@@ -494,7 +498,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
             let mut lp = false;
             if riw[4] != 0
                 && bitmap(u64_ptr(riw[4])).membership() != 0
-                && pg_op(8, riw[0], 0, 2)? != 0
+                && native_ast::subplans((riw[0]) as *const _)? != 0
             {
                 for j in 0..list_len(jil)? {
                     let sjw = native::join_raw((ptr_u64(list_nth(jil, j)?)) as *mut _)?;
@@ -507,7 +511,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
                     }
                 }
             }
-            if (riw[6] & 2) != 0 && !lp && pg_op(8, riw[0], 0, 3)? != 0 {
+            if (riw[6] & 2) != 0 && !lp && native_ast::raises((riw[0]) as *const _)? != 0 {
                 return Ok(());
             }
         }
@@ -527,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
             let mems = u64_ptr::<c_void>(ecw[3]);
             for m in 0..list_len(mems)? {
                 let emw = native::member_raw((ptr_u64(list_nth(mems, m)?)) as *mut _)?;
-                if emw[0] == 0 && pg_op(8, emw[1], 0, 3)? != 0 {
+                if emw[0] == 0 && native_ast::raises((emw[1]) as *const _)? != 0 {
                     return Ok(());
                 }
             }
@@ -540,8 +544,8 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
                 && bitmap(u64_ptr(riw[3])).membership() == BMS_SINGLETON
             {
                 let fl = native::bitmap_bool(riw[2], 1, u64::from(rel_relid))?;
-                let args = u64_ptr::<c_void>(pg_op(12, riw[0], 0, 1)?);
-                let icoll = pg_op(12, riw[0], 0, 2)? as u32;
+                let args = u64_ptr::<c_void>(pg_fields::op_args((riw[0]) as *const _));
+                let icoll = pg_fields::op_collation((riw[0]) as *const _) as u32;
                 let a0 = list_nth(args, 0)?;
                 let a1 = list_nth(args, 1)?;
                 let (la, ra) = if fl { (a0, a1) } else { (a1, a0) };
@@ -696,7 +700,7 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
     })
 }
 pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const c_void) -> Result<c_int, SiftError> {
-    let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
+    let vt = pg_fields::var_type(v.cast()) as u32;
     let t = get_base_type(vt)?;
     let sub = if t == TEXTOID || t == VARCHAROID {
         1

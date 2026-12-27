@@ -199,8 +199,8 @@ impl CteHoistHost for PgCteHost {
         }
         (
             client::fd_get(sl.raw.cast(), FD_SL_TYPE) == PG_SL_ANY,
-            pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT)),
-            pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_TESTEXPR)),
+            super::leaf::child(sl, FD_SL_SUBSELECT),
+            super::leaf::child(sl, FD_SL_TESTEXPR),
         )
     }
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {

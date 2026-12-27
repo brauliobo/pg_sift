@@ -1,4 +1,3 @@
-use crate::crt::host_cb::pg_op;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::pg::{INT4OID, INT8OID};
@@ -13,6 +12,7 @@ use sift_pg_agg_exec::s1_gen::{
     CAggAcc, CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result,
 };
 use sift_pg_agg_plan::plan::s1::host::{s1_ast_q, s1_exec_6, s1_exec_q};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const INT4_LESS_OPERATOR: u32 = 97;
 const SIFT_CUT_RANK_INT: i32 = sift_pg_base::abi::consts::SIFT_CUT_RANK as i32;
 const SIFT_CUT_DENSE: i32 = 3;
@@ -441,7 +441,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             {
                 varies[k] = a.varies;
                 typids[k] = a.typid;
-                fixed[k] = (pg_op(25, u64::from(typids[k]), 0, 5)? as i64) > 0;
+                fixed[k] = (native_ast::typlen((u64::from(typids[k])) as u32)? as i64) > 0;
             }
             let nv = assign_vcols(&varies[..nargs], &fixed[..nargs], &mut vcol[..nargs]);
             let desc = s1_exec_q(2, (base + nv) as u64, 0, 0, 0, 0)?[0];
@@ -490,7 +490,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                     )?;
                 }
             }
-            let ns = pg_op(1, sl, 0, 0)? as usize;
+            let ns = native_ast::length(sl as *const _) as usize;
             let mut att = vec![0i16; ns + 1];
             let mut ops = vec![0u32; ns + 1];
             let mut coll = vec![0u32; ns + 1];
@@ -498,13 +498,13 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             att[0] = 1;
             ops[0] = INT4_LESS_OPERATOR;
             let mut nk = 1usize;
-            let rargs = pg_op(16, aref, 0, 1)?;
+            let rargs = native_ast::agg_args(aref as *const _);
             for si in 0..ns {
-                let sc = pg_op(2, sl, 0, si as i64)?;
+                let sc = native_ast::nth(sl as *const _, si as i64);
                 let sci = s1_exec_q(7, sc, rargs, 0, 0, 6)?;
                 let te_ptr = sci[0];
                 let mut k = 0usize;
-                while pg_op(2, rargs, 0, k as i64)? != te_ptr {
+                while native_ast::nth(rargs as *const _, k as i64) != te_ptr {
                     k += 1;
                 }
                 let sortop = sci[1] as u32;
@@ -516,7 +516,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 }
                 att[nk] = (base + 1 + vcol[k]) as i16;
                 ops[nk] = sortop;
-                coll[nk] = pg_op(6, te_expr, 0, 2)? as u32;
+                coll[nk] = native_ast::collation(te_expr as *const _)? as u32;
                 nf[nk] = nulls_first;
                 nk += 1;
                 if weighted

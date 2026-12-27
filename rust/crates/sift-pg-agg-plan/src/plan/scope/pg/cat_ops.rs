@@ -8,6 +8,7 @@ use crate::hooks::{
 use crate::ile::keys_src::{sift_agg_source_enter, sift_agg_table_spec_cost};
 use crate::ile::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 use crate::plan::cost::model::sift_card_scope_rows;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
@@ -117,16 +118,16 @@ pub fn schema_col(sp: u64, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
     let mut sch = [0u64; 32];
     let cs = if ix != 0 {
         let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, irel)?);
-        u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA))
+        field_pointer(cr, FD_SIFTCOLREL_SCHEMA)
     } else if ops != 0
         && invoke::bool_u32_bool_ptr(
-            u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
+            field_pointer(u2p(ops), FD_SIFTSTOREOPS_SCHEMA),
             relid,
             1,
             p2u(sch.as_mut_ptr()),
         )? != 0
     {
-        u2p(fd_get(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_LEAVES))
+        field_pointer(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_LEAVES)
     } else {
         ptr::null_mut()
     };
@@ -290,7 +291,7 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
     let ser_ok = fd_get(ss, FD_SIFTAGGSPEC_EXT) == 0
         && invoke::call!(sift_agg_spec_serial_why, ptr_ptr_ptr, rt, p2u(ss))? == 0;
     let pmok = fd_get(
-        u2p(fd_get(u2p(rt), FD_PLANNERINFO_GLOB)),
+        field_pointer(u2p(rt), FD_PLANNERINFO_GLOB),
         FD_PLANNERGLOBAL_PARALLELMODEOK,
     ) != 0;
     let cpar = fd_get(u2p(fact), FD_RELOPTINFO_CONSIDER_PARALLEL) != 0;
@@ -435,7 +436,7 @@ pub fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError>
     let g = |i: usize| in_u64[i];
     match b {
         3 => {
-            let ext = u2p(fd_get(fd_addr(u2p(a), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT));
+            let ext = field_pointer(fd_addr(u2p(a), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
             let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM)
                 .wrapping_byte_add((g(0) * struct_size(SZ_SIFTAGGXDIM)) as usize);
             fd_set_batch(
@@ -507,7 +508,7 @@ pub fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError>
             ])
         }
         _ => {
-            let ext = u2p(fd_get(fd_addr(u2p(a), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT));
+            let ext = field_pointer(fd_addr(u2p(a), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
             let di = if g(0) == 0 { g(1) } else { g(1) >> 16 };
             let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM)
                 .wrapping_byte_add((di * struct_size(SZ_SIFTAGGXDIM)) as usize);

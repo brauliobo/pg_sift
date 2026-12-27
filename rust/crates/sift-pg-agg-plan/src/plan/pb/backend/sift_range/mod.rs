@@ -15,6 +15,8 @@ use crate::ile::sip_plan::sift_agg_sip_rel_paths;
 use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
 use crate::plan::cost::model::sift_card_mean;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
@@ -166,9 +168,9 @@ pub fn derived_sources(scan: *mut c_void) -> Result<DerivedSourcesResult, SiftEr
     let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
     let mut so = ptr::null_mut();
     let flags = inspect::scan_flags(cs);
-    let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
+    let cp = field_pointer(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE);
     if (flags & 8) != 0 && !cp.is_null() {
-        let scopes = u2p(list_ptr(cp.cast(), 0));
+        let scopes = list_node(cp.cast(), 0);
         for i in 0..list_length(scopes.cast()) as i64 {
             let sc = u2p(invoke::call!(
                 sift_agg_scope_spec_unpack,
@@ -565,12 +567,12 @@ pub fn json_column(
         let [args, opno] = fd_batch(inn, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
         if list_length(u2p(args).cast()) == 2 {
             let oa = pg::operator_info(opno)?;
-            let a2 = u2p(list_ptr(u2p(args).cast(), 1));
+            let a2 = list_node(u2p(args).cast(), 1).cast();
             if oa.function == 4047
                 && node_tags(a2, false).1 == 7
                 && read::const_isnull(a2 as u64) == 0
             {
-                dc = pg::ast_strip_relabel(u2p(list_ptr(u2p(args).cast(), 0)));
+                dc = pg::ast_strip_relabel(list_node(u2p(args).cast(), 0).cast());
                 let ta = pg::text_cstring(read::const_value(a2 as u64))?;
                 ky = ta;
             }

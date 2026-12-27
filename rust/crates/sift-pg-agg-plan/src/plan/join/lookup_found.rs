@@ -373,7 +373,7 @@ pub unsafe fn sift_agg_resid_filter_head(
             let slot_q = &mut *res.head[idx].add((n - 1) as usize);
             if slot_q.qual == 0 {
                 let old = join_host::memory(qcx, 0, 2, &[])?[0];
-                let head_l = join_host::combine_lists(res.quals[idx], n as u64, 4)?[0];
+                let head_l = join_host::copy_head(res.quals[idx], n as i64)?;
                 *slot_q = prepare_resid_qual(res.estate, head_l)?;
                 join_host::memory(old, 0, 2, &[])?[0];
             }

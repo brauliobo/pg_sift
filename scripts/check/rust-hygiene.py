@@ -39,7 +39,7 @@ import time
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
-RETIRED_DISPATCHERS = {"pg_raw_ap", "scope_rw_ext_cb_rs", "sift_scope_pg_cb", "pred_full", "cte_predicate", "node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte"}
+RETIRED_DISPATCHERS = {"jpg4", "sift_rs_pl_cte_call", "pg_raw_ap", "scope_rw_ext_cb_rs", "sift_scope_pg_cb", "pred_full", "cte_predicate", "node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte"}
 POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
@@ -720,9 +720,10 @@ def selftest():
         w(b, "pub struct PgPtr(pub u64);")
         ok, err = run()
         assert not ok and "opaque PostgreSQL node pointer" in err, err
-        w(b, "fn node_get(op: u32) {}")
-        ok, err = run()
-        assert not ok and "retired planner dispatch" in err, err
+        for name in ("node_get", "jpg4", "sift_rs_pl_cte_call"):
+            w(b, f"fn {name}(op: u32) {{}}")
+            ok, err = run()
+            assert not ok and "retired planner dispatch" in err, err
         for expr in ("pg_ptr(n)", "ptr_u(node)", "p2u(ptr)", "u2p::<List>(n)", "ptr as usize /* comment */ as\nu64"):
             w(b, f"fn encode() {{ {expr}; }}")
             ok, err = run(update=True)

@@ -20,6 +20,8 @@ use crate::plan::cte::exports::{
     sift_cte_tuplestore_cost, sift_cte_union_all, sift_cte_wrap_deferred_fences,
     sift_cte_wrap_rte_offset_zero,
 };
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     node_tags, struct_size,
@@ -126,10 +128,10 @@ pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
     for i in 0..list_length(u2p(jm).cast()) as i64 {
-        let m = u2p(list_ptr(u2p(jm).cast(), i));
-        let ty = inspect::integer_value(u2p(list_ptr(m.cast(), 2)));
+        let m = list_node(u2p(jm).cast(), i);
+        let ty = inspect::integer_value(list_node(m.cast(), 2).cast());
         let len = list_length(m.cast()) as i64;
-        let last = u2p(list_ptr(m.cast(), len - 1));
+        let last = list_node(m.cast(), len - 1).cast();
         let bc = ty == 16 && node_tags(last, false).1 == 7;
         mp |= !pc && !bc;
         rz |= ty != 25 && !bc;
@@ -283,7 +285,7 @@ impl ReadCte {
         let a = self;
         let [cte, rd, wk] = [a.cte, a.reader, a.walk];
         if crate::plan::host::client::contains_ptr(
-            u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)).cast(),
+            field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(),
             cte,
         ) != 0
         {
@@ -308,7 +310,7 @@ impl ReadCte {
         let bc = pg::alloc((n.max(1) * 4) as u64)?;
         let be = pg::alloc((n.max(1) * 4) as u64)?;
         for i in 0..n {
-            let e = u2p(list_ptr(u2p(bcs).cast(), i as i64));
+            let e = list_node(u2p(bcs).cast(), i as i64).cast();
             let [ec, er] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
             let ex = fd_get(u2p(er), FD_CTEREAD_EXPANDED_COPIES);
             arr_rw(bc, 4, i as u64, true, ec);
@@ -317,7 +319,7 @@ impl ReadCte {
         *a = Self {
             query: bc,
             cte: be,
-            reader: u2p(fd_get(cte, FD_COMMONTABLEEXPR_CTEQUERY)),
+            reader: field_pointer(cte, FD_COMMONTABLEEXPR_CTEQUERY),
             accepted: 1,
             index: copies as i64,
             count: n as i64,
@@ -494,11 +496,11 @@ impl InlineCte {
             );
             fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
             if sh {
-                let sq2 = pg::append(u2p(fd_get(wk, FD_CTEWALK_SAFE_QUERIES)), u2p(body))?;
-                let km2 = pg::concat_unique(u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)), bar)?;
-                let fr2 = pg::concat_unique(u2p(fd_get(wk, FD_CTEWALK_FENCE_RTES)), fn_)?;
-                let df2 = pg::concat_unique(u2p(fd_get(wk, FD_CTEWALK_DEFERRED_FENCE_RTES)), df)?;
-                let hr2 = pg::append(u2p(fd_get(wk, FD_CTEWALK_HOIST_READS)), rd)?;
+                let sq2 = pg::append(field_pointer(wk, FD_CTEWALK_SAFE_QUERIES), u2p(body))?;
+                let km2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar)?;
+                let fr2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_FENCE_RTES), fn_)?;
+                let df2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES), df)?;
+                let hr2 = pg::append(field_pointer(wk, FD_CTEWALK_HOIST_READS), rd)?;
                 set_pointers(
                     wk,
                     [
@@ -523,7 +525,7 @@ impl InlineCte {
             );
             fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 1);
         } else if w_sl != 0 && le {
-            let sln = pg::append(u2p(fd_get(wk, FD_CTEWALK_SHARED_LATERAL_NAMES)), u2p(cnm))?;
+            let sln = pg::append(field_pointer(wk, FD_CTEWALK_SHARED_LATERAL_NAMES), u2p(cnm))?;
             fd_set_batch(
                 wk,
                 [
@@ -553,7 +555,7 @@ impl InlineCte {
             fd_set(rd, FD_CTEREAD_EXPANDED_COPIES, copies as i64 as u64);
             if copies > 1 {
                 for i in 0..list_length(u2p(r_bc).cast()) as i64 {
-                    let e = u2p(list_ptr(u2p(r_bc).cast(), i));
+                    let e = list_node(u2p(r_bc).cast(), i).cast();
                     let [ec, er_] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
                     let cur = fd_get(u2p(er_), FD_CTEREAD_EXPANDED_COPIES) as i64;
                     fd_set(

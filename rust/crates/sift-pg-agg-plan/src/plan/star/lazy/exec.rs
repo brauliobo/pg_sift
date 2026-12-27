@@ -1,4 +1,6 @@
 use super::*;
+use crate::hooks::pg_fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftError> {
     unsafe {
         if estate == 0 {
@@ -75,7 +77,7 @@ pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftErr
             sh.snapshot = lz_snap as usize as *mut sift_abi::HostSnap;
             sh.spec = *lz_spec;
             sh.spec.qual_nodes =
-                pg_op(4, sh.spec.qual_nodes as usize as u64, 0, 0)? as usize as *mut c_void;
+                native_ast::copy(sh.spec.qual_nodes as *const _)? as usize as *mut c_void;
             sh.npay = npay as c_int;
             sh.pay_attnum[..npay].copy_from_slice(&lz_att[..npay]);
             sh.pay_cls[..npay].copy_from_slice(&lz_cls[..npay]);
@@ -132,7 +134,7 @@ pub fn lazy_trace_var_att(
     if v == 0 {
         return Ok(None);
     }
-    let vp = pg_op(10, v, 0, 0)?;
+    let vp = pg_fields::var_info(v as *const _);
     let (vno, vatt) = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
     if vno != srel || vatt <= 0 {
         Ok(None)
@@ -234,37 +236,41 @@ pub fn star_lazy_try(
                             (sc3[1], sc3[2])
                         };
                     let nest_params = s1_exec_6(22, [join, 0, 0, 0, 0, 0], 1, 2)?[1];
-                    let nnp = pg_op(1, nest_params, 0, 0)? as i64;
+                    let nnp = pg_fields::length(nest_params as *const _) as i64;
                     let (mut quals, mut mk) = (0u64, 0u32);
-                    for qi in 0..(pg_op(1, iqo, 0, 0)? as i64) {
-                        let q = pg_op(2, iqo, 0, qi)?;
+                    for qi in 0..(pg_fields::length(iqo as *const _) as i64) {
+                        let q = pg_fields::nth(iqo as *const _, qi);
                         let mut isk = false;
-                        if pg_op(9, q, 0, 0)? == TAG_OPEXPR {
-                            let args = pg_op(12, q, 0, 1)?;
-                            if pg_op(1, args, 0, 0)? == 2 {
-                                let opno = pg_op(12, q, 0, 0)? as u32;
+                        if pg_fields::tag(q as *const _) == TAG_OPEXPR {
+                            let args = pg_fields::op_args(q as *const _);
+                            if pg_fields::length(args as *const _) == 2 {
+                                let opno = pg_fields::operator(q as *const _) as u32;
                                 for side in 0..2 {
                                     if isk {
                                         break;
                                     }
-                                    let v = pg_op(5, pg_op(2, args, 0, side)?, 0, 0)?;
-                                    let prm = pg_op(5, pg_op(2, args, 0, 1 - side)?, 0, 0)?;
+                                    let v = pg_fields::strip(
+                                        (pg_fields::nth(args as *const _, side)) as *const _,
+                                    );
+                                    let prm = pg_fields::strip(
+                                        (pg_fields::nth(args as *const _, 1 - side)) as *const _,
+                                    );
                                     if prm == 0
-                                        || pg_op(9, prm, 0, 0)? != TAG_PARAM
+                                        || pg_fields::tag(prm as *const _) != TAG_PARAM
                                         || v == 0
-                                        || pg_op(9, v, 0, 0)? != TAG_VAR
+                                        || pg_fields::tag(v as *const _) != TAG_VAR
                                     {
                                         continue;
                                     }
-                                    let pp = pg_op(19, prm, 0, 0)?;
+                                    let pp = native_ast::param(prm as *const _);
                                     if (pp & 0xff) != PARAM_EXEC {
                                         continue;
                                     }
                                     let pid = ((pp >> 8) & 0xffff) as i16 as i32;
-                                    let vp = pg_op(10, v, 0, 0)?;
+                                    let vp = pg_fields::var_info(v as *const _);
                                     let (vno, vatt) =
                                         ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
-                                    let vt = pg_op(10, v, 0, 1)? as u32;
+                                    let vt = pg_fields::var_type(v as *const _) as u32;
                                     if vno != srel
                                         || vatt <= 0
                                         || opno
@@ -276,7 +282,14 @@ pub fn star_lazy_try(
                                     for ni in 0..nnp {
                                         let nli = s1_exec_6(
                                             22,
-                                            [pg_op(2, nest_params, 0, ni)?, 0, 0, 0, 0, 0],
+                                            [
+                                                pg_fields::nth(nest_params as *const _, ni),
+                                                0,
+                                                0,
+                                                0,
+                                                0,
+                                                0,
+                                            ],
                                             1,
                                             7,
                                         )?;
@@ -291,14 +304,15 @@ pub fn star_lazy_try(
                                     for k in 0..nk {
                                         let kv = trace_var(ps, join, xd.kcol[k])?;
                                         if kv != 0 {
-                                            let kvp = pg_op(10, kv, 0, 0)?;
+                                            let kvp = pg_fields::var_info(kv as *const _);
                                             if (kvp & 0xffff) as u32 == outer16
                                                 && ((kvp >> 16) & 0xffff) as i16 == nlp_att
                                             {
                                                 spec.key_attnum[k] = vatt;
                                                 spec.key_typid[k] =
-                                                    pg_op(6, u64::from(vt), 0, 3)? as u32;
-                                                spec.key_coll[k] = pg_op(10, v, 0, 2)? as u32;
+                                                    native_ast::base_type(u32::from(vt))? as u32;
+                                                spec.key_coll[k] =
+                                                    pg_fields::var_collation(v as *const _) as u32;
                                                 mk |= 1u32 << k;
                                                 isk = true;
                                                 break;
@@ -322,14 +336,16 @@ pub fn star_lazy_try(
                             break;
                         }
                         let v0 = trace_var(ps, join, xd.pcol[p])?;
-                        if v0 == 0 || (pg_op(10, v0, 0, 0)? & 0xffff) as u32 != inner16 {
+                        if v0 == 0
+                            || (pg_fields::var_info(v0 as *const _) & 0xffff) as u32 != inner16
+                        {
                             ok = false;
                             break;
                         }
                         let v1 = trace_var(
                             inner_j,
                             inner,
-                            ((pg_op(10, v0, 0, 0)? >> 16) & 0xffff) as i16,
+                            ((pg_fields::var_info(v0 as *const _) >> 16) & 0xffff) as i16,
                         )?;
                         if let Some((_, vatt)) = lazy_trace_var_att(inner, v1, srel)? {
                             *pay_att_p.add(p) = vatt;
@@ -391,13 +407,14 @@ pub fn star_lazy_try(
                         ok = false;
                         break;
                     };
-                    let bt = pg_op(6, pg_op(10, v, 0, 1)?, 0, 3)? as u32;
+                    let bt =
+                        native_ast::base_type((pg_fields::var_type(v as *const _)) as u32)? as u32;
                     if !lazy_key_type_ok(bt) {
                         ok = false;
                     } else {
                         spec.key_attnum[k] = vatt;
                         spec.key_typid[k] = bt;
-                        spec.key_coll[k] = pg_op(10, v, 0, 2)? as u32;
+                        spec.key_coll[k] = pg_fields::var_collation(v as *const _) as u32;
                     }
                 }
                 for p in 0..(xd.npay as usize) {

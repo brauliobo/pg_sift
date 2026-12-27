@@ -9,6 +9,7 @@ use crate::ile::util::sift_agg_force_price;
 use crate::pg::externs::hash_destroy;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
 };
@@ -316,7 +317,7 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     if a.u[0] == 4 && a.i[0] >= 0 && !a.p[0].is_null() {
         let opf = arr_rw(
-            u2p(fd_get(a.p[0], FD_RELATIONDATA_RD_OPFAMILY)),
+            field_pointer(a.p[0], FD_RELATIONDATA_RD_OPFAMILY),
             4,
             a.i[0] as u64,
             false,
@@ -340,8 +341,8 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         ra.p[0] = fc;
         operations::pg_plan_hooks(&mut ra)?;
         let (raw, sql) = (ra.p[0], ra.p[1]);
-        let stmt = u2p(fd_get(raw, FD_RAWSTMT_STMT));
-        let rsi = u2p(fd_get(fc, FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO));
+        let stmt = field_pointer(raw, FD_RAWSTMT_STMT);
+        let rsi = field_pointer(fc, FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO);
         invoke::call!(InitMaterializedSRF, void_ptr_u32, p2u(fc), 0)?;
         let [sr, sd] = fd_batch(rsi, [FD_RETURNSETINFO_SETRESULT, FD_RETURNSETINFO_SETDESC]);
         let na = fd_get(u2p(sd), FD_TUPLEDESCDATA_NATTS);
@@ -363,7 +364,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         return Ok(true);
     }
     if sub == 3 && k == 5 {
-        let m = u2p(fd_get(a.p[0], FD_CTEWALK_MEMO));
+        let m = field_pointer(a.p[0], FD_CTEWALK_MEMO);
         let [ctes, names] = fd_batch(m, [FD_SCANMEMO_CTES, FD_SCANMEMO_NAMES]);
         if ctes != 0 {
             let mut sq = [0u64; 8];

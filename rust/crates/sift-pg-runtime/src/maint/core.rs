@@ -5,7 +5,7 @@ use crate::f1::dml::maint_orch::{sift_tbl_bulk_load_pending, sift_tbl_bulk_load_
 use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::maint::pg;
 use crate::maint::pg::Request;
-use crate::maint::{EXCLUSIVE_LOCK, leaf_q, now_ts, pg_call, rel_id, sift_dir_free};
+use crate::maint::{EXCLUSIVE_LOCK, maintenance_reads, now_ts, pg_call, rel_id, sift_dir_free};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -78,7 +78,7 @@ pub struct CMaintSwitch {
 }
 pub unsafe extern "C" fn sift_maint_options_written(index: *mut HostRel) {
     OPTIONS_INDEX.with(|c| c.set(rel_id(index.cast())));
-    OPTIONS_XID.with(|c| c.set(leaf_q(2, ptr::null(), ptr::null(), 19) as u32));
+    OPTIONS_XID.with(|c| c.set(maintenance_reads::get_top_transaction_id() as u32));
 }
 pub unsafe fn maint_lock_mode(index: *mut HostRel, wait: bool, mode: c_int) -> bool {
     let mut got = false;
@@ -96,13 +96,13 @@ pub unsafe fn maint_lock_mode(index: *mut HostRel, wait: bool, mode: c_int) -> b
     got
 }
 pub unsafe fn maint_unlock_mode(index: *mut HostRel, mode: c_int) {
-    let cur_xid = leaf_q(1, ptr::null(), ptr::null(), 23) as u32;
+    let cur_xid = maintenance_reads::get_top_transaction_id_if_any();
     if OPTIONS_INDEX.with(Cell::get) == rel_id(index.cast())
         && OPTIONS_XID.with(Cell::get) == cur_xid
     {
         return;
     }
-    let _ = leaf_q(3, index.cast(), mode as usize as *const c_void, 0);
+    let _ = unsafe { maintenance_reads::unlock_page(index.cast(), mode) };
 }
 pub unsafe extern "C" fn sift_maint_lock(index: *mut HostRel, wait: bool) -> bool {
     unsafe { maint_lock_mode(index, wait, EXCLUSIVE_LOCK) }
@@ -167,11 +167,11 @@ pub unsafe fn host_dir_snap_info_try(
         let flags = a.value0 as u32;
         let req_at = a.value1 as i64;
         let mut ti = [0u64; 6];
-        let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+        let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
         let test_room = ti[0] as i64 as c_int;
         let nsealed = sift_rs_maint_count_sealed(opt_slice(segs, nsegs.max(0) as usize));
-        let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-        let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
+        let nap = maintenance_reads::maintenance_naptime() as i64;
+        let bo_lim = maintenance_reads::limit_or() as i64;
         let now = now_ts();
         *out = DirSnapInfo {
             nsegs,
@@ -333,11 +333,11 @@ pub unsafe fn host_errctx_pop(ctx: *mut c_void) {
     unsafe { sift_errctx_pop(ctx.cast()) };
 }
 pub unsafe fn host_bulk_load_pending(index: *mut HostRel) -> bool {
-    let indrelid = leaf_q(2, index.cast(), ptr::null(), 15) as u32;
+    let indrelid = unsafe { maintenance_reads::index_relation_id(index.cast()) } as u32;
     sift_tbl_bulk_load_pending(indrelid)
 }
 pub unsafe fn host_bulk_load_publish(index: *mut HostRel) {
-    let indrelid = leaf_q(2, index.cast(), ptr::null(), 15) as u32;
+    let indrelid = unsafe { maintenance_reads::index_relation_id(index.cast()) } as u32;
     sift_tbl_bulk_load_publish(indrelid);
 }
 pub fn host_now_us() -> i64 {
@@ -345,7 +345,7 @@ pub fn host_now_us() -> i64 {
 }
 pub fn host_note_wait_done(start_us: i64) {
     let mut ti = [0u64; 6];
-    let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+    let _ = unsafe { maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast()) };
     let ptr = ti[3] as usize as *const AtomicI64;
     if !ptr.is_null() {
         let elapsed = now_ts() - start_us;
@@ -371,7 +371,7 @@ pub unsafe fn host_async_request_try(
     unsafe {
         {
             let _f = || {
-                if leaf_q(2, ptr::null(), ptr::null(), 0) != 0 {
+                if maintenance_reads::async_maintenance() != 0 {
                     let wk = (*ops.cast::<CMaintOpsHead>()).worker;
                     let _ = request_worker_impl(index, wk)?;
                 }

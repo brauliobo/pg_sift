@@ -1,6 +1,8 @@
-use super::{p2u, u2p};
+use super::p2u;
 use crate::abi::consts::ARRAY_SUBLINK;
-use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch, list_ptr};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
+use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{inspect, pg};
@@ -122,14 +124,14 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
             if r.i32s[4] == 1 {
                 fd_set(r.arg0, FD_VAR_VARNULLINGRELS, 0);
             } else if r.i32s[4] == 2 {
-                let cur = u2p(fd_get(r.arg0, FD_VAR_VARNULLINGRELS));
+                let cur = field_pointer(r.arg0, FD_VAR_VARNULLINGRELS);
                 let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
                 fd_set(r.arg0, FD_VAR_VARNULLINGRELS, p2u(nw));
             }
         }
         2 => {
             if r.u32s[0] > 0 {
-                let cur = u2p(fd_get(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS));
+                let cur = field_pointer(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS);
                 let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
                 fd_set(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS, p2u(nw));
             }
@@ -149,7 +151,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
             }
         }
         4 => {
-            let args = u2p(fd_get(r.arg0, FD_SCALARARRAYOPEXPR_ARGS));
+            let args = field_pointer(r.arg0, FD_SCALARARRAYOPEXPR_ARGS);
             crate::plan::host::client::list_replace(args.cast(), 0, r.arg1);
         }
         5 => fd_set(r.arg0, FD_BOOLEXPR_ARGS, p2u(r.arg1)),
@@ -157,8 +159,8 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
         7 => {
             fd_set(r.arg0, FD_AGGREF_AGGFILTER, p2u(r.arg1));
             if !r.arg2.is_null() {
-                let args = u2p(fd_get(r.arg0, FD_AGGREF_ARGS));
-                let tle = u2p(list_ptr(args.cast(), 0));
+                let args = field_pointer(r.arg0, FD_AGGREF_ARGS);
+                let tle = list_node(args.cast(), 0).cast();
                 fd_set(tle, FD_TARGETENTRY_EXPR, p2u(r.arg2));
             }
         }
@@ -174,7 +176,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 }
             }
             if (r.i32s[1] & 16) != 0 {
-                let jt = u2p(fd_get(r.arg0, FD_QUERY_JOINTREE));
+                let jt = field_pointer(r.arg0, FD_QUERY_JOINTREE);
                 fd_set(jt, FD_FROMEXPR_QUALS, p2u(r.arg4));
             }
         }
@@ -195,7 +197,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
         }
         10 => fd_set(r.arg0, FD_JOINEXPR_QUALS, p2u(r.arg1)),
         11 => {
-            let args = u2p(fd_get(r.arg0, FD_OPEXPR_ARGS));
+            let args = field_pointer(r.arg0, FD_OPEXPR_ARGS);
             crate::plan::host::client::list_replace(args.cast(), 0, r.arg1);
         }
         _ => {}

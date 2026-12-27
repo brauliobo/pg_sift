@@ -3,8 +3,10 @@ use crate::hooks::sift_agg_osa_eligible;
 use crate::ile::safety_pred::{initplan_ok, lut_subplan_ok};
 use crate::plan::cte::exports::sift_agg_plan_read_column;
 use crate::plan::host::client as ap_host;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
+    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, new_node, pack, read_fields};
@@ -116,7 +118,7 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                 );
             } else if (fl & 16) != 0 {
                 let args = u2p(read::agg_args(cp as u64));
-                let tle = u2p(list_ptr(args.cast(), 0));
+                let tle = list_node(args.cast(), 0).cast();
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
                 let ta = pg::expression_info(u2p(a3))?;
                 let atypes = pg::oid_list(ta.ty)?;
@@ -134,7 +136,7 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                 );
             } else if (fl & 128) != 0 {
                 let args = u2p(read::agg_args(cp as u64));
-                let tle = u2p(list_ptr(args.cast(), 0));
+                let tle = list_node(args.cast(), 0).cast();
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
             }
             if (fl & 64) != 0 {
@@ -272,7 +274,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 a1,
             ),
             5 => {
-                let pids = u2p(fd_get(u2p(a0), FD_SUBPLAN_PARAMIDS));
+                let pids = field_pointer(u2p(a0), FD_SUBPLAN_PARAMIDS);
                 Ok(if i1 < 0 {
                     list_length(pids.cast())
                 } else {
@@ -283,11 +285,11 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 if a0 == 0 {
                     return Ok(0);
                 }
-                let es = u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE));
+                let es = field_pointer(u2p(a0), FD_PLANSTATE_STATE);
                 let ps = if es.is_null() {
                     ptr::null_mut()
                 } else {
-                    u2p(fd_get(es, FD_ESTATE_ES_PLANNEDSTMT))
+                    field_pointer(es, FD_ESTATE_ES_PLANNEDSTMT)
                 };
                 if ps.is_null() {
                     return Ok(0);
@@ -302,7 +304,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     sp = FD_SUBPLAN_SETPARAM,
                     pid = FD_SUBPLAN_PLAN_ID
                 );
-                let sps = u2p(fd_get(ps, FD_PLANNEDSTMT_SUBPLANS));
+                let sps = field_pointer(ps, FD_PLANNEDSTMT_SUBPLANS);
                 let pid_i = pid as i64;
                 if slt != 2
                     || uht == 0
@@ -315,8 +317,8 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 {
                     return Ok(0);
                 }
-                let pl = u2p(list_ptr(sps.cast(), pid_i - 1));
-                Ok(u64::from(u2p(fd_get(pl, FD_PLAN_EXTPARAM)).is_null()))
+                let pl = list_node(sps.cast(), pid_i - 1);
+                Ok(u64::from(field_pointer(pl, FD_PLAN_EXTPARAM).is_null()))
             }
             7 => {
                 let cv = read::const_value(a0);

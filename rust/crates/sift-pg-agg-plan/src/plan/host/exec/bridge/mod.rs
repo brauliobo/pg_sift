@@ -1,6 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
@@ -426,11 +427,11 @@ pub fn scan_keys(
                 *nk_p = nk_cur as c_int;
                 ks = u2p(ks_cur);
             } else {
-                let zn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE));
+                let zn = field_pointer(u2p(ops), FD_SIFTSTOREOPS_ZONE);
                 if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
                     *nk_p = 0;
                 } else if invoke::bool_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
+                    field_pointer(zn, FD_SIFTZONEOPS_QUALS_KEYS),
                     sq_cur,
                     p2u(&raw mut ks),
                     p2u(count),
@@ -467,22 +468,22 @@ pub fn scan_keys(
                 )?;
             }
         } else {
-            let zn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE));
+            let zn = field_pointer(u2p(ops), FD_SIFTSTOREOPS_ZONE);
             if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
                 *nk_p = 0;
             } else {
                 let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
                 let sq = invoke::ptr_ptr_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
+                    field_pointer(zn, FD_SIFTZONEOPS_COMPILE_QUALS),
                     hp,
                     p2u(quals),
                     jq,
                     p2u(context),
                 )?;
                 let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-                invoke::void_ptr_ptr_ptr(u2p(fd_get(zn, FD_SIFTZONEOPS_BIND_QUALS)), hp, sq, ec)?;
+                invoke::void_ptr_ptr_ptr(field_pointer(zn, FD_SIFTZONEOPS_BIND_QUALS), hp, sq, ec)?;
                 if invoke::bool_ptr_ptr_ptr(
-                    u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
+                    field_pointer(zn, FD_SIFTZONEOPS_QUALS_KEYS),
                     sq,
                     p2u(&raw mut ks),
                     p2u(count),
@@ -507,7 +508,7 @@ pub fn set_arm_gate(
         let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
         let ps = pg::context_alloc(context, ssz as u64)?;
         let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
-        let old_sp = u2p(fd_get(ar, FD_SIFTAGGSCANARM_SPEC));
+        let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
         unsafe { ptr::copy_nonoverlapping(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
         invoke::call!(
             sift_agg_clause_make,

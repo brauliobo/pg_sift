@@ -80,8 +80,8 @@ impl CteScopeHost for PgCteHost {
         let t = client::fd_get(sl.raw.cast(), FD_SL_TYPE);
         ScopeSublinkInfo {
             is_any_or_exists: t == PG_SL_ANY || t == PG_SL_EXISTS,
-            subselect: pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT)),
-            testexpr: pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_TESTEXPR)),
+            subselect: super::leaf::child(sl, FD_SL_SUBSELECT),
+            testexpr: super::leaf::child(sl, FD_SL_TESTEXPR),
         }
     }
     fn collect_sublinks(

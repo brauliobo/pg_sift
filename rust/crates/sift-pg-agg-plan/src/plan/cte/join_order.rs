@@ -15,8 +15,8 @@ use crate::plan::cte::leaf::{
     FD_WIN_START, NK_ALTSUBPLAN, NK_COALESCE, NK_CONST, NK_RELABEL, NK_SUBPLAN, NK_VAR,
     PG_AGG_PLAIN, PG_AGG_SORTED, PG_BTREE_AM_OID, PG_HEAP_AM_OID, PG_JOIN_ANTI, PG_JOIN_FULL,
     PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_SL_ANY, PG_SL_CTE,
-    PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, join_origins_ref, node_tags, p_bms_empty,
-    p_list_nth, p_list_vec,
+    PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, join_origins_ref, node_tags, p_list_nth,
+    p_list_vec,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client;
@@ -140,9 +140,9 @@ impl CteJoinOrderHost for PgCteHost {
             return JoStmtInfo::default();
         }
         JoStmtInfo {
-            plan_tree: pg_ptr(client::fd_get(stmt.raw.cast(), FD_PSTMT_TREE)),
-            rtable: pg_ptr(client::fd_get(stmt.raw.cast(), FD_PSTMT_RTABLE)),
-            subplans: pg_ptr(client::fd_get(stmt.raw.cast(), FD_PSTMT_SUBPLANS)),
+            plan_tree: super::leaf::child(stmt, FD_PSTMT_TREE),
+            rtable: super::leaf::child(stmt, FD_PSTMT_RTABLE),
+            subplans: super::leaf::child(stmt, FD_PSTMT_SUBPLANS),
         }
     }
     fn plan_info(&self, plan: PgPtr) -> JoPlanInfo {
@@ -150,39 +150,39 @@ impl CteJoinOrderHost for PgCteHost {
         if plan.is_null() {
             return out;
         }
-        let p = ptr_u(plan);
-        let (raw_tag, _, pk) = node_tags(p);
+        let p = plan.raw.cast();
+        let (raw_tag, _, pk, _, _) = client::node_tags(p, false);
         out.raw_tag = raw_tag as i32;
         out.kind = if pk <= 27 { pk } else { 0 };
         out.jointype = 6;
-        out.lefttree = pg_ptr(fd_get(p, FD_PLAN_LEFT));
-        out.righttree = pg_ptr(fd_get(p, FD_PLAN_RIGHT));
-        out.init_plan = pg_ptr(fd_get(p, FD_PLAN_INIT));
+        out.lefttree = super::leaf::child(plan, FD_PLAN_LEFT);
+        out.righttree = super::leaf::child(plan, FD_PLAN_RIGHT);
+        out.init_plan = super::leaf::child(plan, FD_PLAN_INIT);
         let mut fl = 0u32;
-        if fd_get(p, FD_PLAN_PAR_AWARE) != 0 {
+        if client::fd_get(p, FD_PLAN_PAR_AWARE) != 0 {
             fl |= 1 << 0;
         }
-        if fd_get(p, FD_PLAN_ASYNC) != 0 {
+        if client::fd_get(p, FD_PLAN_ASYNC) != 0 {
             fl |= 1 << 1;
         }
         if !out.init_plan.is_null() {
             fl |= 1 << 2;
         }
-        if !p_bms_empty(fd_get(p, FD_PLAN_EXTPARAM)) {
+        if !super::leaf::child(plan, FD_PLAN_EXTPARAM).is_null() {
             fl |= 1 << 3;
         }
-        if fd_get(p, FD_PLAN_QUAL) != 0 {
+        if client::fd_get(p, FD_PLAN_QUAL) != 0 {
             fl |= 1 << 4;
         }
         let mut all_cte_or_any = true;
         let mut all_cte = true;
-        for sp in p_list_vec(ptr_u(out.init_plan)) {
-            let slt = fd_get(sp, FD_SP_SL_TYPE);
+        for &sp in client::ptr_list_ptrs(out.init_plan.raw.cast()) {
+            let slt = client::fd_get(sp, FD_SP_SL_TYPE);
             if slt != PG_SL_CTE {
                 all_cte = false;
                 if !(slt == PG_SL_ANY
-                    && fd_get(sp, FD_SP_ARGS) == 0
-                    && fd_get(sp, FD_SP_PARPARAM) == 0)
+                    && client::fd_get(sp, FD_SP_ARGS) == 0
+                    && client::fd_get(sp, FD_SP_PARPARAM) == 0)
                 {
                     all_cte_or_any = false;
                 }
@@ -195,52 +195,54 @@ impl CteJoinOrderHost for PgCteHost {
             fl |= 1 << 10;
         }
         match pk {
-            1..=3 => out.jointype = jo_jtype(fd_get(p, FD_PJOIN_TYPE)),
+            1..=3 => out.jointype = jo_jtype(client::fd_get(p, FD_PJOIN_TYPE)),
             7 => {
-                out.scanrelid = fd_get(p, FD_SCAN_RELID) as u32;
-                out.subplan = pg_ptr(fd_get(p, FD_SUBQ_SUBPLAN));
+                out.scanrelid = client::fd_get(p, FD_SCAN_RELID) as u32;
+                out.subplan = super::leaf::child(plan, FD_SUBQ_SUBPLAN);
             }
             8 => {
-                if fd_get(p, FD_RES_CONSTQUAL) != 0 {
+                if client::fd_get(p, FD_RES_CONSTQUAL) != 0 {
                     fl |= 1 << 6;
                 }
             }
             9 => {
-                out.scanrelid = fd_get(p, FD_SCAN_RELID) as u32;
-                out.cte_plan_id = fd_get(p, FD_CTESCAN_ID) as i32;
+                out.scanrelid = client::fd_get(p, FD_SCAN_RELID) as u32;
+                out.cte_plan_id = client::fd_get(p, FD_CTESCAN_ID) as i32;
             }
             10 => {
-                if fd_get(p, FD_PAGG_STRAT) == PG_AGG_PLAIN && fd_get(p, FD_PAGG_GSETS) == 0 {
+                if client::fd_get(p, FD_PAGG_STRAT) == PG_AGG_PLAIN
+                    && client::fd_get(p, FD_PAGG_GSETS) == 0
+                {
                     fl |= 1 << 5;
                 }
             }
             11 => {
-                if fd_get(p, FD_WIN_START) != 0 || fd_get(p, FD_WIN_END) != 0 {
+                if client::fd_get(p, FD_WIN_START) != 0 || client::fd_get(p, FD_WIN_END) != 0 {
                     fl |= 1 << 7;
                 }
             }
-            17 | 25..=27 => out.scanrelid = fd_get(p, FD_SCAN_RELID) as u32,
+            17 | 25..=27 => out.scanrelid = client::fd_get(p, FD_SCAN_RELID) as u32,
             18 | 19 => {
                 let (id_f, q_f, ob_f) = if pk == 18 {
                     (FD_IDX_ID, FD_IDX_QUAL, FD_IDX_ORDERBY)
                 } else {
                     (FD_IDXONLY_ID, FD_IDXONLY_QUAL, FD_IDXONLY_ORDERBY)
                 };
-                out.scanrelid = fd_get(p, FD_SCAN_RELID) as u32;
-                out.index_oid = fd_get(p, id_f) as u32;
-                if fd_get(p, q_f) != 0 || fd_get(p, ob_f) != 0 {
+                out.scanrelid = client::fd_get(p, FD_SCAN_RELID) as u32;
+                out.index_oid = client::fd_get(p, id_f) as u32;
+                if client::fd_get(p, q_f) != 0 || client::fd_get(p, ob_f) != 0 {
                     fl |= 1 << 8;
                 }
             }
             20 => {
-                out.scanrelid = fd_get(p, FD_SCAN_RELID) as u32;
-                out.children = pg_ptr(fd_get(p, FD_CSCAN_PLANS));
-                out.custom_relids = pg_ptr(fd_get(p, FD_CSCAN_RELIDS));
+                out.scanrelid = client::fd_get(p, FD_SCAN_RELID) as u32;
+                out.children = super::leaf::child(plan, FD_CSCAN_PLANS);
+                out.custom_relids = super::leaf::child(plan, FD_CSCAN_RELIDS);
             }
-            21 => out.children = pg_ptr(fd_get(p, FD_APP_PLANS)),
-            22 => out.children = pg_ptr(fd_get(p, FD_MAPP_PLANS)),
-            23 => out.children = pg_ptr(fd_get(p, FD_BAND_PLANS)),
-            24 => out.children = pg_ptr(fd_get(p, FD_BOR_PLANS)),
+            21 => out.children = super::leaf::child(plan, FD_APP_PLANS),
+            22 => out.children = super::leaf::child(plan, FD_MAPP_PLANS),
+            23 => out.children = super::leaf::child(plan, FD_BAND_PLANS),
+            24 => out.children = super::leaf::child(plan, FD_BOR_PLANS),
             _ => {}
         }
         out.flags = fl;

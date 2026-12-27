@@ -23,8 +23,6 @@ pub mod plan;
 #[cfg(feature = "host-pg")]
 pub mod push;
 #[cfg(feature = "host-pg")]
-mod runtime;
-#[cfg(feature = "host-pg")]
 pub mod series;
 #[cfg(feature = "host-pg")]
 pub mod shape;

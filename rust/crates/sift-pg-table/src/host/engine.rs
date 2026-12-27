@@ -10,13 +10,6 @@ rs_safe fn emit_pg_msg(
     detail: Option<&str>,
     hint: Option<&str>,
 ) -> Result<(), sift_host::SiftError>;
-rs_safe fn jpg_in(
-    op: u32,
-    a: u64,
-    b: u64,
-    c: u64,
-    inp: &[u64],
-) -> Result<u64, sift_host::SiftError>;
 rs_safe fn key_order_check_rs(
     rel: *mut sift_abi::HostRel,
     spec: *const c_char,

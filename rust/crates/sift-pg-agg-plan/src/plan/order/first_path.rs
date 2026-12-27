@@ -1,5 +1,5 @@
 use crate::c::sift_host_limit_get;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{
     pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void,
@@ -8,6 +8,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
 pub(crate) struct DistinctOn {
@@ -90,7 +91,7 @@ fn first_col(
         return Ok(None);
     }
     let expr = pg_list_nth(exprs, (att - 1) as usize)?;
-    let coll = pg_op(6, expr as usize as u64, 0, 2)? as u32;
+    let coll = native_ast::collation(expr as *const _)? as u32;
     Ok(Some((att, coll)))
 }
 fn first_keys(
@@ -98,8 +99,8 @@ fn first_keys(
     pathtarget: *mut c_void,
     exprs: *mut sift_abi::PgList,
 ) -> Result<Option<CSiftAggFirstKeys>, SiftError> {
-    let dist = pg_op(21, q as usize as u64, 0, 5)? as usize as *const c_void;
-    let sort = pg_op(21, q as usize as u64, 0, 6)? as usize as *const c_void;
+    let dist = pg_fields::distinct(q as *const _) as usize as *const c_void;
+    let sort = pg_fields::sort(q as *const _) as usize as *const c_void;
     let nd = pg_list_len(dist.cast())?;
     let ns = pg_list_len(sort.cast())?;
     let max_cols = unsafe { sift_host_limit_get(c"first_cols".as_ptr(), 32) }.clamp(0, 32) as usize;
@@ -249,8 +250,8 @@ fn worker_bound(
     lim_cnt: *mut c_void,
     lim_off: *mut c_void,
 ) -> Result<i32, SiftError> {
-    let fl = pg_op(21, q as usize as u64, 0, 9)?;
-    let sort = pg_op(21, q as usize as u64, 0, 6)?;
+    let fl = native_ast::query_flags(q as *const _);
+    let sort = pg_fields::sort(q as *const _);
     let is_select = (fl & 1) != 0;
     let has_rowmarks = ((fl >> 5) & 1) != 0;
     let has_srfs = ((fl >> 7) & 1) != 0;
@@ -378,7 +379,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         a.arg4 = input_rel.cast();
         a.execute()?;
         let q = a.arg1;
-        let fl = pg_op(21, q as usize as u64, 0, 9)?;
+        let fl = native_ast::query_flags(q as *const _);
         if ((fl >> 6) & 1) == 0 || !reads_owned_table(root, a.index0)? {
             return Ok(());
         }

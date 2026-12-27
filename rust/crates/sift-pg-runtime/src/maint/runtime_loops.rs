@@ -20,8 +20,8 @@ use super::step_drain::{
 };
 use super::{
     SIFT_DTRIG_NONE, SIFT_MAINT_IDLE_NAPS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,
-    SIFT_SKIP_PREPARED_XACT, fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, my_proc_pid, now_ts,
-    pg_call, server_host_ptr, wal_bytes_now,
+    SIFT_SKIP_PREPARED_XACT, fetch_shmem_ptrs, maintenance_reads, my_db_id, my_proc_num,
+    my_proc_pid, now_ts, pg_call, server_host_ptr, wal_bytes_now,
 };
 use crate::crt::worker::{
     sift_worker_queue_enter, sift_worker_queue_tier, sift_worker_should_yield,
@@ -169,7 +169,7 @@ pub extern "C" fn sift_maint_step_begin() -> bool {
 pub extern "C" fn sift_maint_step_end() {
     let mut peak: c_int = 0;
     let was = sift_rs_maint_acct_end(&mut peak);
-    if was && leaf_q(1, ptr::null(), ptr::null(), 9) != 0 {
+    if was && maintenance_reads::am_auto_vacuum_worker_process() != 0 {
         pg_call(|| {
             let mut a = pg::Elog25 {
                 number1: i64::from(peak),
@@ -229,8 +229,9 @@ pub fn sift_maint_step_can_reserve_since(
     sift_rs_maint_acct_can_write(budget, bytes, indivisible, started, wal_bytes_now(), false)
 }
 pub unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64) -> u64 {
-    let needs_wal = rel.is_null() || leaf_q(3, rel.cast(), ptr::null(), 1) != 0;
-    let img = leaf_q(2, ptr::null(), ptr::null(), 12);
+    let needs_wal =
+        rel.is_null() || unsafe { maintenance_reads::relation_needs_wal(rel.cast()) } != 0;
+    let img = maintenance_reads::blcksz();
     sift_rs_maint_page_write_cost(pages, needs_wal, sift_abi::pg::BLCKSZ as u64, img)
 }
 pub fn sift_maint_waiting_pace(waiting: bool) {
@@ -341,13 +342,13 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
             let c = *claim;
             let tbl = RT.with(|rt| rt.borrow().table);
             let pid = my_proc_pid();
-            if leaf_q(2, c.prepared_xid as usize as *const c_void, ptr::null(), 21) != 0 {
+            if maintenance_reads::transaction_in_progress(c.prepared_xid) != 0 {
                 sift_maint_note_skip(tbl, &*claim, pid, SIFT_SKIP_PREPARED_XACT, 0);
                 r = SIFT_MSTEP_BUSY;
                 return Ok(());
             }
             if c.kind == SIFT_MK_DERIVED_REFRESH
-                && leaf_q(2, c.prepared_xid as usize as *const c_void, ptr::null(), 22) != 0
+                && maintenance_reads::transaction_aborted(c.prepared_xid) != 0
             {
                 r = SIFT_MSTEP_DONE;
                 return Ok(());
@@ -450,7 +451,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
         sift_maint_step_end();
         sift_f2_pace_reset();
         let mut ei = [0u64; 3];
-        let _ = leaf_q(3, ed, ei.as_mut_ptr().cast(), 13);
+        let _ = maintenance_reads::sqlerrcode(ed, ei.as_mut_ptr().cast());
         if was_stepping {
             let wd = wal_bytes_now().saturating_sub(wal_at);
             sift_maint_history_note_step(
@@ -506,7 +507,7 @@ fn nap_ms(ms: i64) -> bool {
 }
 pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
     unsafe {
-        let extra = leaf_q(2, ptr::null(), ptr::null(), 11) as usize as *const CMaintTicket;
+        let extra = maintenance_reads::bgw_extra().cast::<CMaintTicket>();
         let mut ticket = *extra;
         RT.with(|r| {
             let mut s = r.borrow_mut();
@@ -514,7 +515,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             s.worker_db = db;
         });
         sift_rs_sched_cfg_set_worker(db, ticket.session_launched != 0);
-        let _ = leaf_q(3, ptr::null(), ptr::null(), 5);
+        let _ = maintenance_reads::sched_setscheduler();
         let m = init_bgw_signals_and_table(0);
         if m.is_null() {
             return;
@@ -531,7 +532,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         sift_worker_queue_enter();
         sift_maint_db_connected(m, db);
         if !sift_maint_worker_started(m, ticket, db, my_proc_pid(), my_proc_num()) {
-            let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+            let _ = maintenance_reads::proc_exit(0);
             return;
         }
         let lreg = RT.with(|r| r.borrow().launcher_registered);
@@ -539,7 +540,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         let p = fetch_shmem_ptrs(m);
         let (mut idle, mut worked, mut rescan_only): (c_int, bool, bool) = (0, false, false);
         while sift_maint_async_enabled() {
-            let _ = leaf_q(3, ptr::null(), ptr::null(), 7);
+            let _ = maintenance_reads::reset_latch();
             let _ = reload_config();
             let pid = my_proc_pid();
             let w = i32::from(ticket.worker);
@@ -620,9 +621,9 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             }
             if ran == 0 {
                 let mut ti = [0u64; 6];
-                let _ = leaf_q(3, m.cast(), ti.as_mut_ptr().cast(), 14);
+                let _ = maintenance_reads::strstr(m.cast(), ti.as_mut_ptr().cast());
                 if ti[5] != 0 {
-                    let _ = leaf_q(4, m.cast(), ptr::null(), 11);
+                    let _ = maintenance_reads::pg_atomic_fetch_add_u64(m.cast());
                 }
                 if !sift_maint_async_enabled() {
                     break;
@@ -636,7 +637,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
                 }
             }
         }
-        let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+        let _ = maintenance_reads::proc_exit(0);
     }
 }
 pub fn sift_maint_launcher_register() {
@@ -675,7 +676,7 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         });
         let m = sift_maint_table();
         if m.is_null() {
-            let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+            let _ = maintenance_reads::proc_exit(0);
             return;
         }
         let p = fetch_shmem_ptrs(m);
@@ -691,7 +692,7 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         let host = server_host_ptr();
         loop {
             let prev_async = RT.with(|r| r.borrow().async_on);
-            let _ = leaf_q(3, ptr::null(), ptr::null(), 7);
+            let _ = maintenance_reads::reset_latch();
             if reload_config() {
                 let cur_async = RT.with(|r| r.borrow().async_on);
                 (*p[72].cast::<AtomicU32>()).store(u32::from(cur_async), Ordering::Relaxed);

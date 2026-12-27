@@ -1,4 +1,5 @@
 use super::*;
+use crate::hooks::pg_fields;
 pub fn star_try_scope_probe(r_u64: u64, d: i32, budget: u64) -> Result<bool, SiftError> {
     unsafe {
         let r = &mut *(r_u64 as usize as *mut CSiftAggStarRun);
@@ -36,8 +37,10 @@ pub fn star_try_scope_probe(r_u64: u64, d: i32, budget: u64) -> Result<bool, Sif
         if src < 0 {
             return Ok(false);
         }
-        let kexpr = pg_op(5, xd.scope_keys as usize as u64, 0, 0)?;
-        if kexpr == 0 || pg_op(9, kexpr, 0, 0)? != TAG_CONST || (pg_op(11, kexpr, 0, 0)? >> 32) != 0
+        let kexpr = pg_fields::strip(xd.scope_keys as *const _);
+        if kexpr == 0
+            || pg_fields::tag(kexpr as *const _) != TAG_CONST
+            || (pg_fields::const_info(kexpr as *const _) >> 32) != 0
         {
             return Ok(false);
         }

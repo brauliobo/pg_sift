@@ -1,7 +1,8 @@
 use crate::abi::consts::{
     SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL,
 };
-use crate::hooks::{pg_op, sift_in_set_build};
+use crate::hooks::pg_fields;
+use crate::hooks::sift_in_set_build;
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse};
 use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
@@ -19,6 +20,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 const F_TEXTLIKE: u32 = 850;
@@ -57,10 +59,10 @@ impl FBuild {
     }
     fn fcol_idx(&mut self, var: u64) -> Result<c_int, SiftError> {
         unsafe {
-            let vp = pg_op(10, var, 0, 0)?;
+            let vp = pg_fields::var_info(var as *const _);
             let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
-            let vartype = pg_op(10, var, 0, 1)? as u32;
-            let vartypmod = pg_op(6, var, 0, 1)? as i32;
+            let vartype = pg_fields::var_type(var as *const _) as u32;
+            let vartypmod = native_ast::typmod(var as *const _)? as i32;
             let mut col = CSiftAggCol::default();
             let _ = s1_ast_6(
                 1,
@@ -107,7 +109,7 @@ impl FBuild {
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
         let list = s1_ast_q(3, u64::from(opno), 0, 0, 0, 0)?[0];
-        let len = pg_op(1, list, 0, 0)? as i64;
+        let len = pg_fields::length(list as *const _) as i64;
         for i in 0..len {
             let st = s1_ast_q(2, list, 0, 0, 0, i)?[0] as c_int;
             if let Some(op) = filter_op_of(st) {
@@ -120,14 +122,14 @@ impl FBuild {
         if let Some(op) = Self::btree_op(opno)? {
             return Ok(Some(op));
         }
-        let neg = pg_op(25, u64::from(opno), 0, 13)? as u32;
+        let neg = native_ast::negator(u32::from(opno))? as u32;
         if neg != 0 && Self::btree_op(neg)? == Some(SPO_EQ) {
             return Ok(Some(SPO_NE));
         }
         Ok(None)
     }
     fn pred_kind(ct: u32, vt: u32, op: u32) -> Result<Option<u32>, SiftError> {
-        let cls = pg_op(25, u64::from(ct), 0, 10)? as u32;
+        let cls = native_ast::type_class(u32::from(ct))? as u32;
         Ok(filter_pred_kind(cls, ct, vt, op))
     }
     fn set_const(
@@ -179,10 +181,10 @@ impl FBuild {
         Ok(true)
     }
     fn param_op(&self, n: u64) -> Result<bool, SiftError> {
-        if !self.params || pg_op(9, n, 0, 0)? != TAG_PARAM {
+        if !self.params || pg_fields::tag(n as *const _) != TAG_PARAM {
             return Ok(false);
         }
-        let pi = pg_op(19, n, 0, 0)?;
+        let pi = native_ast::param(n as *const _);
         if (pi & 0xff) as u32 != PARAM_EXTERN {
             return Ok(false);
         }
@@ -198,16 +200,16 @@ impl FBuild {
     }
     fn pred_in(&mut self, sa: u64, p: &mut CSiftPred) -> Result<bool, SiftError> {
         unsafe {
-            let hdr = pg_op(27, sa, 0, 0)?;
+            let hdr = native_ast::scalar_op(sa as *const _);
             let opno = hdr as u32;
             let use_or = (hdr >> 32) != 0;
-            let args = pg_op(27, sa, 0, 1)?;
-            if pg_op(1, args, 0, 0)? != 2 {
+            let args = native_ast::scalar_args(sa as *const _);
+            if pg_fields::length(args as *const _) != 2 {
                 return Ok(false);
             }
-            let arg0 = pg_op(2, args, 0, 0)?;
-            let arg1 = pg_op(2, args, 0, 1)?;
-            if pg_op(9, arg0, 0, 0)? != TAG_VAR {
+            let arg0 = pg_fields::nth(args as *const _, 0);
+            let arg1 = pg_fields::nth(args as *const _, 1);
+            if pg_fields::tag(arg0 as *const _) != TAG_VAR {
                 return Ok(false);
             }
             p.vec = self.fcol_idx(arg0)?;
@@ -218,24 +220,26 @@ impl FBuild {
             if Self::filter_op(opno)? != Some(want_op) {
                 return Ok(false);
             }
-            let vtype = pg_op(10, arg0, 0, 1)? as u32;
+            let vtype = pg_fields::var_type(arg0 as *const _) as u32;
             p.op = if use_or { SPO_IN } else { SPO_NOT_IN };
             if self.param_op(arg1)? {
-                let et = pg_op(25, pg_op(6, arg1, 0, 0)?, 0, 11)? as u32;
+                let et =
+                    native_ast::element_type((native_ast::expr_type(arg1 as *const _)?) as u32)?
+                        as u32;
                 let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
                     return Ok(false);
                 };
                 p.kind = k;
                 return Ok(true);
             }
-            let tag1 = pg_op(9, arg1, 0, 0)?;
+            let tag1 = pg_fields::tag(arg1 as *const _);
             let ad: u64;
             let df: bool;
             if self.exec_params && tag1 == TAG_PARAM {
-                let pi = pg_op(19, arg1, 0, 0)?;
+                let pi = native_ast::param(arg1 as *const _);
                 let pkind = (pi & 0xff) as u32;
                 let ptype = (pi >> 32) as u32;
-                let et = pg_op(25, u64::from(ptype), 0, 11)? as u32;
+                let et = native_ast::element_type(u32::from(ptype))? as u32;
                 if !use_or || et == 0 || vtype == NUMERICOID {
                     return Ok(false);
                 }
@@ -268,12 +272,12 @@ impl FBuild {
                 ad = res[1];
                 df = true;
             } else if tag1 == TAG_CONST {
-                let ci = pg_op(11, arg1, 0, 0)?;
+                let ci = pg_fields::const_info(arg1 as *const _);
                 let ctype = ci as u32;
                 let cnull = (ci >> 32) != 0;
                 if cnull {
                     Self::set_no_row(p);
-                    let et = pg_op(25, u64::from(ctype), 0, 11)? as u32;
+                    let et = native_ast::element_type(u32::from(ctype))? as u32;
                     let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
                         return Ok(false);
                     };
@@ -347,7 +351,7 @@ impl FBuild {
             free_arr(df)?;
             p.set.n = k as u32;
             if k == 0 {
-                let cls = pg_op(25, u64::from(vtype), 0, 10)? as u32;
+                let cls = native_ast::type_class(u32::from(vtype))? as u32;
                 p.kind = if cls == SAGG_C_F64 {
                     SPK_F64
                 } else if cls == SAGG_C_TEXT {
@@ -368,19 +372,19 @@ impl FBuild {
         out: &mut CSiftClause,
     ) -> Result<bool, SiftError> {
         unsafe {
-            let tag = pg_op(9, q, 0, 0)?;
+            let tag = pg_fields::tag(q as *const _);
             if tag == TAG_BOOLEXPR {
-                if (pg_op(14, q, 0, 0)? as u32) != OR_EXPR {
+                if (native_ast::bool_kind(q as *const _) as u32) != OR_EXPR {
                     return Ok(false);
                 }
                 if grp == 0 {
                     self.ngroups += 1;
                     grp = self.ngroups;
                 }
-                let args = pg_op(14, q, 0, 1)?;
-                let n = pg_op(1, args, 0, 0)? as i64;
+                let args = native_ast::bool_args(q as *const _);
+                let n = pg_fields::length(args as *const _) as i64;
                 for i in 0..n {
-                    let arm = pg_op(2, args, 0, i)?;
+                    let arm = pg_fields::nth(args as *const _, i);
                     if !self.add_pred(arm, grp, out)? {
                         return Ok(false);
                     }
@@ -395,17 +399,19 @@ impl FBuild {
             pred.group = grp;
             let mut ok = false;
             if tag == TAG_OPEXPR {
-                let opno = pg_op(12, q, 0, 0)? as u32;
-                let opcode = pg_op(12, q, 0, 3)? as u32;
-                let args = pg_op(12, q, 0, 1)?;
-                let nargs = pg_op(1, args, 0, 0)?;
+                let opno = pg_fields::operator(q as *const _) as u32;
+                let opcode = native_ast::opcode(q as *const _)? as u32;
+                let args = pg_fields::op_args(q as *const _);
+                let nargs = pg_fields::length(args as *const _);
                 if opcode == F_TEXTLIKE {
                     if nargs == 2 {
-                        let a0 = pg_op(2, args, 0, 0)?;
-                        let a1 = pg_op(2, args, 0, 1)?;
-                        if pg_op(9, a0, 0, 0)? == TAG_VAR && pg_op(9, a1, 0, 0)? == TAG_CONST {
-                            let vtype = pg_op(10, a0, 0, 1)? as u32;
-                            let ci = pg_op(11, a1, 0, 0)?;
+                        let a0 = pg_fields::nth(args as *const _, 0);
+                        let a1 = pg_fields::nth(args as *const _, 1);
+                        if pg_fields::tag(a0 as *const _) == TAG_VAR
+                            && pg_fields::tag(a1 as *const _) == TAG_CONST
+                        {
+                            let vtype = pg_fields::var_type(a0 as *const _) as u32;
+                            let ci = pg_fields::const_info(a1 as *const _);
                             let ctype = ci as u32;
                             let cnull = (ci >> 32) != 0;
                             if vtype == TEXTOID && !cnull && ctype == TEXTOID {
@@ -438,23 +444,23 @@ impl FBuild {
                         }
                     }
                 } else if nargs == 2 {
-                    let a0 = pg_op(2, args, 0, 0)?;
-                    let a1 = pg_op(2, args, 0, 1)?;
-                    if pg_op(9, a0, 0, 0)? == TAG_VAR {
+                    let a0 = pg_fields::nth(args as *const _, 0);
+                    let a1 = pg_fields::nth(args as *const _, 1);
+                    if pg_fields::tag(a0 as *const _) == TAG_VAR {
                         pred.vec = self.fcol_idx(a0)?;
                         if pred.vec >= 0
                             && let Some(fop) = Self::filter_op(opno)?
                         {
                             pred.op = fop;
-                            let vtype = pg_op(10, a0, 0, 1)? as u32;
+                            let vtype = pg_fields::var_type(a0 as *const _) as u32;
                             if self.param_op(a1)? {
-                                let et = pg_op(6, a1, 0, 0)? as u32;
+                                let et = native_ast::expr_type(a1 as *const _)? as u32;
                                 if let Some(pk) = Self::pred_kind(vtype, et, pred.op)? {
                                     pred.kind = pk;
                                     ok = true;
                                 }
-                            } else if pg_op(9, a1, 0, 0)? == TAG_CONST {
-                                let ci = pg_op(11, a1, 0, 0)?;
+                            } else if pg_fields::tag(a1 as *const _) == TAG_CONST {
+                                let ci = pg_fields::const_info(a1 as *const _);
                                 let ctype = ci as u32;
                                 let cnull = (ci >> 32) != 0;
                                 if cnull {
@@ -476,11 +482,11 @@ impl FBuild {
             } else if tag == TAG_SAOP {
                 ok = self.pred_in(q, &mut pred)?;
             } else if tag == TAG_NULLTEST {
-                let nf = pg_op(15, q, 0, 0)?;
+                let nf = native_ast::null_test(q as *const _);
                 let ntt = (nf & 0xff) as u32;
                 let isrow = ((nf >> 8) & 1) != 0;
-                let arg = pg_op(15, q, 0, 1)?;
-                if !isrow && pg_op(9, arg, 0, 0)? == TAG_VAR {
+                let arg = native_ast::null_arg(q as *const _);
+                if !isrow && pg_fields::tag(arg as *const _) == TAG_VAR {
                     pred.vec = self.fcol_idx(arg)?;
                     if pred.vec >= 0 {
                         pred.op = if ntt == IS_NULL_TEST {
@@ -495,7 +501,7 @@ impl FBuild {
                 let bi = s1_ast_q(7, q, 0, 0, 0, 0)?;
                 let btt = bi[0] as u32;
                 let arg = bi[1];
-                if btt == BOOL_IS_TRUE && pg_op(9, arg, 0, 0)? == TAG_CONST {
+                if btt == BOOL_IS_TRUE && pg_fields::tag(arg as *const _) == TAG_CONST {
                     let cval = s1_ast_q(5, arg, 0, 0, 0, 0)?[0];
                     let vec = (cval as i32) - 1;
                     let nf = *self.nfcols;
@@ -550,9 +556,9 @@ impl FBuild {
     }
     fn build_clause(&mut self, quals: u64, out: &mut CSiftClause) -> Result<bool, SiftError> {
         *out = unsafe { core::mem::zeroed() };
-        let len = pg_op(1, quals, 0, 0)? as i64;
+        let len = pg_fields::length(quals as *const _) as i64;
         for i in 0..len {
-            let q = pg_op(2, quals, 0, i)?;
+            let q = pg_fields::nth(quals as *const _, i);
             if !self.add_pred(q, 0, out)? {
                 return Ok(false);
             }
@@ -605,13 +611,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         5 => {
             let a = r.a[0];
-            let args = pg_op(16, a, 0, 1)?;
-            let aggfilter = pg_op(16, a, 0, 2)?;
-            let fl = pg_op(16, a, 0, 3)?;
+            let args = pg_fields::agg_args(a as *const _);
+            let aggfilter = pg_fields::agg_filter(a as *const _);
+            let fl = native_ast::agg_flags(a as *const _);
             let is_star = ((fl >> 8) & 1) != 0;
             let has_order = ((fl >> 10) & 1) != 0;
             let has_distinct = ((fl >> 11) & 1) != 0;
-            let nargs = pg_op(1, args, 0, 0)?;
+            let nargs = pg_fields::length(args as *const _);
             if has_order
                 || has_distinct
                 || nargs > 1
@@ -623,11 +629,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             let arg = if is_star {
                 pg_make_i32_const(1)?
             } else {
-                pg_op(18, pg_op(2, args, 0, 0)?, 0, 0)?
+                pg_fields::target_expr((pg_fields::nth(args as *const _, 0)) as *const _)
             };
-            let ctype = pg_op(6, arg, 0, 0)? as u32;
-            let cmod = pg_op(6, arg, 0, 1)? as i32;
-            let ccoll = pg_op(6, arg, 0, 2)? as u32;
+            let ctype = native_ast::expr_type(arg as *const _)? as u32;
+            let cmod = native_ast::typmod(arg as *const _)? as i32;
+            let ccoll = native_ast::collation(arg as *const _)? as u32;
             let cw = pg_make_node(1, [aggfilter, arg, 0, 0, 0, 0], -1)?;
             let cw_list = pg_list_op(5, [cw, 0, 0, 0, 0, 0])?;
             let def = pg_make_null_const(ctype, cmod, ccoll)?;

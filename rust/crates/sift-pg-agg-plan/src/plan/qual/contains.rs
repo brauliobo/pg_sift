@@ -1,6 +1,7 @@
 use super::jsonb::{C_COLLATION_OID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JTEXT_VATT};
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_node_list, pg_op};
+use crate::hooks::pg_fields;
+use crate::hooks::pg_node_list;
 use crate::plan::consts::{
     BOOL_IS_TRUE, F_JSONB_OBJECT_FIELD, IS_NULL_TEST, TAG_BOOLTEST, TAG_CONST, TAG_FUNCEXPR,
     TAG_NULLTEST, TAG_OPEXPR, TAG_VAR,
@@ -25,12 +26,13 @@ use sift_col_am::qual_contains::{
     classify_null_test_fold, classify_scalar_lower, format_leaf_path, plan_path_exists_arms,
 };
 use sift_host::SiftError;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 fn jsonb_const_node(e: u64) -> Result<u64, SiftError> {
-    let p = pg_op(5, e, 0, 0)?;
-    if p == 0 || pg_op(9, p, 0, 0)? != TAG_CONST {
+    let p = pg_fields::strip(e as *const _);
+    if p == 0 || pg_fields::tag(p as *const _) != TAG_CONST {
         return Ok(0);
     }
-    let ci = pg_op(11, p, 0, 0)?;
+    let ci = pg_fields::const_info(p as *const _);
     Ok(if (ci >> 32) == 0 && (ci as u32) == JSONBOID {
         p
     } else {
@@ -41,28 +43,34 @@ use crate::abi::consts::BT_EQUAL_STRATEGY;
 use crate::abi::consts::TEXT_EQUAL_OPERATOR;
 use crate::plan::consts::INTEGER_BTREE_FAM_OID;
 fn op_or_func_info(e: u64) -> Result<Option<(u32, u64)>, SiftError> {
-    let tag = pg_op(9, e, 0, 0)?;
+    let tag = pg_fields::tag(e as *const _);
     if tag == TAG_OPEXPR {
-        Ok(Some((pg_op(12, e, 0, 3)? as u32, pg_op(12, e, 0, 1)?)))
+        Ok(Some((
+            native_ast::opcode(e as *const _)? as u32,
+            pg_fields::op_args(e as *const _),
+        )))
     } else if tag == TAG_FUNCEXPR {
-        Ok(Some((pg_op(13, e, 0, 0)? as u32, pg_op(13, e, 0, 1)?)))
+        Ok(Some((
+            pg_fields::function(e as *const _) as u32,
+            pg_fields::func_args(e as *const _),
+        )))
     } else {
         Ok(None)
     }
 }
 fn op2_info(clause: u64) -> Result<Option<(u32, u64, u64)>, SiftError> {
-    let op = pg_op(5, clause, 0, 0)?;
-    if op == 0 || pg_op(9, op, 0, 0)? != TAG_OPEXPR {
+    let op = pg_fields::strip(clause as *const _);
+    if op == 0 || pg_fields::tag(op as *const _) != TAG_OPEXPR {
         return Ok(None);
     }
-    let args = pg_op(12, op, 0, 1)?;
-    if pg_op(1, args, 0, 0)? != 2 {
+    let args = pg_fields::op_args(op as *const _);
+    if pg_fields::length(args as *const _) != 2 {
         return Ok(None);
     }
     Ok(Some((
-        pg_op(12, op, 0, 3)? as u32,
-        pg_op(2, args, 0, 0)?,
-        pg_op(2, args, 0, 1)?,
+        native_ast::opcode(op as *const _)? as u32,
+        pg_fields::nth(args as *const _, 0),
+        pg_fields::nth(args as *const _, 1),
     )))
 }
 struct Lower {
@@ -116,8 +124,8 @@ impl Lower {
     fn compare_expr(&self, var: u64, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
         let e = self.equals_expr(var, typid, value)?;
         if ne {
-            let opno = pg_op(12, e, 0, 0)? as u32;
-            let neg = pg_op(25, u64::from(opno), 0, 13)? as u32;
+            let opno = pg_fields::operator(e as *const _) as u32;
+            let neg = native_ast::negator(u32::from(opno))? as u32;
             let _ = s1_ast_q(31, e, u64::from(neg), 0, 0, 14)?;
         }
         Ok(e)
@@ -154,7 +162,7 @@ impl Lower {
         Ok(-1)
     }
     fn numeric_member_test(&self, path: &[Vec<u8>], jbv_ptr: u64) -> Result<u64, SiftError> {
-        let mut member = pg_op(4, self.doc, 0, 0)?;
+        let mut member = native_ast::copy(self.doc as *const _)?;
         for k in path {
             let name = pg_make_const(
                 TEXTOID,
@@ -198,7 +206,7 @@ impl Lower {
         let leaf = self.path_leaf(path)?;
         let ri = s1_ast_q(31, self.rel, 0, 0, 0, 1)?;
         let is_table = ((ri[0] >> 32) & 1) != 0;
-        let doc_attno = ((pg_op(10, self.doc, 0, 0)? >> 16) & 0xffff) as i16 as i32;
+        let doc_attno = ((pg_fields::var_info(self.doc as *const _) >> 16) & 0xffff) as i16 as i32;
         let vi = s1_ast_q(31, jbv_ptr, 0, 0, 0, 18)?;
         let kind = vi[0] as i64 as i32;
         let num_ok = (vi[1] & 1) != 0;
@@ -388,16 +396,16 @@ impl Lower {
             return Ok(false);
         };
         let lhs = if fid == F_JSONB_CONTAINED {
-            pg_op(5, a1, 0, 0)?
+            pg_fields::strip(a1 as *const _)
         } else if fid == F_JSONB_CONTAINS {
-            pg_op(5, a0, 0, 0)?
+            pg_fields::strip(a0 as *const _)
         } else {
             0
         };
-        if lhs == 0 || pg_op(9, lhs, 0, 0)? != TAG_VAR || !self.lower_none(clause)? {
+        if lhs == 0 || pg_fields::tag(lhs as *const _) != TAG_VAR || !self.lower_none(clause)? {
             return Ok(false);
         }
-        let vatt = ((pg_op(10, lhs, 0, 0)? >> 16) & 0xffff) as i16;
+        let vatt = ((pg_fields::var_info(lhs as *const _) >> 16) & 0xffff) as i16;
         if s1_ast_6(31, [self.rel, 0, 0, 0, 0, 0], 23, i64::from(vatt))?[0] != 0 {
             return Ok(true);
         }
@@ -416,7 +424,7 @@ impl Lower {
         let arg = if pres != 0 {
             pres
         } else {
-            pg_op(4, lhs, 0, 0)?
+            native_ast::copy(lhs as *const _)?
         };
         self.tests
             .push(pg_make_node(5, [arg, IS_NOT_NULL_TEST, 0, 0, 0, 0], 0)?);
@@ -427,27 +435,30 @@ impl Lower {
             let Some((fid, args)) = op_or_func_info(e)? else {
                 return Ok(false);
             };
-            let nargs = pg_op(1, args, 0, 0)?;
+            let nargs = pg_fields::length(args as *const _);
             if !((fid == F_JSONB_PATH_EXISTS_OPR && nargs == 2)
                 || (fid == F_JSONB_PATH_EXISTS && nargs == 4))
             {
                 return Ok(false);
             }
             let vars_arg = if nargs == 4 {
-                let s4 = pg_op(5, pg_op(2, args, 0, 3)?, 0, 0)?;
-                if s4 == 0 || pg_op(9, s4, 0, 0)? != TAG_CONST {
+                let s4 = pg_fields::strip((pg_fields::nth(args as *const _, 3)) as *const _);
+                if s4 == 0 || pg_fields::tag(s4 as *const _) != TAG_CONST {
                     return Ok(false);
                 }
-                let ci = pg_op(11, s4, 0, 0)?;
+                let ci = pg_fields::const_info(s4 as *const _);
                 if (ci >> 32) != 0 || (s1_ast_q(5, s4, 0, 0, 0, 0)?[0] & 0xff) == 0 {
                     return Ok(false);
                 }
-                pg_op(2, args, 0, 2)?
+                pg_fields::nth(args as *const _, 2)
             } else {
                 0
             };
-            let pc = pg_op(5, pg_op(2, args, 0, 1)?, 0, 0)?;
-            if pc == 0 || pg_op(9, pc, 0, 0)? != TAG_CONST || (pg_op(11, pc, 0, 0)? >> 32) != 0 {
+            let pc = pg_fields::strip((pg_fields::nth(args as *const _, 1)) as *const _);
+            if pc == 0
+                || pg_fields::tag(pc as *const _) != TAG_CONST
+                || (pg_fields::const_info(pc as *const _) >> 32) != 0
+            {
                 return Ok(false);
             }
             let mut jp_v = [0u64; 12];
@@ -462,7 +473,7 @@ impl Lower {
                 return Ok(false);
             }
             let jp_vars = init[1];
-            let Some(mut path) = self.doc_path(pg_op(2, args, 0, 0)?)? else {
+            let Some(mut path) = self.doc_path(pg_fields::nth(args as *const _, 0))? else {
                 return Ok(false);
             };
             loop {
@@ -553,14 +564,24 @@ impl Lower {
                     (0u64, self.compare_expr(v, TEXTOID, ne, dv)?)
                 } else {
                     let held = self.vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?;
-                    let nt =
-                        pg_make_node(5, [pg_op(4, held, 0, 0)?, IS_NOT_NULL_TEST, 0, 0, 0, 0], 0)?;
+                    let nt = pg_make_node(
+                        5,
+                        [
+                            native_ast::copy(held as *const _)?,
+                            IS_NOT_NULL_TEST,
+                            0,
+                            0,
+                            0,
+                            0,
+                        ],
+                        0,
+                    )?;
                     (nt, self.compare_expr(held, INT8OID, ne, iv as u64)?)
                 };
                 let w_expr = if cond == 0 {
                     is_t
                 } else {
-                    pg_op(7, is_t, cond, 2)?
+                    native_ast::conjunction(is_t as *const _, cond as *const _)?
                 };
                 cw_nodes.push(pg_make_node(1, [w_expr, res, 0, 0, 0, 0], -1)?);
             }
@@ -587,7 +608,7 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
     if ri[3] == 0 || ri[1] == 0 {
         return Ok(0);
     }
-    let e = pg_op(5, clause, 0, 0)?;
+    let e = pg_fields::strip(clause as *const _);
     let mut l = Lower {
         rel,
         relid: ri[0] & 0xffff_ffff,
@@ -598,10 +619,11 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
     let not_arg = s1_ast_q(31, e, 0, 0, 0, 25)?[0];
     let ok = if not_arg != 0 {
         l.lower_negated(not_arg)?
-    } else if pg_op(9, e, 0, 0)? == TAG_BOOLTEST {
+    } else if pg_fields::tag(e as *const _) == TAG_BOOLTEST {
         let bt = s1_ast_q(7, e, 0, 0, 0, 0)?;
         if bt[0] == BOOL_IS_TRUE {
-            l.lower_path_exists(pg_op(5, bt[1], 0, 0)?)? || l.lower_positive(bt[1])?
+            l.lower_path_exists(pg_fields::strip((bt[1]) as *const _))?
+                || l.lower_positive(bt[1])?
         } else if bt[0] == BOOL_IS_FALSE {
             l.lower_negated(bt[1])?
         } else if bt[0] == BOOL_IS_NOT_TRUE {
@@ -619,16 +641,16 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
     }
 }
 pub fn null_test_folded(rel: u64, n: u64) -> Result<u64, SiftError> {
-    let tag = pg_op(9, n, 0, 0)?;
+    let tag = pg_fields::tag(n as *const _);
     let is_nt = tag == TAG_NULLTEST;
     let is_bt = tag == TAG_BOOLTEST;
     let (mut direct_nn, mut direct_is_not_null) = (false, false);
     if is_nt {
-        let nf = pg_op(15, n, 0, 0)?;
+        let nf = native_ast::null_test(n as *const _);
         direct_is_not_null = (nf & 0xff) == IS_NOT_NULL_TEST;
-        let arg = pg_op(15, n, 0, 1)?;
-        if ((nf >> 8) & 1) == 0 && pg_op(9, arg, 0, 0)? == TAG_VAR {
-            let vp = pg_op(10, arg, 0, 0)?;
+        let arg = native_ast::null_arg(n as *const _);
+        if ((nf >> 8) & 1) == 0 && pg_fields::tag(arg as *const _) == TAG_VAR {
+            let vp = pg_fields::var_info(arg as *const _);
             let relid = s1_ast_q(31, rel, 0, 0, 0, 1)?[0] & 0xffff_ffff;
             let vno = vp & 0xffff;
             let vatt = ((vp >> 16) & 0xffff) as i16;
@@ -646,26 +668,29 @@ pub fn null_test_folded(rel: u64, n: u64) -> Result<u64, SiftError> {
     } else {
         (s1_ast_q(31, n, 0, 0, 0, 25)?[0], -1)
     };
-    let arg_nt =
-        arg != 0 && pg_op(9, arg, 0, 0)? == TAG_NULLTEST && ((pg_op(15, arg, 0, 0)? >> 8) & 1) == 0;
+    let arg_nt = arg != 0
+        && pg_fields::tag(arg as *const _) == TAG_NULLTEST
+        && ((native_ast::null_test(arg as *const _) >> 8) & 1) == 0;
     let disc = if arg_nt {
-        let inner = pg_op(15, arg, 0, 1)?;
-        !pg_bool(8, inner, 0, 3)? && !pg_bool(8, inner, 0, 0)? && !pg_bool(8, inner, 0, 2)?
+        let inner = native_ast::null_arg(arg as *const _);
+        !(native_ast::raises(inner as *const _)? != 0)
+            && !(native_ast::volatile(inner as *const _)? != 0)
+            && !(native_ast::subplans(inner as *const _)? != 0)
     } else {
         false
     };
     let act = classify_null_test_fold(direct_nn, direct_is_not_null, arg_nt, bt_t, disc) as i32;
     match act {
         1 | 2 => pg_make_const(BOOLOID, u64::from(act == 2), -1, 1, false, true, 0, false),
-        3 => pg_op(4, arg, 0, 0),
+        3 => native_ast::copy(arg as *const _),
         4 => {
-            let cur = pg_op(15, arg, 0, 0)? & 0xff;
+            let cur = native_ast::null_test(arg as *const _) & 0xff;
             let negated = if cur == IS_NULL_TEST {
                 IS_NOT_NULL_TEST
             } else {
                 IS_NULL_TEST
             };
-            let inner = pg_op(4, pg_op(15, arg, 0, 1)?, 0, 0)?;
+            let inner = native_ast::copy((native_ast::null_arg(arg as *const _)) as *const _)?;
             pg_make_node(5, [inner, negated, 0, 0, 0, 0], 0)
         }
         _ => Ok(0),
@@ -678,12 +703,12 @@ pub fn map_contains(vs: &VarsState, e: u64) -> Result<u64, SiftError> {
     let Some((fid, args)) = op_or_func_info(e)? else {
         return Ok(0);
     };
-    if fid != F_JSONB_CONTAINS || pg_op(1, args, 0, 0)? != 2 {
+    if fid != F_JSONB_CONTAINS || pg_fields::length(args as *const _) != 2 {
         return Ok(0);
     }
-    let doc = pg_op(5, pg_op(2, args, 0, 0)?, 0, 0)?;
-    let pat = pg_op(2, args, 0, 1)?;
-    if doc == 0 || pg_op(9, doc, 0, 0)? != TAG_VAR {
+    let doc = pg_fields::strip((pg_fields::nth(args as *const _, 0)) as *const _);
+    let pat = pg_fields::nth(args as *const _, 1);
+    if doc == 0 || pg_fields::tag(doc as *const _) != TAG_VAR {
         return Ok(0);
     }
     let pc = jsonb_const_node(pat)?;

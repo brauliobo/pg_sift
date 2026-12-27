@@ -271,7 +271,7 @@ def scan_rs_extern_fns(clean, rel, crate, nls):
     for m in re.finditer(r'\b(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s*\{', clean):
         if (end := find_balanced(clean, m.end() - 1)) < 0: continue
         body, pos = clean[m.end():end], 0
-        for fm in re.finditer(r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\s*\(', body):
+        for fm in re.finditer(r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:(?:unsafe|safe)\s+)?fn\s+([A-Za-z_]\w*)\s*\(', body):
             if fm.start() < pos or (cp := find_balanced(body, fm.end() - 1, "(", ")")) < 0 or (semi := body.find(";", cp)) < 0: continue
             tail = body[cp + 1:semi].strip()
             lm = re.search(r'link_name\s*=\s*"([^"]+)"', fm.group(1))

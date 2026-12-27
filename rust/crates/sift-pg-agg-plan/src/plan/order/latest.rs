@@ -1,5 +1,6 @@
 use super::first_path::sgc_meta;
-use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_op};
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::node::ca::{self, Request};
@@ -15,6 +16,7 @@ use sift_col_am::order_latest::{
     run_first_value_distinct, run_grouped_topk, run_topk_limit, run_window_cut,
 };
 use sift_host::SiftError;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_ROW_NUMBER: u32 = 3100;
 const F_RANK: u32 = 3101;
 const F_DENSE_RANK: u32 = 3102;
@@ -29,13 +31,13 @@ use crate::plan::consts::{JOIN_INNER, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 /* ---- 2. src/agg/order/latest.c direct LatestHost implementation ---- */
 struct RsLatestHost;
 fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
-    if pg_op(9, qual, 0, 0)? != 4 {
+    if pg_fields::tag(qual as *const _) != 4 {
         return Ok(None);
     }
-    let opno = (pg_op(12, qual, 0, 0)? & 0xffff_ffff) as u32;
-    let opfuncid = (pg_op(12, qual, 0, 0)? >> 32) as u32;
-    let args = pg_op(12, qual, 0, 1)?;
-    if pg_op(1, args, 0, 0)? != 2 {
+    let opno = (pg_fields::operator(qual as *const _) & 0xffff_ffff) as u32;
+    let opfuncid = (pg_fields::operator(qual as *const _) >> 32) as u32;
+    let args = pg_fields::op_args(qual as *const _);
+    if pg_fields::length(args as *const _) != 2 {
         return Ok(None);
     }
     let mut ns_a = ca::Column::default();
@@ -49,22 +51,22 @@ fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
     let op_name = unsafe { CStr::from_ptr(ns_a.arg2.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
-    let a0 = pg_op(2, args, 0, 0)?;
-    let a1 = pg_op(2, args, 0, 1)?;
-    let swapped = pg_op(9, a0, 0, 0)? == 2;
+    let a0 = pg_fields::nth(args as *const _, 0);
+    let a1 = pg_fields::nth(args as *const _, 1);
+    let swapped = pg_fields::tag(a0 as *const _) == 2;
     let (l, r) = if swapped { (a1, a0) } else { (a0, a1) };
-    if pg_op(9, l, 0, 0)? != 1 || pg_op(9, r, 0, 0)? != 2 {
+    if pg_fields::tag(l as *const _) != 1 || pg_fields::tag(r as *const _) != 2 {
         return Ok(None);
     }
-    let vp = pg_op(10, l, 0, 0)?;
+    let vp = pg_fields::var_info(l as *const _);
     let varno = (vp & 0xffff) as u32;
     let varattno = ((vp >> 16) & 0xffff) as i16;
     let lsup = ((vp >> 32) & 0xffff) as u32;
-    let vt = pg_op(6, l, 0, 0)? as u32;
+    let vt = native_ast::expr_type(l as *const _)? as u32;
     if varno != rti || lsup != 0 || vt != INT8OID {
         return Ok(None);
     }
-    let cp = pg_op(11, r, 0, 0)?;
+    let cp = pg_fields::const_info(r as *const _);
     let ctype = (cp & 0xffff_ffff) as u32;
     let cnull = (cp >> 32) != 0;
     if cnull || (ctype != INT4OID && ctype != INT8OID) {
@@ -89,7 +91,7 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
         if cur == 0 {
             continue;
         }
-        if pg_op(9, cur, 0, 0)? == LATEST_TAG_WINDOW_FUNC {
+        if pg_fields::tag(cur as *const _) == LATEST_TAG_WINDOW_FUNC {
             cnt += 1;
         }
         for ch in pg_children_iter(cur, 0, 0, false)? {
@@ -99,7 +101,7 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
     Ok(cnt)
 }
 fn field_count_res(expr: u64) -> Result<i32, SiftError> {
-    if pg_op(9, expr, 0, 0)? != LATEST_TAG_ROW_EXPR {
+    if pg_fields::tag(expr as *const _) != LATEST_TAG_ROW_EXPR {
         return Ok(1);
     }
     let a = ca::GroupTarget {
@@ -138,68 +140,73 @@ fn make_var_or_te(
 }
 impl LatestHost for RsLatestHost {
     fn q_is_select_with_jointree(&mut self, q: u64) -> Result<bool, SiftError> {
-        Ok((pg_op(21, q, 0, 9)? & 3) == 3)
+        Ok((native_ast::query_flags(q as *const _) & 3) == 3)
     }
     fn q_fromlist(&mut self, q: u64) -> Result<u64, SiftError> {
-        pg_op(21, q, 0, 2)
+        Ok(native_ast::fromlist(q as *const _))
     }
     fn q_quals_implicit(&mut self, q: u64) -> Result<u64, SiftError> {
-        let raw = pg_op(21, q, 0, 3)?;
+        let raw = native_ast::quals(q as *const _);
         if raw == 0 {
             return Ok(0);
         }
-        pg_op(7, raw, 0, 0)
+        native_ast::implicit(raw as *const _)
     }
     fn list_len(&mut self, list: u64) -> Result<usize, SiftError> {
-        Ok(pg_op(1, list, 0, 0)? as usize)
+        Ok(pg_fields::length(list as *const _) as usize)
     }
     fn list_nth(&mut self, list: u64, idx: usize) -> Result<u64, SiftError> {
-        pg_op(2, list, 0, idx as i64)
+        Ok(pg_fields::nth(list as *const _, idx as i64))
     }
     fn node_is_rtr(&mut self, node: u64) -> Result<Option<u32>, SiftError> {
-        if pg_op(9, node, 0, 0)? != LATEST_TAG_RTR {
+        if pg_fields::tag(node as *const _) != LATEST_TAG_RTR {
             return Ok(None);
         }
-        Ok(Some(pg_op(23, node, 0, 0)? as u32))
+        Ok(Some(native_ast::rtindex(node as *const _) as u32))
     }
     fn node_is_inner_join(&mut self, node: u64) -> Result<Option<(u64, u64)>, SiftError> {
-        if pg_op(9, node, 0, 0)? != LATEST_TAG_JOIN_EXPR || pg_op(23, node, 0, 1)? != JOIN_INNER {
+        if pg_fields::tag(node as *const _) != LATEST_TAG_JOIN_EXPR
+            || native_ast::join_type(node as *const _) != JOIN_INNER
+        {
             return Ok(None);
         }
-        Ok(Some((pg_op(23, node, 0, 2)?, pg_op(23, node, 0, 3)?)))
+        Ok(Some((
+            native_ast::join_left(node as *const _),
+            native_ast::join_right(node as *const _),
+        )))
     }
     fn rte_subquery_non_lateral(
         &mut self,
         q: u64,
         rti: u32,
     ) -> Result<Option<(u64, u64)>, SiftError> {
-        let rte = pg_op(22, q, u64::from(rti), 0)?;
-        let fl = pg_op(22, rte, 0, 1)?;
+        let rte = pg_fields::rte(q as *const _, u32::from(rti));
+        let fl = native_ast::rte_flags(rte as *const _)?;
         if (fl & 0xff) != RTE_SUBQUERY || ((fl >> 19) & 1) != 0 {
             return Ok(None);
         }
-        let sub = pg_op(22, rte, 0, 3)?;
+        let sub = pg_fields::subquery(rte as *const _);
         Ok((sub != 0).then_some((rte, sub)))
     }
     fn sub_has_window_funcs(&mut self, sub: u64) -> Result<bool, SiftError> {
-        Ok(((pg_op(21, sub, 0, 9)? >> 2) & 1) != 0)
+        Ok(((native_ast::query_flags(sub as *const _) >> 2) & 1) != 0)
     }
     fn row_bound(&mut self, qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
         row_bound_res(qual, rti)
     }
     fn sub_tlist(&mut self, sub: u64) -> Result<u64, SiftError> {
-        pg_op(21, sub, 0, 1)
+        Ok(pg_fields::targets(sub as *const _))
     }
     fn te_info(&mut self, te: u64) -> Result<(u64, bool, u32), SiftError> {
-        let expr = pg_op(18, te, 0, 0)?;
-        let fl = pg_op(18, te, 0, 1)?;
+        let expr = pg_fields::target_expr(te as *const _);
+        let fl = pg_fields::target_info(te as *const _);
         Ok((expr, (fl & 1) != 0, ((fl >> 1) & 0xffff_ffff) as u32))
     }
     fn wf_cut_kind(&mut self, expr: u64) -> Result<i32, SiftError> {
-        if pg_op(9, expr, 0, 0)? != LATEST_TAG_WINDOW_FUNC {
+        if pg_fields::tag(expr as *const _) != LATEST_TAG_WINDOW_FUNC {
             return Ok(SIFT_CUT_NONE);
         }
-        let p = pg_op(24, expr, 0, 6)?;
+        let p = native_ast::window(expr as *const _);
         if ((p >> 32) & 1) != 0 {
             return Ok(SIFT_CUT_NONE);
         }
@@ -217,29 +224,38 @@ impl LatestHost for RsLatestHost {
         &mut self,
         sub_or_wc: u64,
     ) -> Result<Option<(u64, u64, u64)>, SiftError> {
-        let wc = if pg_op(9, sub_or_wc, 0, 0)? == 17 {
-            let wlist = pg_op(21, sub_or_wc, 0, 4)?;
-            if pg_op(1, wlist, 0, 0)? != 1 {
+        let wc = if pg_fields::tag(sub_or_wc as *const _) == 17 {
+            let wlist = pg_fields::windows(sub_or_wc as *const _);
+            if pg_fields::length(wlist) != 1 {
                 return Ok(None);
             }
-            pg_op(2, wlist, 0, 0)?
+            pg_fields::nth(wlist, 0)
         } else {
             sub_or_wc
         };
-        Ok(Some((wc, pg_op(24, wc, 0, 0)?, pg_op(24, wc, 0, 1)?)))
+        Ok(Some((
+            wc,
+            native_ast::partition(wc as *const _),
+            native_ast::order(wc as *const _),
+        )))
     }
     fn beyond_window_node(&mut self, sub: u64, wc: u64) -> Result<bool, SiftError> {
-        let fl = pg_op(21, sub, 0, 2)?;
-        if pg_op(1, fl, 0, 0)? != 1 || pg_op(9, pg_op(2, fl, 0, 0)?, 0, 0)? != LATEST_TAG_RTR {
+        let fl = native_ast::fromlist(sub as *const _);
+        if pg_fields::length(fl as *const _) != 1
+            || pg_fields::tag((pg_fields::nth(fl as *const _, 0)) as *const _) != LATEST_TAG_RTR
+        {
             return Ok(true);
         }
-        let tlist = pg_op(21, sub, 0, 1)?;
-        for list in [pg_op(24, wc, 0, 0)?, pg_op(24, wc, 0, 1)?] {
-            let n = pg_op(1, list, 0, 0)? as usize;
+        let tlist = pg_fields::targets(sub as *const _);
+        for list in [
+            native_ast::partition(wc as *const _),
+            native_ast::order(wc as *const _),
+        ] {
+            let n = pg_fields::length(list as *const _) as usize;
             for i in 0..n {
-                let sgc = pg_op(2, list, 0, i as i64)?;
-                let ex = pg_op(24, sgc, tlist, 3)?;
-                if pg_op(9, ex, 0, 0)? != TAG_VAR {
+                let sgc = pg_fields::nth(list as *const _, i as i64);
+                let ex = native_ast::sort_expr(sgc as *const _, tlist as *const _)?;
+                if pg_fields::tag(ex as *const _) != TAG_VAR {
                     return Ok(true);
                 }
             }
@@ -247,7 +263,7 @@ impl LatestHost for RsLatestHost {
         Ok(false)
     }
     fn sub_cut_eligible(&mut self, sub: u64) -> Result<bool, SiftError> {
-        let fl = pg_op(21, sub, 0, 9)?;
+        let fl = native_ast::query_flags(sub as *const _);
         let bad_bits = (1 << 3)
             | (1 << 4)
             | (1 << 5)
@@ -259,44 +275,45 @@ impl LatestHost for RsLatestHost {
             | (1 << 15);
         Ok((fl & 1) != 0
             && (fl & bad_bits) == 0
-            && pg_op(21, sub, 0, 7)? == 0
-            && pg_op(21, sub, 0, 5)? == 0
-            && pg_op(21, sub, 0, 6)? == 0
-            && pg_op(21, sub, 0, 8)? == 0
-            && !pg_bool(8, sub, 0, 0)?)
+            && pg_fields::groups(sub as *const _).is_null()
+            && pg_fields::distinct(sub as *const _) == 0
+            && pg_fields::sort(sub as *const _) == 0
+            && pg_fields::limit(sub as *const _).is_null()
+            && !(native_ast::volatile(sub as *const _)? != 0))
     }
     fn sgc_expr(&mut self, sgc: u64, tlist: u64) -> Result<u64, SiftError> {
-        pg_op(24, sgc, tlist, 3)
+        native_ast::sort_expr(sgc as *const _, tlist as *const _)
     }
     fn expr_type_mod_texteq(&mut self, expr: u64) -> Result<(u32, i32, bool), SiftError> {
-        let t = pg_op(6, expr, 0, 0)? as u32;
-        let m = pg_i64(6, expr, 0, 1)? as i32;
-        let teq = (t == TEXTOID || t == VARCHAROID) && pg_bool(25, pg_op(6, expr, 0, 2)?, 0, 8)?;
+        let t = native_ast::expr_type(expr as *const _)? as u32;
+        let m = (native_ast::typmod(expr as *const _)? as i64) as i32;
+        let teq = (t == TEXTOID || t == VARCHAROID)
+            && (native_ast::byte_equal((native_ast::collation(expr as *const _)?) as u32)? != 0);
         Ok((t, m, teq))
     }
     fn expr_equal_image(&mut self, expr: u64) -> Result<bool, SiftError> {
-        let t = pg_op(6, expr, 0, 0)?;
-        let c = pg_op(6, expr, 0, 2)?;
-        pg_bool(25, t, c, 9)
+        let t = native_ast::expr_type(expr as *const _)?;
+        let c = native_ast::collation(expr as *const _)?;
+        native_ast::image_equal((t) as u32, (c) as u32).map(|value| value != 0)
     }
     fn expr_equal(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
-        pg_bool(3, a, b, 0)
+        native_ast::equal(a as *const _, b as *const _).map(|value| value != 0)
     }
     fn expr_col_shape(&mut self, expr: u64) -> Result<(bool, bool, bool, i32), SiftError> {
-        let t = pg_op(6, expr, 0, 0)?;
-        let arr_t = pg_op(25, t, 0, 6)?;
-        let tf = pg_op(25, t, 0, 7)?;
+        let t = native_ast::expr_type(expr as *const _)?;
+        let arr_t = native_ast::array_type((t) as u32)?;
+        let tf = native_ast::type_flags((t) as u32)?;
         let arr_ok = arr_t != 0 && (tf & 1) == 0;
         let is_rt = (tf & 2) != 0;
-        let is_re = pg_op(9, expr, 0, 0)? == LATEST_TAG_ROW_EXPR;
+        let is_re = pg_fields::tag(expr as *const _) == LATEST_TAG_ROW_EXPR;
         let fc = if is_re { field_count_res(expr)? } else { 1 };
         Ok((arr_ok, is_rt, is_re, fc))
     }
     fn has_sgref(&mut self, sgref: u32, clause_list: u64) -> Result<bool, SiftError> {
-        pg_bool(24, u64::from(sgref), clause_list, 4)
+        Ok(native_ast::has_sortref(u32::from(sgref), clause_list as *const _) != 0)
     }
     fn sgc_ref(&mut self, sgc: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(24, sgc, 0, 5)? as u32)
+        Ok(native_ast::sortref(sgc as *const _) as u32)
     }
     fn build_cut_query(
         &mut self,
@@ -315,7 +332,7 @@ impl LatestHost for RsLatestHost {
         } else {
             let mut rargs = ptr::null_mut();
             for &c in cols {
-                if pg_op(9, c, 0, 0)? == LATEST_TAG_ROW_EXPR {
+                if pg_fields::tag(c as *const _) == LATEST_TAG_ROW_EXPR {
                     let ra = ca::GroupTarget {
                         arg1: c as usize as *mut c_void,
                         ..Default::default()
@@ -333,11 +350,11 @@ impl LatestHost for RsLatestHost {
             .run()?;
             re.arg2
         };
-        let et = pg_op(6, elem as usize as u64, 0, 0)? as u32;
-        let ec = pg_op(6, elem as usize as u64, 0, 2)? as u32;
-        let arr_t = pg_op(25, u64::from(et), 0, 6)? as u32;
-        let part = pg_op(24, wc, 0, 0)? as usize as *mut c_void;
-        let ord = pg_op(24, wc, 0, 1)? as usize as *mut c_void;
+        let et = native_ast::expr_type(elem as *const _)? as u32;
+        let ec = native_ast::collation(elem as *const _)? as u32;
+        let arr_t = native_ast::array_type(u32::from(et))? as u32;
+        let part = native_ast::partition(wc as *const _) as usize as *mut c_void;
+        let ord = native_ast::order(wc as *const _) as usize as *mut c_void;
         let mut gtlist = ptr::null_mut();
         let mut gnames = ptr::null_mut();
         for i in 0..pg_list_len(part.cast())? {
@@ -359,7 +376,7 @@ impl LatestHost for RsLatestHost {
         let mut ridx = 0u32;
         for i in 0..pg_list_len(ord.cast())? {
             let o = pg_list_nth(ord.cast(), i)?;
-            let sc = pg_op(4, o as usize as u64, 0, 0)? as usize as *mut c_void;
+            let sc = native_ast::copy(o as *const _)? as usize as *mut c_void;
             ridx += 1;
             let mut ta = ca::GroupTarget::default();
             ta.flag1 = true;
@@ -409,7 +426,7 @@ impl LatestHost for RsLatestHost {
         gq.arg3 = part;
         gq.execute()?;
         let g_query = gq.arg4;
-        let sub_tlist = pg_op(21, sub, 0, 1)? as usize as *const c_void;
+        let sub_tlist = pg_fields::targets(sub as *const _) as usize as *const c_void;
         let mut top_tlist = ptr::null_mut();
         for i in 0..pg_list_len(sub_tlist.cast())? {
             let te = pg_list_nth(sub_tlist.cast(), i)?;
@@ -419,7 +436,7 @@ impl LatestHost for RsLatestHost {
             }
             let new_expr = if te as usize as u64 == rn {
                 if cut_kind != SIFT_CUT_ROWS {
-                    pg_op(4, e_u64, 0, 0)? as usize as *mut c_void
+                    native_ast::copy(e_u64 as *const _)? as usize as *mut c_void
                 } else {
                     make_var_or_te(
                         2,
@@ -436,15 +453,15 @@ impl LatestHost for RsLatestHost {
             } else {
                 let mut key_idx = None;
                 for (ki, &kv) in keys.iter().enumerate() {
-                    if pg_bool(3, kv, e_u64, 0)? {
+                    if native_ast::equal(kv as *const _, e_u64 as *const _)? != 0 {
                         key_idx = Some(ki);
                         break;
                     }
                 }
                 if let Some(ki) = key_idx {
-                    let t = pg_op(6, e_u64, 0, 0)? as u32;
-                    let m = pg_i64(6, e_u64, 0, 1)? as i32;
-                    let co = pg_op(6, e_u64, 0, 2)? as u32;
+                    let t = native_ast::expr_type(e_u64 as *const _)? as u32;
+                    let m = (native_ast::typmod(e_u64 as *const _)? as i64) as i32;
+                    let co = native_ast::collation(e_u64 as *const _)? as u32;
                     make_var_or_te(
                         1,
                         (ki + 1) as i32,
@@ -459,7 +476,7 @@ impl LatestHost for RsLatestHost {
                 } else {
                     let mut col_idx = 0usize;
                     for (ci, &cv) in cols.iter().enumerate() {
-                        if pg_bool(3, cv, e_u64, 0)? {
+                        if native_ast::equal(cv as *const _, e_u64 as *const _)? != 0 {
                             col_idx = ci;
                             break;
                         }
@@ -468,7 +485,7 @@ impl LatestHost for RsLatestHost {
                     for &cv in &cols[..col_idx] {
                         field += field_count_res(cv)?;
                     }
-                    if pg_op(9, e_u64, 0, 0)? == LATEST_TAG_ROW_EXPR {
+                    if pg_fields::tag(e_u64 as *const _) == LATEST_TAG_ROW_EXPR {
                         let ra = ca::GroupTarget {
                             arg1: e_u64 as usize as *mut c_void,
                             ..Default::default()
@@ -478,9 +495,9 @@ impl LatestHost for RsLatestHost {
                         let mut nargs = ptr::null_mut();
                         for j in 0..pg_list_len(orig_args.cast())? {
                             let arg = pg_list_nth(orig_args.cast(), j)? as usize as u64;
-                            let t = pg_op(6, arg, 0, 0)? as u32;
-                            let m = pg_i64(6, arg, 0, 1)? as i32;
-                            let co = pg_op(6, arg, 0, 2)? as u32;
+                            let t = native_ast::expr_type(arg as *const _)? as u32;
+                            let m = (native_ast::typmod(arg as *const _)? as i64) as i32;
+                            let co = native_ast::collation(arg as *const _)? as u32;
                             let v = make_var_or_te(
                                 2,
                                 field,
@@ -502,9 +519,9 @@ impl LatestHost for RsLatestHost {
                         .run()?;
                         re.arg2
                     } else {
-                        let t = pg_op(6, e_u64, 0, 0)? as u32;
-                        let m = pg_i64(6, e_u64, 0, 1)? as i32;
-                        let co = pg_op(6, e_u64, 0, 2)? as u32;
+                        let t = native_ast::expr_type(e_u64 as *const _)? as u32;
+                        let m = (native_ast::typmod(e_u64 as *const _)? as i64) as i32;
+                        let co = native_ast::collation(e_u64 as *const _)? as u32;
                         if cols.len() > 1 {
                             make_var_or_te(
                                 2,
@@ -578,44 +595,48 @@ impl LatestHost for RsLatestHost {
         &mut self,
         q: u64,
     ) -> Result<Option<(u64, u64, u64, u64, u64, u32)>, SiftError> {
-        let fl = pg_op(21, q, 0, 9)?;
-        let dist = pg_op(21, q, 0, 5)?;
-        let wlist = pg_op(21, q, 0, 4)?;
+        let fl = native_ast::query_flags(q as *const _);
+        let dist = pg_fields::distinct(q as *const _);
+        let wlist = pg_fields::windows(q as *const _);
         if (fl & 1) == 0
             || (fl & ((1 << 7) | (1 << 6) | (1 << 8))) != 0
             || ((fl >> 2) & 1) == 0
             || dist == 0
-            || pg_op(1, wlist, 0, 0)? != 1
+            || pg_fields::length(wlist) != 1
         {
             return Ok(None);
         }
-        let wc = pg_op(2, wlist, 0, 0)?;
-        let part = pg_op(24, wc, 0, 0)?;
-        let ord = pg_op(24, wc, 0, 1)?;
-        let wmeta = pg_op(24, wc, 0, 2)?;
-        let tlist = pg_op(21, q, 0, 1)?;
-        if part == 0 || ord == 0 || (wmeta >> 32) == 0 || pg_bool(8, tlist, 0, 0)? {
+        let wc = pg_fields::nth(wlist, 0);
+        let part = native_ast::partition(wc as *const _);
+        let ord = native_ast::order(wc as *const _);
+        let wmeta = native_ast::frame(wc as *const _);
+        let tlist = pg_fields::targets(q as *const _);
+        if part == 0
+            || ord == 0
+            || (wmeta >> 32) == 0
+            || (native_ast::volatile(tlist as *const _)? != 0)
+        {
             return Ok(None);
         }
         Ok(Some((
             wc,
             part,
             dist,
-            pg_op(21, q, 0, 6)?,
+            pg_fields::sort(q as *const _),
             tlist,
             (wmeta & 0xffff_ffff) as u32,
         )))
     }
     fn te_is_first_value_var(&mut self, expr: u64, winref: u32) -> Result<bool, SiftError> {
-        if pg_op(9, expr, 0, 0)? != LATEST_TAG_WINDOW_FUNC {
+        if pg_fields::tag(expr as *const _) != LATEST_TAG_WINDOW_FUNC {
             return Ok(false);
         }
-        let p = pg_op(24, expr, 0, 6)?;
-        let args = pg_op(24, expr, 0, 7)?;
+        let p = native_ast::window(expr as *const _);
+        let args = native_ast::window_args(expr as *const _);
         Ok((p & 0xffff_ffff) as u32 == F_FIRST_VALUE
             && (p >> 33) as u32 == winref
-            && pg_op(1, args, 0, 0)? == 1
-            && pg_op(9, pg_op(2, args, 0, 0)?, 0, 0)? == TAG_VAR)
+            && pg_fields::length(args as *const _) == 1
+            && pg_fields::tag((pg_fields::nth(args as *const _, 0)) as *const _) == TAG_VAR)
     }
     fn apply_fvd(&mut self, q: u64, wc: u64, outputs: &[u64]) -> Result<(), SiftError> {
         for &te in outputs {
@@ -625,9 +646,9 @@ impl LatestHost for RsLatestHost {
             }
             .run()?;
         }
-        let part = pg_op(24, wc, 0, 0)? as usize as *mut c_void;
-        let ord = pg_op(24, wc, 0, 1)? as usize as *mut c_void;
-        let mut sort = pg_op(21, q, 0, 6)? as usize as *mut c_void;
+        let part = native_ast::partition(wc as *const _) as usize as *mut c_void;
+        let ord = native_ast::order(wc as *const _) as usize as *mut c_void;
+        let mut sort = pg_fields::sort(q as *const _) as usize as *mut c_void;
         let npart = pg_list_len(part.cast())?;
         for list in [part, ord] {
             for i in 0..pg_list_len(list.cast())? {
@@ -654,13 +675,17 @@ impl LatestHost for RsLatestHost {
         if k <= 0 {
             return Ok(None);
         }
-        Ok(Some((k, pg_op(21, q, 0, 1)?, pg_op(21, q, 0, 6)?)))
+        Ok(Some((
+            k,
+            pg_fields::targets(q as *const _),
+            pg_fields::sort(q as *const _),
+        )))
     }
     fn expr_is_plain_var(&mut self, expr: u64) -> Result<bool, SiftError> {
-        if pg_op(9, expr, 0, 0)? != TAG_VAR {
+        if pg_fields::tag(expr as *const _) != TAG_VAR {
             return Ok(false);
         }
-        let v = pg_op(10, expr, 0, 0)?;
+        let v = pg_fields::var_info(expr as *const _);
         let attno = ((v >> 16) & 0xffff) as i16;
         let lsup = ((v >> 32) & 0xffff) as u16;
         Ok(lsup == 0 && attno > 0)
@@ -677,9 +702,9 @@ impl LatestHost for RsLatestHost {
         for i in 0..nsc {
             let sc = pg_list_nth(sc_list.cast(), i)?;
             let (_, eqop, _, _) = sgc_meta(sc)?;
-            let v = pg_op(24, sc as usize as u64, tlist, 3)?;
-            let vt = pg_op(6, v, 0, 0)? as u32;
-            let vc = pg_op(6, v, 0, 2)? as u32;
+            let v = native_ast::sort_expr(sc as *const _, tlist as *const _)?;
+            let vt = native_ast::expr_type(v as *const _)? as u32;
+            let vc = native_ast::collation(v as *const _)? as u32;
             let tc = ca::Type {
                 oid0: vt,
                 ..Default::default()
@@ -700,8 +725,8 @@ impl LatestHost for RsLatestHost {
         if keys.is_empty() {
             return Ok(Some(false));
         }
-        let rte = pg_op(22, q, 1, 0)?;
-        let relid = pg_op(22, rte, 0, 2)? as u32;
+        let rte = pg_fields::rte(q as *const _, 1);
+        let relid = pg_fields::relid(rte as *const _) as u32;
         let mut ua = ca::Unique::default();
         ua.oid1 = relid;
         ua.index0 = keys.len() as i32;
@@ -711,17 +736,17 @@ impl LatestHost for RsLatestHost {
     }
     fn grouped_topk_prepare(&mut self, sub: u64, unique: bool) -> Result<u64, SiftError> {
         let sub_ptr = sub as usize as *mut c_void;
-        let part = pg_op(21, sub, 0, 7)? as usize as *mut c_void;
-        let mut order = pg_op(21, sub, 0, 6)? as usize as *mut c_void;
+        let part = pg_fields::groups(sub as *const _);
+        let mut order = pg_fields::sort(sub as *const _) as usize as *mut c_void;
         if !unique {
-            let tlist = pg_op(21, sub, 0, 1)? as usize as *const c_void;
+            let tlist = pg_fields::targets(sub as *const _) as usize as *const c_void;
             for i in 0..pg_list_len(tlist.cast())? {
                 let te = pg_list_nth(tlist.cast(), i)?;
                 let (expr, resjunk, sref) = self.te_info(te as usize as u64)?;
-                if resjunk || self.has_sgref(sref, part as usize as u64)? {
+                if resjunk || native_ast::has_sortref(sref, part) != 0 {
                     continue;
                 }
-                let et = pg_op(6, expr, 0, 0)? as u32;
+                let et = native_ast::expr_type(expr as *const _)? as u32;
                 let mut ca = ca::WindowClause::default();
                 ca.flag0 = true;
                 ca.oid1 = et;

@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::{inspect, invoke, operations, pg};
 pub fn add_relation_paths(
@@ -92,7 +94,7 @@ pub fn can_use_index(
                     rids = FD_RELOPTINFO_RELIDS
                 );
                 crate::plan::host::client::bitmap(
-                    u2p(fd_get(rt, FD_PLANNERINFO_ALL_BASERELS)).cast(),
+                    field_pointer(rt, FD_PLANNERINFO_ALL_BASERELS).cast(),
                 )
                 .equals(crate::plan::host::client::bitmap(
                     u2p(if rok == 2 { tpr } else { rids }).cast(),
@@ -159,7 +161,7 @@ pub fn open_flags(root: *mut c_void, spec: *mut c_void) -> Result<OpenFlagsResul
         && !crate::ile::safety_pred::node_has_exec_param_impl(iq as *mut _)?
         && !crate::ile::safety_pred::node_has_exec_param_impl(vq as *mut _)?;
     let sb = fd_get(
-        u2p(fd_get(rt, FD_PLANNERINFO_GLOB)),
+        field_pointer(rt, FD_PLANNERINFO_GLOB),
         FD_PLANNERGLOBAL_BOUNDPARAMS,
     ) == 0
         && fd_get(rt, FD_PLANNERINFO_INIT_PLANS) == 0;
@@ -238,7 +240,7 @@ pub fn dimension_paths(path: *mut c_void) -> Result<DimensionPathsResult, SiftEr
         }
         result = DimensionPathsResult::default();
     } else {
-        let nd = fd_get(u2p(fd_get(sp, FD_SIFTAGGSPEC_EXT)), FD_SIFTAGGEXT_NDIMS) as i64;
+        let nd = fd_get(field_pointer(sp, FD_SIFTAGGSPEC_EXT), FD_SIFTAGGEXT_NDIMS) as i64;
         let n = nd.min(list_length(u2p(cps).cast()) as i64);
         result = DimensionPathsResult {
             spec: sp,
@@ -260,7 +262,7 @@ pub fn dimension_at(
     position: i64,
 ) -> Result<DimensionAtResult, SiftError> {
     let result;
-    let ext = u2p(fd_get(spec, FD_SIFTAGGSPEC_EXT));
+    let ext = field_pointer(spec, FD_SIFTAGGSPEC_EXT);
     let g3 = crate::plan::host::snapshot::planner_constants();
     let xdim_sz = (g3.store_sizes >> 16) & 0xFFFF;
     let xd = (p2u(fd_addr(ext, FD_SIFTAGGEXT_DIM)) + (position as u64) * xdim_sz) as usize
@@ -268,7 +270,7 @@ pub fn dimension_at(
     let [pr, nk] = fd_batch(xd, [FD_SIFTAGGXDIM_PROBED, FD_SIFTAGGXDIM_NKEYS]);
     if pr == 0 && (nk as i64) > 0 {
         result = DimensionAtResult {
-            path: u2p(list_ptr(paths, position)),
+            path: list_node(paths, position).cast(),
             dimension: xd,
             found: 1,
         };
@@ -503,11 +505,11 @@ pub fn read_columns(
         ptr::null_mut()
     };
     for i in 0..list_length(u2p(bri).cast()) as i64 {
-        let ri = u2p(list_ptr(u2p(bri).cast(), i));
-        let vs = pg::ast_varattnos(u2p(fd_get(ri, FD_RESTRICTINFO_CLAUSE)), rid)?;
+        let ri = list_node(u2p(bri).cast(), i).cast();
+        let vs = pg::ast_varattnos(field_pointer(ri, FD_RESTRICTINFO_CLAUSE), rid)?;
         f = pg::bms_add_members(f, vs)?;
     }
-    let m = pg::ast_varattnos(u2p(fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)), rid)?;
+    let m = pg::ast_varattnos(field_pointer(u2p(rtg), FD_PATHTARGET_EXPRS), rid)?;
     let m2 = if attno > 0 {
         let mc = pg::bms_copy(m)?;
         pg::bms_add_member(mc, attno - low)?

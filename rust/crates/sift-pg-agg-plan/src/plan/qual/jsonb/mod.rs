@@ -1,7 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod eval;
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children_iter, pg_node_list, pg_op};
+use crate::hooks::pg_fields;
+use crate::hooks::{pg_children_iter, pg_node_list};
 use crate::plan::consts::TAG_LIST;
 pub use crate::plan::consts::TAG_VAR;
 use crate::plan::consts::{
@@ -31,6 +32,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftColSchema;
 pub use sift_pg_agg_exec::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 pub const IS_NOT_NULL_TEST: u64 = 1;
 pub const BOOL_IS_FALSE: u64 = 2;
 pub const BOOL_IS_NOT_TRUE: u64 = 1;
@@ -137,23 +139,23 @@ pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        let tag = pg_op(9, n, 0, 0)?;
+        let tag = pg_fields::tag(n as *const _);
         if tag == TAG_VAR {
-            let att = ((pg_op(10, n, 0, 0)? >> 16) & 0xffff) as i16;
-            let vt = pg_op(10, n, 0, 1)? as u32;
+            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16;
+            let vt = pg_fields::var_type(n as *const _) as u32;
             if vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0 {
                 return Ok(true);
             }
         } else if tag == TAG_CONST {
-            if (pg_op(11, n, 0, 0)? as u32) == JSONBOID {
+            if (pg_fields::const_info(n as *const _) as u32) == JSONBOID {
                 return Ok(true);
             }
         } else if tag == TAG_PARAM {
-            if ((pg_op(19, n, 0, 0)? >> 32) as u32) == JSONBOID {
+            if ((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID {
                 return Ok(true);
             }
         } else if tag == TAG_FUNCEXPR {
-            if (pg_op(13, n, 0, 3)? as u32) == JSONBOID {
+            if (pg_fields::result_type(n as *const _) as u32) == JSONBOID {
                 return Ok(true);
             }
         } else if s1_ast_q(31, n, 0, 0, 0, 0)?[0] != 0 {
@@ -166,16 +168,16 @@ pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     Ok(false)
 }
 pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
-    let v = pg_op(5, e, 0, 0)?;
-    if v == 0 || pg_op(9, v, 0, 0)? != TAG_VAR {
+    let v = pg_fields::strip(e as *const _);
+    if v == 0 || pg_fields::tag(v as *const _) != TAG_VAR {
         return Ok(None);
     }
     let ri = s1_ast_q(31, rel, 0, 0, 0, 1)?;
-    let vp = pg_op(10, v, 0, 0)?;
+    let vp = pg_fields::var_info(v as *const _);
     let vno = (vp & 0xffff) as u32;
     let vatt = ((vp >> 16) & 0xffff) as i16;
     let vls = (vp >> 32) & 0xffff;
-    let vt = pg_op(10, v, 0, 1)? as u32;
+    let vt = pg_fields::var_type(v as *const _) as u32;
     if vno != (ri[0] as u32) || vls != 0 || vt != JSONBOID {
         return Ok(None);
     }
@@ -216,7 +218,7 @@ struct S1JqHost<'a> {
 }
 impl JqHost for S1JqHost<'_> {
     fn inspect(&mut self, id: JqNodeId) -> Result<JqNodeView, SiftError> {
-        let e = pg_op(5, id.0, 0, 0)?;
+        let e = pg_fields::strip(id.0 as *const _);
         let mut v = JqNodeView {
             raw: JqNodeId(e),
             kind: 0,
@@ -236,16 +238,16 @@ impl JqHost for S1JqHost<'_> {
         if e == 0 {
             return Ok(v);
         }
-        match pg_op(9, e, 0, 0)? {
+        match pg_fields::tag(e as *const _) {
             TAG_VAR => {
-                let vp = pg_op(10, e, 0, 0)?;
+                let vp = pg_fields::var_info(e as *const _);
                 v.kind = 1;
-                v.typid = pg_op(10, e, 0, 1)? as u32;
+                v.typid = pg_fields::var_type(e as *const _) as u32;
                 v.varno = (vp & 0xffff) as i32;
                 v.varattno = ((vp >> 16) & 0xffff) as i16 as i32;
             }
             TAG_CONST => {
-                let ci = pg_op(11, e, 0, 0)?;
+                let ci = pg_fields::const_info(e as *const _);
                 v.kind = 2;
                 v.typid = ci as u32;
                 if (ci >> 32) != 0 {
@@ -268,60 +270,64 @@ impl JqHost for S1JqHost<'_> {
                 }
             }
             TAG_OPEXPR | TAG_FUNCEXPR => {
-                let is_op = pg_op(9, e, 0, 0)? == TAG_OPEXPR;
+                let is_op = pg_fields::tag(e as *const _) == TAG_OPEXPR;
                 let (fnoid, args, coll) = if is_op {
                     (
-                        pg_op(12, e, 0, 3)? as u32,
-                        pg_op(12, e, 0, 1)?,
-                        pg_op(12, e, 0, 2)? as u32,
+                        native_ast::opcode(e as *const _)? as u32,
+                        pg_fields::op_args(e as *const _),
+                        pg_fields::op_collation(e as *const _) as u32,
                     )
                 } else {
-                    (pg_op(13, e, 0, 0)? as u32, pg_op(13, e, 0, 1)?, 0)
+                    (
+                        pg_fields::function(e as *const _) as u32,
+                        pg_fields::func_args(e as *const _),
+                        0,
+                    )
                 };
                 v.kind = if is_op { 3 } else { 4 };
                 v.fn_kind = jq_fn_tag(fnoid);
-                v.typid = pg_op(6, e, 0, 0)? as u32;
-                v.list_len = pg_op(1, args, 0, 0)? as usize;
+                v.typid = native_ast::expr_type(e as *const _)? as u32;
+                v.list_len = pg_fields::length(args as *const _) as usize;
                 if v.list_len >= 1 {
-                    v.arg0 = JqNodeId(pg_op(2, args, 0, 0)?);
+                    v.arg0 = JqNodeId(pg_fields::nth(args as *const _, 0));
                 }
                 if v.list_len >= 2 {
-                    v.arg1 = JqNodeId(pg_op(2, args, 0, 1)?);
+                    v.arg1 = JqNodeId(pg_fields::nth(args as *const _, 1));
                 }
                 if is_op && fnoid == F_TEXTEQ {
                     let det = s1_ast_q(31, u64::from(coll), 0, 0, 0, 9)?[0] != 0;
-                    let beq = pg_bool(25, u64::from(coll), 0, 8)?;
+                    let beq = native_ast::byte_equal(u32::from(coll))? != 0;
                     v.flags = if det { 8 } else { 0 } | if beq { 16 } else { 0 };
                 }
             }
             TAG_COERCEVIAIO => {
                 v.kind = 5;
-                v.typid = pg_op(6, e, 0, 0)? as u32;
+                v.typid = native_ast::expr_type(e as *const _)? as u32;
                 v.arg0 = JqNodeId(s1_ast_q(31, e, 0, 0, 0, 31)?[0]);
             }
             TAG_NULLTEST => {
-                let nf = pg_op(15, e, 0, 0)?;
+                let nf = native_ast::null_test(e as *const _);
                 v.kind = 8;
                 v.sub_kind = (nf & 0xff) as u8;
                 v.flags = if ((nf >> 8) & 1) != 0 { 2 } else { 0 };
-                v.arg0 = JqNodeId(pg_op(15, e, 0, 1)?);
+                v.arg0 = JqNodeId(native_ast::null_arg(e as *const _));
             }
             TAG_SAOP => {
-                let sp = pg_op(27, e, 0, 0)?;
+                let sp = native_ast::scalar_op(e as *const _);
                 let opno = (sp & 0xffff_ffff) as u32;
                 let use_or = (sp >> 32) != 0;
-                let args = pg_op(27, e, 0, 1)?;
-                let coll = pg_op(27, e, 0, 2)? as u32;
+                let args = native_ast::scalar_args(e as *const _);
+                let coll = native_ast::scalar_collation(e as *const _) as u32;
                 v.kind = 9;
                 v.fn_kind = jq_fn_tag(s1_ast_q(31, u64::from(opno), 0, 0, 0, 10)?[0] as u32);
                 let det = s1_ast_q(31, u64::from(coll), 0, 0, 0, 9)?[0] != 0;
                 v.flags = if use_or { 4 } else { 0 } | if det { 8 } else { 0 };
-                v.list_len = pg_op(1, args, 0, 0)? as usize;
+                v.list_len = pg_fields::length(args as *const _) as usize;
                 if v.list_len >= 1 {
-                    v.arg0 = JqNodeId(pg_op(2, args, 0, 0)?);
+                    v.arg0 = JqNodeId(pg_fields::nth(args as *const _, 0));
                 }
                 if v.list_len >= 2 {
-                    v.arg1 = JqNodeId(pg_op(2, args, 0, 1)?);
+                    v.arg1 = JqNodeId(pg_fields::nth(args as *const _, 1));
                 }
             }
             _ => {
@@ -333,18 +339,18 @@ impl JqHost for S1JqHost<'_> {
                     v.flags = if ex[3] != 0 { 32 } else { 0 };
                     v.arg0 = JqNodeId(ex[1]);
                     v.list = JqNodeId(ex[2]);
-                    v.list_len = pg_op(1, ex[2], 0, 0)? as usize;
+                    v.list_len = pg_fields::length((ex[2]) as *const _) as usize;
                 } else if tag == 2 {
                     v.kind = 7;
                     v.list = JqNodeId(ex[2]);
-                    v.list_len = pg_op(1, ex[2], 0, 0)? as usize;
+                    v.list_len = pg_fields::length((ex[2]) as *const _) as usize;
                 }
             }
         }
         Ok(v)
     }
     fn list_node(&mut self, list: JqNodeId, idx: usize) -> Result<JqNodeId, SiftError> {
-        Ok(JqNodeId(pg_op(2, list.0, 0, idx as i64)?))
+        Ok(JqNodeId(pg_fields::nth(list.0 as *const _, idx as i64)))
     }
     fn array_text(&mut self, arr: JqNodeId, idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
         let out = s1_ast_6(31, [arr.0, 0, 0, 0, 0, 0], 11, idx as i64)?;
@@ -392,7 +398,7 @@ impl JqHost for S1JqHost<'_> {
                 has_kinds: false,
             });
         };
-        let vatt = ((pg_op(10, doc.0, 0, 0)? >> 16) & 0xffff) as i16 as i32;
+        let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16 as i32;
         let out = s1_ast_6(
             31,
             [self.rel, path, u64::from(member), 0, 0, 0],

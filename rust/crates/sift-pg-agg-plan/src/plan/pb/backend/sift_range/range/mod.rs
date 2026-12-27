@@ -1,6 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{invoke, pg};
 #[derive(Default)]
@@ -42,12 +44,12 @@ impl RangeDimension {
                 && jt != 0
                 && fd_get(u2p(jt), FD_FROMEXPR_QUALS) == 0
                 && crate::plan::host::client::list_length(
-                    u2p(fd_get(u2p(jt), FD_FROMEXPR_FROMLIST)).cast(),
+                    field_pointer(u2p(jt), FD_FROMEXPR_FROMLIST).cast(),
                 ) == 1
             {
                 let mut te = ptr::null_mut();
                 for i in 0..list_length(u2p(tl).cast()) as i64 {
-                    let t = u2p(list_ptr(u2p(tl).cast(), i));
+                    let t = list_node(u2p(tl).cast(), i);
                     if read::tle_resno(t as u64) == rn_att && read::tle_resjunk(t as u64) == 0 {
                         te = t;
                     }
@@ -56,7 +58,7 @@ impl RangeDimension {
                     let (_, tg, _, _, v) = node_tags(u2p(read::tle_expr(te as u64)), true);
                     if tg == 6 && read::var_levelsup(v as u64) == 0 {
                         let [vn, va] = fd_batch(v, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
-                        let rte = u2p(list_ptr(u2p(rt).cast(), vn as i64 - 1));
+                        let rte = list_node(u2p(rt).cast(), vn as i64 - 1);
                         let mut ls = ptr::null_mut();
                         if invoke::call!(
                             sift_agg_range_join_list_vals,
@@ -81,10 +83,8 @@ impl RangeDimension {
         }
         if rk == 0 {
             for i in 0..list_length(u2p(bri).cast()) as i64 {
-                let cl = u2p(fd_get(
-                    u2p(list_ptr(u2p(bri).cast(), i)),
-                    FD_RESTRICTINFO_CLAUSE,
-                ));
+                let cl =
+                    field_pointer(list_node(u2p(bri).cast(), i).cast(), FD_RESTRICTINFO_CLAUSE);
                 let tg = node_tags(cl, false).1;
                 if tg == 9 {
                     read_fields!(
@@ -94,8 +94,8 @@ impl RangeDimension {
                         fnid = FD_OPEXPR_OPFUNCID
                     );
                     if list_length(u2p(args).cast()) == 2 {
-                        let na = u2p(list_ptr(u2p(args).cast(), 0));
-                        let nb = u2p(list_ptr(u2p(args).cast(), 1));
+                        let na = list_node(u2p(args).cast(), 0).cast();
+                        let nb = list_node(u2p(args).cast(), 1).cast();
                         let (_, mut vt, _, _, mut v) = node_tags(na, true);
                         let mut c = if node_tags(nb, false).1 == 7 {
                             nb
@@ -138,8 +138,9 @@ impl RangeDimension {
                         uo = FD_SCALARARRAYOPEXPR_USEOR
                     );
                     if uo != 0 && list_length(u2p(args).cast()) == 2 {
-                        let (_, vt, _, _, v) = node_tags(u2p(list_ptr(u2p(args).cast(), 0)), true);
-                        let ar = u2p(list_ptr(u2p(args).cast(), 1));
+                        let (_, vt, _, _, v) =
+                            node_tags(list_node(u2p(args).cast(), 0).cast(), true);
+                        let ar = list_node(u2p(args).cast(), 1).cast();
                         let oa = pg::operator_info(on)?;
                         if vt == 6
                             && read::var_levelsup(v as u64) == 0
@@ -193,9 +194,9 @@ impl RangeVar {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [rn_no, rn_att] = fd_batch(a.variable, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
-        let ecs = u2p(fd_get(a.root, FD_PLANNERINFO_EQ_CLASSES));
+        let ecs = field_pointer(a.root, FD_PLANNERINFO_EQ_CLASSES);
         for i in 0..list_length(ecs.cast()) as i64 {
-            let ec = u2p(list_ptr(ecs.cast(), i));
+            let ec = list_node(ecs.cast(), i).cast();
             read_fields!(
                 ec,
                 hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
@@ -207,7 +208,7 @@ impl RangeVar {
             }
             let (mut hr, mut c) = (false, ptr::null_mut());
             for j in 0..list_length(u2p(ms).cast()) as i64 {
-                let em = u2p(list_ptr(u2p(ms).cast(), j));
+                let em = list_node(u2p(ms).cast(), j).cast();
                 let [ex, ic] = fd_batch(
                     em,
                     [

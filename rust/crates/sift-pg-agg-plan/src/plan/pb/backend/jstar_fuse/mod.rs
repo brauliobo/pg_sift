@@ -13,6 +13,8 @@ use crate::hooks::{
 use crate::ile::call_raises_ops::{agg_btree_pair_user_proc, agg_type_user_compared};
 use crate::ile::safety::{agg_planned_rinfos_may_raise, agg_rinfos_may_raise};
 use crate::plan::abi::unnest::CSiftAggCol;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     node_tags, pull_vars, read,
@@ -80,7 +82,7 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
     let rid = relation_info.oid;
     let ops = u2p(invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, rid, 1)?);
     if !ops.is_null() {
-        let sfn = u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA));
+        let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];
         if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr()))? != 0 {
             let [natts, opfs] = fd_batch(
@@ -141,19 +143,19 @@ impl SeriesPlan {
         let [p, sr, fn_] = [a.plan, a.relation, a.function];
         let [args, rt] = fd_batch(fn_, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCRESULTTYPE]);
         let sc = if list_length(u2p(args).cast()) == 3 {
-            u2p(list_ptr(u2p(args).cast(), 2))
+            list_node(u2p(args).cast(), 2)
         } else {
             ptr::null_mut()
         };
-        let mut xs = u2p(fd_get(p, FD_AGGPLAN_XSEED));
+        let mut xs = field_pointer(p, FD_AGGPLAN_XSEED);
         if xs.is_null() {
             xs = crate::ile::host_spec::ext_new_impl()?.cast();
             fd_set(p, FD_AGGPLAN_XSEED, p2u(xs));
         }
         let step: i64 = if sc.is_null() {
             1
-        } else if node_tags(sc, false).1 == 7 && read::const_isnull(sc as u64) == 0 {
-            let [ct, cv] = fd_batch(sc, [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
+        } else if node_tags(sc.cast(), false).1 == 7 && read::const_isnull(sc as u64) == 0 {
+            let [ct, cv] = fd_batch(sc.cast(), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
             if ct == 23 {
                 cv as i32 as i64
             } else {
@@ -178,7 +180,7 @@ impl SeriesPlan {
         let root = fd_get(p, FD_AGGPLAN_ROOT);
         let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
         for sd in 0..2 {
-            let bd = u2p(list_ptr(u2p(args).cast(), sd));
+            let bd = list_node(u2p(args).cast(), sd).cast();
             let e = u2p(invoke::call!(
                 sift_agg_pair_expr,
                 ptr_ptr_ptr,
@@ -191,16 +193,16 @@ impl SeriesPlan {
             }
             let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
             for j in 0..list_length(vs.cast()) as i64 {
-                let v = u2p(list_ptr(vs.cast(), j));
+                let v = list_node(vs.cast(), j);
                 let att = read::var_attno(v as u64) as i64;
-                let col_ptr = (p2u(rcol) + ((att - 1) as u64) * 44) as usize as *mut c_void;
+                let col_ptr = rcol.wrapping_byte_offset((att as isize - 1) * 44);
                 let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
                 if crate::plan::host::inlines::sift_agg_class(ty) == 0 {
                     a.accepted = 0;
                     return Ok(());
                 }
             }
-            let kx = pg::append(u2p(fd_get(xs, FD_SIFTAGGEXT_KEXPR)), e)?;
+            let kx = pg::append(field_pointer(xs, FD_SIFTAGGEXT_KEXPR), e)?;
             fd_set(xs, FD_SIFTAGGEXT_KEXPR, p2u(kx));
             let rz = if root != 0 {
                 u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
@@ -239,7 +241,7 @@ impl SeriesColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [p, v] = [a.plan, a.variable];
-        let srel = u2p(fd_get(p, FD_AGGPLAN_SERIES_REL));
+        let srel = field_pointer(p, FD_AGGPLAN_SERIES_REL);
         let ok = !srel.is_null()
             && read::var_no(v as u64) == read::relopt_relid(srel as u64)
             && read::var_levelsup(v as u64) == 0
@@ -268,8 +270,8 @@ impl JoinInputs {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [rt, ot, ex] = [a.root, a.other.cast(), a.extra];
-        let ctp = u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH));
-        let sj = u2p(fd_get(ex, FD_JOINPATHEXTRADATA_SJINFO));
+        let ctp = field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH);
+        let sj = field_pointer(ex, FD_JOINPATHEXTRADATA_SJINFO);
         read_fields!(
             sj,
             sre = FD_SPECIALJOININFO_SEMI_RHS_EXPRS,
@@ -299,7 +301,7 @@ impl JoinInputs {
         let n = list_length(u2p(sop).cast()).min(list_length(u2p(sre).cast())) as i64;
         for i in 0..n {
             let on = crate::plan::host::client::list_oid(u2p(sop).cast(), i);
-            let e = u2p(list_ptr(u2p(sre).cast(), i));
+            let e = list_node(u2p(sre).cast(), i).cast();
             let et = pg::expression_info(e)?;
             let hc = pg::hash_operators(on)?;
             let eq = hc.rhs;
@@ -340,17 +342,17 @@ impl SemiJoin {
                 FD_JOINPATHEXTRADATA_SJINFO,
             ],
         );
-        let sre = u2p(fd_get(u2p(sj), FD_SPECIALJOININFO_SEMI_RHS_EXPRS));
-        let rtex = u2p(fd_get(
-            u2p(fd_get(rl, FD_RELOPTINFO_RELTARGET)),
+        let sre = field_pointer(u2p(sj), FD_SPECIALJOININFO_SEMI_RHS_EXPRS);
+        let rtex = field_pointer(
+            field_pointer(rl, FD_RELOPTINFO_RELTARGET),
             FD_PATHTARGET_EXPRS,
-        ));
+        );
         for i in 0..list_length(rtex.cast()) as i64 {
-            if pg::list_member(sre, u2p(list_ptr(rtex.cast(), i)))? == 0 {
+            if pg::list_member(sre, list_node(rtex.cast(), i).cast())? == 0 {
                 return Ok(());
             }
         }
-        let rids = u2p(fd_get(rl, FD_RELOPTINFO_RELIDS));
+        let rids = field_pointer(rl, FD_RELOPTINFO_RELIDS);
         if invoke::call!(sift_agg_rels_have_index, bool_ptr_ptr, p2u(rt), p2u(rids))? == 0 {
             return Ok(());
         }
@@ -358,7 +360,7 @@ impl SemiJoin {
         let et = pg::empty_target()?;
         let krt = et;
         for i in 0..list_length(sre.cast()) as i64 {
-            pg::add_column(krt, u2p(list_ptr(sre.cast(), i)), 0)?;
+            pg::add_column(krt, list_node(sre.cast(), i).cast(), 0)?;
         }
         pg::cost_target(rt, krt)?;
         fd_set_batch(
@@ -416,29 +418,23 @@ impl SemiJoin {
         pg::cheapest(ks)?;
         let (ou, inn) = if a.join_type == sift_pg_sys::pg_layout().join_unique_inner as u64 {
             (
-                u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
-                u2p(fd_get(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
+                field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
+                field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
             )
         } else {
             (
-                u2p(fd_get(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
-                u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
+                field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
+                field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
             )
         };
         let (ou_r, in_r) = (
-            u2p(fd_get(
-                u2p(read::path_parent(ou as u64)),
-                FD_RELOPTINFO_RELIDS,
-            )),
-            u2p(fd_get(
-                u2p(read::path_parent(inn as u64)),
-                FD_RELOPTINFO_RELIDS,
-            )),
+            field_pointer(u2p(read::path_parent(ou as u64)), FD_RELOPTINFO_RELIDS),
+            field_pointer(u2p(read::path_parent(inn as u64)), FD_RELOPTINFO_RELIDS),
         );
         let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
         let mut cl = ptr::null_mut();
         for i in 0..list_length(u2p(rlist).cast()) as i64 {
-            let ri = u2p(list_ptr(u2p(rlist).cast(), i));
+            let ri = list_node(u2p(rlist).cast(), i).cast();
             read_fields!(
                 ri,
                 cj = FD_RESTRICTINFO_CAN_JOIN,
@@ -520,10 +516,10 @@ impl Equivalences {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [rt, rl] = [a.root, a.relation.cast()];
-        let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
+        let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
         let (mut cl, mut rz) = (ptr::null_mut(), false);
         for i in 0..list_length(ecs.cast()) as i64 {
-            let ec = u2p(list_ptr(ecs.cast(), i));
+            let ec = list_node(ecs.cast(), i).cast();
             read_fields!(
                 ec,
                 srcs = FD_EQUIVALENCECLASS_EC_SOURCES,
@@ -538,7 +534,7 @@ impl Equivalences {
             let nm = list_length(ms.cast()) as i64;
             let mut inn = 0i32;
             for j in 0..nm {
-                let em = u2p(list_ptr(ms.cast(), j));
+                let em = list_node(ms.cast(), j).cast();
                 let [er, ex] = fd_batch(
                     em,
                     [FD_EQUIVALENCEMEMBER_EM_RELIDS, FD_EQUIVALENCEMEMBER_EM_EXPR],
@@ -552,7 +548,7 @@ impl Equivalences {
                 }
             }
             for j in 0..list_length(u2p(srcs).cast()) as i64 {
-                let ri = u2p(list_ptr(u2p(srcs).cast(), j));
+                let ri = list_node(u2p(srcs).cast(), j).cast();
                 read_fields!(
                     ri,
                     cr = FD_RESTRICTINFO_CLAUSE_RELIDS,
@@ -574,12 +570,12 @@ impl Equivalences {
                     let opf = crate::plan::host::client::list_oid(u2p(opfs).cast(), oi);
                     for ja in 0..nm {
                         let da = fd_get(
-                            u2p(list_ptr(ms.cast(), ja)),
+                            list_node(ms.cast(), ja).cast(),
                             FD_EQUIVALENCEMEMBER_EM_DATATYPE,
                         );
                         for jb in 0..nm {
                             let db = fd_get(
-                                u2p(list_ptr(ms.cast(), jb)),
+                                list_node(ms.cast(), jb).cast(),
                                 FD_EQUIVALENCEMEMBER_EM_DATATYPE,
                             );
                             rz |= invoke::call!(
@@ -594,7 +590,7 @@ impl Equivalences {
                 }
                 for j in 0..nm {
                     let dt = fd_get(
-                        u2p(list_ptr(ms.cast(), j)),
+                        list_node(ms.cast(), j).cast(),
                         FD_EQUIVALENCEMEMBER_EM_DATATYPE,
                     );
                     rz |= invoke::call!(agg_type_user_compared, bool_u32, dt)? != 0;

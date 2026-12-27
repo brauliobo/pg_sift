@@ -44,7 +44,7 @@ def run_selftest(run_check, scratch_dir):
             "pg_leaf_calls! { slots u: u64 = [u_0]; slots b: bool = [b_0]; fn invoke(op, a: Args, err) match op; 1 => demo_leaf(u_0, b_0), }\n"
             'unsafe extern "C" {\n    fn demo_bad_argc(a: i32) -> i32;\n    fn demo_bad_width(x: i32);\n'
             "    fn demo_bad_ptr(r: CSiftDemoRec);\n    fn demo_bad_ret(x: i32) -> i32;\n"
-            "    fn demo_bad_struct_sz(v: CSiftSmall);\n    fn demo_bad_sign(x: i32);\n}\n", encoding="utf-8",
+            "    fn demo_bad_struct_sz(v: CSiftSmall);\n    #[link_name = \"demo_bad_sign\"] pub(super) safe fn read_sign(x: i32);\n}\n", encoding="utf-8",
         )
         f, _, _ = run_check(root, use_cache=False, check_sigs=True)
         got = {(x["kind"], x["symbol"]) for x in f}

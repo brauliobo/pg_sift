@@ -1,4 +1,6 @@
 use super::*;
+use crate::hooks::pg_fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 impl HybPlanHost for S1HybPlanHost {
     fn shape_ok(&mut self, for_agg: bool) -> Result<(bool, i32, bool, bool), SiftError> {
         let out = s1_ast_6(
@@ -11,8 +13,13 @@ impl HybPlanHost for S1HybPlanHost {
         let mut ok = (out[0] & 1) != 0;
         if ok {
             let ses = out[1];
-            for i in 0..(pg_op(1, ses, 0, 0)? as i64) {
-                let sc = s1_ast_6(50, [pg_op(2, ses, 0, i)?, self.relid, 0, 0, 0, 0], 16, 5)?[0];
+            for i in 0..(pg_fields::length(ses as *const _) as i64) {
+                let sc = s1_ast_6(
+                    50,
+                    [pg_fields::nth(ses as *const _, i), self.relid, 0, 0, 0, 0],
+                    16,
+                    5,
+                )?[0];
                 ok &= (sc & 1) != 0 && (sc & 2) == 0;
             }
         }
@@ -25,10 +32,10 @@ impl HybPlanHost for S1HybPlanHost {
     }
     fn rel_indexes(&mut self) -> Result<Vec<HybIndexMeta>, SiftError> {
         let ixl = s1_ast_6(50, [self.root, self.rel, self.out, self.rte, 0, 0], 0, 0)?[3];
-        let n = pg_op(1, ixl, 0, 0)? as usize;
+        let n = pg_fields::length(ixl as *const _) as usize;
         let mut out = Vec::with_capacity(n);
         for k in 0..n {
-            let ix = pg_op(2, ixl, 0, k as i64)?;
+            let ix = pg_fields::nth(ixl as *const _, k as i64);
             let r = s1_ast_6(50, [ix, 0, 0, 0, 0, 0], 1, 0)?;
             out.push(HybIndexMeta {
                 ix: HybPtr(ix),
@@ -42,10 +49,10 @@ impl HybPlanHost for S1HybPlanHost {
     }
     fn rel_restrictions(&mut self) -> Result<Vec<HybRiInfo>, SiftError> {
         let brl = s1_ast_6(50, [self.root, self.rel, 0, 0, 0, 0], 4, 0)?[3];
-        let n = pg_op(1, brl, 0, 0)? as usize;
+        let n = pg_fields::length(brl as *const _) as usize;
         let mut out = Vec::with_capacity(n);
         for k in 0..n {
-            let ri = pg_op(2, brl, 0, k as i64)?;
+            let ri = pg_fields::nth(brl as *const _, k as i64);
             let r = s1_ast_6(50, [ri, self.relid, 0, 0, 0, 0], 2, 0)?;
             let cl = r[0];
             let (is_ks, ks_arg) = hybrid_key_set(cl)?;
@@ -76,30 +83,33 @@ impl HybPlanHost for S1HybPlanHost {
         }
         let q = r[1];
         let rt = s1_ast_6(50, [0, 0, q, 0, 0, 0], 6, 10)?[0] != 0;
-        let is_const_nn = pg_op(9, q, 0, 0)? == 2 && (pg_op(11, q, 0, 0)? >> 32) == 0;
+        let is_const_nn =
+            pg_fields::tag(q as *const _) == 2 && (pg_fields::const_info(q as *const _) >> 32) == 0;
         let hp = has_param_tree(q)?;
         Ok(Some((HybPtr(q), rt, is_const_nn, hp)))
     }
     fn or_args(&mut self, clause: HybPtr) -> Result<Vec<HybPtr>, SiftError> {
-        let args = pg_op(14, clause.0, 0, 1)?;
-        let n = pg_op(1, args, 0, 0)? as usize;
+        let args = native_ast::bool_args(clause.0 as *const _);
+        let n = pg_fields::length(args as *const _) as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(HybPtr(pg_op(2, args, 0, i as i64)?));
+            out.push(HybPtr(pg_fields::nth(args as *const _, i as i64)));
         }
         Ok(out)
     }
     fn and_conjuncts(&mut self, expr: HybPtr) -> Result<(Vec<HybPtr>, bool), SiftError> {
-        let ls = if pg_op(9, expr.0, 0, 0)? == 6 && pg_op(14, expr.0, 0, 0)? == 0 {
-            pg_op(14, expr.0, 0, 1)?
+        let ls = if pg_fields::tag(expr.0 as *const _) == 6
+            && native_ast::bool_kind(expr.0 as *const _) == 0
+        {
+            native_ast::bool_args(expr.0 as *const _)
         } else {
             pg_list_op(5, [expr.0, 0, 0, 0, 0, 0])?
         };
-        let n = pg_op(1, ls, 0, 0)? as usize;
+        let n = pg_fields::length(ls as *const _) as usize;
         let mut out = Vec::with_capacity(n);
         let mut any_bad = false;
         for i in 0..n {
-            let c = pg_op(2, ls, 0, i as i64)?;
+            let c = pg_fields::nth(ls as *const _, i as i64);
             out.push(HybPtr(c));
             any_bad |= s1_ast_6(50, [0, 0, c, self.relid, 0, 0], 6, 11)?[0] != 0;
         }
@@ -130,8 +140,8 @@ impl HybPlanHost for S1HybPlanHost {
         let info = s1_ast_6(50, [self.root, self.rel, self.extra, 0, 0, 0], 4, 0)?;
         let mut exprs = pg_list_op(7, [info[0], 0, 0, 0, 0, 0])?;
         let brl = info[3];
-        for k in 0..(pg_op(1, brl, 0, 0)? as i64) {
-            let ri = pg_op(2, brl, 0, k)?;
+        for k in 0..(pg_fields::length(brl as *const _) as i64) {
+            let ri = pg_fields::nth(brl as *const _, k);
             let cl = s1_ast_6(50, [ri, 0, 0, 0, 0, 0], 16, 10)?[0];
             if !match_ris.iter().any(|m| m.0 == ri) && !hybrid_key_set(cl)?.0 {
                 exprs = pg_list_op(3, [exprs, cl, 0, 0, 0, 0])?;
@@ -158,16 +168,20 @@ impl HybPlanHost for S1HybPlanHost {
             PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
         )?;
         let mut needed = 0u64;
-        for i in 0..(pg_op(1, vars, 0, 0)? as i64) {
-            let v = pg_op(2, vars, 0, i)?;
-            if (pg_op(10, v, 0, 0)? & 0xffff) == self.relid {
+        for i in 0..(pg_fields::length(vars as *const _) as i64) {
+            let v = pg_fields::nth(vars as *const _, i);
+            if (pg_fields::var_info(v as *const _) & 0xffff) == self.relid {
                 needed = s1_ast_6(50, [needed, v, 2, 0, 0, 0], 16, 11)?[0];
             }
         }
-        let n_need = pg_op(1, needed, 0, 0)? as i32;
+        let n_need = pg_fields::length(needed as *const _) as i32;
         let mut held = 0i32;
         for i in 0..n_need {
-            if self.col_holds_var(col_ix.0, colrel.0, pg_op(2, needed, 0, i64::from(i))?)? {
+            if self.col_holds_var(
+                col_ix.0,
+                colrel.0,
+                pg_fields::nth(needed as *const _, i64::from(i)),
+            )? {
                 held += 1;
             }
         }
@@ -186,15 +200,19 @@ impl HybPlanHost for S1HybPlanHost {
                 return Ok(HybPushRes::default());
             }
             if !self.numeric_keys {
-                let tag = pg_op(9, q, 0, 0)?;
+                let tag = pg_fields::tag(q as *const _);
                 let args = if tag == TAG_OPEXPR {
-                    pg_op(12, q, 0, 1)?
+                    pg_fields::op_args(q as *const _)
                 } else if tag == TAG_SAOP {
-                    pg_op(27, q, 0, 1)?
+                    native_ast::scalar_args(q as *const _)
                 } else {
                     0
                 };
-                if args != 0 && (pg_op(6, pg_op(2, args, 0, 0)?, 0, 0)? as u32) == NUMERICOID {
+                if args != 0
+                    && (native_ast::expr_type((pg_fields::nth(args as *const _, 0)) as *const _)?
+                        as u32)
+                        == NUMERICOID
+                {
                     return Ok(HybPushRes::default());
                 }
             }
@@ -227,7 +245,7 @@ impl HybPlanHost for S1HybPlanHost {
     }
     fn key_set_cap(&mut self, saop: HybPtr) -> Result<i32, SiftError> {
         let param = if saop.0 != 0 {
-            pg_op(2, pg_op(27, saop.0, 0, 1)?, 0, 1)?
+            pg_fields::nth((native_ast::scalar_args(saop.0 as *const _)) as *const _, 1)
         } else {
             0
         };
@@ -299,9 +317,9 @@ impl HybPlanHost for S1HybPlanHost {
                 ],
             )?;
             let vars = s1_bms(12, combined, 0, PVC_RECURSE_PLACEHOLDERS)?;
-            for i in 0..(pg_op(1, vars, 0, 0)? as i64) {
-                let v = pg_op(2, vars, 0, i)?;
-                if (pg_op(10, v, 0, 0)? & 0xffff) == self.relid
+            for i in 0..(pg_fields::length(vars as *const _) as i64) {
+                let v = pg_fields::nth(vars as *const _, i);
+                if (pg_fields::var_info(v as *const _) & 0xffff) == self.relid
                     && !self.col_holds_var(col_ix.0, colrel.0, v)?
                 {
                     cov = false;
@@ -318,8 +336,8 @@ impl HybPlanHost for S1HybPlanHost {
         let mut pushed_vec = Vec::new();
         if !disjunct {
             let brl = s1_ast_6(50, [self.root, self.rel, 0, 0, 0, 0], 4, 0)?[3];
-            for k in 0..(pg_op(1, brl, 0, 0)? as i64) {
-                let ri = pg_op(2, brl, 0, k)?;
+            for k in 0..(pg_fields::length(brl as *const _) as i64) {
+                let ri = pg_fields::nth(brl as *const _, k);
                 let cl = s1_ast_6(50, [ri, 0, 0, 0, 0, 0], 16, 10)?[0];
                 if !match_ris.iter().any(|m| m.0 == ri) && !residuals.iter().any(|rc| rc.0 == cl) {
                     pushed_vec.push(HybPtr(ri));
@@ -327,7 +345,10 @@ impl HybPlanHost for S1HybPlanHost {
             }
         }
         let kinit = if first_keyset_saop.0 != 0 {
-            let sp_arg = pg_op(2, pg_op(27, first_keyset_saop.0, 0, 1)?, 0, 1)?;
+            let sp_arg = pg_fields::nth(
+                (native_ast::scalar_args(first_keyset_saop.0 as *const _)) as *const _,
+                1,
+            );
             initplan_info(self.root, sp_arg)?.2
         } else {
             0.0
@@ -343,14 +364,21 @@ impl HybPlanHost for S1HybPlanHost {
         let mut prows = 0.0f64;
         if keyset_clause.0 != 0 && !params && !ranked && !self.has_score_exprs()? && nl_ix {
             let sa = s1_ast_6(7, [keyset_clause.0, 0, 0, 0, 0, 0], 0, 0)?[1];
-            let sa_args = pg_op(27, sa, 0, 1)?;
-            let col = pg_op(5, pg_op(2, sa_args, 0, 0)?, 0, 0)?;
-            let set = pg_op(2, sa_args, 0, 1)?;
-            if pg_op(9, col, 0, 0)? == TAG_VAR && pg_op(9, set, 0, 0)? == TAG_PARAM {
-                let catt = ((pg_op(10, col, 0, 0)? >> 16) & 0xffff) as c_int;
+            let sa_args = native_ast::scalar_args(sa as *const _);
+            let col = pg_fields::strip((pg_fields::nth(sa_args as *const _, 0)) as *const _);
+            let set = pg_fields::nth(sa_args as *const _, 1);
+            if pg_fields::tag(col as *const _) == TAG_VAR
+                && pg_fields::tag(set as *const _) == TAG_PARAM
+            {
+                let catt = ((pg_fields::var_info(col as *const _) >> 16) & 0xffff) as c_int;
                 let ixl = s1_ast_6(50, [self.root, self.rel, self.out, self.rte, 0, 0], 0, 0)?[3];
-                for k in 0..(pg_op(1, ixl, 0, 0)? as i64) {
-                    let ir = s1_ast_6(50, [pg_op(2, ixl, 0, k)?, 0, 0, 0, 0, 0], 1, 0)?;
+                for k in 0..(pg_fields::length(ixl as *const _) as i64) {
+                    let ir = s1_ast_6(
+                        50,
+                        [pg_fields::nth(ixl as *const _, k), 0, 0, 0, 0, 0],
+                        1,
+                        0,
+                    )?;
                     if (ir[1] & 4) != 0
                         && (ir[1] >> 32) > 0
                         && unsafe { *(ir[2] as usize as *const c_int) } == catt
@@ -614,14 +642,14 @@ impl HybPlanHost for S1HybPlanHost {
                 0,
                 PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
             )?;
-            let nv = pg_op(1, vars, 0, 0)? as usize;
+            let nv = pg_fields::length(vars as *const _) as usize;
             let (mut atts, mut tys) = (Vec::with_capacity(nv), Vec::with_capacity(nv));
             for i in 0..nv {
-                let v = pg_op(2, vars, 0, i as i64)?;
-                let vp = pg_op(10, v, 0, 0)?;
+                let v = pg_fields::nth(vars as *const _, i as i64);
+                let vp = pg_fields::var_info(v as *const _);
                 if (vp & 0xffff) == self.relid {
                     atts.push(((vp >> 16) & 0xffff) as i16);
-                    tys.push(pg_op(10, v, 0, 1)? as u32);
+                    tys.push(pg_fields::var_type(v as *const _) as u32);
                 }
             }
             or_ok = hyb_or_cols_readable(&atts, &tys);
@@ -701,9 +729,9 @@ impl HybPlanHost for S1HybPlanHost {
         }
         let mut atlist = pg_list_op(7, [self.scan_tlist, 0, 0, 0, 0, 0])?;
         let vars = s1_bms(12, exprs, 0, PVC_RECURSE_PLACEHOLDERS)?;
-        for i in 0..(pg_op(1, vars, 0, 0)? as i64) {
-            let v = pg_op(2, vars, 0, i)?;
-            if (pg_op(10, v, 0, 0)? & 0xffff) == self.relid
+        for i in 0..(pg_fields::length(vars as *const _) as i64) {
+            let v = pg_fields::nth(vars as *const _, i);
+            if (pg_fields::var_info(v as *const _) & 0xffff) == self.relid
                 && s1_ast_6(50, [atlist, v, 0, 0, 0, 0], 16, 11)?[0] == 0
             {
                 atlist = s1_ast_6(50, [atlist, v, 0, 0, 0, 0], 16, 4)?[0];

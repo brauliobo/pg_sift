@@ -7,46 +7,6 @@ use core::ffi::{c_int, c_void};
 pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
 
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn p_u64<T>(v: u64) -> *mut T {
-    v as usize as *mut T
-}
-
-#[cfg(feature = "host-pg")]
-/// Owns a heap-allocated Rust `Box<T>` inside a PG `MemoryContext` via `sift_rs_own`
-/// (through `SIFT_HOST_TRY`-guarded `sift_jpg_op`), ensuring zero leaks even on ERROR.
-pub fn pg_own_box<T>(cx: u64, val: T) -> Result<(*mut T, *mut c_void), sift_host::SiftError> {
-    unsafe extern "C" fn drop_t<T>(p: *mut c_void) {
-        if !p.is_null() {
-            // SAFETY: `p` was created by `Box::into_raw` in `pg_own_box::<T>`.
-            drop(unsafe { Box::from_raw(p.cast::<T>()) });
-        }
-    }
-    let raw = Box::into_raw(Box::new(val));
-    let drop_fn: unsafe extern "C" fn(*mut c_void) = drop_t::<T>;
-    match crate::host::jpg_in(
-        155,
-        cx,
-        crate::types::u64_pm(raw),
-        0,
-        &[drop_fn as usize as u64],
-    ) {
-        Ok(slot) => Ok((raw, crate::types::p_u64(slot))),
-        Err(e) => {
-            // SAFETY: `sift_rs_own` failed (e.g. OOM); reclaim `raw` before propagating error.
-            drop(unsafe { Box::from_raw(raw) });
-            Err(e)
-        }
-    }
-}
-
-#[cfg(feature = "host-pg")]
-#[inline]
-pub fn u64_pm<T>(p: *mut T) -> u64 {
-    p as usize as u64
-}
-
-#[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub static mut sift_quar_local: [sift_pg_core::sys::runtime::quarantine::CQuarEntry; 8];
 }

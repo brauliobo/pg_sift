@@ -2,7 +2,7 @@ use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
 use super::native;
 use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
 use crate::abi::consts::{RTE_RELATION, RTE_SUBQUERY};
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE,
@@ -27,14 +27,15 @@ use sift_agg_vexpr::lateral_keys::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAT_KEYS_TAG_RTE: i32 = 25;
 const LAT_KEYS_TAG_ROW_CMP: i32 = 26;
 const LAT_KEYS_TAG_MINMAX: i32 = 27;
 const LAT_KEYS_TAG_NULLIF: i32 = 29;
 const TAG_FIELD_SELECT: i32 = 52;
 fn same_col(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    let va = pg_op(10, ptr_u64(a), 0, 0)?;
-    let vb = pg_op(10, ptr_u64(b), 0, 0)?;
+    let va = pg_fields::var_info(a.cast());
+    let vb = pg_fields::var_info(b.cast());
     Ok((va & 0xffff_ffff) == (vb & 0xffff_ffff))
 }
 fn walk_outer_cols(
@@ -51,7 +52,7 @@ fn walk_outer_cols(
             return Ok(());
         }
         TAG_VAR => {
-            let vv = pg_op(10, ptr_u64(n), 0, 0)?;
+            let vv = pg_fields::var_info(n.cast());
             let lup = ((vv >> 32) & 0xffff) as u32;
             let att = ((vv >> 16) & 0xffff) as i16;
             if lup > 0 {
@@ -99,7 +100,7 @@ fn mutate_key_cols(
 ) -> Result<*mut c_void, SiftError> {
     tree_mutate(node, is_query, 0, |n| {
         if node_tag(n)? == TAG_VAR {
-            let vv = pg_op(10, ptr_u64(n), 0, 0)?;
+            let vv = pg_fields::var_info(n.cast());
             if ((vv >> 32) & 0xffff) as u32 == up {
                 for i in 0..list_len(cols.cast())? {
                     if same_col(list_nth(cols.cast(), i)?, n)? {
@@ -126,7 +127,7 @@ pub fn lift_outer_cols_impl(sub: *const c_void, map: *const u32) -> Result<*mut 
             return Ok(MutAction::Recurse);
         }
         let v = copy_object(n)?;
-        let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+        let vv = pg_fields::var_info(v.cast());
         let vno = (vv & 0xffff) as usize;
         let lup = ((vv >> 32) & 0xffff) as u32;
         if lup == 1 {
@@ -156,11 +157,11 @@ pub fn subquery_rte_impl(
     name: *const c_char,
     lateral: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(sub), 0, 1)?);
+    let tl = u64_ptr::<c_void>(pg_fields::targets(sub.cast()));
     let mut cols: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(tl)? {
         let te = list_nth(tl, i)?;
-        if (pg_op(18, ptr_u64(te), 0, 1)? & 1) == 0 {
+        if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, ptr_u64(te), 2, 0, 0, 0, 0, 0, 0)?;
             let cname = if rn.is_null() {
                 c"c".as_ptr() as usize as u64
@@ -195,7 +196,7 @@ pub fn remap_columns_impl(
         match node_tag(cur)? {
             TAG_VAR => {
                 let v = copy_object(cur)?;
-                let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+                let vv = pg_fields::var_info(v.cast());
                 let vno = (vv & 0xffff) as usize;
                 let lup = ((vv >> 32) & 0xffff) as u32;
                 let mapped = unsafe { *map.add(vno) };
@@ -204,7 +205,7 @@ pub fn remap_columns_impl(
                 return Ok(MutAction::Replace(v));
             }
             TAG_PARAM => {
-                if (pg_op(19, ptr_u64(cur), 0, 0)? & 0xff) as u32 == PARAM_EXTERN {
+                if (native_ast::param(cur.cast()) & 0xff) as u32 == PARAM_EXTERN {
                     return Ok(MutAction::Replace(copy_object(cur)?));
                 }
                 ok = false;
@@ -285,11 +286,11 @@ pub fn gated_probe_impl(
     probe: *const c_void,
     gates: *mut sift_abi::PgList,
 ) -> Result<*const c_void, SiftError> {
-    let cond = u64_ptr::<c_void>(pg_op(7, ptr_u64(gates), 0, 1)?);
+    let cond = u64_ptr::<c_void>(native_ast::explicit(gates.cast())?);
     let res = copy_object(probe)?;
-    let ty = pg_op(6, ptr_u64(probe), 0, 0)?;
-    let tm = pg_op(6, ptr_u64(probe), 0, 1)?;
-    let coll = pg_op(6, ptr_u64(probe), 0, 2)?;
+    let ty = native_ast::expr_type(probe.cast())?;
+    let tm = native_ast::typmod(probe.cast())?;
+    let coll = native_ast::collation(probe.cast())?;
     let def = native::operand_ptr(16, ty, tm, coll, core::ptr::null_mut())?;
     Ok(native::make_ptr(
         8,
@@ -313,7 +314,7 @@ pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
         TAG_CONST => 2,
         TAG_OPEXPR => 3,
         TAG_FUNCEXPR => 4,
-        TAG_BOOLEXPR => match pg_op(14, ptr_u64(n), 0, 0)? {
+        TAG_BOOLEXPR => match native_ast::bool_kind(n.cast()) {
             0 => 5,
             1 => 6,
             _ => 7,
@@ -367,7 +368,7 @@ pub fn filter_dim_keys_unique(
                     }
                     if !native::expression_bool(riw[1], 7, ptr_u64(both))?
                         || node_may_raise_impl(u64_ptr(riw[0]))?
-                        || pg_op(8, riw[0], 0, 0)? != 0
+                        || native_ast::volatile((riw[0]) as *const _)? != 0
                     {
                         return Ok(false);
                     }
@@ -376,7 +377,7 @@ pub fn filter_dim_keys_unique(
                     if op.is_null() || kw[1] != 0 || keys.len() >= 8 {
                         continue;
                     }
-                    let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(op), 0, 1)?);
+                    let args = u64_ptr::<c_void>(pg_fields::op_args(op.cast()));
                     let a = list_nth(args, 0)?;
                     let b = list_nth(args, 1)?;
                     let va = native::varnos_ptr(core::ptr::null_mut(), a as *mut _)?;
@@ -395,8 +396,8 @@ pub fn filter_dim_keys_unique(
                     if !k.is_null() {
                         keys.push(CSiftAggKey {
                             expr: k,
-                            opno: pg_op(12, ptr_u64(op), 0, 0)? as u32,
-                            collid: pg_op(12, ptr_u64(op), 0, 2)? as u32,
+                            opno: pg_fields::operator(op.cast()) as u32,
+                            collid: pg_fields::op_collation(op.cast()) as u32,
                             null_safe: false,
                         });
                     }
@@ -425,7 +426,7 @@ pub fn filter_dim_keys_unique(
             let vr = native::varnos_ptr(root as *mut _, (emw[1]) as *mut _)?;
             if native::expression_bool(ptr_u64(vr), 8, 0)?
                 || node_may_raise_impl(u64_ptr(emw[1]))?
-                || pg_op(8, emw[1], 0, 0)? != 0
+                || native_ast::volatile((emw[1]) as *const _)? != 0
             {
                 continue;
             }
@@ -484,8 +485,8 @@ fn keys_rte(
         }
         raise_cte_level(rte, 2);
     } else if rw[0] == u64::from(RTE_SUBQUERY) {
-        let sub = u64_ptr::<c_void>(pg_op(22, ptr_u64(rte), 0, 3)?);
-        let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+        let sub = u64_ptr::<c_void>(pg_fields::subquery(rte.cast()));
+        let rfl = native_ast::rte_flags(rte.cast())?;
         let is_lat = ((rfl >> 19) & 1) != 0;
         if sub.is_null() || (rw[2] & 1) != 0 || is_lat {
             return Ok(ptr::null_mut());
@@ -493,14 +494,14 @@ fn keys_rte(
         let qfl = fields::query(ptr_u64(sub))[7];
         if (qfl & 2) != 0
             || (qfl & 8) != 0
-            || pg_op(8, ptr_u64(sub), 0, 0)? != 0
+            || native_ast::volatile(sub.cast())? != 0
             || native::operand_bool(1, ptr_u64(sub), 0, 0, core::ptr::null_mut())?
         {
             return Ok(ptr::null_mut());
         }
         native::operand(0, ptr_u64(sub), 2, 1, core::ptr::null_mut())?;
     } else if rw[0] == RTE_VALUES {
-        if pg_op(8, rw[5], 0, 0)? != 0
+        if native_ast::volatile((rw[5]) as *const _)? != 0
             || native::operand_bool(1, rw[5], 0, 0, core::ptr::null_mut())?
         {
             return Ok(ptr::null_mut());
@@ -565,7 +566,7 @@ pub fn keys_query_build(
     let qn = if conds.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(pg_op(7, ptr_u64(conds), 0, 1)?)
+        u64_ptr::<c_void>(native_ast::explicit(conds.cast())?)
     };
     let jt = native::operand_ptr(19, ptr_u64(from), ptr_u64(qn), 0, core::ptr::null_mut())?;
     fd_set(q, FD_QUERY_JOINTREE, ptr_u64(jt));
@@ -573,16 +574,16 @@ pub fn keys_query_build(
     let mut dcl: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(cols.cast())? {
         let cv = list_nth(cols.cast(), i)?;
-        let vv = pg_op(10, ptr_u64(cv), 0, 0)?;
+        let vv = pg_fields::var_info(cv.cast());
         let vno = (vv & 0xffff) as usize;
         let vatt = ((vv >> 16) & 0xffff) as i16;
         let mapped = unsafe { *map.add(vno) };
         let mv = native::var_ptr(
             u64::from(mapped),
             i64::from(vatt) as u64,
-            pg_op(10, ptr_u64(cv), 0, 1)?,
-            pg_op(6, ptr_u64(cv), 0, 1)?,
-            pg_op(10, ptr_u64(cv), 0, 2)?,
+            pg_fields::var_type(cv.cast()),
+            native_ast::typmod(cv.cast())?,
+            pg_fields::var_collation(cv.cast()),
             0,
         )?;
         let nm = format!("sift_col{}\0", i + 1);
@@ -634,8 +635,8 @@ pub fn keys_order_apply(
             index_opt_keys(ix5[7], nk),
         )
     };
-    let dcl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 5)?);
-    let mut scl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 6)?);
+    let dcl = u64_ptr::<c_void>(pg_fields::distinct(q.cast()));
+    let mut scl = u64_ptr::<c_void>(pg_fields::sort(q.cast()));
     for c in 0..nk {
         let mut fixed = false;
         for i in 0..list_len(iclauses)? {
@@ -668,10 +669,10 @@ pub fn keys_order_apply(
                         continue;
                     }
                     rhs = a0;
-                    opno = pg_op(25, u64::from(opno), 0, 12)? as u32;
+                    opno = native_ast::commutator(u32::from(opno))? as u32;
                 }
                 if opno != 0
-                    && pg_op(25, u64::from(opno), u64::from(sopfs[c]), 14)? as i32
+                    && native_ast::strategy(u32::from(opno), (u64::from(sopfs[c])) as u32)? as i32
                         == BTEQUAL_STRATEGY_NUMBER
                     && !native::operand_bool(2, ptr_u64(rhs), 0, 0, core::ptr::null_mut())?
                     && !outer_refs_node_impl(rhs, 0)?
@@ -693,14 +694,14 @@ pub fn keys_order_apply(
         for i in 0..nkp {
             let k = list_nth(keys.cast(), i)?;
             if node_tag(k)? == TAG_VAR
-                && i32::from(((pg_op(10, ptr_u64(k), 0, 0)? >> 16) & 0xffff) as i16) == ikeys[c]
+                && i32::from(((pg_fields::var_info(k.cast()) >> 16) & 0xffff) as i16) == ikeys[c]
             {
                 probe = list_nth(probes.cast(), i)?;
                 break;
             }
         }
         if probe.is_null()
-            || pg_op(10, ptr_u64(probe), 0, 2)? as u32 != colls[c]
+            || pg_fields::var_collation(probe.cast()) as u32 != colls[c]
             || revs[c]
             || nfirsts[c]
         {
@@ -717,7 +718,7 @@ pub fn keys_order_apply(
             break;
         }
         let sortop = fields::sort_group(ptr_u64(sgc))[0] as u32;
-        let pt = pg_op(10, ptr_u64(probe), 0, 1)?;
+        let pt = pg_fields::var_type(probe.cast());
         let lt_op =
             leaf::family_member(u64::from(sopfs[c]), pt, pt, BTLESS_STRATEGY_NUMBER as u64)? as u32;
         if sortop >= FIRST_NORMAL_OID || sortop != lt_op {

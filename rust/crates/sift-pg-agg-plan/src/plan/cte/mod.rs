@@ -13,8 +13,6 @@ pub mod cols_api;
 #[cfg(feature = "host-pg")]
 pub mod decisions;
 #[cfg(feature = "host-pg")]
-pub mod dispatch;
-#[cfg(feature = "host-pg")]
 pub mod engines;
 #[cfg(feature = "host-pg")]
 pub mod exports;

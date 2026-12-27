@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::{inspect, invoke, operations, pg};
 #[derive(Default)]
@@ -65,7 +67,7 @@ impl MarkerNote {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp_addr = fd_addr(a.plan, FD_AGGPLAN_SPEC);
-        let mut mk = u2p(fd_get(sp_addr, FD_SIFTAGGSPEC_MARKER));
+        let mut mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
         if mk.is_null() {
             mk = pg::alloc_zero(64)?;
             fd_set(mk, FD_SIFTAGGMARKER_ORD, (-1i64) as u64);
@@ -105,7 +107,7 @@ impl MarkerKeys {
             && fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE) != 0
             && (fd_get(rta, FD_RANGETBLENTRY_RELKIND) as u8) == b'r';
         let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
-        let mk = u2p(fd_get(sp_addr, FD_SIFTAGGSPEC_MARKER));
+        let mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
         let err_msg = |msg: &'static core::ffi::CStr| Self {
             plan: msg.as_ptr().cast_mut().cast(),
             ..Default::default()
@@ -130,7 +132,7 @@ impl MarkerKeys {
             return Ok(());
         }
         let fargs = u2p(read::func_args(f as u64));
-        let nth_s = |i| pg::ast_strip_relabel(u2p(list_ptr(fargs.cast(), i)));
+        let nth_s = |i| pg::ast_strip_relabel(list_node(fargs.cast(), i).cast());
         let (a0, a1, v, a3) = (nth_s(0), nth_s(1), nth_s(2), nth_s(3));
         let is_c = |n: *mut c_void| {
             !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n as u64) == 0
@@ -176,7 +178,11 @@ impl MarkerKeys {
         let ir = io_a;
         let sc_ops = fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE);
         let mut ord = -1i64;
-        if invoke::bool_ptr(u2p(fd_get(u2p(sc_ops), FD_SIFTSCOPEOPS_READABLE)), p2u(ir))? == 0 {
+        if invoke::bool_ptr(
+            field_pointer(u2p(sc_ops), FD_SIFTSCOPEOPS_READABLE),
+            p2u(ir),
+        )? == 0
+        {
             ord = -2;
         } else {
             let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p2u(ir))?);
@@ -281,13 +287,13 @@ impl NewMarker {
         let a = self;
         let l = a.list;
         let m = pg::alloc_zero(64)?;
-        let l0 = u2p(list_ptr(l, 0));
+        let l0 = list_node(l, 0);
         let s_of = |idx: i64| -> u64 {
-            let sub = u2p(list_ptr(l, idx));
+            let sub = list_node(l, idx);
             if sub.is_null() {
                 return 0;
             }
-            inspect::string_value(u2p(list_ptr(sub.cast(), 0)))
+            inspect::string_value(list_node(sub.cast(), 0).cast())
         };
         fd_set_batch(
             m,
@@ -365,9 +371,10 @@ impl ExplainScopeMarker {
             let rns = unsafe { CStr::from_ptr(u2p(rn.u[0]).cast()) }
                 .to_str()
                 .unwrap_or("");
-            let kns = unsafe { CStr::from_ptr(u2p(fd_get(s_o, FD_SIFTSCOPESPEC_KEY_NAME)).cast()) }
-                .to_str()
-                .unwrap_or("");
+            let kns =
+                unsafe { CStr::from_ptr(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast()) }
+                    .to_str()
+                    .unwrap_or("");
             let msg = format!("{rns} ({kns})\0");
             let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
             exp_txt(c"Scope Index", mp)?;
@@ -487,16 +494,13 @@ impl JoinEquivalence {
         let a = self;
         let rt = a.root;
         a.root = ptr::null_mut();
-        let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
+        let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
         let s2 = pg::bms_singleton(a.count)?;
         for i in 0..list_length(ecs.cast()) as i64 {
-            let ms = u2p(fd_get(
-                u2p(list_ptr(ecs.cast(), i)),
-                FD_EQUIVALENCECLASS_EC_MEMBERS,
-            ));
+            let ms = field_pointer(list_node(ecs.cast(), i), FD_EQUIVALENCECLASS_EC_MEMBERS);
             let (mut ky, mut ot) = (ptr::null_mut(), ptr::null_mut());
             for j in 0..list_length(ms.cast()) as i64 {
-                let em = u2p(list_ptr(ms.cast(), j));
+                let em = list_node(ms.cast(), j).cast();
                 let [ex, er] = fd_batch(
                     em,
                     [FD_EQUIVALENCEMEMBER_EM_EXPR, FD_EQUIVALENCEMEMBER_EM_RELIDS],
@@ -590,11 +594,11 @@ pub(crate) struct JoinKeys {
 impl JoinKeys {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let ecs = u2p(fd_get(a.root, FD_PLANNERINFO_EQ_CLASSES));
+        let ecs = field_pointer(a.root, FD_PLANNERINFO_EQ_CLASSES);
         for i in 0..list_length(ecs.cast()) as i64 {
-            let ec = u2p(list_ptr(ecs.cast(), i));
+            let ec = list_node(ecs.cast(), i);
             read_fields!(
-                ec,
+                ec.cast(),
                 hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
                 hv = FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
                 ms = FD_EQUIVALENCECLASS_EC_MEMBERS
@@ -604,10 +608,10 @@ impl JoinKeys {
             }
             let (mut ky, mut ot) = (false, false);
             for j in 0..list_length(u2p(ms).cast()) as i64 {
-                let v = pg::ast_strip_relabel(u2p(fd_get(
-                    u2p(list_ptr(u2p(ms).cast(), j)),
+                let v = pg::ast_strip_relabel(field_pointer(
+                    list_node(u2p(ms).cast(), j).cast(),
                     FD_EQUIVALENCEMEMBER_EM_EXPR,
-                )));
+                ));
                 if node_tags(v, false).1 == 6 && read::var_levelsup(v as u64) == 0 {
                     let [vn, va] = fd_batch(v, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
                     ky |= vn == a.index as u64 && va as i64 == a.count;

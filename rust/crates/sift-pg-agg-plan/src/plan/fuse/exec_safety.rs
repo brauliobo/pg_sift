@@ -1,4 +1,3 @@
-use crate::hooks::pg_op;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len, pg_list_nth,
@@ -12,6 +11,7 @@ use sift_ht::fuse_plan::{
     FusePlanHost, FusePlanWalker, InitPlanView, PlanId, PlanNodeView, fuse_index_meta_raises,
     fuse_win_op_raises,
 };
+use sift_pg_core::sys::crt::host_cb as native_ast;
 /// C-ABI mirror of `PlanRaiseWalk` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -519,7 +519,7 @@ impl FusePlanHost for RsFusePlanHost {
                         }
                         let hop = unsafe { *hops.add(i) };
                         let e = pg_list_nth(p1.expressions.cast(), i)?;
-                        let et = pg_op(6, e as usize as u64, 0, 0)? as u32;
+                        let et = native_ast::expr_type(e as *const _)? as u32;
                         if win_op_raises(hop)? || type_user_compared(et)? {
                             bad = true;
                         }
@@ -618,8 +618,8 @@ impl FusePlanHost for RsFusePlanHost {
                         fl |= 1 << 10;
                     }
                     if p1.volatile
-                        || pg_op(8, p1.expressions as usize as u64, 0, 0)? != 0
-                        || pg_op(8, p1.keys as usize as u64, 0, 0)? != 0
+                        || native_ast::volatile(p1.expressions as *const _)? != 0
+                        || native_ast::volatile(p1.keys as *const _)? != 0
                     {
                         fl |= 1 << 18;
                     }

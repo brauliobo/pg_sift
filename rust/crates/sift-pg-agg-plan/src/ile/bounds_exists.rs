@@ -1,6 +1,7 @@
 use super::native;
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
-use crate::hooks::pg_op;
+use crate::guard::cstr_or_empty;
+use crate::hooks::pg_fields;
 use crate::ile::pg::{
     TAG_CUSTOM_PATH, TAG_NEST_PATH, cstr_ref, expr_type, list_len, list_nth, node_tag, nodes_equal,
     ptr_u64, u64_ptr,
@@ -325,7 +326,7 @@ impl ExistsRaiseHost for IleExistsBridge {
             return Ok((0, 0, 0, 0));
         }
         let s1_parse = fields::planner(s1)[1];
-        let kld_tl = pg_op(21, rw[1], 0, 1)?;
+        let kld_tl = pg_fields::targets((rw[1]) as *const _);
         Ok((s1, s2, s1_parse, kld_tl))
     }
     fn planned_query_raises(&mut self, subroot: PgPtr) -> Result<bool, SiftError> {

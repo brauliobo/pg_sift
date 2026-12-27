@@ -129,8 +129,7 @@ fn setup_col(
             ce.filter_idx = fi as i32;
             st.filters[fi].node = p_u64(filt);
             st.filters[fi].state = p_u64(join_host::execute_node(filt, st.node, 2, &[])?[0]);
-            st.filter_cols =
-                join_host::change_bitmap(st.filter_cols, batch_outer_cols(filt)?, 5)?[0];
+            st.filter_cols = join_host::add_members(st.filter_cols, batch_outer_cols(filt)?)?;
         }
     }
     if pl.need_buf {
@@ -389,7 +388,8 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             let qcx = join_host::structs::tail::executor(a, 0)?[0];
             let nkeys = list_len(keys_in)?;
             let naggs = list_len(aggs_in)?;
-            let (raw, own_slot) = pg_own_box(qcx, unsafe { core::mem::zeroed::<BaggState>() })?;
+            let (raw, own_slot) =
+                unsafe { pg_own_box(qcx as *mut _, core::mem::zeroed::<BaggState>()) }?;
             let st = unsafe { &mut *raw };
             st.own_slot = own_slot;
             st.node = node;

@@ -446,23 +446,7 @@ pub unsafe fn sift_r3_dist_flat_add_u64(
         )
     }
 }
-pub unsafe fn register_owned_wrap(
-    cx: *mut HostMemCtx,
-    wrap: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> Result<*mut c_void, sift_host::SiftError> {
-    unsafe {
-        let mut owned = ptr::null_mut();
-        let result = sift_pg_base::host_result!(super::direct_q::sift_leaf_own(
-            cx, wrap, drop_fn, &mut owned
-        ));
-        if let Err(error) = result {
-            drop_fn(wrap);
-            return Err(error);
-        }
-        Ok(owned)
-    }
-}
+pub use sift_pg_base::pg::mcxt::register_owned_wrap;
 struct FlatMoveCtx {
     d: *mut c_void,
     slot: u32,

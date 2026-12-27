@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::{inspect, invoke, operations, pg};
 pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
@@ -335,7 +336,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(r.u[0])
             }
             5 => {
-                let sl = u2p(fd_get(u2p(a0), FD_SCANSTATE_SS_SCANTUPLESLOT));
+                let sl = field_pointer(u2p(a0), FD_SCANSTATE_SS_SCANTUPLESLOT);
                 let sa = pg::slot_info(sl, 0)?;
                 let ms = pg::single_slot(sa.desc, 1)?;
                 io.out[1] = p2u(ms);
@@ -379,7 +380,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             10 => {
                 let snap = fd_get(
-                    u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
+                    field_pointer(u2p(a0), FD_PLANSTATE_STATE),
                     FD_ESTATE_ES_SNAPSHOT,
                 );
                 let fields = crate::plan::host::exec::hybrid::hybrid_fields(u2p(a0));
@@ -446,7 +447,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             22 => {
                 let qcx = fd_get(
-                    u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
+                    field_pointer(u2p(a0), FD_PLANSTATE_STATE),
                     FD_ESTATE_ES_QUERY_CXT,
                 );
                 let ins = [a3, a4, 0, qcx];

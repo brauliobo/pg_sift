@@ -1,8 +1,9 @@
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_tick as sift_cache_tick,
 };
-use crate::hooks::{pg_children_iter, pg_op};
 use crate::hooks::{sift_cache_register, sift_syscache_register};
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::dim::registry::{
@@ -23,6 +24,7 @@ use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 sift_pg_base::pg_backend_local! {
     pub static CACHE_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
@@ -271,7 +273,7 @@ fn node_tag_code(n: *const c_void) -> Result<u32, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
-    Ok(pg_op(9, n as usize as u64, 0, 0)? as u32)
+    Ok(pg_fields::tag(n as *const _) as u32)
 }
 fn has_unstable_node(node: *const c_void) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -282,7 +284,7 @@ fn has_unstable_node(node: *const c_void) -> Result<bool, SiftError> {
         if cur == 0 {
             continue;
         }
-        let tag = pg_op(9, cur, 0, 0)? as u32;
+        let tag = pg_fields::tag(cur as *const _) as u32;
         if matches!(tag, 3 | 21 | 22) {
             return Ok(true);
         }
@@ -315,7 +317,7 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
         if cur == 0 {
             continue;
         }
-        let tag = pg_op(9, cur, 0, 0)? as u32;
+        let tag = pg_fields::tag(cur as *const _) as u32;
         match tag {
             38 => {
                 for ch in pg_children_iter(cur, 0, 0, false)? {
@@ -325,20 +327,20 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
             }
             1 | 2 => {} // T_Var | T_Const
             4 => {
-                let opno = (pg_op(12, cur, 0, 0)? & 0xffff_ffff) as u32;
+                let opno = (pg_fields::operator(cur as *const _) & 0xffff_ffff) as u32;
                 if opno >= FIRST_NORMAL_OBJECT_ID {
                     return Ok(true);
                 }
             }
             9 => {
-                let opno = (pg_op(27, cur, 0, 0)? & 0xffff_ffff) as u32;
+                let opno = (native_ast::scalar_op(cur as *const _) & 0xffff_ffff) as u32;
                 if opno >= FIRST_NORMAL_OBJECT_ID {
                     return Ok(true);
                 }
             }
             _ => return Ok(true),
         }
-        let typid = pg_op(6, cur, 0, 0)? as u32;
+        let typid = native_ast::expr_type(cur as *const _)? as u32;
         if typid >= FIRST_NORMAL_OBJECT_ID || typid == RECORDOID || typid == RECORDARRAYOID {
             return Ok(true);
         }
@@ -462,9 +464,9 @@ pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
     let (plan, outer) = (a.plan, a.outer);
     let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
     let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
-    let expr = pg_op(18, tle as usize as u64, 0, 0)? as usize as *mut c_void;
+    let expr = pg_fields::target_expr(tle as *const _) as usize as *mut c_void;
     if node_tag_code(expr)? == 1 {
-        let vpacked = pg_op(10, expr as usize as u64, 0, 0)?;
+        let vpacked = pg_fields::var_info(expr as *const _);
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
         if a.plain_gather && (varno == 65534 || varno == 65001) {
@@ -473,7 +475,7 @@ pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
         let p1 = crate::plan::node::snapshot::plan_details(plan)?;
         if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
             let itle = pg_list_nth(p1.ordering.cast(), (varattno - 1) as usize)?;
-            return Ok(pg_op(18, itle as usize as u64, 0, 0)? as usize as *mut c_void);
+            return Ok(pg_fields::target_expr(itle as *const _) as usize as *mut c_void);
         }
     }
     Ok(expr)
@@ -513,7 +515,7 @@ pub unsafe extern "C" fn sift_dimcache_whole_table(
         let e = scan_expr(ps, col as i16)?;
         let mut attno = 0i16;
         if node_tag_code(e)? == 1 {
-            let vpacked = pg_op(10, e as usize as u64, 0, 0)?;
+            let vpacked = pg_fields::var_info(e as *const _);
             let varattno = ((vpacked >> 16) & 0xffff) as i16;
             let varlevelsup = ((vpacked >> 32) & 0xffff) as u32;
             if varlevelsup == 0 {

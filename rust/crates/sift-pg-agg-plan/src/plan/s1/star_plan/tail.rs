@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::list_ptr;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::{inspect, invoke, pg};
@@ -188,14 +190,14 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         43 => match i1 {
             0 => {
-                let ap = pg::copy_target(u2p(fd_get(u2p(a0), FD_PATH_PATHTARGET)))?;
+                let ap = pg::copy_target(field_pointer(u2p(a0), FD_PATH_PATHTARGET))?;
                 Ok(p2u(ap))
             }
             1 => {
                 let cp = pg::ast_copy(u2p(a1))?;
                 pg::add_column(u2p(a0), cp, 0)?;
                 Ok(crate::plan::host::client::list_length(
-                    u2p(fd_get(u2p(a0), FD_PATHTARGET_EXPRS)).cast(),
+                    field_pointer(u2p(a0), FD_PATHTARGET_EXPRS).cast(),
                 ))
             }
             _ => {
@@ -203,7 +205,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let ap = pg::project_path(u2p(a0), u2p(a1), u2p(a3), u2p(a2))?;
                 let proj = ap;
                 let psafe = fd_get(u2p(a3), FD_PATH_PARALLEL_SAFE) != 0 && {
-                    let ps = pg::parallel_safe(u2p(a0), u2p(fd_get(u2p(a2), FD_PATHTARGET_EXPRS)))?;
+                    let ps =
+                        pg::parallel_safe(u2p(a0), field_pointer(u2p(a2), FD_PATHTARGET_EXPRS))?;
                     ps != 0
                 };
                 fd_set(proj, FD_PATH_PARALLEL_SAFE, u64::from(psafe));
@@ -321,7 +324,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             if i1 >= list_length(u2p(gc).cast()) as i64 {
                 return Ok(0);
             }
-            let sgc = u2p(list_ptr(u2p(gc).cast(), i1));
+            let sgc = list_node(u2p(gc).cast(), i1).cast();
             let tl = u2p(read::query_target_list(parse));
             let ap = pg::sort_tle(sgc, tl)?;
             Ok(if ap.is_null() {

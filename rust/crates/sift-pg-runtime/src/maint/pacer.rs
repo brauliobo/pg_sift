@@ -2,8 +2,8 @@ use super::pace_crash::sift_maint_sync_standby_lag;
 use super::runtime::sift_maint_active_workers;
 use super::{
     CBackendActivity, SIFT_MEM_MIN_MAINT_BYTES, SIFT_PACE_DEFERRED, SIFT_PACE_FULL,
-    SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, fetch_shmem_ptrs, leaf_q, maint_opts, my_db_id,
-    now_ts, pg_call, rel_id, sift_am_oid_is_derived,
+    SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, fetch_shmem_ptrs, maint_opts, maintenance_reads,
+    my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
 };
 use crate::abi::consts::{LOCK_YIELD_SLOTS, PACER_DB_SLOTS, WAL_REL_SLOTS};
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
@@ -190,14 +190,16 @@ fn telemetry() -> &'static PacerTelemetry {
     }
 }
 fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c_int {
-    if leaf_q(1, ptr::null(), ptr::null(), 19) == 0 {
+    if maintenance_reads::my_beentry() == 0 {
         return 0;
     }
-    let max_be = leaf_q(1, ptr::null(), ptr::null(), 21) as i64 as c_int;
+    let max_be = maintenance_reads::max_backends() as i64 as c_int;
     let mut n: c_int = 0;
     for i in 0..max_be {
         let mut act = CBackendActivity::default();
-        if leaf_q(3, i as usize as *const c_void, (&raw mut act).cast(), 9) != 0 && pred(&act) {
+        if unsafe { maintenance_reads::pgstat_begin_read_activity(i, (&raw mut act).cast()) } != 0
+            && pred(&act)
+        {
             n += 1;
         }
     }
@@ -302,7 +304,7 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
         };
     };
     let last = w.last_sample_ts.load(Ordering::Relaxed);
-    if leaf_q(1, ptr::null(), ptr::null(), 19) != 0
+    if maintenance_reads::my_beentry() != 0
         && now - (last as i64) >= SAMPLE_US
         && w.last_sample_ts
             .compare_exchange(last, now as u64, Ordering::AcqRel, Ordering::Relaxed)
@@ -314,8 +316,8 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
                 && (db == 0 || s.db == db)
                 && (s.running || (s.activity_at != 0 && s.activity_at >= since))
         }) as u32;
-        let cpus = leaf_q(3, ptr::null(), ptr::null(), 4) as i32;
-        let base_delay = leaf_q(2, ptr::null(), ptr::null(), 2) as i64 as i32;
+        let cpus = maintenance_reads::sched_getaffinity() as i32;
+        let base_delay = maintenance_reads::maintenance_cost_delay() as i64 as i32;
         unsafe {
             sift_rs_pacer_apply_sample(
                 (&raw const fg.fg_lat_ewma_us).cast_mut().cast(),
@@ -354,7 +356,7 @@ pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
         };
         let last = w.last_sample_ts.load(Ordering::Relaxed);
         if last != 0 && now_ts() - (last as i64) >= 2 * SAMPLE_US {
-            let obs = leaf_q(1, ptr::null(), ptr::null(), 4) == 1;
+            let obs = maintenance_reads::my_backend_type() == 1;
             let _ = current_for_db(t, db, obs);
         }
         *out = CPacerSnapshot {
@@ -506,7 +508,7 @@ pub extern "C" fn sift_pacer_should_yield(tier: u32, db: u32, now: i64) -> bool 
     let Some((_, w)) = slot_ptrs(t, db, false) else {
         return false;
     };
-    let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64 as i32;
+    let nap = maintenance_reads::maintenance_naptime() as i64 as i32;
     unsafe { sift_rs_pacer_should_yield(w.starved_at.as_ptr().cast(), tier, nap, now) }
 }
 fn pacer_cached_throttled(t: &PacerTelemetry, db: u32, now: i64) -> bool {
@@ -519,7 +521,7 @@ fn pacer_cached_throttled(t: &PacerTelemetry, db: u32, now: i64) -> bool {
         && w.pacer_mode.load(Ordering::Relaxed) >= SIFT_PACE_THROTTLED
 }
 fn cold_turn<'a>(t: &'a PacerTelemetry, db: u32, rel: u32, now: i64) -> (u8, &'a PacerWorker, u64) {
-    let throttled = if leaf_q(1, ptr::null(), ptr::null(), 19) != 0 {
+    let throttled = if maintenance_reads::my_beentry() != 0 {
         current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED
     } else {
         pacer_cached_throttled(t, db, now)
@@ -590,7 +592,7 @@ pub fn sift_pacer_throttled(db: u32) -> bool {
         return false;
     }
     let t = telemetry();
-    if leaf_q(1, ptr::null(), ptr::null(), 19) == 0 {
+    if maintenance_reads::my_beentry() == 0 {
         return pacer_cached_throttled(t, db, now_ts());
     }
     current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED
@@ -651,7 +653,9 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) 
         };
         let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
         sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
-        if opts.enabled && sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32) {
+        if opts.enabled
+            && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel.cast()) as u32)
+        {
             let wr = sift_pacer_wal_rate_kbps();
             pg_call(|| {
                 let mut a = pg::AmOidIsDerived {
@@ -687,7 +691,11 @@ fn worker_opt_and_qrel(is_rate: bool) -> (c_int, u32) {
         )
     });
     let eff = if val < 0 {
-        leaf_q(2, ptr::null(), ptr::null(), if is_rate { 3 } else { 2 }) as i64 as c_int
+        (if is_rate {
+            maintenance_reads::maintenance_wal_rate()
+        } else {
+            maintenance_reads::maintenance_cost_delay()
+        }) as i64 as c_int
     } else {
         val
     };

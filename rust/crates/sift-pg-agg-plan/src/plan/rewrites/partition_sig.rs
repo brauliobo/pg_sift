@@ -3,7 +3,7 @@ use crate::hooks::cschema_serialize_vec;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
 use crate::plan::abi::scope::CSiftScopeLayoutRollup;
 use crate::plan::bridge::rewrite::{p2u, u2p};
-use crate::plan::host::client::fd_get;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
@@ -85,7 +85,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         s.extend_from_slice(&cschema_serialize_vec(p.sch.leaves.cast()));
         let sc_read = sc != 0 && {
             let rfn = nodes::store_ops(p.ops.cast())[3];
-            let readable_fn: *mut c_void = u2p(fd_get(u2p(rfn), FD_SIFTSCOPEOPS_READABLE));
+            let readable_fn: *mut c_void = field_pointer(u2p(rfn), FD_SIFTSCOPEOPS_READABLE);
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
         let fl = [
@@ -138,7 +138,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             }
         }
         if sc_read {
-            let nscopes_fn = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_NSCOPES));
+            let nscopes_fn = field_pointer(u2p(sc), FD_SIFTSCOPEOPS_NSCOPES);
             let ns = invoke::int_ptr(nscopes_fn, rel)? as i64 as i32;
             s.extend_from_slice(&ns.to_le_bytes());
             for ord in 0..ns {

@@ -1,4 +1,5 @@
 pub use crate::hooks::key_value;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::{inspect, invoke, pg};
 #[cfg(feature = "host-pg")]
 pub mod tail;
@@ -161,14 +162,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?);
             if a.u[2] != 0 {
                 invoke::bool_u32_bool_ptr(
-                    u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA)),
+                    field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA),
                     a.u[1],
                     1,
                     p2u(tsch),
                 )?;
             }
             let af = if a.u[2] != 0 {
-                u2p(fd_get(tsch, FD_SIFTSTORESCHEMA_ATT_FIRST))
+                field_pointer(tsch, FD_SIFTSTORESCHEMA_ATT_FIRST)
             } else {
                 ptr::null_mut()
             };
@@ -208,7 +209,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         5 => {
             let sk = if a.u[3] != 0 {
                 let rki = u2p(p1 + a.u[1] * struct_size(SZ_INDEXRUNTIMEKEYINFO));
-                u2p(fd_get(rki, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY))
+                field_pointer(rki, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY)
             } else {
                 u2p(p1 + a.u[1] * struct_size(SZ_SCANKEYDATA))
             };
@@ -238,8 +239,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 true
             } else if ty == 1700 {
                 let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, p2)?);
-                let first = arr_rw(u2p(fd_get(cr, FD_SIFTCOLREL_FIRST)), 4, att, false, 1);
-                let cols = fd_get(u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA)), FD_SIFTCOLSCHEMA_COLS);
+                let first = arr_rw(field_pointer(cr, FD_SIFTCOLREL_FIRST), 4, att, false, 1);
+                let cols = fd_get(
+                    field_pointer(cr, FD_SIFTCOLREL_SCHEMA),
+                    FD_SIFTCOLSCHEMA_COLS,
+                );
                 let sc = fd_get(
                     u2p(cols + first * struct_size(SZ_SIFTCOLDEF)),
                     FD_SIFTCOLDEF_SCALE,
@@ -261,7 +265,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         6 => {
             let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, p1)?);
-            let sc = u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA));
+            let sc = field_pointer(cr, FD_SIFTCOLREL_SCHEMA);
             let d = u2p(fd_get(sc, FD_SIFTCOLSCHEMA_COLS) + a.u[1] * struct_size(SZ_SIFTCOLDEF));
             read_fields!(
                 d,
@@ -279,7 +283,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     relid,
                     0
                 )?);
-                let hy = u2p(fd_get(ops, FD_SIFTSTOREOPS_HYBRID));
+                let hy = field_pointer(ops, FD_SIFTSTOREOPS_HYBRID);
                 fd_get(hy, FD_SIFTHYBRIDOPS_NUMERIC_KEYS) != 0
             } else {
                 false
@@ -387,7 +391,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let jd = mk(40)?; // JoinDomain
             let rte = mk(2)?; // RangeTblEntry
             let jds = pg::list1(jd)?;
-            let es = u2p(fd_get(a.p[0], FD_PLANSTATE_STATE));
+            let es = field_pointer(a.p[0], FD_PLANSTATE_STATE);
             let bp = fd_get(es, FD_ESTATE_ES_PARAM_LIST_INFO);
             fd_set(glob, FD_PLANNERGLOBAL_BOUNDPARAMS, bp);
             fd_set(q, FD_QUERY_COMMANDTYPE, 1); // CMD_SELECT
@@ -521,9 +525,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             )?;
             let mut run = a.p[3];
             if run.is_null() {
-                let ec = u2p(fd_get(a.p[0], FD_PLANSTATE_PS_EXPRCONTEXT));
+                let ec = field_pointer(a.p[0], FD_PLANSTATE_PS_EXPRCONTEXT);
                 let ptm = fd_get(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-                let es = u2p(fd_get(a.p[0], FD_PLANSTATE_STATE));
+                let es = field_pointer(a.p[0], FD_PLANSTATE_STATE);
                 let snap = fd_get(es, FD_ESTATE_ES_SNAPSHOT);
                 invoke::call!(
                     sift_agg_par_engine_make,

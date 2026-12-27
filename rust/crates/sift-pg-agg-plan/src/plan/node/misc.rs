@@ -2,10 +2,12 @@
 //! pg_exec lifecycle, builtin proc syscache, cube/linear/numeric-paths, and
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
 
+use crate::hooks::pg_fields;
 use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::{HostMemCtx, PgList};
 use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, parse_pg_int_op};
@@ -16,7 +18,6 @@ use super::{
     SVD_PG_EXPR, pg_alloc_cx, pg_bms_add, pg_free, pg_lappend, pg_lappend_oid, pg_list_len,
     pg_list_nth, pg_list_nth_int, rs_out, rs_void,
 };
-use crate::hooks::pg_op;
 use crate::hooks::sift_agg_pgexpr_item;
 use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner};
 use crate::plan::group::root::{builtin_cache_lookup, builtin_cache_store};
@@ -156,15 +157,15 @@ pub unsafe fn sift_agg_window_finish_tlist(plan: *mut c_void) {
         let mut out_tlist = ptr::null_mut();
         for i in 0..pg_list_len(orig_tlist.cast())? {
             let te = pg_list_nth(orig_tlist.cast(), i)?;
-            let expr = pg_op(18, te as usize as u64, 0, 0)? as usize as *mut c_void;
-            let new_expr = if pg_op(9, expr as usize as u64, 0, 0)? == 13 {
+            let expr = pg_fields::target_expr(te as *const _) as usize as *mut c_void;
+            let new_expr = if pg_fields::tag(expr as *const _) == 13 {
                 // WindowFunc -> Aggref via op 25
                 let wf = ca::Window {
                     arg0: expr,
                     ..Default::default()
                 }
                 .run()?;
-                let wargs = pg_op(24, expr as usize as u64, 0, 7)? as usize as *const c_void;
+                let wargs = native_ast::window_args(expr as *const _) as usize as *const c_void;
                 let mut a_args = ptr::null_mut();
                 let mut a_types = ptr::null_mut();
                 for j in 0..pg_list_len(wargs.cast())? {
@@ -176,8 +177,9 @@ pub unsafe fn sift_agg_window_finish_tlist(plan: *mut c_void) {
                     ta.flag2 = true;
                     ta.execute()?;
                     a_args = pg_lappend(a_args, ta.arg3)?.cast();
-                    a_types = pg_lappend_oid(a_types, pg_op(6, arg as usize as u64, 0, 0)? as u32)?
-                        .cast();
+                    a_types =
+                        pg_lappend_oid(a_types, native_ast::expr_type(arg as *const _)? as u32)?
+                            .cast();
                 }
                 let mut ag = ca::Aggref::default();
                 ag.oid1 = wf.oid1;
@@ -527,7 +529,7 @@ fn builtin_fid_raises_core(
         && e.prorettype != RECORDOID;
     if planned_const {
         for i in 0..pg_list_len(args.cast())? {
-            if pg_op(9, pg_list_nth(args.cast(), i)? as usize as u64, 0, 0)? != 2 {
+            if pg_fields::tag((pg_list_nth(args.cast(), i)?) as *const _) != 2 {
                 planned_const = false;
                 break;
             }
@@ -545,7 +547,7 @@ fn builtin_fid_raises_core(
             return Ok(true);
         }
         for i in 0..pg_list_len(args.cast())? {
-            let t = pg_op(6, pg_list_nth(args.cast(), i)? as usize as u64, 0, 0)? as u32;
+            let t = native_ast::expr_type((pg_list_nth(args.cast(), i)?) as *const _)? as u32;
             let mut ca = ca::UserFunction::default();
             ca.index0 = 2;
             ca.oid1 = t;
@@ -664,12 +666,12 @@ pub unsafe fn sift_agg_agg_linear(
             return Ok(false);
         }
         let e = it.expr as usize as u64;
-        if pg_op(9, e, 0, 0)? != 4 {
+        if pg_fields::tag(e as *const _) != 4 {
             return Ok(false);
         }
-        let args = pg_op(12, e, 0, 1)? as usize as *const c_void;
-        let opfuncid = (pg_op(12, e, 0, 0)? >> 32) as u32;
-        let res_type = pg_op(6, e, 0, 0)? as u32;
+        let args = pg_fields::op_args(e as *const _) as usize as *const c_void;
+        let opfuncid = (pg_fields::operator(e as *const _) >> 32) as u32;
+        let res_type = native_ast::expr_type(e as *const _)? as u32;
         if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
             return Ok(false);
         }
@@ -689,17 +691,17 @@ pub unsafe fn sift_agg_agg_linear(
         }
         let l = pg_list_nth(args.cast(), 0)?;
         let r = pg_list_nth(args.cast(), 1)?;
-        let lt = pg_op(9, l as usize as u64, 0, 0)?;
-        let rt = pg_op(9, r as usize as u64, 0, 0)?;
+        let lt = pg_fields::tag(l as *const _);
+        let rt = pg_fields::tag(r as *const _);
         let var_left = lt == 1 && rt == 2;
         if !var_left && !(lt == 2 && rt == 1) {
             return Ok(false);
         }
         let (var, k_node) = if var_left { (l, r) } else { (r, l) };
-        let kpk = pg_op(11, k_node as usize as u64, 0, 0)?;
+        let kpk = pg_fields::const_info(k_node as *const _);
         let ktype = (kpk & 0xffff_ffff) as u32;
         let knull = (kpk >> 32) != 0;
-        let vtype = pg_op(6, var as usize as u64, 0, 0)? as u32;
+        let vtype = native_ast::expr_type(var as *const _)? as u32;
         if knull || !oid_is_int(ktype) || !oid_is_int(vtype) {
             return Ok(false);
         }

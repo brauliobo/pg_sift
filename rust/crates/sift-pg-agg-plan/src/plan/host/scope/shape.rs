@@ -25,6 +25,8 @@ use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed}
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
 use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     SiftApArgs, fd_addr, fd_batch, fd_get, fd_set_batch, list_length, list_ptr, read, struct_size,
 };
@@ -295,7 +297,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let dm = fd_addr(a.p[0], FD_SIFTAGGJOINSHAPE_DIM).wrapping_byte_add(
                         ((a.i[0] as u64) * struct_size(SZ_SIFTAGGJOINDIM)) as usize,
                     );
-                    a.p[0] = u2p(fd_get(dm, FD_SIFTAGGJOINDIM_ON));
+                    a.p[0] = field_pointer(dm, FD_SIFTAGGJOINDIM_ON);
                 }
                 15 => a.p[0] = u2p(invoke::source_open(a.u[2], u64::from(a.i[0] != 0))?),
                 17 => a.u[0] = invoke::call!(sift_agg_plan_bind, bool_ptr_ptr_ptr, p0, p1, p2)?,
@@ -490,7 +492,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let cs = a.p[0];
             let has_spec = ((inspect::method_flags(cs) >> 2) & 1) != 0;
             let is_sc = ((inspect::method_flags(cs) >> 1) & 1) != 0;
-            let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
+            let cp = field_pointer(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE);
             let mut oids = ptr::null_mut::<c_void>();
             if has_spec {
                 let sp = crate::ile::host_spec::spec_unpack_impl(cp.cast(), core::ptr::null_mut())?
@@ -509,7 +511,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let _ = pg::free(sp)?;
             } else if is_sc && !cp.is_null() {
-                let scs = u2p(list_ptr(cp.cast(), 0));
+                let scs = list_node(cp.cast(), 0);
                 for i in 0..list_length(scs.cast()) as i64 {
                     let us = u2p(invoke::call!(
                         sift_agg_scope_spec_unpack,

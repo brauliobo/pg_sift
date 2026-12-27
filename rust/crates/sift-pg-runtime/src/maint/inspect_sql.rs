@@ -3,7 +3,7 @@ use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
 use super::{
     RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_SLOTS, SIFT_SKIP_NONE,
-    SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs, leaf_q, my_db_id, now_ts, pg_call,
+    SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call,
     recovery_in_progress, server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes,
     sift_may_read_stats, sift_vm_rmgr_active,
 };
@@ -92,7 +92,7 @@ pub unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintOb
     }
 }
 pub fn host_phase_visit_obs(which: c_int) {
-    let _ = leaf_q(3, (which as usize) as *const c_void, ptr::null(), 15);
+    let _ = maintenance_reads::resource_id(which);
 }
 pub unsafe fn host_rss_sample(
     budget_out: *mut u64,
@@ -128,7 +128,7 @@ pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
     });
 }
 pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
-    let _ = leaf_q(3, 5usize as *const c_void, ptr::null(), 15);
+    let _ = maintenance_reads::resource_id(5);
     let h = sift_progress_last();
     if h.is_null() {
         return;
@@ -245,7 +245,7 @@ fn queue_copy(rows: *mut CMaintRow, status: &mut CMaintStatus) -> c_int {
 /* ---- Exported C helpers ---- */
 pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
     let mut buf: [c_char; 256] = [0; 256];
-    let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
     if unsafe {
         sift_rs_maint_worker_blocker_fmt(
             &*diag,
@@ -291,10 +291,10 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(
             if recovery_in_progress() {
                 push(c"standby".as_ptr())?;
             }
-            if leaf_q(2, rel.cast(), ptr::null(), 16) as u8 == RELPERSISTENCE_TEMP {
+            if maintenance_reads::relation_persistence(rel.cast()) as u8 == RELPERSISTENCE_TEMP {
                 push(c"temporary table".as_ptr())?;
             }
-            let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
+            let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
             if sift_rs_maint_capacity_blocker(
                 &diag,
                 recovery_in_progress(),
@@ -426,9 +426,9 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
 }
 fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
     unsafe {
-        let _ = leaf_q(3, 3usize as *const c_void, ptr::null(), 15);
+        let _ = maintenance_reads::resource_id(3);
         let mut args = [0u64; 4];
-        let _ = leaf_q(3, fc, args.as_mut_ptr().cast(), 12);
+        let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
         let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
         let mut ia = pg::ApiCheckDesc {
             arg0: (fc),
@@ -470,7 +470,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
                 }
             };
             let trig = sift_rs_maint_derived_trigger_name(u32::from(e.trigger));
-            let _ = leaf_q(3, 4usize as *const c_void, ptr::null(), 15);
+            let _ = maintenance_reads::resource_id(4);
             let mut rbuf: [c_char; 128] = [0; 128];
             let rlen =
                 sift_rs_maint_rebuild_reasons(e.rebuild_reasons, rbuf.as_mut_ptr(), rbuf.len());
@@ -572,13 +572,13 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                 }
                 2 => {
                     if !sift_may_read_stats() {
-                        let _ = leaf_q(4, fc, ptr::null(), 13);
+                        let _ = maintenance_reads::isnull(fc);
                         return Ok(());
                     }
                     let diag = sift_maint_diag();
                     let reason = sift_maint_worker_blocker(&diag);
                     if reason.is_null() {
-                        let _ = leaf_q(4, fc, ptr::null(), 13);
+                        let _ = maintenance_reads::isnull(fc);
                         return Ok(());
                     }
                     cstr_datum(reason)?
@@ -590,14 +590,14 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     } else if sift_maint_standby_blocks_tail() {
                         cstr_datum(sift_maint_skip_name(SIFT_SKIP_STANDBY_STREAM))?
                     } else {
-                        let _ = leaf_q(4, fc, ptr::null(), 13);
+                        let _ = maintenance_reads::isnull(fc);
                         return Ok(());
                     }
                 }
                 4 => {
-                    let _ = leaf_q(3, 2usize as *const c_void, ptr::null(), 15);
+                    let _ = maintenance_reads::resource_id(2);
                     let mut args = [0u64; 4];
-                    let _ = leaf_q(3, fc, args.as_mut_ptr().cast(), 12);
+                    let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
                     let relid = args[2] as u32;
                     let mut v = [0usize; 11];
                     let mut nulls = [false; 11];

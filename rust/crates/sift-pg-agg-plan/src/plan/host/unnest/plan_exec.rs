@@ -1,4 +1,5 @@
 use super::{p2u, u2p};
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, read_fields};
@@ -94,7 +95,7 @@ impl requests::RelationPaths {
         let [rid, rok, rk, ts, rw, tp, rids, lrel] = fd_batch(r.arg0, UNNEST_REL_STATS_FIELDS);
         let [ji, bri, rt, ctp, pl] = fd_batch(r.arg0, UNNEST_REL_PATHS_FIELDS);
         let rtex = if rt != 0 {
-            u2p(fd_get(u2p(rt), FD_PATHTARGET_EXPRS))
+            field_pointer(u2p(rt), FD_PATHTARGET_EXPRS)
         } else {
             ptr::null_mut()
         };
@@ -169,7 +170,7 @@ impl requests::PathTarget {
         r.arg0 = if r.arg0.is_null() {
             ptr::null_mut()
         } else {
-            u2p(fd_get(r.arg0, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
+            field_pointer(r.arg0, FD_GROUPPATHEXTRADATA_HAVINGQUAL)
         };
         Ok(r)
     }

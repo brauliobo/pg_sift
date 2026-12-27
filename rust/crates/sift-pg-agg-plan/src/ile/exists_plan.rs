@@ -11,7 +11,7 @@ use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 use crate::abi::consts::{
     RTE_RELATION, RTE_RESULT, RTE_SUBQUERY, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
 };
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_ALT_SUBPLAN, TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SUBPLAN, TAG_VAR,
@@ -36,6 +36,7 @@ use sift_ht::exists_plan::{
     ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ex_star_preserves_dim,
 };
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn exists_subplan_impl(clause: *const c_void) -> Result<*const c_void, SiftError> {
     if !clause.is_null()
         && node_tag(clause)? == TAG_SUBPLAN
@@ -62,7 +63,7 @@ pub fn subst_subplan(
     tree_mutate(node, false, 0, |n| {
         if !map.is_empty() && node_tag(n)? == TAG_VAR {
             let v = copy_object(n)?;
-            let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+            let vv = pg_fields::var_info(v.cast());
             let vno = (vv & 0xffff) as usize;
             let lup = ((vv >> 32) & 0xffff) as u32;
             let mapped = if vno < map.len() { map[vno] } else { 0 };
@@ -73,7 +74,7 @@ pub fn subst_subplan(
             return Ok(MutAction::Replace(v));
         }
         if node_tag(n)? == TAG_PARAM {
-            let pv = pg_op(19, ptr_u64(n), 0, 0)?;
+            let pv = native_ast::param(n.cast());
             let kind = (pv & 0xff) as u32;
             let pid = ((pv >> 8) & 0xffff) as i16 as i32;
             if kind == PARAM_EXTERN {
@@ -261,22 +262,22 @@ impl ExistsPlanHost for IleExHost {
             let srw = fields::planner(ptr_u64(self.sub));
             let sr2 = native::make_raw(11, ptr_u64(self.sub), 0, 0, 0, 0, 0, 0, 0)?;
             let q = srw[1];
-            let qfl = pg_op(21, q, 0, 9)?;
+            let qfl = native_ast::query_flags(q as *const _);
             let query_ok = (qfl & (1 << 3)) == 0
                 && (qfl & (1 << 2)) == 0
                 && (qfl & (1 << 7)) == 0
                 && (qfl & (1 << 4)) == 0
                 && (qfl & (1 << 15)) == 0
-                && pg_op(21, q, 0, 7)? == 0
+                && pg_fields::groups(q as *const _).is_null()
                 && (qfl & (1 << 14)) == 0
-                && pg_op(21, q, 0, 8)? == 0
+                && pg_fields::limit(q as *const _).is_null()
                 && (qfl & (1 << 13)) == 0
                 && (qfl & (1 << 9)) == 0
                 && (qfl & (1 << 12)) == 0
                 && (qfl & (1 << 5)) == 0
-                && pg_op(21, q, 0, 5)? == 0
+                && pg_fields::distinct(q as *const _) == 0
                 && sr2[1] == 0;
-            let volatile = query_ok && pg_op(8, q, 0, 0)? != 0;
+            let volatile = query_ok && native_ast::volatile(q as *const _)? != 0;
             let arr = u64_ptr::<*mut c_void>(srw[6]);
             let arr_sz = srw[7] as usize;
             let eq_l = u64_ptr::<c_void>(native::planner_raw(self.sub as *mut _)?[2]);
@@ -711,7 +712,7 @@ impl ExistsPlanHost for IleExHost {
                     native::restriction_raw((ptr_u64(list_nth(jd.on.cast(), j)?)) as *mut _)?[0],
                 );
                 on_ok &= !node_may_raise_impl(cl)?
-                    && pg_op(8, ptr_u64(cl), 0, 0)? == 0
+                    && native_ast::volatile(cl.cast())? == 0
                     && native::upper_bool(24, ptr_u64(self.root), ptr_u64(cl), 0, 0, 0, 0, 0)?;
             }
             let koff = keys.len() as u32;
@@ -721,7 +722,7 @@ impl ExistsPlanHost for IleExHost {
                 let ke = jd.kexpr[ki];
                 let ke_ok = ke.is_null()
                     || (!node_may_raise_impl(ke.cast_mut())?
-                        && pg_op(8, ptr_u64(ke), 0, 0)? == 0
+                        && native_ast::volatile(ke.cast())? == 0
                         && native::upper_bool(24, ptr_u64(self.root), ptr_u64(ke), 0, 0, 0, 0, 0)?);
                 let pr_is_var = !pr.is_null() && node_tag(pr)? == TAG_VAR;
                 let pr_ok = !pr.is_null()
@@ -755,7 +756,7 @@ impl ExistsPlanHost for IleExHost {
                 let nv = list_len(vlist.cast())?;
                 for vi in 0..nv {
                     let v = list_nth(vlist.cast(), vi)?;
-                    let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+                    let vv = pg_fields::var_info(v.cast());
                     let role = leaf::join_role(ptr_u64(self.sh), ptr_u64(v))? as i64 as i32;
                     vars.push(ExProbeVarIr {
                         varno: (vv & 0xffff) as u32,
@@ -854,9 +855,9 @@ impl ExistsPlanHost for IleExHost {
                 && rw[0] == RTE_VALUES
                 && !jd.key[0].is_null()
             {
-                let kvv = pg_op(10, ptr_u64(jd.key[0]), 0, 0)?;
+                let kvv = pg_fields::var_info((jd.key[0]) as *const _);
                 let katt = ((kvv >> 16) & 0xffff) as i16;
-                let kty = pg_op(10, ptr_u64(jd.key[0]), 0, 1)? as u32;
+                let kty = pg_fields::var_type((jd.key[0]) as *const _) as u32;
                 if katt >= 1 && kty == DATERANGEOID {
                     let vlists = u64_ptr::<c_void>(rw[5]);
                     let nr = list_len(vlists)?;
@@ -876,7 +877,7 @@ impl ExistsPlanHost for IleExHost {
                             all_ok = false;
                             break;
                         }
-                        let kv = pg_op(11, ptr_u64(c), 0, 0)?;
+                        let kv = pg_fields::const_info(c.cast());
                         all_ok = (kv >> 32) == 0 && kv as u32 == DATERANGEOID;
                     }
                     if all_ok {

@@ -1,4 +1,6 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{invoke, pg};
@@ -444,7 +446,7 @@ impl PrepareProof {
         ap.p[2] = wk;
         if op_d(3, 4, ap)?.u[0] == 0
             || crate::plan::host::client::contains_ptr(
-                u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)).cast(),
+                field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(),
                 cte,
             ) != 0
         {
@@ -525,7 +527,7 @@ impl EndProof {
         if a.flags == 0 {
             let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
             for i in 0..list_length(u2p(hr).cast()) as i64 {
-                let rd = u2p(list_ptr(u2p(hr).cast(), i));
+                let rd = list_node(u2p(hr).cast(), i).cast();
                 read_fields!(
                     rd,
                     ow = FD_CTEREAD_KEY_OWNER,

@@ -1,15 +1,17 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{inspect, invoke};
 pub fn restriction(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_INDEXCLAUSE_RINFO))
+    field_pointer(p0, FD_INDEXCLAUSE_RINFO)
 }
 pub fn index_clause(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(
-        u2p(fd_get(p0, FD_INDEXCLAUSE_RINFO)),
+    field_pointer(
+        field_pointer(p0, FD_INDEXCLAUSE_RINFO),
         FD_RESTRICTINFO_CLAUSE,
-    ))
+    )
 }
 pub fn index_column(p0: *mut c_void) -> u64 {
     fd_get(p0, FD_INDEXCLAUSE_INDEXCOL)
@@ -18,16 +20,16 @@ pub fn subplan_id(p0: *mut c_void) -> u64 {
     fd_get(p0, FD_SUBPLAN_PLAN_ID)
 }
 pub fn range_function(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_RANGETBLFUNCTION_FUNCEXPR))
+    field_pointer(p0, FD_RANGETBLFUNCTION_FUNCEXPR)
 }
 pub fn join_type(p0: *mut c_void) -> u64 {
     fd_get(p0, FD_JOINEXPR_JOINTYPE)
 }
 pub fn placeholder_expr(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_PLACEHOLDERVAR_PHEXPR))
+    field_pointer(p0, FD_PLACEHOLDERVAR_PHEXPR)
 }
 pub fn grouping_refs(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_GROUPINGFUNC_REFS))
+    field_pointer(p0, FD_GROUPINGFUNC_REFS)
 }
 pub fn placeholder_id(p0: *mut c_void) -> u64 {
     fd_get(p0, FD_PLACEHOLDERVAR_PHID)
@@ -85,15 +87,15 @@ pub fn cte(p0: *mut c_void) -> Cte {
     }
 }
 pub fn subroot(p0: *mut c_void, p1: *mut c_void, i0: i64) -> *mut c_void {
-    let ids = u2p(fd_get(p1, FD_PLANNERINFO_CTE_PLAN_IDS));
+    let ids = field_pointer(p1, FD_PLANNERINFO_CTE_PLAN_IDS);
     let sr = if i0 < list_length(ids.cast()) as i64 {
         let pid = crate::plan::host::client::list_int(ids.cast(), i0) as i64;
         if pid > 0 {
             crate::plan::host::client::list_ptr(
-                u2p(fd_get(
-                    u2p(fd_get(p0, FD_PLANNERINFO_GLOB)),
+                field_pointer(
+                    field_pointer(p0, FD_PLANNERINFO_GLOB),
                     FD_PLANNERGLOBAL_SUBROOTS,
-                ))
+                )
                 .cast(),
                 pid - 1,
             )
@@ -106,10 +108,10 @@ pub fn subroot(p0: *mut c_void, p1: *mut c_void, i0: i64) -> *mut c_void {
     u2p(sr)
 }
 pub fn relabel_arg(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_RELABELTYPE_ARG))
+    field_pointer(p0, FD_RELABELTYPE_ARG)
 }
 pub fn aggregate_infos(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_PLANNERINFO_AGGINFOS))
+    field_pointer(p0, FD_PLANNERINFO_AGGINFOS)
 }
 #[derive(Clone, Copy, Debug)]
 pub struct AggregateInfo {
@@ -119,13 +121,13 @@ pub struct AggregateInfo {
 pub fn aggregate_info(p0: *mut c_void) -> AggregateInfo {
     let [ar, tn] = fd_batch(p0, [FD_AGGINFO_AGGREFS, FD_AGGINFO_TRANSNO]);
     AggregateInfo {
-        aggref: u2p(list_ptr(u2p(ar).cast(), 0)),
+        aggref: list_node(u2p(ar).cast(), 0).cast(),
         transno: tn as i64,
     }
 }
 pub fn opfamily(p0: *mut c_void, i0: i64) -> u64 {
     arr_rw(
-        u2p(fd_get(p0, FD_INDEXOPTINFO_OPFAMILY)),
+        field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY),
         4,
         i0 as u64,
         false,
@@ -223,7 +225,7 @@ pub fn window_function(p0: *mut c_void) -> WindowFunction {
     }
 }
 pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *mut c_void {
-    u2p(fd_get(p0.cast(), FD_INDEXOPTINFO_INDEXKEYS))
+    field_pointer(p0.cast(), FD_INDEXOPTINFO_INDEXKEYS)
 }
 pub fn string_width(
     p0: *mut sift_abi::HostRelOptInfo,

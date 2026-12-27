@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::rewrite::throwing as ops;
 use core::ptr;
@@ -13,7 +14,7 @@ fn fields<const N: usize>(node: u64, values: [(u16, u64); N]) {
 }
 
 pub(crate) fn query_quals(node: u64, value: u64) {
-    let jt = u2p(fd_get(u2p(node), FD_QUERY_JOINTREE));
+    let jt = field_pointer(u2p(node), FD_QUERY_JOINTREE);
     fd_set(jt, FD_FROMEXPR_QUALS, value);
 }
 
@@ -54,7 +55,7 @@ pub(crate) fn command_type(node: u64, value: u64) {
 }
 
 pub(crate) fn from_list(node: u64, value: u64) {
-    let jt = u2p(fd_get(u2p(node), FD_QUERY_JOINTREE));
+    let jt = field_pointer(u2p(node), FD_QUERY_JOINTREE);
     fd_set(jt, FD_FROMEXPR_FROMLIST, value);
 }
 
@@ -165,14 +166,14 @@ pub(crate) fn eref(node: u64, value: u64) {
 }
 
 pub(crate) fn alias_columns(node: u64, value: u64, extra: u64) {
-    let al = u2p(fd_get(
+    let al = field_pointer(
         u2p(node),
         if extra == 0 {
             FD_RANGETBLENTRY_EREF
         } else {
             FD_RANGETBLENTRY_ALIAS
         },
-    ));
+    );
     if !al.is_null() {
         fd_set(al, FD_ALIAS_COLNAMES, value);
     }
@@ -701,7 +702,7 @@ pub(crate) fn window_child(node: u64, value: u64) {
 }
 
 pub(crate) fn relation_oids(node: u64, value: u64) {
-    let glob = u2p(fd_get(u2p(node), FD_PLANNERINFO_GLOB));
+    let glob = field_pointer(u2p(node), FD_PLANNERINFO_GLOB);
     fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, value);
 }
 

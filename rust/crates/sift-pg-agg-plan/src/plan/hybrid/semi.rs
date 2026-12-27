@@ -1,5 +1,6 @@
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_node_list, pg_op};
+use crate::hooks::pg_fields;
+use crate::hooks::{pg_children_iter, pg_node_list};
 use crate::plan::consts::{
     BOOL_IS_TRUE, PARAM_EXEC_WORD as PARAM_EXEC, TAG_BOOLTEST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SAOP,
 };
@@ -12,6 +13,7 @@ use sift_abi::pg::INT8OID;
 use sift_col_am::hybrid_quals::HybridQualsHost;
 use sift_col_am::hybrid_semi::SemiPlanHost;
 use sift_host::SiftError;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
 const BOOL_IS_NOT_UNKNOWN: u64 = 5;
 use crate::plan::consts::{
@@ -26,7 +28,7 @@ pub fn has_param_tree(root: u64) -> Result<bool, SiftError> {
     }
     let mut st = vec![root];
     while let Some(n) = st.pop() {
-        if pg_op(9, n, 0, 0)? == TAG_PARAM {
+        if pg_fields::tag(n as *const _) == TAG_PARAM {
             return Ok(true);
         }
         for ch in pg_children_iter(n, 0, 0, false)? {
@@ -41,7 +43,7 @@ pub fn score_outside(root: u64, relid: u64) -> Result<bool, SiftError> {
     }
     let mut st = vec![root];
     while let Some(n) = st.pop() {
-        if pg_op(9, n, 0, 0)? == TAG_AGGREF {
+        if pg_fields::tag(n as *const _) == TAG_AGGREF {
             continue;
         }
         if (s1_ast_6(50, [n, relid, 0, 0, 0, 0], 16, 5)?[0] & 1) != 0 {
@@ -57,7 +59,7 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
-    if pg_op(9, n, 0, 0)? == TAG_BOOLTEST {
+    if pg_fields::tag(n as *const _) == TAG_BOOLTEST {
         let bt = s1_ast_q(7, n, 0, 0, 0, 0)?;
         if bt[0] == BOOL_IS_TRUE {
             n = bt[1];
@@ -76,7 +78,7 @@ pub fn hybrid_key_set(clause: u64) -> Result<(bool, u64), SiftError> {
     if clause == 0 || s1_ast_6(50, [0; 6], 16, 0)?[2] == 0 {
         return Ok((false, 0));
     }
-    if pg_op(9, clause, 0, 0)? != TAG_BOOLTEST {
+    if pg_fields::tag(clause as *const _) != TAG_BOOLTEST {
         return Ok((false, 0));
     }
     let bti = s1_ast_6(50, [clause, 0, 0, 0, 0, 0], 16, 16)?;
@@ -84,32 +86,39 @@ pub fn hybrid_key_set(clause: u64) -> Result<(bool, u64), SiftError> {
         return Ok((false, 0));
     }
     let arg = s1_ast_q(7, clause, 0, 0, 0, 0)?[1];
-    if arg == 0 || pg_op(9, arg, 0, 0)? != TAG_SAOP {
+    if arg == 0 || pg_fields::tag(arg as *const _) != TAG_SAOP {
         return Ok((false, 0));
     }
-    let args = pg_op(27, arg, 0, 1)?;
-    let set = pg_op(2, args, 0, 1)?;
+    let args = native_ast::scalar_args(arg as *const _);
+    let set = pg_fields::nth(args as *const _, 1);
     let ok = set != 0
-        && pg_op(9, set, 0, 0)? == TAG_PARAM
-        && (pg_op(19, set, 0, 0)? & 0xff) == PARAM_EXEC;
+        && pg_fields::tag(set as *const _) == TAG_PARAM
+        && (native_ast::param(set as *const _) & 0xff) == PARAM_EXEC;
     Ok((ok, if ok { arg } else { 0 }))
 }
 pub fn commuted_op(op: u64) -> Result<u64, SiftError> {
-    let args = pg_op(12, op, 0, 1)?;
-    let a0 = pg_op(5, pg_op(2, args, 0, 0)?, 0, 0)?;
-    let cp = pg_op(4, op, 0, 0)?;
-    if a0 != 0 && pg_op(9, a0, 0, 0)? == TAG_VAR {
+    let args = pg_fields::op_args(op as *const _);
+    let a0 = pg_fields::strip((pg_fields::nth(args as *const _, 0)) as *const _);
+    let cp = native_ast::copy(op as *const _)?;
+    if a0 != 0 && pg_fields::tag(a0 as *const _) == TAG_VAR {
         return Ok(cp);
     }
-    let a1 = pg_op(5, pg_op(2, args, 0, 1)?, 0, 0)?;
-    let opno = (pg_op(12, op, 0, 0)? & 0xffff_ffff) as u32;
-    if a1 != 0 && pg_op(9, a1, 0, 0)? == TAG_VAR {
-        let comm = pg_op(25, u64::from(opno), 0, 12)? as u32;
+    let a1 = pg_fields::strip((pg_fields::nth(args as *const _, 1)) as *const _);
+    let opno = (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32;
+    if a1 != 0 && pg_fields::tag(a1 as *const _) == TAG_VAR {
+        let comm = native_ast::commutator(u32::from(opno))? as u32;
         if comm != 0 {
             let _ = s1_ast_q(31, cp, u64::from(comm), 0, 0, 14)?;
             let swapped = pg_list_op(
                 2,
-                [pg_op(2, args, 0, 1)?, pg_op(2, args, 0, 0)?, 0, 0, 0, 0],
+                [
+                    pg_fields::nth(args as *const _, 1),
+                    pg_fields::nth(args as *const _, 0),
+                    0,
+                    0,
+                    0,
+                    0,
+                ],
             )?;
             let _ = s1_ast_q(31, cp, swapped, 0, 0, 36)?;
         }
@@ -118,11 +127,13 @@ pub fn commuted_op(op: u64) -> Result<u64, SiftError> {
 }
 pub fn commuted_fold_collation(op: u64) -> Result<u32, SiftError> {
     let q = commuted_op(op)?;
-    let l = pg_op(2, pg_op(12, q, 0, 1)?, 0, 0)?;
-    if pg_op(9, l, 0, 0)? == TAG_FUNCEXPR && (pg_op(13, l, 0, 0)? as u32) == F_LOWER_TEXT {
-        Ok(pg_op(13, l, 0, 2)? as u32)
+    let l = pg_fields::nth((pg_fields::op_args(q as *const _)) as *const _, 0);
+    if pg_fields::tag(l as *const _) == TAG_FUNCEXPR
+        && (pg_fields::function(l as *const _) as u32) == F_LOWER_TEXT
+    {
+        Ok(pg_fields::func_collation(l as *const _) as u32)
     } else {
-        Ok(pg_op(12, q, 0, 2)? as u32)
+        Ok(pg_fields::op_collation(q as *const _) as u32)
     }
 }
 pub fn int_op_strat(opno: u32) -> Result<c_int, SiftError> {
@@ -135,59 +146,59 @@ pub struct S1HybQualsHost {
 }
 impl HybridQualsHost for S1HybQualsHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(9, n, 0, 0)
+        Ok(pg_fields::tag(n as *const _))
     }
     fn peel(&self, n: u64) -> Result<u64, SiftError> {
-        pg_op(5, n, 0, 0)
+        Ok(pg_fields::strip(n as *const _))
     }
     fn list_len(&self, l: u64) -> Result<usize, SiftError> {
-        Ok(pg_op(1, l, 0, 0)? as usize)
+        Ok(pg_fields::length(l as *const _) as usize)
     }
     fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError> {
-        pg_op(2, l, 0, i as i64)
+        Ok(pg_fields::nth(l as *const _, i as i64))
     }
     fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(6, e, 0, 0)? as u32)
+        Ok(native_ast::expr_type(e as *const _)? as u32)
     }
     fn elem_type(&self, t: u32) -> Result<u32, SiftError> {
-        Ok(pg_op(25, u64::from(t), 0, 11)? as u32)
+        Ok(native_ast::element_type(u32::from(t))? as u32)
     }
     fn op_info(&self, op: u64) -> Result<(u32, u64, u32), SiftError> {
         Ok((
-            (pg_op(12, op, 0, 0)? & 0xffff_ffff) as u32,
-            pg_op(12, op, 0, 1)?,
-            pg_op(12, op, 0, 2)? as u32,
+            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
+            pg_fields::op_args(op as *const _),
+            pg_fields::op_collation(op as *const _) as u32,
         ))
     }
     fn func_info(&self, f: u64) -> Result<(u32, u64, u32), SiftError> {
         Ok((
-            (pg_op(13, f, 0, 0)? & 0xffff_ffff) as u32,
-            pg_op(13, f, 0, 1)?,
-            pg_op(13, f, 0, 2)? as u32,
+            (pg_fields::function(f as *const _) & 0xffff_ffff) as u32,
+            pg_fields::func_args(f as *const _),
+            pg_fields::func_collation(f as *const _) as u32,
         ))
     }
     fn nulltest_info(&self, nt: u64) -> Result<(bool, u64), SiftError> {
-        let f = pg_op(15, nt, 0, 0)?;
-        Ok((((f >> 8) & 1) != 0, pg_op(15, nt, 0, 1)?))
+        let f = native_ast::null_test(nt as *const _);
+        Ok((((f >> 8) & 1) != 0, native_ast::null_arg(nt as *const _)))
     }
     fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64, u32), SiftError> {
-        let p = pg_op(27, sa, 0, 0)?;
+        let p = native_ast::scalar_op(sa as *const _);
         Ok((
             (p & 0xffff_ffff) as u32,
             (p >> 32) != 0,
-            pg_op(27, sa, 0, 1)?,
-            pg_op(27, sa, 0, 2)? as u32,
+            native_ast::scalar_args(sa as *const _),
+            native_ast::scalar_collation(sa as *const _) as u32,
         ))
     }
     fn var_attno_if_local(&self, v: u64) -> Result<Option<i16>, SiftError> {
-        let p = pg_op(10, v, 0, 0)?;
+        let p = pg_fields::var_info(v as *const _);
         Ok((((p >> 32) & 0xffff) == 0).then_some(((p >> 16) & 0xffff) as i16))
     }
     fn negator(&self, opno: u32) -> Result<u32, SiftError> {
-        Ok(pg_op(25, u64::from(opno), 0, 13)? as u32)
+        Ok(native_ast::negator(u32::from(opno))? as u32)
     }
     fn coll_det(&self, coll: u32) -> Result<bool, SiftError> {
-        pg_bool(25, u64::from(coll), 0, 15)
+        native_ast::deterministic(u32::from(coll)).map(|value| value != 0)
     }
     fn collate_is_c(&self, coll: u32) -> Result<bool, SiftError> {
         Ok(s1_ast_6(50, [0, 0, u64::from(coll), 0, 0, 0], 6, 1)?[0] != 0)
@@ -242,55 +253,54 @@ impl HybridQualsHost for S1HybQualsHost {
 pub struct S1SemiHost;
 impl SemiPlanHost for S1SemiHost {
     fn and_list(&self, quals: u64) -> Result<u64, SiftError> {
-        pg_op(7, quals, 0, 3)
+        native_ast::clauses(quals as *const _)
     }
     fn list_len(&self, list: u64) -> Result<usize, SiftError> {
-        Ok(pg_op(1, list, 0, 0)? as usize)
+        Ok(pg_fields::length(list as *const _) as usize)
     }
     fn list_nth(&self, list: u64, idx: usize) -> Result<u64, SiftError> {
-        pg_op(2, list, 0, idx as i64)
+        Ok(pg_fields::nth(list as *const _, idx as i64))
     }
     fn node_tag(&self, node: u64) -> Result<u64, SiftError> {
-        pg_op(9, node, 0, 0)
+        Ok(pg_fields::tag(node as *const _))
     }
     fn peel(&self, node: u64) -> Result<u64, SiftError> {
-        pg_op(5, node, 0, 0)
+        Ok(pg_fields::strip(node as *const _))
     }
     fn copy_node(&self, node: u64) -> Result<u64, SiftError> {
-        pg_op(4, node, 0, 0)
+        native_ast::copy(node as *const _)
     }
     fn query_flags(&self, q: u64) -> Result<u64, SiftError> {
-        pg_op(21, q, 0, 9)
+        Ok(native_ast::query_flags(q as *const _))
     }
     fn query_rtable(&self, q: u64) -> Result<u64, SiftError> {
-        pg_op(21, q, 0, 0)
+        Ok(pg_fields::rtable(q as *const _))
     }
     fn query_fromlist(&self, q: u64) -> Result<u64, SiftError> {
-        pg_op(21, q, 0, 2)
+        Ok(native_ast::fromlist(q as *const _))
     }
     fn query_quals(&self, q: u64) -> Result<u64, SiftError> {
-        pg_op(21, q, 0, 3)
+        Ok(native_ast::quals(q as *const _))
     }
     fn query_tlist(&self, q: u64) -> Result<u64, SiftError> {
-        pg_op(21, q, 0, 1)
+        Ok(pg_fields::targets(q as *const _))
     }
-    fn query_group_sort_dist_lim(&self, q: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-        Ok((
-            pg_op(21, q, 0, 7)?,
-            pg_op(21, q, 0, 6)?,
-            pg_op(21, q, 0, 5)?,
-            pg_op(21, q, 0, 8)?,
-        ))
+    fn has_group_sort_distinct_or_limit(&self, q: u64) -> bool {
+        let query = q as *const sift_abi::PgNode;
+        !pg_fields::groups(query).is_null()
+            || pg_fields::sort(query) != 0
+            || pg_fields::distinct(query) != 0
+            || !pg_fields::limit(query).is_null()
     }
     fn rtr_index(&self, rtr: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(23, rtr, 0, 0)? as u32)
+        Ok(native_ast::rtindex(rtr as *const _) as u32)
     }
     fn rte_at(&self, q: u64, rti: u32) -> Result<u64, SiftError> {
-        pg_op(22, q, u64::from(rti), 0)
+        Ok(pg_fields::rte(q as *const _, u32::from(rti)))
     }
     fn rte_info(&self, rte: u64) -> Result<(u8, u8, bool, bool, bool, u32), SiftError> {
-        let fl = pg_op(22, rte, 0, 1)?;
-        let relid = pg_op(22, rte, 0, 2)? as u32;
+        let fl = native_ast::rte_flags(rte as *const _)?;
+        let relid = pg_fields::relid(rte as *const _) as u32;
         Ok((
             (fl & 0xff) as u8,
             ((fl >> 8) & 0xff) as u8,
@@ -302,44 +312,47 @@ impl SemiPlanHost for S1SemiHost {
     }
     fn sublink_info(&self, sl: u64) -> Result<(u64, u64, u64), SiftError> {
         Ok((
-            pg_op(20, sl, 0, 0)?,
-            pg_op(20, sl, 0, 1)?,
-            pg_op(20, sl, 0, 2)?,
+            native_ast::link_type(sl as *const _),
+            native_ast::subselect(sl as *const _),
+            native_ast::link_test(sl as *const _),
         ))
     }
     fn op_info(&self, op: u64) -> Result<(u32, u64), SiftError> {
         Ok((
-            (pg_op(12, op, 0, 0)? & 0xffff_ffff) as u32,
-            pg_op(12, op, 0, 1)?,
+            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
+            pg_fields::op_args(op as *const _),
         ))
     }
     fn var_info(&self, v: u64) -> Result<(u16, i16, u16, u32), SiftError> {
-        let p = pg_op(10, v, 0, 0)?;
+        let p = pg_fields::var_info(v as *const _);
         Ok((
             (p & 0xffff) as u16,
             ((p >> 16) & 0xffff) as i16,
             ((p >> 32) & 0xffff) as u16,
-            pg_op(10, v, 0, 1)? as u32,
+            pg_fields::var_type(v as *const _) as u32,
         ))
     }
     fn param_info(&self, p: u64) -> Result<(u8, u16), SiftError> {
-        let v = pg_op(19, p, 0, 0)?;
+        let v = native_ast::param(p as *const _);
         Ok(((v & 0xff) as u8, ((v >> 8) & 0xffff) as u16))
     }
     fn te_info(&self, te: u64) -> Result<(u64, bool), SiftError> {
-        Ok((pg_op(18, te, 0, 0)?, (pg_op(18, te, 0, 1)? & 1) != 0))
+        Ok((
+            pg_fields::target_expr(te as *const _),
+            (pg_fields::target_info(te as *const _) & 1) != 0,
+        ))
     }
     fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
-        Ok(pg_op(6, e, 0, 0)? as u32)
+        Ok(native_ast::expr_type(e as *const _)? as u32)
     }
     fn op_mergejoinable(&self, opno: u32, typid: u32) -> Result<bool, SiftError> {
-        pg_bool(25, u64::from(opno), u64::from(typid), 4)
+        native_ast::mergeable(u32::from(opno), u32::from(typid)).map(|value| value != 0)
     }
     fn op_strict(&self, opno: u32) -> Result<bool, SiftError> {
-        pg_bool(25, u64::from(opno), 0, 3)
+        native_ast::strict(u32::from(opno)).map(|value| value != 0)
     }
     fn typlen(&self, typid: u32) -> Result<i16, SiftError> {
-        Ok(pg_i64(25, u64::from(typid), 0, 5)? as i16)
+        Ok((native_ast::typlen(u32::from(typid))? as i64) as i16)
     }
     fn has_match(&self, quals: u64) -> Result<bool, SiftError> {
         if quals == 0 {
@@ -351,12 +364,12 @@ impl SemiPlanHost for S1SemiHost {
         let match_idx = (cat[1] & 0xffff_ffff) as u32;
         let mut st = vec![quals];
         while let Some(n) = st.pop() {
-            let tag = pg_op(9, n, 0, 0)?;
-            if tag == TAG_OPEXPR && (pg_op(12, n, 0, 0)? as u32) == match_op {
+            let tag = pg_fields::tag(n as *const _);
+            if tag == TAG_OPEXPR && (pg_fields::operator(n as *const _) as u32) == match_op {
                 return Ok(true);
             }
             if tag == TAG_FUNCEXPR {
-                let fid = pg_op(13, n, 0, 0)? as u32;
+                let fid = pg_fields::function(n as *const _) as u32;
                 if fid == match_func || fid == match_idx {
                     return Ok(true);
                 }
@@ -379,19 +392,21 @@ impl SemiPlanHost for S1SemiHost {
         let list = pg_node_list(rest_nodes, false)?;
         let mut st = vec![list];
         while let Some(n) = st.pop() {
-            if pg_op(9, n, 0, 0)? == TAG_VAR && ((pg_op(10, n, 0, 0)? >> 32) & 0xffff) > 0 {
+            if pg_fields::tag(n as *const _) == TAG_VAR
+                && ((pg_fields::var_info(n as *const _) >> 32) & 0xffff) > 0
+            {
                 return Ok(false);
             }
             for ch in pg_children_iter(n, 0, 0, false)? {
                 st.push(ch);
             }
         }
-        pg_bool(8, list, 0, 4)
+        native_ast::quiet(list as *const _).map(|value| value != 0)
     }
     fn col_key_indexed(&self, relid: u32, attno: i16) -> Result<bool, SiftError> {
         let rel = s1_ast_6(50, [u64::from(relid), 0, 0, 0, 0, 0], 16, 13)?[0];
         let ixl = s1_exec_q(20, rel, 0, 0, 0, 8)?[0];
-        let nix = pg_op(1, ixl, 0, 0)? as i64;
+        let nix = pg_fields::length(ixl as *const _) as i64;
         let mut found = false;
         for i in 0..nix {
             let ixid = s1_exec_6(20, [ixl, 0, 0, 0, 0, 0], 9, i)?[0];
@@ -422,7 +437,7 @@ impl SemiPlanHost for S1SemiHost {
     ) -> Result<u64, SiftError> {
         let mut copied = Vec::with_capacity(rest_nodes.len() + 1);
         for &r in rest_nodes {
-            copied.push(pg_op(4, r, 0, 0)?);
+            copied.push(native_ast::copy(r as *const _)?);
         }
         if s1_ast_6(
             50,
@@ -441,7 +456,14 @@ impl SemiPlanHost for S1SemiHost {
         {
             copied.push(pg_make_node(
                 5,
-                [pg_op(4, inner_var, 0, 0)?, IS_NOT_NULL, 0, 0, 0, 0],
+                [
+                    native_ast::copy(inner_var as *const _)?,
+                    IS_NOT_NULL,
+                    0,
+                    0,
+                    0,
+                    0,
+                ],
                 -1,
             )?);
         }
@@ -450,7 +472,11 @@ impl SemiPlanHost for S1SemiHost {
         } else {
             pg_node_list(&copied, false)?
         };
-        let te = pg_make_node(6, [pg_op(4, inner_var, 0, 0)?, 0, 0, 0, 0, 0], 1)?;
+        let te = pg_make_node(
+            6,
+            [native_ast::copy(inner_var as *const _)?, 0, 0, 0, 0, 0],
+            1,
+        )?;
         let lim = pg_make_const(
             INT8OID,
             i64::from(cap + 1) as u64,
@@ -514,12 +540,12 @@ pub fn build_scan_plan(
     clauses: u64,
 ) -> Result<u64, SiftError> {
     let cp = s1_ast_6(50, [best, 0, 0, 0, 0, 0], 16, 9)?[0];
-    let ints = pg_op(2, cp, 0, 0)?;
-    let exprs = pg_op(2, cp, 0, 2)?;
-    let all = pg_op(2, cp, 0, 3)?;
+    let ints = pg_fields::nth(cp as *const _, 0);
+    let exprs = pg_fields::nth(cp as *const _, 2);
+    let all = pg_fields::nth(cp as *const _, 3);
     let mut kept = 0u64;
-    for i in 0..(pg_op(1, clauses, 0, 0)? as i64) {
-        let ri = pg_op(2, clauses, 0, i)?;
+    for i in 0..(pg_fields::length(clauses as *const _) as i64) {
+        let ri = pg_fields::nth(clauses as *const _, i);
         let cl = s1_ast_6(50, [ri, 0, 0, 0, 0, 0], 16, 10)?[0];
         if s1_ast_6(50, [all, cl, 1, 0, 0, 0], 16, 11)?[0] != 0 {
             kept = pg_list_op(3, [kept, cl, 0, 0, 0, 0])?;
@@ -534,9 +560,9 @@ pub fn build_scan_plan(
     )?;
     let vars = s1_bms(12, comb, 0, PVC_RECURSE_PLACEHOLDERS)?;
     let mut tlexprs = 0u64;
-    for i in 0..(pg_op(1, vars, 0, 0)? as i64) {
-        let v = pg_op(2, vars, 0, i)?;
-        if (pg_op(10, v, 0, 0)? & 0xffff) == relid {
+    for i in 0..(pg_fields::length(vars as *const _) as i64) {
+        let v = pg_fields::nth(vars as *const _, i);
+        if (pg_fields::var_info(v as *const _) & 0xffff) == relid {
             tlexprs = s1_ast_6(50, [tlexprs, v, 2, 0, 0, 0], 16, 11)?[0];
         }
     }
@@ -546,30 +572,41 @@ pub fn build_scan_plan(
         [tlexprs, pg_list_op(7, [ses, 0, 0, 0, 0, 0])?, 0, 0, 0, 0],
     )?;
     let mut stlist = 0u64;
-    for i in 0..(pg_op(1, tlexprs, 0, 0)? as i64) {
-        let te = pg_make_node(6, [pg_op(2, tlexprs, 0, i)?, 0, 0, 0, 0, 0], i + 1)?;
+    for i in 0..(pg_fields::length(tlexprs as *const _) as i64) {
+        let te = pg_make_node(
+            6,
+            [pg_fields::nth(tlexprs as *const _, i), 0, 0, 0, 0, 0],
+            i + 1,
+        )?;
         stlist = pg_list_op(3, [stlist, te, 0, 0, 0, 0])?;
     }
     let out_tl = s1_ast_6(50, [root, rel, tlist, 0, 0, 0], 16, 8)?[0];
-    let priv_l = pg_node_list(&[ints, pg_op(2, cp, 0, 1)?, pg_op(2, cp, 0, 4)?], false)?;
+    let priv_l = pg_node_list(
+        &[
+            ints,
+            pg_fields::nth(cp as *const _, 1),
+            pg_fields::nth(cp as *const _, 4),
+        ],
+        false,
+    )?;
     let pack = pg_node_list(&[ints, out_tl, kept, stlist, exprs, priv_l], false)?;
     Ok(s1_ast_6(50, [root, best, pack, relid, 0, 0], 15, 0)?[0])
 }
 pub fn build_agg_plan(root: u64, best: u64, tlist: u64) -> Result<u64, SiftError> {
     let cp = s1_ast_6(50, [best, 0, 0, 0, 0, 0], 16, 9)?[0];
-    let priv0 = pg_op(2, cp, 0, 0)?;
-    let ints = pg_op(2, priv0, 0, 0)?;
-    let p4 = pg_op(2, cp, 0, 4)?;
-    let qual = pg_op(2, p4, 0, 0)?;
-    let exprs = pg_op(2, cp, 0, 1)?;
-    let stlist = pg_op(2, cp, 0, 3)?;
+    let priv0 = pg_fields::nth(cp as *const _, 0);
+    let ints = pg_fields::nth(priv0 as *const _, 0);
+    let p4 = pg_fields::nth(cp as *const _, 4);
+    let qual = pg_fields::nth(p4 as *const _, 0);
+    let exprs = pg_fields::nth(cp as *const _, 1);
+    let stlist = pg_fields::nth(cp as *const _, 3);
     let priv_l = pg_node_list(
         &[
             ints,
-            pg_op(2, priv0, 0, 1)?,
-            pg_op(2, priv0, 0, 2)?,
-            pg_op(2, cp, 0, 2)?,
-            pg_op(2, p4, 0, 1)?,
+            pg_fields::nth(priv0 as *const _, 1),
+            pg_fields::nth(priv0 as *const _, 2),
+            pg_fields::nth(cp as *const _, 2),
+            pg_fields::nth(p4 as *const _, 1),
         ],
         false,
     )?;

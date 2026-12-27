@@ -70,7 +70,12 @@ static inline bool sift_agg_join_merge_sorts_outer(const MergePath *m) { return 
 #ifdef SIFT_TESTING
 #include "tcop/tcopprot.h"
 #endif
-extern SiftStatus sift_rs_pl_cte_call(uint16_t op, const uint64_t *a, uint32_t na, uint64_t *o, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_adaptive_plan(void *cx, void *parse, const void *alt, const void *plain, const void *rewritten, PlannedStmt **out, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_discover_scans(void *node, void *memo, bool *has_cte, bool *scannable, bool *found, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_keep_shared(const void *cte, const void *top, bool scope_only, bool raises, bool below, bool *out, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_lateral_share(const void *cte, const void *owner, const void *top, bool raises, bool below, bool *out, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_reads_scannable(void *node, void *memo, void *walk, bool *scannable, bool *producer, int *copies, bool *raises, SiftErrBuf *err);
+extern SiftStatus sift_rs_cte_test_unmapped(void *plan, void *stmt, bool *out, SiftErrBuf *err);
 #define sift_rs_pl_rest_plan_path ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[391])
 #define sift_rs_pl_rest_order_pathlist ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[390])
 extern SiftStatus sift_ap_try_fn(uint32 sig, void *fn, const uint64 *a, int na, uint64 *out, SiftErrBuf *err);
@@ -332,33 +337,43 @@ typedef struct ApCteAdaptiveCx {
 	MemoryContext caller;
 	bool		(*runs_agg) (const PlannedStmt *);
 } ApCteAdaptiveCx;
-static uint64_t ap_pl_call0(uint16_t op, const uint64_t *a, uint32_t na) {
-	uint64_t	o[8] = {0};
-	SIFT_RS_CALL(NULL, sift_rs_pl_cte_call(op, a, na, o, &_sift_eb));
-	return o[0];
-}
-#define PL_CALL(op, ...) ap_pl_call0((op), (const uint64_t[]){__VA_ARGS__}, (uint32_t) lengthof(((const uint64_t[]){__VA_ARGS__})))
 PlannedStmt * sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS, const Query *alt, MemoryContext cx, MemoryContext cal, const PlannedStmt *pl, const PlannedStmt *rw, bool (*ra) (const PlannedStmt *)) {
 	ApCteAdaptiveCx ac = {SIFT_PLANNER_SAVE, .cx = cx, .caller = cal, .runs_agg = ra};
-	return (PlannedStmt *) (uintptr_t) PL_CALL(2, SIFT_U64_PTR(&ac), SIFT_U64_PTR(parse), SIFT_U64_PTR(alt), SIFT_U64_PTR(pl), SIFT_U64_PTR(rw));
+	PlannedStmt *result;
+	SIFT_RS_CALL(NULL, sift_rs_cte_adaptive_plan(&ac, parse, alt, pl, rw, &result, &_sift_eb));
+	return result;
 }
-bool sift_cte_discover_scans(Node *n, ScanDiscovery *d) { return PL_CALL(43, SIFT_U64_PTR(n), SIFT_U64_PTR(d->memo), SIFT_U64_PTR(&d->has_cte), SIFT_U64_PTR(&d->scannable)) != 0; }
-bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *c, const CteRead *r, const CteWalk *w) { return PL_CALL(55, SIFT_U64_PTR(c), SIFT_U64_PTR(w->top), w->scope_only, r->raises, r->raises_below) != 0; }
-bool sift_cte_lateral_share_eligible(const CommonTableExpr *c, const Query *ow, const Query *t, const CteRead *r) { return PL_CALL(56, SIFT_U64_PTR(c), SIFT_U64_PTR(ow), SIFT_U64_PTR(t), r->raises, r->raises_below) != 0; }
+bool sift_cte_discover_scans(Node *n, ScanDiscovery *d) {
+	bool found;
+	SIFT_RS_CALL(NULL, sift_rs_cte_discover_scans(n, d->memo, &d->has_cte, &d->scannable, &found, &_sift_eb));
+	return found;
+}
+bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *c, const CteRead *r, const CteWalk *w) {
+	bool keep;
+	SIFT_RS_CALL(NULL, sift_rs_cte_keep_shared(c, w->top, w->scope_only, r->raises, r->raises_below, &keep, &_sift_eb));
+	return keep;
+}
+bool sift_cte_lateral_share_eligible(const CommonTableExpr *c, const Query *ow, const Query *t, const CteRead *r) {
+	bool eligible;
+	SIFT_RS_CALL(NULL, sift_rs_cte_lateral_share(c, ow, t, r->raises, r->raises_below, &eligible, &_sift_eb));
+	return eligible;
+}
 bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w) {
-	return PL_CALL(71, SIFT_U64_PTR(n), SIFT_U64_PTR(w->memo), SIFT_U64_PTR(w), SIFT_U64_PTR(&w->scannable),
-				   SIFT_U64_PTR(&w->mat_agg_producer), SIFT_U64_PTR(&w->copies), SIFT_U64_PTR(&w->raises)) != 0;
+	SIFT_RS_CALL(NULL, sift_rs_cte_reads_scannable(n, w->memo, w, &w->scannable, &w->mat_agg_producer, &w->copies, &w->raises, &_sift_eb));
+	return false;
 }
 HTAB *sift_cte_scan_memo_table(const char *nm, Size k, Size e) { return hash_create(nm, 16, &(HASHCTL) {.keysize = k, .entrysize = e, .hcxt = CurrentMemoryContext}, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT); }
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_unmapped_cte_scan);
 Datum sift_test_unmapped_cte_scan(PG_FUNCTION_ARGS) {
+	bool result;
 	CteScan    *sc = makeNode(CteScan);
 	PlannedStmt *st = makeNode(PlannedStmt);
 	sc->scan.scanrelid = sc->ctePlanId = 1;
 	st->rtable = list_make1(makeNode(RangeTblEntry));
 	st->subplans = list_make1(makeNode(Result));
-	PG_RETURN_BOOL(PL_CALL(90, SIFT_U64_PTR(&sc->scan.plan), SIFT_U64_PTR(st)) != 0);
+	SIFT_RS_CALL(NULL, sift_rs_cte_test_unmapped(&sc->scan.plan, st, &result, &_sift_eb));
+	PG_RETURN_BOOL(result);
 }
 #endif
 typedef struct ApScopeScanState {

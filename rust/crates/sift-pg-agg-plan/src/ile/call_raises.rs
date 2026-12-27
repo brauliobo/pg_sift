@@ -6,7 +6,7 @@ use super::native;
 use super::safety::cast_raises_impl;
 use crate::abi::consts::{RELKIND_MATVIEW, RTE_RELATION};
 use crate::guard::cstr_or_empty;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR,
@@ -29,6 +29,7 @@ use sift_agg_vexpr::agg_root::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::F_TIMESTAMP_DATE;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const INT2ARRAYOID: u32 = 1005;
 use crate::abi::consts::INT4ARRAYOID;
 const FLOAT8ARRAYOID: u32 = 1022;
@@ -109,11 +110,11 @@ fn safe_int_divisor(name: &str, args: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(k)? != TAG_CONST {
         return Ok(false);
     }
-    let kv = pg_op(11, ptr_u64(k), 0, 0)?;
+    let kv = pg_fields::const_info(k.cast());
     if (kv >> 32) != 0 || !matches!(kv as u32, INT2OID | INT4OID | INT8OID) {
         return Ok(false);
     }
-    let v = pg_op(11, ptr_u64(k), 0, 1)? as i64;
+    let v = pg_fields::const_int(k.cast()) as i64;
     Ok(v != 0 && v != -1)
 }
 fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
@@ -137,7 +138,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
         if node_tag(vars)? != TAG_CONST {
             true
         } else {
-            let kv = pg_op(11, ptr_u64(vars), 0, 0)?;
+            let kv = pg_fields::const_info(vars.cast());
             (kv >> 32) == 0 && (leaf::json_flags(vars)? & 1) == 0
         }
     } else {
@@ -145,7 +146,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
     };
     let quiet = !silent.is_null()
         && node_tag(silent)? == TAG_CONST
-        && (pg_op(11, ptr_u64(silent), 0, 0)? >> 32) == 0
+        && (pg_fields::const_info(silent.cast()) >> 32) == 0
         && (leaf::constant_value(ptr_u64(silent))? != 0);
     if no_object {
         return Ok(true);
@@ -155,7 +156,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
     }
     if path.is_null()
         || node_tag(path)? != TAG_CONST
-        || (pg_op(11, ptr_u64(path), 0, 0)? >> 32) != 0
+        || (pg_fields::const_info(path.cast()) >> 32) != 0
     {
         return Ok(true);
     }
@@ -169,15 +170,15 @@ fn field_raises(args: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(k)? != TAG_CONST {
         return Ok(true);
     }
-    let kv = pg_op(11, ptr_u64(k), 0, 0)?;
-    Ok((kv >> 32) == 0 && (pg_op(11, ptr_u64(k), 0, 1)? as i64 as i32) == 0)
+    let kv = pg_fields::const_info(k.cast());
+    Ok((kv >> 32) == 0 && (pg_fields::const_int(k.cast()) as i64 as i32) == 0)
 }
 fn text_const_arg(args: *mut c_void, idx: i32) -> Result<Option<Option<*mut c_void>>, SiftError> {
     let n = list_nth(args, idx)?;
     if node_tag(n)? != TAG_CONST {
         return Ok(None);
     }
-    let kv = pg_op(11, ptr_u64(n), 0, 0)?;
+    let kv = pg_fields::const_info(n.cast());
     if (kv >> 32) != 0 {
         return Ok(Some(None));
     }
@@ -261,10 +262,10 @@ fn cal_unit_raises(
         let min_ts = cw[4] as i64;
         let end_ts = cw[5] as i64;
         let mut lo_us = min_ts + 366_002i64 * USECS_PER_DAY;
-        let ts_arg = u64_ptr::<c_void>(pg_op(5, ptr_u64(ts_raw), 0, 0)?);
+        let ts_arg = u64_ptr::<c_void>(pg_fields::strip(ts_raw.cast()));
         if idx < 20 && !ts_arg.is_null() && node_tag(ts_arg)? == TAG_FUNCEXPR {
-            let f_args = u64_ptr::<c_void>(pg_op(13, ptr_u64(ts_arg), 0, 1)?);
-            let fid = pg_op(13, ptr_u64(ts_arg), 0, 0)? as u32;
+            let f_args = u64_ptr::<c_void>(pg_fields::func_args(ts_arg.cast()));
+            let fid = pg_fields::function(ts_arg.cast()) as u32;
             if list_len(f_args)? == 1 && (fid == F_TIMESTAMP_DATE || fid == F_TIMESTAMPTZ_DATE) {
                 lo_us = min_ts;
             }
@@ -288,7 +289,7 @@ fn setting_raises(args: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(nm)? != TAG_CONST {
         return Ok(true);
     }
-    let kv = pg_op(11, ptr_u64(nm), 0, 0)?;
+    let kv = pg_fields::const_info(nm.cast());
     if (kv >> 32) != 0 || kv as u32 != TEXTOID {
         return Ok(true);
     }
@@ -311,7 +312,7 @@ fn build_object_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftEr
         let t = leaf::base_type(et)? as u32;
         if i % 2 == 0 {
             if node_tag(a)? != TAG_CONST
-                || (pg_op(11, ptr_u64(a), 0, 0)? >> 32) != 0
+                || (pg_fields::const_info(a.cast()) >> 32) != 0
                 || !matches!(
                     t,
                     TEXTOID | VARCHAROID | UNKNOWNOID | INT2OID | INT4OID | INT8OID | BOOLOID
@@ -332,31 +333,31 @@ fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
     }
     match node_tag(n)? {
         TAG_CONST => {
-            if (pg_op(11, ptr_u64(n), 0, 0)? >> 32) != 0 {
+            if (pg_fields::const_info(n.cast()) >> 32) != 0 {
                 return Ok(false);
             }
             Ok((leaf::json_flags(n)? & 2) == 0)
         }
         TAG_CASE_EXPR => {
-            let whens = u64_ptr::<c_void>(pg_op(17, ptr_u64(n), 0, 1)?);
+            let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
             for i in 0..list_len(whens)? {
                 let w = list_nth(whens, i)?;
-                let res = u64_ptr::<c_void>(pg_op(17, ptr_u64(w), 0, 5)?);
+                let res = u64_ptr::<c_void>(native_ast::when_result(w.cast()));
                 if jsonb_array_input_raises(res)? {
                     return Ok(true);
                 }
             }
-            let def = u64_ptr::<c_void>(pg_op(17, ptr_u64(n), 0, 2)?);
+            let def = u64_ptr::<c_void>(native_ast::case_default(n.cast()));
             jsonb_array_input_raises(def)
         }
         TAG_FUNCEXPR => {
-            let fid = pg_op(13, ptr_u64(n), 0, 0)? as u32;
+            let fid = pg_fields::function(n.cast()) as u32;
             if fid == F_JSONB_BUILD_OBJECT_ || fid == F_JSONB_BUILD_ARRAY_ {
                 return Ok(false);
             }
             let variadic = native::expression_bool(ptr_u64(n), 17, 0)?;
             if !variadic && (fid == F_JSONB_BUILD_OBJECT_ANY || fid == F_JSONB_BUILD_ARRAY_ANY) {
-                let fargs = u64_ptr::<c_void>(pg_op(13, ptr_u64(n), 0, 1)?);
+                let fargs = u64_ptr::<c_void>(pg_fields::func_args(n.cast()));
                 for i in 0..list_len(fargs)? {
                     if jsonb_array_input_raises(list_nth(fargs, i)?)? {
                         return Ok(true);
@@ -388,11 +389,11 @@ fn series_ts_safe(
     rtable: *mut sift_abi::PgList,
     queries: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
-    let d = u64_ptr::<c_void>(pg_op(5, ptr_u64(d), 0, 0)?);
+    let d = u64_ptr::<c_void>(pg_fields::strip(d.cast()));
     if d.is_null() || node_tag(d)? != TAG_VAR || rtable.is_null() {
         return Ok(false);
     }
-    let vv = pg_op(10, ptr_u64(d), 0, 0)?;
+    let vv = pg_fields::var_info(d.cast());
     let vno = (vv & 0xffff) as i32;
     let vatt = ((vv >> 16) & 0xffff) as i16;
     if ((vv >> 32) & 0xffff) != 0 || vatt != 1 || vno < 1 || vno > list_len(rtable.cast())? {
@@ -408,8 +409,8 @@ fn series_ts_safe(
     if node_tag(f)? != TAG_FUNCEXPR {
         return Ok(false);
     }
-    let fid = pg_op(13, ptr_u64(f), 0, 0)? as u32;
-    let fargs = u64_ptr::<c_void>(pg_op(13, ptr_u64(f), 0, 1)?);
+    let fid = pg_fields::function(f.cast()) as u32;
+    let fargs = u64_ptr::<c_void>(pg_fields::func_args(f.cast()));
     if (fid != F_GENERATE_SERIES_TS && fid != F_GENERATE_SERIES_TSTZ) || list_len(fargs)? != 3 {
         return Ok(false);
     }
@@ -417,7 +418,7 @@ fn series_ts_safe(
     if node_tag(step)? != TAG_CONST {
         return Ok(false);
     }
-    let sk = pg_op(11, ptr_u64(step), 0, 0)?;
+    let sk = pg_fields::const_info(step.cast());
     if (sk >> 32) != 0 || sk as u32 != INTERVALOID {
         return Ok(false);
     }
@@ -598,7 +599,7 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mut t = leaf::base_type(typid)? as u32;
-    let elem = pg_op(25, u64::from(t), 0, 11)? as u32;
+    let elem = native_ast::element_type(u32::from(t))? as u32;
     if t == RECORDOID {
         return Ok(true);
     }

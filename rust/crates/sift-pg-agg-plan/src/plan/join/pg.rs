@@ -5,7 +5,6 @@ pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
 use crate::plan::host::join as join_host;
-pub use crate::plan::join::runtime::{jpg, jpg_in, jpg4};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
@@ -166,56 +165,24 @@ pub fn p_u64<T>(v: u64) -> *mut T {
 pub fn pc_u64<T>(v: u64) -> *const T {
     v as usize as *const T
 }
+use crate::plan::host::client;
+pub use crate::plan::scope::pg::{
+    bms_add, bms_copy, bms_del, bms_equal, bms_free, bms_intersect, bms_is_subset, bms_overlap,
+    bms_union, lappend as list_append, lappend_int as list_append_int, list_concat,
+    list_concat_copy, list_copy, list_free, list_member, list_member_oid, list_member_ptr,
+};
+pub use join_host::{bms_singleton, list_append_unique_ptr, list_concat_unique_ptr};
 pub fn list_len(l: u64) -> Result<usize, SiftError> {
-    if l == 0 {
-        return Ok(0);
-    }
-    Ok(join_host::list_item(l, 0, 0)?[0] as usize)
+    Ok(client::list_length(l as *const _) as usize)
 }
 pub fn list_nth(l: u64, idx: usize) -> Result<u64, SiftError> {
-    join_host::list_item(l, idx as u64, 1).map(|v| v[0])
+    Ok(client::list_ptr(l as *const _, idx as i64))
 }
 pub fn list_nth_oid(l: u64, idx: usize) -> Result<u32, SiftError> {
-    Ok(join_host::list_item(l, idx as u64, 2)?[0] as u32)
+    Ok(client::list_oid(l as *const _, idx as i64) as u32)
 }
 pub fn list_nth_int(l: u64, idx: usize) -> Result<i32, SiftError> {
-    Ok(join_host::list_item(l, idx as u64, 3)?[0] as i64 as i32)
-}
-pub fn list_append(l: u64, item: u64) -> Result<u64, SiftError> {
-    join_host::append_list(l, item, 0).map(|v| v[0])
-}
-pub fn list_append_int(l: u64, val: i32) -> Result<u64, SiftError> {
-    join_host::append_list(l, val as i64 as u64, 1).map(|v| v[0])
-}
-pub fn list_append_unique_ptr(l: u64, item: u64) -> Result<u64, SiftError> {
-    join_host::append_list(l, item, 3).map(|v| v[0])
-}
-pub fn list_concat_copy(a: u64, b: u64) -> Result<u64, SiftError> {
-    join_host::combine_lists(a, b, 0).map(|v| v[0])
-}
-pub fn list_concat_unique_ptr(a: u64, b: u64) -> Result<u64, SiftError> {
-    join_host::combine_lists(a, b, 1).map(|v| v[0])
-}
-pub fn list_concat(a: u64, b: u64) -> Result<u64, SiftError> {
-    join_host::combine_lists(a, b, 2).map(|v| v[0])
-}
-pub fn list_copy(a: u64) -> Result<u64, SiftError> {
-    join_host::combine_lists(a, 0, 3).map(|v| v[0])
-}
-pub fn list_member_ptr(l: u64, item: u64) -> Result<bool, SiftError> {
-    Ok(join_host::list_contains(l, item, 0)?[0] != 0)
-}
-pub fn list_member_oid(l: u64, oid: u32) -> Result<bool, SiftError> {
-    Ok(join_host::list_contains(l, u64::from(oid), 1)?[0] != 0)
-}
-pub fn list_member(l: u64, item: u64) -> Result<bool, SiftError> {
-    Ok(join_host::list_contains(l, item, 2)?[0] != 0)
-}
-pub fn list_free(l: u64) -> Result<(), SiftError> {
-    if l != 0 {
-        join_host::release_list(l, 0)?[0];
-    }
-    Ok(())
+    Ok(client::list_int(l as *const _, idx as i64) as i32)
 }
 pub fn list_make_ptrs(items: &[u64]) -> Result<u64, SiftError> {
     join_host::complex::bitmap(0, 0, 0, items).map(|v| v[0])
@@ -251,44 +218,11 @@ pub fn bms_from_u32s(ids: &[u32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
     join_host::complex::bitmap(0, 0, 2, &vals).map(|v| v[0])
 }
-pub fn bms_add(bms: u64, m: i32) -> Result<u64, SiftError> {
-    join_host::change_bitmap(bms, m as u64, 0).map(|v| v[0])
-}
-pub fn bms_del(bms: u64, m: i32) -> Result<u64, SiftError> {
-    join_host::change_bitmap(bms, m as u64, 1).map(|v| v[0])
-}
-pub fn bms_copy(bms: u64) -> Result<u64, SiftError> {
-    join_host::change_bitmap(bms, 0, 2).map(|v| v[0])
-}
-pub fn bms_union(a: u64, b: u64) -> Result<u64, SiftError> {
-    join_host::change_bitmap(a, b, 3).map(|v| v[0])
-}
-pub fn bms_intersect(a: u64, b: u64) -> Result<u64, SiftError> {
-    join_host::change_bitmap(a, b, 4).map(|v| v[0])
-}
-pub fn bms_singleton(m: u32) -> Result<u64, SiftError> {
-    join_host::change_bitmap(u64::from(m), 0, 6).map(|v| v[0])
-}
-pub fn bms_overlap(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(join_host::test_bitmap(a, b, 0)?[0] != 0)
-}
-pub fn bms_is_subset(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(join_host::test_bitmap(a, b, 1)?[0] != 0)
-}
-pub fn bms_equal(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(join_host::test_bitmap(a, b, 2)?[0] != 0)
-}
 pub fn bms_is_member(bms: u64, m: u32) -> Result<bool, SiftError> {
-    Ok(join_host::test_bitmap(bms, u64::from(m), 3)?[0] != 0)
+    Ok(client::bitmap(bms as *const _).member(m as i32))
 }
 pub fn bms_num_members(bms: u64) -> Result<usize, SiftError> {
-    Ok(join_host::test_bitmap(bms, 0, 4)?[0] as usize)
-}
-pub fn bms_free(bms: u64) -> Result<(), SiftError> {
-    if bms != 0 {
-        join_host::release_list(bms, 1)?[0];
-    }
-    Ok(())
+    Ok(client::bitmap(bms as *const _).count() as usize)
 }
 pub fn bms_mask_u64x4(bms: u64) -> Result<[u64; 4], SiftError> {
     let mut w = [0u64; 4];
@@ -395,25 +329,10 @@ pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
         planner_epoch: g6.flags >> 32,
     })
 }
-pub fn pg_own_box<T>(cx: u64, val: T) -> Result<(*mut T, *mut c_void), SiftError> {
-    unsafe extern "C" fn drop_t<T>(p: *mut c_void) {
-        if !p.is_null() {
-            drop(unsafe { Box::from_raw(p.cast::<T>()) });
-        }
-    }
-    let raw = Box::into_raw(Box::new(val));
-    let drop_fn: unsafe extern "C" fn(*mut c_void) = drop_t::<T>;
-    match join_host::ext::tail::own(cx, u64_pm(raw), 0, &[drop_fn as usize as u64]).map(|v| v[0]) {
-        Ok(slot) => Ok((raw, p_u64(slot))),
-        Err(e) => {
-            drop(unsafe { Box::from_raw(raw) });
-            Err(e)
-        }
-    }
-}
+pub use sift_pg_base::pg::mcxt::pg_own_box;
 pub fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     if !slot.is_null() {
-        join_host::ext::tail::own(u64_pm(slot), 0, 1, &[])?[0];
+        crate::plan::host::pg::drop_owned(slot.cast())?;
     }
     Ok(())
 }

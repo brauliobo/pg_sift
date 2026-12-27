@@ -29,7 +29,7 @@ use sift_abi::pg::{DATEOID, FLOAT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_FLOAT8NE: u32 = 294;
 const F_FLOAT8LT: u32 = 295;
 const F_FLOAT8LE: u32 = 296;
@@ -67,14 +67,14 @@ fn node_tag(n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    host_op(9, n, 0, 0)
+    Ok(native_ast::tag(n as *const _))
 }
 #[inline]
 fn strip_relabel(n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    host_op(5, n, 0, 0)
+    Ok(native_ast::strip(n as *const _))
 }
 #[inline]
 fn var_fields(v: u64) -> Result<(i32, i32, u32), SiftError> {
@@ -99,12 +99,12 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
     let tag = node_tag(n)?;
     let (mut val, op, cutoff);
     if tag == TAG_NULLTEST {
-        let meta = host_op(15, n, 0, 0)?;
+        let meta = native_ast::null_test(n as *const _);
         let argisrow = ((meta >> 8) & 1) != 0;
         if argisrow {
             return Ok(false);
         }
-        val = host_op(15, n, 0, 1)?;
+        val = native_ast::null_arg(n as *const _);
         op = if (meta & 0xff) == 0 {
             BIN_PRED_IS_NULL
         } else {
@@ -112,7 +112,7 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
         };
         cutoff = 0.0;
     } else if tag == TAG_OPEXPR {
-        let args = host_op(12, n, 0, 1)?;
+        let args = native_ast::op_args(n as *const _);
         if pg_list_len(args) != 2 {
             return Ok(false);
         }
@@ -127,11 +127,11 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
         if cty != FLOAT8OID || cnull {
             return Ok(false);
         }
-        let meta = host_op(12, n, 0, 0)?;
+        let meta = native_ast::operator(n as *const _);
         let opno = meta as u32;
         let opfuncid = (meta >> 32) as u32;
         let foid = if l_is_const {
-            let comm = host_op(25, u64::from(opno), 0, 12)? as u32;
+            let comm = native_ast::commutator(u32::from(opno))? as u32;
             unsafe { c_try(|| get_opcode(comm)) }?
         } else {
             opfuncid
@@ -172,9 +172,9 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
     Ok(true)
 }
 fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, SiftError> {
-    let carg = host_op(17, c, 0, 0)?;
-    let cargs = host_op(17, c, 0, 1)?;
-    let defres = host_op(17, c, 0, 2)?;
+    let carg = native_ast::case_arg(c as *const _);
+    let cargs = native_ast::case_arms(c as *const _);
+    let defres = native_ast::case_default(c as *const _);
     if carg != 0 || pg_list_len(cargs) != 1 || node_tag(defres)? != TAG_CONST {
         return Ok(0);
     }
@@ -183,10 +183,10 @@ fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, Sift
         return Ok(0);
     }
     let when = pg_list_nth(cargs, 0);
-    let cond = host_op(17, when, 0, 4)?;
+    let cond = native_ast::when_expr(when as *const _);
     if node_tag(cond)? == TAG_BOOLEXPR {
-        let bop = host_op(14, cond, 0, 0)?;
-        let bargs = host_op(14, cond, 0, 1)?;
+        let bop = native_ast::bool_kind(cond as *const _);
+        let bargs = native_ast::bool_args(cond as *const _);
         let n = pg_list_len(bargs);
         if (bop != 0 && bop != 1) || n as usize > inp.tests.len() {
             return Ok(0);
@@ -206,7 +206,7 @@ fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, Sift
             return Ok(0);
         }
     }
-    strip_relabel(host_op(17, when, 0, 5)?)
+    strip_relabel(native_ast::when_result(when as *const _))
 }
 pub unsafe extern "C" fn sift_two_fold_direct_inputs(
     inputs: *mut c_void,
@@ -237,8 +237,8 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                 }
                 let t = node_tag(n)?;
                 if t == TAG_FUNCEXPR {
-                    let fid = host_op(13, n, 0, 0)? as u32;
-                    let fargs = host_op(13, n, 0, 1)?;
+                    let fid = native_ast::function(n as *const _) as u32;
+                    let fargs = native_ast::func_args(n as *const _);
                     if (fid != F_DATE_TIMESTAMP && fid != F_DATE_TIMESTAMPTZ)
                         || pg_list_len(fargs) != 1
                     {
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                     if (rty != DATEOID && rty != JSONBOID)
                         || node_tag(arg)? != TAG_VAR
                         || var_fields(arg)?.0 != PG_OUTER_VAR
-                        || host_op(6, arg, 0, 0)? as u32 != TEXTOID
+                        || native_ast::expr_type(arg as *const _)? as u32 != TEXTOID
                     {
                         return Ok(ptr::null_mut());
                     }
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                     n = arg;
                 }
                 if node_tag(n)? == TAG_COALESCE {
-                    let cargs = host_op(26, n, 0, 0)?;
+                    let cargs = native_ast::coalesce_args(n as *const _);
                     let last = if pg_list_len(cargs) == 2 {
                         strip_relabel(pg_list_nth(cargs, 1))?
                     } else {
@@ -308,13 +308,13 @@ pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -
     pwt_pg_entry(|| {
         let plan = plan_field(p_u64(arm), 2)?;
         let tl = plan_field(plan, 0)?;
-        if host_op(8, tl, 0, 3)? != 0 {
+        if native_ast::raises(tl as *const _)? != 0 {
             return Ok(true);
         }
         if node_tag(plan)? == HTAG_SUBQUERY_SCAN {
             let sub = plan_field(plan, 1)?;
             let stl = plan_field(sub, 0)?;
-            return Ok(host_op(8, stl, 0, 3)? != 0);
+            return Ok(native_ast::raises(stl as *const _)? != 0);
         }
         Ok(false)
     })
@@ -345,7 +345,7 @@ unsafe fn agg_pct_of(
     desc: *mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let fnoid = host_op(16, p_u64(a), 0, 0)? as u32;
+        let fnoid = native_ast::agg_info(a as *const _) as u32;
         if fnoid != expected_fnoid || !pct_frac_ok(p_u64(a))? {
             return Ok(false);
         }
@@ -470,7 +470,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 let mut byval = Vec::with_capacity(n as usize);
                 for k in 0..n {
                     let e = pg_list_nth(p_u64(exprs), k);
-                    let typid = host_op(6, e, 0, 0)? as u32;
+                    let typid = native_ast::expr_type(e as *const _)? as u32;
                     let tc = pg_op(4, &[u64::from(typid), 0xA0, 0, 0, 0])?;
                     let eq_oid = tc[1] as u32;
                     let hash_fi = u64_p::<c_void>(tc[5]);

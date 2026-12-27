@@ -1,7 +1,9 @@
 #![cfg(feature = "host-pg")]
 use super::*;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::pull_vars;
-use crate::plan::host::client::{list_length, list_ptr, read};
+use crate::plan::host::client::{list_length, read};
 use crate::plan::host::inlines::{copy_string, host_op, read_fields};
 use crate::plan::host::{inspect, invoke, pg};
 type Ptr = *mut c_void;
@@ -85,7 +87,7 @@ pub(crate) fn deparse_quals(
     if !remap && !dp.is_null() {
         let vs = pull_vars(quals, 0)?;
         for i in 0..list_length(vs.cast()) as i64 {
-            let v = u2p(list_ptr(vs.cast(), i));
+            let v = list_node(vs.cast(), i);
             let an_a = pg::attribute_name(oid, read::var_attno(v as u64) as i64, 1)?;
             if !an_a.is_null() {
                 vn = an_a;
@@ -108,10 +110,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
                 || invoke::call!(sift_keymap_column_refusal, ptr_u32_u32, vt, vc)? == 0)
         };
         for i in 0..list_length(u2p(bri).cast()) as i64 {
-            let cl = u2p(fd_get(
-                u2p(list_ptr(u2p(bri).cast(), i)),
-                FD_RESTRICTINFO_CLAUSE,
-            ));
+            let cl = field_pointer(list_node(u2p(bri).cast(), i).cast(), FD_RESTRICTINFO_CLAUSE);
             if node_tags(cl, false).1 != 9 {
                 continue;
             }
@@ -120,8 +119,8 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
                 continue;
             }
             let (l, r) = (
-                u2p(list_ptr(u2p(args).cast(), 0)),
-                u2p(list_ptr(u2p(args).cast(), 1)),
+                list_node(u2p(args).cast(), 0).cast(),
+                list_node(u2p(args).cast(), 1).cast(),
             );
             let (v, vl) = if node_tags(l, false).1 == 6 {
                 (l, r)
@@ -154,9 +153,9 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
                 u2p(rt),
                 [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PROCESSED_TLIST],
             );
-            let gc = u2p(fd_get(u2p(parse), FD_QUERY_GROUPCLAUSE));
+            let gc = field_pointer(u2p(parse), FD_QUERY_GROUPCLAUSE);
             for i in 0..list_length(gc.cast()) as i64 {
-                let ga = pg::sort_expression(u2p(list_ptr(gc.cast(), i)), u2p(ptl))?;
+                let ga = pg::sort_expression(list_node(gc.cast(), i).cast(), u2p(ptl))?;
                 let v = u2p(crate::plan::bridge::ast_helpers::plain_var_impl(p2u(ga)));
                 if v.is_null() {
                     continue;
@@ -232,10 +231,7 @@ pub(crate) fn factor_sum(
     let pr = pg::ast_copy(product)?;
     let c2 = pg::ast_copy(column)?;
     let c3 = pg::ast_copy(factor)?;
-    let te0 = u2p(crate::plan::host::client::list_ptr(
-        u2p(read::agg_args(sm as u64)).cast(),
-        0,
-    ));
+    let te0 = list_node(u2p(read::agg_args(sm as u64)).cast(), 0).cast();
     fd_set(te0, FD_TARGETENTRY_EXPR, p2u(c2));
     let args = if left {
         pg::list2(sm, c3)?
@@ -281,7 +277,7 @@ pub(crate) fn compile_path(
     {
         return Ok((p, 0));
     }
-    let ops = u2p(fd_get(p, FD_AGGPLAN_OPS));
+    let ops = field_pointer(p, FD_AGGPLAN_OPS);
     let features = inspect::features(ops);
     fd_set(
         p,
@@ -303,7 +299,7 @@ pub(crate) fn add_path(
     parallel: bool,
 ) -> Result<(), SiftError> {
     let hv = if !group.extra.is_null() {
-        u2p(fd_get(group.extra, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
+        field_pointer(group.extra, FD_GROUPPATHEXTRADATA_HAVINGQUAL)
     } else {
         ptr::null_mut()
     };
@@ -482,9 +478,9 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
     };
     let mut ar = ptr::null_mut();
     for i in 0..list_length(base.cast()) as i64 {
-        let am = u2p(list_ptr(base.cast(), i));
+        let am = list_node(base.cast(), i).cast();
         for j in 0..list_length(br) as i64 {
-            let q = u2p(list_ptr(br, j));
+            let q = list_node(br, j).cast();
             let cp = pg::copy_list(am)?;
             let nw = pg::append(cp, q)?;
             ar = pg::append(ar, nw)?;

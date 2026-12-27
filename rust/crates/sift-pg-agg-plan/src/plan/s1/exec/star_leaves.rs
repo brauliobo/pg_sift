@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::{inspect, invoke, operations, pg};
@@ -12,7 +13,7 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     match sub {
         0 => scan_state(io, 0),
         1 => {
-            let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
+            let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
             match i1 {
                 2 => {
                     let rd = fd_get(u2p(a0), FD_INDEXSCANSTATE_ISS_RELATIONDESC);
@@ -148,7 +149,7 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         15 => Ok(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
         16 => Ok(fd_get(u2p(a0), FD_ESTATE_ES_PARAM_LIST_INFO)),
         17 => Ok(fd_get(
-            u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN)),
+            field_pointer(u2p(a0), FD_PLANSTATE_PLAN),
             FD_INDEXONLYSCAN_INDEXID,
         )),
         _ => Ok(fd_get(u2p(a0), FD_ESTATE_ES_QUERY_CXT)),
@@ -187,15 +188,15 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             0 => {
                 let [qcx, css] = fd_batch(u2p(a0), [FD_SIFTAGGSTARRUN_QCX, FD_SIFTAGGSTARRUN_CSS]);
                 let old = pg::switch(u2p(qcx));
-                let pl = u2p(fd_get(u2p(css), FD_PLANSTATE_PLAN));
+                let pl = field_pointer(u2p(css), FD_PLANSTATE_PLAN);
                 let es = fd_get(u2p(css), FD_PLANSTATE_STATE);
                 let cp = crate::plan::host::client::list_ptr(
-                    u2p(fd_get(pl, FD_CUSTOMSCAN_CUSTOM_PLANS)).cast(),
+                    field_pointer(pl, FD_CUSTOMSCAN_CUSTOM_PLANS).cast(),
                     a1 as i64,
                 );
                 let ap = pg::init_node(u2p(cp), u2p(es), 0)?;
                 let ps = ap;
-                let cps = u2p(fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS));
+                let cps = field_pointer(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS);
                 let nw = pg::append(cps, ps)?;
                 fd_set(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS, p2u(nw));
                 let _ = pg::switch(old);

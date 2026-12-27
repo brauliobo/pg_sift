@@ -221,10 +221,10 @@ impl CtePropsHost for PgCteHost {
         Ok(pg_ptr(resolve_values_rtes_rs(ptr_u(q), ptr_u(outer))?))
     }
     fn rte_values_lists(&self, rte: PgPtr) -> PgPtr {
-        pg_ptr(client::fd_get(rte.raw.cast(), FD_RTE_VALUES))
+        super::leaf::child(rte, FD_RTE_VALUES)
     }
     fn rtf_funcexpr(&self, rtf: PgPtr) -> PgPtr {
-        pg_ptr(client::fd_get(rtf.raw.cast(), FD_RTF_EXPR))
+        super::leaf::child(rtf, FD_RTF_EXPR)
     }
     fn subst_series_expr(
         &mut self,
@@ -393,7 +393,7 @@ impl CtePropsHost for PgCteHost {
         if client::fd_get(c.raw.cast(), FD_SL_TYPE) == PG_SL_EXISTS
             && client::fd_get(c.raw.cast(), FD_SL_TESTEXPR) == 0
         {
-            pg_ptr(client::fd_get(c.raw.cast(), FD_SL_SUBSELECT))
+            super::leaf::child(c, FD_SL_SUBSELECT)
         } else {
             PgPtr::default()
         }

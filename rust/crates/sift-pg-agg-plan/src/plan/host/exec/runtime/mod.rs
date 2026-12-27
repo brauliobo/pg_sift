@@ -1,5 +1,6 @@
 use crate::hooks::{sift_agg_group_update_cells, sift_agg_pipe_cells, sift_scope_members};
 use crate::hooks::{sift_scope_changed, sift_scope_take};
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::{invoke, pg};
 #[cfg(feature = "host-pg")]
 pub mod scope_join;
@@ -169,7 +170,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                     fa(f, FD_SIFTAGGRECFN_VAL),
                     fa(f, FD_SIFTAGGRECFN_VAL_NULL),
                     fa(f, FD_SIFTAGGRECFN_KEY),
-                    u2p(fd_get(f, FD_SIFTAGGRECFN_DESC)),
+                    field_pointer(f, FD_SIFTAGGRECFN_DESC),
                 ];
                 ptr::copy_nonoverlapping(ptrs.as_ptr(), a.arg1.cast::<*mut c_void>(), 23);
             }
@@ -321,7 +322,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         }
         _ => {
             if !a.arg2.is_null() {
-                let ec = u2p(fd_get(a.arg0, FD_SIFTAGGPGEXPR_ECONTEXT));
+                let ec = field_pointer(a.arg0, FD_SIFTAGGPGEXPR_ECONTEXT);
                 fd_set(ec, FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, p2);
             }
             if a.u64s[0] != 0 {
@@ -438,18 +439,18 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                     0
                 };
                 if ps != 0 {
-                    u2p(fd_get(u2p(ps), FD_PLANSTATE_STATE))
+                    field_pointer(u2p(ps), FD_PLANSTATE_STATE)
                 } else {
                     ptr::null_mut()
                 }
             };
             let qc = if k == 3 {
-                u2p(fd_get(es, FD_ESTATE_ES_QUERY_CXT))
+                field_pointer(es, FD_ESTATE_ES_QUERY_CXT)
             } else {
                 es
             };
             let pl = if !es.is_null() {
-                u2p(fd_get(es, FD_ESTATE_ES_PARAM_LIST_INFO))
+                field_pointer(es, FD_ESTATE_ES_PARAM_LIST_INFO)
             } else {
                 ptr::null_mut()
             };

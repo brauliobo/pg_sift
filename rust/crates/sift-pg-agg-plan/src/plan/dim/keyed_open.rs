@@ -1,9 +1,10 @@
 use crate::c::sift_host_hash_bytes_ext;
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
 };
-use crate::hooks::{pg_children_iter, pg_op};
 use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{
     RsKeyedDim, drop_rs_keyed_dim, drop_slot, nestloop_params, shm_attach, shm_epochs,
@@ -24,6 +25,7 @@ use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
@@ -33,7 +35,7 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
         if cur == 0 {
             continue;
         }
-        let tag = pg_op(9, cur, 0, 0)? as u32;
+        let tag = pg_fields::tag(cur as *const _) as u32;
         let is_extra = if tag == 99 {
             let ea = crate::plan::node::snapshot::expression(cur as usize as *mut c_void)?;
             (ea.case_or_array, ea.case_when)
@@ -44,7 +46,7 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
             return Ok(true);
         }
         if !matches!(tag, 19 | 38) && !is_extra.1 {
-            let typid = pg_op(6, cur, 0, 0)? as u32;
+            let typid = native_ast::expr_type(cur as *const _)? as u32;
             if is_custom_type_oid(typid) {
                 return Ok(true);
             }
@@ -158,10 +160,10 @@ fn keyed_shape(
     if lim1.option != 0 || !lim_offset.is_null() || lim_count.is_null() {
         return Ok(None);
     }
-    if pg_op(9, lim_count as usize as u64, 0, 0)? != 2 {
+    if pg_fields::tag(lim_count as *const _) != 2 {
         return Ok(None);
     }
-    let cpack = pg_op(11, lim_count as usize as u64, 0, 0)?;
+    let cpack = pg_fields::const_info(lim_count as *const _);
     let ctype = (cpack & 0xffff_ffff) as u32;
     let cnull = (cpack >> 32) != 0;
     let cv = crate::plan::node::snapshot::expression(lim_count)?;
@@ -179,7 +181,7 @@ fn keyed_shape(
     for i in 0..np {
         let p = pg_list_nth(nlp.secondary.cast(), i)?;
         let (paramno, var) = crate::plan::node::nlp_param(p)?;
-        let vpacked = pg_op(10, var as usize as u64, 0, 0)?;
+        let vpacked = pg_fields::var_info(var as *const _);
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
         if (varno != 65534 && varno != 65001) || varattno <= 0 {

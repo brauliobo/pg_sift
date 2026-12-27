@@ -149,20 +149,19 @@ impl CteScanHost for PgCteHost {
         Ok((pg_ptr(o[1]), o[0] != 0))
     }
     fn cte_memo_read_snap(&self, read: PgPtr) -> ScanCteReadSnap {
-        let p = ptr_u(read);
-        if p == 0 {
+        if read.is_null() {
             return ScanCteReadSnap::default();
         }
         ScanCteReadSnap {
             ptr: read,
-            scannable: fd_get(p, FD_CR_SCANNABLE) != 0,
-            mat_agg_producer: fd_get(p, FD_CR_MAT_AGG) != 0,
-            inlined: fd_get(p, FD_CR_INLINED) != 0,
-            raises_below: fd_get(p, FD_CR_RAISES_BELOW) != 0,
-            raises: fd_get(p, FD_CR_RAISES) != 0,
-            copies: fd_get(p, FD_CR_COPIES) as i32,
-            expanded_copies: fd_get(p, FD_CR_EXP_COPIES) as i32,
-            deps: pg_ptr(fd_get(p, FD_CR_DEPS)),
+            scannable: client::fd_get(read.raw.cast(), FD_CR_SCANNABLE) != 0,
+            mat_agg_producer: client::fd_get(read.raw.cast(), FD_CR_MAT_AGG) != 0,
+            inlined: client::fd_get(read.raw.cast(), FD_CR_INLINED) != 0,
+            raises_below: client::fd_get(read.raw.cast(), FD_CR_RAISES_BELOW) != 0,
+            raises: client::fd_get(read.raw.cast(), FD_CR_RAISES) != 0,
+            copies: client::fd_get(read.raw.cast(), FD_CR_COPIES) as i32,
+            expanded_copies: client::fd_get(read.raw.cast(), FD_CR_EXP_COPIES) as i32,
+            deps: super::leaf::child(read, FD_CR_DEPS),
         }
     }
     fn cte_memo_lookup(
@@ -294,8 +293,8 @@ impl CteScanHost for PgCteHost {
             return (PgPtr::default(), PgPtr::default());
         }
         (
-            pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT)),
-            pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_TESTEXPR)),
+            super::leaf::child(sl, FD_SL_SUBSELECT),
+            super::leaf::child(sl, FD_SL_TESTEXPR),
         )
     }
     fn query_has_recursive(&self, q: PgPtr) -> bool {

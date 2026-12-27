@@ -1,4 +1,5 @@
 pub use crate::hooks::sift_scope_legs_find;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::{inspect, invoke, operations, pg};
 #[cfg(feature = "host-pg")]
 pub mod params_and_results;
@@ -280,7 +281,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         for (i, &id) in fds.iter().enumerate() {
             unsafe { *dst.add(i) = fd_addr(p, id) };
         }
-        let ops = u2p(fd_get(p, FD_AGGPLAN_OPS));
+        let ops = field_pointer(p, FD_AGGPLAN_OPS);
         let features = inspect::features(ops);
         let jf = features.json;
         let jb = if !ops.is_null() {
@@ -317,7 +318,7 @@ pub(crate) fn leaf_holds(node: u64, other: u64, third: u64) -> Result<u64, SiftE
     );
     Ok(if ops != 0 {
         invoke::bool_u32_bool_int_int(
-            u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_LEAF_HOLDS)),
+            field_pointer(u2p(ops), FD_SIFTSTOREOPS_LEAF_HOLDS),
             rid,
             it,
             other,
@@ -333,9 +334,9 @@ pub(crate) fn path_declared(node: u64, other: u64, third: u64) -> Result<u64, Si
         u2p(node),
         [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
     );
-    let jb = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB));
+    let jb = field_pointer(u2p(ops), FD_SIFTSTOREOPS_JSONB);
     Ok(invoke::bool_u32_bool_int_ptr(
-        u2p(fd_get(jb, FD_SIFTJSONBOPS_PATH_DECLARED)),
+        field_pointer(jb, FD_SIFTJSONBOPS_PATH_DECLARED),
         rid,
         it,
         other,
@@ -347,7 +348,7 @@ pub(crate) fn load_schema(node: u64, other: u64, third: u64) -> Result<u64, Sift
     let ops = fd_get(u2p(node), FD_AGGPLAN_OPS);
     Ok(if ops != 0 {
         invoke::bool_u32_bool_ptr(
-            u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
+            field_pointer(u2p(ops), FD_SIFTSTOREOPS_SCHEMA),
             other,
             u64::from(third != 0),
             p2u(fd_addr(u2p(node), FD_AGGPLAN_SCH)),
@@ -465,7 +466,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             .cast::<CteCopies>();
             if !ex {
                 unsafe { (*en).copies = 0 };
-                let bc = pg::append(u2p(fd_get(bd, FD_CTEREAD_BODY_COPIES)), en.cast())?;
+                let bc = pg::append(field_pointer(bd, FD_CTEREAD_BODY_COPIES), en.cast())?;
                 fd_set(bd, FD_CTEREAD_BODY_COPIES, p2u(bc));
             }
             unsafe { (*en).copies = ((*en).copies + a.i[0] as c_int).min(9) };

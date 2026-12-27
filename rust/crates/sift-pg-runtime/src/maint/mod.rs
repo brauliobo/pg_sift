@@ -22,7 +22,7 @@ pub(crate) use crate::abi::consts::{
     SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED,
     SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE,
 };
-use ::core::ffi::{c_char, c_int, c_void};
+use ::core::ffi::{c_int, c_void};
 use ::core::ptr;
 use sift_host::SiftError;
 pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
@@ -106,47 +106,44 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     };
     unsafe { pg_global::call(body) };
 }
-pub(crate) fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    unsafe { crate::maint::maintenance_reads::invoke(op, p0, p1, i0) }
-}
 #[inline]
 pub(crate) fn now_ts() -> i64 {
-    leaf_q(1, ptr::null(), ptr::null(), 0) as i64
+    maintenance_reads::get_current_timestamp() as i64
 }
 #[inline]
 pub(crate) fn my_db_id() -> u32 {
-    leaf_q(1, ptr::null(), ptr::null(), 1) as u32
+    maintenance_reads::my_database_id() as u32
 }
 #[inline]
 pub(crate) fn my_proc_pid() -> i32 {
-    leaf_q(1, ptr::null(), ptr::null(), 2) as i64 as i32
+    maintenance_reads::my_proc_pid() as i64 as i32
 }
 #[inline]
 pub(crate) fn my_proc_num() -> i32 {
-    leaf_q(1, ptr::null(), ptr::null(), 3) as i64 as i32
+    maintenance_reads::my_proc_number() as i64 as i32
 }
 #[inline]
 pub(crate) fn recovery_in_progress() -> bool {
-    leaf_q(1, ptr::null(), ptr::null(), 5) != 0
+    maintenance_reads::recovery_in_progress()
 }
 #[inline]
 pub(crate) fn wal_bytes_now() -> u64 {
-    leaf_q(1, ptr::null(), ptr::null(), 15)
+    maintenance_reads::pg_wal_usage()
 }
 #[inline]
 pub(crate) fn server_host_ptr() -> *const crate::shm::maint::types::CMaintHost {
-    leaf_q(2, ptr::null(), ptr::null(), 8) as usize as *const crate::shm::maint::types::CMaintHost
+    maintenance_reads::server_host()
 }
 #[inline]
 pub(crate) fn rel_id(rel: *const c_void) -> u32 {
-    leaf_q(2, rel, ptr::null(), 14) as u32
+    unsafe { maintenance_reads::relation_get_relid(rel) as u32 }
 }
 #[inline]
 pub(crate) fn maint_opts(rel: *const c_void) -> *const CMaintOptions {
-    leaf_q(4, rel, ptr::null(), 6) as usize as *const CMaintOptions
+    unsafe { maintenance_reads::maint_options(rel) }
 }
 pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
-    let rn = leaf_q(2, rel, ptr::null(), 17) as usize as *const c_char;
+    let rn = unsafe { maintenance_reads::relation_get_relation_name(rel) };
     let rns = unsafe { ::core::ffi::CStr::from_ptr(rn) }.to_string_lossy();
     sift_pg_agg_plan::plan::bridge::support::err_sqlstate(
         b"42809",
@@ -163,24 +160,23 @@ pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut sift_abi::HostMai
     step_drain_ops::sift_maint_check_worker_build();
     let m = runtime::sift_maint_table();
     if m.is_null() {
-        let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
+        let _ = maintenance_reads::proc_exit(0);
     }
     m
 }
 pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
-    if leaf_q(1, ptr::null(), ptr::null(), 19) == 0 {
+    if maintenance_reads::my_beentry() == 0 {
         return;
     }
-    let max_be = leaf_q(1, ptr::null(), ptr::null(), 21) as i64 as c_int;
+    let max_be = maintenance_reads::max_backends() as i64 as c_int;
     for i in 0..max_be {
         let mut act = CBackendActivity::default();
-        if leaf_q(3, i as usize as *const c_void, (&raw mut act).cast(), 9) == 0
+        if unsafe { maintenance_reads::pgstat_begin_read_activity(i, (&raw mut act).cast()) } == 0
             || act.btype != B_BG_WORKER as c_int
         {
             continue;
         }
-        let tp =
-            leaf_q(2, act.pid as usize as *const c_void, ptr::null(), 20) as usize as *const c_char;
+        let tp = maintenance_reads::get_background_worker_type_by_pid(act.pid);
         if !tp.is_null() {
             f(&act, unsafe { ::core::ffi::CStr::from_ptr(tp) }.to_bytes());
         }

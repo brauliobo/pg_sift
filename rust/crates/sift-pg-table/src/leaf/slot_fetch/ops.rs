@@ -1,6 +1,6 @@
 use crate::host::pg_drop_owned_slot;
 use crate::leaf::slot_fetch::*;
-use crate::types::pg_own_box;
+use sift_pg_base::pg::mcxt::pg_own_box;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
     let Ok(si) = slot_info(s) else { return };
@@ -8,7 +8,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             let mut state = SlotStateRs::default();
             state.rowcx = crate::leaf::alloc_mcxt(si.p3.cast(), c"sift f2 slot row")?.cast();
-            let (st, owner) = pg_own_box(si.p3 as u64, state)?;
+            let (st, owner) = pg_own_box(si.p3.cast(), state)?;
             (*st).owner = owner;
             d2_op(
                 2,

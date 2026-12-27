@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::inlines::read_fields;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OpFuncInfo {
@@ -316,7 +317,7 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
             }
         }
         28 => PlanExtra {
-            children: u2p(fd_get(p0, FD_FUNCTIONSCAN_FUNCTIONS)),
+            children: field_pointer(p0, FD_FUNCTIONSCAN_FUNCTIONS),
             index_or_join: 0,
             relid: fd_get(p0, FD_SCAN_SCANRELID),
             ..Default::default()

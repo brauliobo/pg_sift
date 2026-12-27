@@ -2,15 +2,16 @@
 //! `#[unsafe(no_mangle)] extern "C"` exports and `SiftAggCompileSnap` helpers for
 //! `s1_star_plan`.
 
+use crate::hooks::pg_fields;
 use crate::plan::scope::pg::p2u;
 use core::ffi::{c_int, c_void};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_cost::star::plan::star_hoist_dim_ok;
 use sift_cost::star::plan::star_hoist_param_ok;
 use sift_cost::star::plan::star_hoist_pick_dim;
 use sift_host::SiftError;
 
-use crate::hooks::pg_op;
 use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_pg_call};
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -58,13 +59,13 @@ fn hoist_node(n: u64, c: &mut HoistCtx) -> Result<Option<u64>, SiftError> {
     if !c.ok {
         return Ok(Some(0));
     }
-    match pg_op(9, n, 0, 0)? {
+    match pg_fields::tag(n as *const _) {
         STAR_TAG_ALT_SUBPLAN => {
             let sps = s1_ast_q(40, n, 0, 0, 0, 13)?[0];
-            for i in 0..(pg_op(1, sps, 0, 0)? as i64) {
-                let sp = pg_op(2, sps, 0, i)?;
+            for i in 0..(pg_fields::length(sps as *const _) as i64) {
+                let sp = pg_fields::nth(sps as *const _, i);
                 if s1_ast_6(16, [c.root, sp, 0, 0, 0, 0], 4, 1)?[0] != 0 {
-                    return Ok(Some(hoist_subplan(pg_op(4, sp, 0, 0)?, c)?));
+                    return Ok(Some(hoist_subplan(native_ast::copy(sp as *const _)?, c)?));
                 }
             }
             c.ok = false;
@@ -72,7 +73,7 @@ fn hoist_node(n: u64, c: &mut HoistCtx) -> Result<Option<u64>, SiftError> {
         }
         STAR_TAG_SUBPLAN => Ok(Some(hoist_subplan(n, c)?)),
         TAG_PARAM => {
-            let pp = pg_op(19, n, 0, 0)?;
+            let pp = native_ast::param(n as *const _);
             let kind = pp & 0xff;
             let pid = ((pp >> 8) & 0xffff) as i16 as i32;
             let ok = star_hoist_param_ok(
@@ -82,18 +83,18 @@ fn hoist_node(n: u64, c: &mut HoistCtx) -> Result<Option<u64>, SiftError> {
                 kind == 1 && s1_ast_6(16, [c.root, n, 0, 0, 0, 0], 4, 0)?[0] != 0,
             );
             if ok {
-                Ok(Some(pg_op(4, n, 0, 0)?))
+                Ok(Some(native_ast::copy(n as *const _)?))
             } else {
                 c.ok = false;
                 Ok(Some(0))
             }
         }
         TAG_VAR => {
-            let vp = pg_op(10, n, 0, 0)?;
+            let vp = pg_fields::var_info(n as *const _);
             let att = ((vp >> 16) & 0xffff) as i16;
             let ls = (vp >> 32) & 0xffff;
             if ls == 0 && att > 0 {
-                Ok(Some(pg_op(4, n, 0, 0)?))
+                Ok(Some(native_ast::copy(n as *const _)?))
             } else {
                 c.ok = false;
                 Ok(Some(0))
@@ -123,7 +124,7 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
 
 pub fn dim_nulling_step(n: u64, dim_rel: u64) -> Result<u64, SiftError> {
     crate::plan::cte::tree::mutate_expr(n, &mut |x| {
-        if pg_op(9, x, 0, 0)? == TAG_VAR {
+        if pg_fields::tag(x as *const _) == TAG_VAR {
             return Ok(Some(s1_ast_6(40, [0, x, dim_rel, 0, 0, 0], 10, 2)?[0]));
         }
         Ok(None)
@@ -131,25 +132,25 @@ pub fn dim_nulling_step(n: u64, dim_rel: u64) -> Result<u64, SiftError> {
 }
 
 fn dim_expr_strict_on_nulls(n: u64) -> Result<bool, SiftError> {
-    let cur = pg_op(5, n, 0, 0)?;
+    let cur = pg_fields::strip(n as *const _);
     if cur == 0 {
         return Ok(false);
     }
-    let tag = pg_op(9, cur, 0, 0)?;
+    let tag = pg_fields::tag(cur as *const _);
     if tag == 1 {
         return Ok(true);
     }
     let args = if tag == 5 {
-        let fid = pg_op(13, cur, 0, 0)? as u32;
+        let fid = pg_fields::function(cur as *const _) as u32;
         if s1_ast_q(40, u64::from(fid), 0, 0, 0, 12)?[0] != 0 {
-            pg_op(13, cur, 0, 1)?
+            pg_fields::func_args(cur as *const _)
         } else {
             0
         }
     } else if tag == 4 {
-        let opno = pg_op(12, cur, 0, 0)? as u32;
-        if pg_op(25, u64::from(opno), 0, 3)? != 0 {
-            pg_op(12, cur, 0, 1)?
+        let opno = pg_fields::operator(cur as *const _) as u32;
+        if native_ast::strict(u32::from(opno))? != 0 {
+            pg_fields::op_args(cur as *const _)
         } else {
             0
         }
@@ -159,8 +160,8 @@ fn dim_expr_strict_on_nulls(n: u64) -> Result<bool, SiftError> {
     if args == 0 {
         return Ok(false);
     }
-    for i in 0..(pg_op(1, args, 0, 0)? as i64) {
-        if dim_expr_strict_on_nulls(pg_op(2, args, 0, i)?)? {
+    for i in 0..(pg_fields::length(args as *const _) as i64) {
+        if dim_expr_strict_on_nulls(pg_fields::nth(args as *const _, i))? {
             return Ok(true);
         }
     }
@@ -175,10 +176,10 @@ pub fn hoist_dim_expr(p: u64, e: u64, key: bool, out: &mut CSiftAggCol) -> Resul
     }
     // SAFETY: `x_u64` is a valid `CSiftAggExt`.
     let x = unsafe { &mut *(x_u64 as usize as *mut CSiftAggExt) };
-    let rt = pg_op(6, pg_op(6, e, 0, 0)?, 0, 3)? as u32;
+    let rt = native_ast::base_type((native_ast::expr_type(e as *const _)?) as u32)? as u32;
     if x.ndims == 0
-        || (pg_op(25, u64::from(rt), 0, 5)? as i64) == -2
-        || pg_op(8, e, 0, 2)? == 0
+        || (native_ast::typlen(u32::from(rt))? as i64) == -2
+        || native_ast::subplans(e as *const _)? == 0
         || (s1_ast_6(40, [p, u64::from(rt), u64::from(key), 0, 0, 0], 10, 1)?[0] & 1) == 0
         || s1_ast_6(16, [e, 0, 0, 0, 0, 0], 3, 0)?[0] != 0
     {
@@ -199,18 +200,18 @@ pub fn hoist_dim_expr(p: u64, e: u64, key: bool, out: &mut CSiftAggCol) -> Resul
         return Ok(false);
     }
     let vars = s1_bms(12, resolved, 0, PVC_RECURSE_PLACEHOLDERS)?;
-    let nv = pg_op(1, vars, 0, 0)? as usize;
+    let nv = pg_fields::length(vars as *const _) as usize;
     if vars == 0 || nv == 0 || nv > 64 {
         let _ = pg_list_op(9, [vars, 0, 0, 0, 0, 0])?;
         return Ok(false);
     }
-    let ndl = (pg_op(1, dim_rels, 0, 0)? as i32).min(x.ndims);
+    let ndl = (pg_fields::length(dim_rels as *const _) as i32).min(x.ndims);
     let mut vdims = [-1i32; 64];
     for vi in 0..nv {
-        let v = pg_op(2, vars, 0, vi as i64)?;
-        let vno = (pg_op(10, v, 0, 0)? & 0xffff) as i64;
+        let v = pg_fields::nth(vars as *const _, vi as i64);
+        let vno = (pg_fields::var_info(v as *const _) & 0xffff) as i64;
         for i in 0..ndl {
-            let dr = pg_op(2, dim_rels, 0, i64::from(i))?;
+            let dr = pg_fields::nth(dim_rels as *const _, i64::from(i));
             let rids = s1_ast_q(40, dr, 0, 0, 0, 8)?[2];
             if s1_bms(0, rids, 0, vno)? != 0 {
                 if s1_ast_q(40, dr, v, 0, 0, 17)?[0] != 0 {
@@ -226,13 +227,13 @@ pub fn hoist_dim_expr(p: u64, e: u64, key: bool, out: &mut CSiftAggCol) -> Resul
         return Ok(false);
     }
     let strict = dim_expr_strict_on_nulls(resolved)?;
-    let dr = pg_op(2, dim_rels, 0, i64::from(d))?;
+    let dr = pg_fields::nth(dim_rels as *const _, i64::from(d));
     let resolved2 = dim_nulling_step(resolved, dr)?;
     let xd = &mut x.dim[d as usize];
     let mut existing = -1i32;
     for c in 0..xd.npay {
         let pe = s1_ast_6(40, [p, d as u64, c as u64, 0, 0, 0], 10, 3)?[0];
-        if pe != 0 && pg_op(3, pe, resolved2, 0)? != 0 {
+        if pe != 0 && native_ast::equal(pe as *const _, resolved2 as *const _)? != 0 {
             existing = c;
             break;
         }
@@ -260,7 +261,7 @@ pub fn hoist_dim_expr(p: u64, e: u64, key: bool, out: &mut CSiftAggCol) -> Resul
         existing
     };
     let native = s1_ast_q(21, u64::from(rt), 0, 0, 0, 0)?[0] != 0;
-    let coll = pg_op(6, resolved2, 0, 2)? as u32;
+    let coll = native_ast::collation(resolved2 as *const _)? as u32;
     // SAFETY: zero-init `CSiftAggCol`.
     *out = unsafe { core::mem::zeroed() };
     out.typid = rt;
@@ -288,22 +289,19 @@ pub fn star_compile_snap(p: u64, snap_u64: u64) -> Result<(), SiftError> {
             &mut *(snap_u64 as usize as *mut CSiftAggCompileSnap),
         )
     };
-    s.njexpr = pg_op(1, x.jexpr as usize as u64, 0, 0)? as c_int;
+    s.njexpr = pg_fields::length(x.jexpr as *const _) as c_int;
     s.jexpr_row = x.jexpr_row;
     s.nrcol = x.nrcol;
     s.elem = x.elem;
-    s.elem_nnames = pg_op(1, x.elem_names as usize as u64, 0, 0)? as c_int;
+    s.elem_nnames = pg_fields::length(x.elem_names as *const _) as c_int;
     s.nstreams = x.nstreams;
-    let sn_len = pg_op(1, x.stream_names as usize as u64, 0, 0)? as i32;
+    let sn_len = pg_fields::length(x.stream_names as *const _) as i32;
     for i in 0..x.nstreams.max(0) {
         s.streams[i as usize] = x.streams[i as usize];
         s.stream_nnames[i as usize] = if i < sn_len {
-            pg_op(
-                1,
-                pg_op(2, x.stream_names as usize as u64, 0, i64::from(i))?,
-                0,
-                0,
-            )? as c_int
+            pg_fields::length(
+                (pg_fields::nth(x.stream_names as *const _, i64::from(i))) as *const _,
+            ) as c_int
         } else {
             0
         };
@@ -339,11 +337,11 @@ pub fn star_compile_restore(p: u64, snap_u64: u64) -> Result<(), SiftError> {
     x.nstreams = s.nstreams;
     x.stream_names = s1_bms(10, x.stream_names as usize as u64, 0, i64::from(s.nstreams))? as usize
         as *mut c_void;
-    let sn_len = pg_op(1, x.stream_names as usize as u64, 0, 0)? as i32;
+    let sn_len = pg_fields::length(x.stream_names as *const _) as i32;
     for i in 0..s.nstreams.max(0) {
         x.streams[i as usize] = s.streams[i as usize];
         if i < sn_len {
-            let cur = pg_op(2, x.stream_names as usize as u64, 0, i64::from(i))?;
+            let cur = pg_fields::nth(x.stream_names as *const _, i64::from(i));
             let tr = s1_bms(10, cur, 0, i64::from(s.stream_nnames[i as usize]))?;
             let _ = s1_ast_6(
                 40,

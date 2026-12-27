@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::field_pointer;
 use crate::plan::host::{invoke, pg};
 pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] != 4 {
@@ -269,20 +270,20 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 if a.u[2] == 7 {
                     let st = hp.store;
                     invoke::void_ptr_ptr_ptr(
-                        u2p(fd_get(st, FD_SIFTHYBRIDSTORE_SCAN_QUALS)),
+                        field_pointer(st, FD_SIFTHYBRIDSTORE_SCAN_QUALS),
                         fd_get(st, FD_SIFTHYBRIDSTORE_ARG),
                         s1_cb(if a.u[3] != 0 { 22 } else { 23 }),
                         p0,
                     )?;
                     return Ok(true);
                 }
-                let hy = u2p(fd_get(a.p[1], FD_SIFTSTOREOPS_HYBRID));
+                let hy = field_pointer(a.p[1], FD_SIFTSTOREOPS_HYBRID);
                 match a.u[2] {
                     0 => {
                         let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
                         let snap = fd_get(u2p(es), FD_ESTATE_ES_SNAPSHOT);
                         let f = u2p(invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-                            u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BEGIN)),
+                            field_pointer(hy, FD_SIFTHYBRIDOPS_FOLD_BEGIN),
                             p2,
                             p3,
                             p2u(a.p[4]),
@@ -294,7 +295,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         )?);
                         let mut nc: c_int = 0;
                         let cols = u2p(invoke::ptr_ptr_ptr(
-                            u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_COLS)),
+                            field_pointer(hy, FD_SIFTHYBRIDOPS_FOLD_COLS),
                             p2u(f),
                             p2u(&raw mut nc),
                         )?);
@@ -303,7 +304,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             .with_u(&[nc as u32 as u64]);
                     }
                     1 => {
-                        invoke::void_ptr(u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_END)), p2)?;
+                        invoke::void_ptr(field_pointer(hy, FD_SIFTHYBRIDOPS_FOLD_END), p2)?;
                     }
                     2 => {
                         let [tid, cols, sc, n, vmt, vma] = fd_batch(
@@ -318,7 +319,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             ],
                         );
                         invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr(
-                            u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BATCH_SCORED)),
+                            field_pointer(hy, FD_SIFTHYBRIDOPS_FOLD_BATCH_SCORED),
                             p2,
                             tid,
                             p2u(a.p[4]),
@@ -332,7 +333,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     3 => {
                         invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr(
-                            u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BATCH_SCORED)),
+                            field_pointer(hy, FD_SIFTHYBRIDOPS_FOLD_BATCH_SCORED),
                             p2,
                             p3,
                             p2u(a.p[4]),
@@ -346,19 +347,21 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     4 => {
                         a.d[0] =
-                            invoke::u64_ptr(u2p(fd_get(hy, FD_SIFTHYBRIDOPS_SURVEY)), p2)? as f64
+                            invoke::u64_ptr(field_pointer(hy, FD_SIFTHYBRIDOPS_SURVEY), p2)? as f64
                     }
                     5 => {
                         invoke::void_ptr_ptr_ptr(
-                            u2p(fd_get(hy, FD_SIFTHYBRIDOPS_SCAN)),
+                            field_pointer(hy, FD_SIFTHYBRIDOPS_SCAN),
                             p2,
                             p3,
                             p2u(a.p[4]),
                         )?;
                     }
                     _ => {
-                        a.u[0] =
-                            invoke::bool_ptr(u2p(fd_get(hy, FD_SIFTHYBRIDOPS_TABLE_HAS_PREDS)), p2)?
+                        a.u[0] = invoke::bool_ptr(
+                            field_pointer(hy, FD_SIFTHYBRIDOPS_TABLE_HAS_PREDS),
+                            p2,
+                        )?
                     }
                 }
                 Ok(true)
@@ -654,7 +657,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         invoke::call!(tuplestore_end, void_ptr, p1)?;
                     }
                     6 => {
-                        let sl = u2p(fd_get(a.p[0], FD_SCANSTATE_SS_SCANTUPLESLOT));
+                        let sl = field_pointer(a.p[0], FD_SCANSTATE_SS_SCANTUPLESLOT);
                         let td = fd_get(sl, FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
                         invoke::call!(
                             TupleDescCopyEntry,

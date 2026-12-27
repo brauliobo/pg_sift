@@ -1,8 +1,8 @@
 use super::runtime::sift_maint_table;
 use super::{
     SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_REAPED, SIFT_MAINT_REL_HOLDS,
-    SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, fetch_shmem_ptrs, leaf_q,
-    my_db_id, pg_call,
+    SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, fetch_shmem_ptrs,
+    maintenance_reads, my_db_id, pg_call,
 };
 use crate::abi::consts::{PICK_STARVED, PICK_UNSERVED, SIFT_UNCONNECTED_DB_GONE};
 use crate::maint::pg;
@@ -154,34 +154,34 @@ fn sched_view(m: *const sift_abi::HostMaintTable) -> CMaintShmemView {
     }
 }
 pub unsafe fn host_lock(m: *mut sift_abi::HostMaintTable) {
-    let _ = leaf_q(4, m.cast(), ptr::null(), 2);
+    let _ = unsafe { maintenance_reads::shm_lock(m.cast()) };
 }
 pub(crate) unsafe fn host_lock_shared(m: *mut sift_abi::HostMaintTable) {
-    let _ = leaf_q(4, m.cast(), ptr::null(), 3);
+    let _ = unsafe { maintenance_reads::shm_lock_shared(m.cast()) };
 }
 pub unsafe fn host_unlock(m: *mut sift_abi::HostMaintTable) {
-    let _ = leaf_q(4, m.cast(), ptr::null(), 4);
+    let _ = unsafe { maintenance_reads::shm_unlock(m.cast()) };
 }
 pub(crate) fn host_my_procno() -> i32 {
-    leaf_q(4, ptr::null(), ptr::null(), 5) as i64 as i32
+    maintenance_reads::shm_my_procno() as i64 as i32
 }
 pub(crate) fn host_max_derived_workers() -> i32 {
-    leaf_q(2, ptr::null(), ptr::null(), 10) as i64 as i32
+    maintenance_reads::max_derived_workers() as i64 as i32
 }
 pub(crate) fn host_workers_limit() -> i32 {
-    leaf_q(2, ptr::null(), ptr::null(), 7) as i64 as i32
+    maintenance_reads::limit() as i64 as i32
 }
 pub(crate) fn host_u64set_has(parts: *const c_void, key: u64) -> bool {
-    leaf_q(4, parts, key as usize as *const c_void, 7) != 0
+    (unsafe { maintenance_reads::u64set_probe(parts, key) }) != 0
 }
 pub(crate) unsafe fn host_watch_enqueued(
     m: *mut sift_abi::HostMaintTable,
     slot: *const CMaintSlot,
 ) {
-    let _ = leaf_q(4, m.cast(), slot.cast(), 8);
+    let _ = unsafe { maintenance_reads::test_watch(m.cast(), slot.cast()) };
 }
 pub(crate) unsafe fn host_watch_attempt(m: *mut sift_abi::HostMaintTable, slot: *const CMaintSlot) {
-    let _ = leaf_q(4, m.cast(), slot.cast(), 9);
+    let _ = unsafe { maintenance_reads::maint_test_watch_attempt(m.cast(), slot.cast()) };
 }
 pub(crate) unsafe fn host_watch_wakes(
     m: *mut sift_abi::HostMaintTable,
@@ -194,7 +194,7 @@ pub(crate) unsafe fn host_watch_wakes(
         wakes as usize as u64,
         nwake as i64 as u64,
     ];
-    let _ = leaf_q(4, m.cast(), args.as_ptr().cast(), 10);
+    let _ = unsafe { maintenance_reads::maint_worker_by_pid(m.cast(), args.as_ptr().cast()) };
 }
 /* ---- Core scheduler lock / limits / run loop ---- */
 pub unsafe extern "C" fn sift_maint_set_limits(

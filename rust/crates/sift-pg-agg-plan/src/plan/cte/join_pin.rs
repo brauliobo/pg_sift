@@ -115,7 +115,7 @@ impl CteJoinPinHost for PgCteHost {
         cte_ancestors: &[PgPtr],
         cte_id: i32,
     ) -> Result<(PgPtr, i32), SiftError> {
-        let orig_alias = pg_ptr(client::fd_get(rte.raw.cast(), FD_RTE_ALIAS));
+        let orig_alias = super::leaf::child(rte, FD_RTE_ALIAS);
         Ok(with_join_origins_mut(origins, |o| {
             let id = o.scans.len() as i32;
             let boxed = Box::new(ScanOriginRs {
@@ -186,8 +186,8 @@ impl CteJoinPinHost for PgCteHost {
         }
         PinSublinkInfo {
             is_any: client::fd_get(sl.raw.cast(), FD_SL_TYPE) == PG_SL_ANY,
-            subselect: pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT)),
-            testexpr: pg_ptr(client::fd_get(sl.raw.cast(), FD_SL_TESTEXPR)),
+            subselect: super::leaf::child(sl, FD_SL_SUBSELECT),
+            testexpr: super::leaf::child(sl, FD_SL_TESTEXPR),
         }
     }
     fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, SiftError> {
@@ -236,7 +236,7 @@ impl CteJoinPinHost for PgCteHost {
         Ok(())
     }
     fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr {
-        pg_ptr(client::fd_get(stmt.raw.cast(), FD_PSTMT_RTABLE))
+        super::leaf::child(stmt, FD_PSTMT_RTABLE)
     }
     fn restore_rte_from_origin(
         &mut self,

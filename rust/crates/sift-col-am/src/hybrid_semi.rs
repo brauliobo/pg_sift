@@ -22,7 +22,7 @@ pub trait SemiPlanHost {
     fn query_fromlist(&self, q: u64) -> Result<u64, SiftError>;
     fn query_quals(&self, q: u64) -> Result<u64, SiftError>;
     fn query_tlist(&self, q: u64) -> Result<u64, SiftError>;
-    fn query_group_sort_dist_lim(&self, q: u64) -> Result<(u64, u64, u64, u64), SiftError>;
+    fn has_group_sort_distinct_or_limit(&self, q: u64) -> bool;
     fn rtr_index(&self, rtr: u64) -> Result<u32, SiftError>;
     fn rte_at(&self, q: u64, rti: u32) -> Result<u64, SiftError>;
     /// Returns `(rtekind, relkind, inh_has_subclass, has_sec_quals, has_tablesample, relid)`.
@@ -69,7 +69,6 @@ fn simple_subquery(
     need_quals: bool,
 ) -> Result<bool, SiftError> {
     let fl = host.query_flags(sub)?;
-    let (grp, sort, dist, lim) = host.query_group_sort_dist_lim(sub)?;
     let forbid = (1 << 2)
         | (1 << 3)
         | (1 << 4)
@@ -81,7 +80,7 @@ fn simple_subquery(
         | (1 << 12)
         | (1 << 13)
         | (1 << 14);
-    if (fl & 1) == 0 || (fl & forbid) != 0 || grp != 0 || sort != 0 || dist != 0 || lim != 0 {
+    if (fl & 1) == 0 || (fl & forbid) != 0 || host.has_group_sort_distinct_or_limit(sub) {
         return Ok(false);
     }
     let rt = host.query_rtable(sub)?;

@@ -206,6 +206,18 @@ impl ApField {
     }
 
     /// # Safety
+    /// The field at a non-null base must contain an initialized pointer.
+    #[inline(always)]
+    pub unsafe fn read_pointer<T>(self, base: *const T) -> *mut T {
+        if base.is_null() {
+            return core::ptr::null_mut();
+        }
+        assert_eq!(usize::from(self.size), size_of::<*mut T>());
+        let address = base.wrapping_byte_add(self.offset as usize);
+        unsafe { address.cast::<*mut T>().read_unaligned() }
+    }
+
+    /// # Safety
     /// A non-null base must have initialized storage for this field.
     #[inline(always)]
     pub unsafe fn read(self, base: *const c_void) -> u64 {

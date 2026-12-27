@@ -1,4 +1,4 @@
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, Request};
@@ -16,6 +16,7 @@ use sift_agg_vexpr::datum::{bound_interval_for_cmp, bound_types_compatible, is_b
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_periodic::{CSiftAggBound, CSiftAggRange, CSiftAggRangeSet};
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_AGG_MAX_BOUNDS: usize = 8;
 const SIFT_AGG_MAX_RANGES: usize = 64;
 /* ---- 2. WHERE granule bound extractors & Param binding ---- */
@@ -114,9 +115,9 @@ fn unwrap_rinfo(n: *const c_void) -> Result<*const c_void, SiftError> {
     Ok(a.clause)
 }
 fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<i64>, SiftError> {
-    let tag = pg_op(9, e as usize as u64, 0, 0)?;
+    let tag = pg_fields::tag(e as *const _);
     let (d, isnull, t) = if tag == 2 {
-        let pk = pg_op(11, e as usize as u64, 0, 0)?;
+        let pk = pg_fields::const_info(e as *const _);
         let ca = crate::plan::node::snapshot::expression(e.cast_mut())?;
         (
             ca.value as usize,
@@ -127,7 +128,7 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
         let Some((val, null)) = param_value_res(c.params, e)? else {
             return Ok(None);
         };
-        let pk = pg_op(19, e as usize as u64, 0, 0)?;
+        let pk = native_ast::param(e as *const _);
         (val, null, (pk >> 32) as u32)
     } else {
         return Ok(None);
@@ -151,11 +152,11 @@ fn bound_add(
     has_hi: bool,
     hi: i64,
 ) -> Result<(), SiftError> {
-    let vp = pg_op(10, var as usize as u64, 0, 0)?;
+    let vp = pg_fields::var_info(var as *const _);
     let varno = (vp & 0xffff) as u32;
     let varattno = ((vp >> 16) & 0xffff) as i16;
     let varlevelsup = ((vp >> 32) & 0xffff) as u32;
-    let vartype = pg_op(6, var as usize as u64, 0, 0)? as u32;
+    let vartype = native_ast::expr_type(var as *const _)? as u32;
     if varno != c.relid || varlevelsup != 0 || varattno <= 0 || !is_bound_type(vartype) {
         return Ok(());
     }
@@ -219,8 +220,8 @@ fn bound_of_op(
     bounds: &mut [CSiftAggBound],
     n: &mut i32,
 ) -> Result<(), SiftError> {
-    let opno = (pg_op(12, op as usize as u64, 0, 0)? & 0xffff_ffff) as u32;
-    let args = pg_op(12, op as usize as u64, 0, 1)? as usize as *const c_void;
+    let opno = (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32;
+    let args = pg_fields::op_args(op as *const _) as usize as *const c_void;
     if pg_list_len(args.cast())? != 2 {
         return Ok(());
     }
@@ -237,26 +238,26 @@ fn bound_of_op(
     }
     let l = pg_list_nth(args.cast(), 0)?;
     let r = pg_list_nth(args.cast(), 1)?;
-    let ltag = pg_op(9, l as usize as u64, 0, 0)?;
+    let ltag = pg_fields::tag(l as *const _);
     let swapped = ltag != 1 && ltag != 11;
     let (lhs, rhs) = if swapped { (r, l) } else { (l, r) };
-    let lhstag = pg_op(9, lhs as usize as u64, 0, 0)?;
+    let lhstag = pg_fields::tag(lhs as *const _);
     let (var, v) = if lhstag == 1 {
-        let vt = pg_op(6, lhs as usize as u64, 0, 0)? as u32;
+        let vt = native_ast::expr_type(lhs as *const _)? as u32;
         let Some(v) = bound_operand(c, rhs, vt)? else {
             return Ok(());
         };
         (lhs, v)
     } else if lhstag == 11 {
-        let cargs = pg_op(26, lhs as usize as u64, 0, 0)? as usize as *const c_void;
+        let cargs = native_ast::coalesce_args(lhs as *const _) as usize as *const c_void;
         if pg_list_len(cargs.cast())? != 2 {
             return Ok(());
         }
         let a0 = pg_list_nth(cargs.cast(), 0)?;
-        if pg_op(9, a0 as usize as u64, 0, 0)? != 1 {
+        if pg_fields::tag(a0 as *const _) != 1 {
             return Ok(());
         }
-        let vt = pg_op(6, a0 as usize as u64, 0, 0)? as u32;
+        let vt = native_ast::expr_type(a0 as *const _)? as u32;
         let Some(v) = bound_operand(c, rhs, vt)? else {
             return Ok(());
         };
@@ -290,7 +291,7 @@ fn scalar_array_ints(
     c: &BoundCtx,
     sa: *const c_void,
 ) -> Result<Option<(*mut c_void, *const i64, usize)>, SiftError> {
-    let pk = pg_op(27, sa as usize as u64, 0, 0)?;
+    let pk = native_ast::scalar_op(sa as *const _);
     let opno = (pk & 0xffff_ffff) as u32;
     let use_or = (pk >> 32) != 0;
     if !use_or {
@@ -302,12 +303,12 @@ fn scalar_array_ints(
     if name != "=" {
         return Ok(None);
     }
-    let args = pg_op(27, sa as usize as u64, 0, 1)? as usize as *const c_void;
+    let args = native_ast::scalar_args(sa as *const _) as usize as *const c_void;
     let var = pg_list_nth(args.cast(), 0)?;
-    if pg_op(9, var as usize as u64, 0, 0)? != 1 {
+    if pg_fields::tag(var as *const _) != 1 {
         return Ok(None);
     }
-    let vt = pg_op(6, var as usize as u64, 0, 0)? as u32;
+    let vt = native_ast::expr_type(var as *const _)? as u32;
     if !is_bound_type(vt) {
         return Ok(None);
     }
@@ -329,7 +330,7 @@ fn bounds_of_res(
     n: &mut i32,
 ) -> Result<(), SiftError> {
     let clause = unwrap_rinfo(raw_clause)?;
-    let tag = pg_op(9, clause as usize as u64, 0, 0)?;
+    let tag = pg_fields::tag(clause as *const _);
     if tag == 4 {
         bound_of_op(c, clause, bounds, n)?;
     } else if tag == 9 {
@@ -340,22 +341,22 @@ fn bounds_of_res(
             }
         }
     } else if tag == 6 {
-        let bop = pg_op(14, clause as usize as u64, 0, 0)?;
-        let args = pg_op(14, clause as usize as u64, 0, 1)? as usize as *const c_void;
+        let bop = native_ast::bool_kind(clause as *const _);
+        let args = native_ast::bool_args(clause as *const _) as usize as *const c_void;
         if bop == 2 && pg_list_len(args.cast())? == 1 {
             let de = pg_list_nth(args.cast(), 0)?;
-            if pg_op(9, de as usize as u64, 0, 0)? == 28 {
-                let dargs = pg_op(12, de as usize as u64, 0, 1)? as usize as *const c_void;
-                let dopno = (pg_op(12, de as usize as u64, 0, 0)? & 0xffff_ffff) as u32;
+            if pg_fields::tag(de as *const _) == 28 {
+                let dargs = pg_fields::op_args(de as *const _) as usize as *const c_void;
+                let dopno = (pg_fields::operator(de as *const _) & 0xffff_ffff) as u32;
                 if pg_list_len(dargs.cast())? == 2 {
                     if let (Some(name), PG_CATALOG_NAMESPACE) = op_name_and_ns(dopno)? {
                         if name == "=" {
                             let l = pg_list_nth(dargs.cast(), 0)?;
                             let r = pg_list_nth(dargs.cast(), 1)?;
-                            let sw = pg_op(9, l as usize as u64, 0, 0)? != 1;
+                            let sw = pg_fields::tag(l as *const _) != 1;
                             let (var, other) = if sw { (r, l) } else { (l, r) };
-                            if pg_op(9, var as usize as u64, 0, 0)? == 1 {
-                                let vt = pg_op(6, var as usize as u64, 0, 0)? as u32;
+                            if pg_fields::tag(var as *const _) == 1 {
+                                let vt = native_ast::expr_type(var as *const _)? as u32;
                                 if let Some(v) = bound_operand(c, other, vt)? {
                                     bound_add(c, var, bounds, n, true, v, true, v)?;
                                 }
@@ -431,9 +432,9 @@ fn ranges_of(
 ) -> Result<bool, SiftError> {
     unsafe {
         let d = unwrap_rinfo(raw_d)?;
-        let tag = pg_op(9, d as usize as u64, 0, 0)?;
-        if tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 1 {
-            let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
+        let tag = pg_fields::tag(d as *const _);
+        if tag == 6 && native_ast::bool_kind(d as *const _) == 1 {
+            let args = native_ast::bool_args(d as *const _) as usize as *const c_void;
             for i in 0..pg_list_len(args.cast())? {
                 if !ranges_of(c, pg_list_nth(args.cast(), i)?, out)? {
                     return Ok(false);
@@ -464,10 +465,10 @@ fn ranges_of(
             return Ok(true);
         }
         let mut r = zero_range();
-        let is_and = tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 0;
+        let is_and = tag == 6 && native_ast::bool_kind(d as *const _) == 0;
         let mut items = Vec::new();
         if is_and {
-            let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
+            let args = native_ast::bool_args(d as *const _) as usize as *const c_void;
             for i in 0..pg_list_len(args.cast())? {
                 items.push(pg_list_nth(args.cast(), i)? as *const c_void);
             }
@@ -475,12 +476,12 @@ fn ranges_of(
             items.push(d);
         }
         for arg in items {
-            if pg_op(9, arg as usize as u64, 0, 0)? == 7 {
-                let nt = pg_op(15, arg as usize as u64, 0, 0)?;
+            if pg_fields::tag(arg as *const _) == 7 {
+                let nt = native_ast::null_test(arg as *const _);
                 let nt_type = nt & 0xff;
                 let argisrow = (nt >> 8) != 0;
-                let inner = pg_op(15, arg as usize as u64, 0, 1)? as usize as *const c_void;
-                if nt_type == 0 && !argisrow && pg_op(9, inner as usize as u64, 0, 0)? == 1 {
+                let inner = native_ast::null_arg(arg as *const _) as usize as *const c_void;
+                if nt_type == 0 && !argisrow && pg_fields::tag(inner as *const _) == 1 {
                     bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
                     continue;
                 }
@@ -500,11 +501,11 @@ fn range_set_of(
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
     let clause = unwrap_rinfo(raw_clause)?;
-    let tag = pg_op(9, clause as usize as u64, 0, 0)?;
+    let tag = pg_fields::tag(clause as *const _);
     let ok = if null_test {
         tag == 7
     } else {
-        tag == 6 && pg_op(14, clause as usize as u64, 0, 0)? == 1
+        tag == 6 && native_ast::bool_kind(clause as *const _) == 1
     };
     if !ok {
         return Ok(false);

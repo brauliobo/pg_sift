@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::{p2u, u2p};
-use crate::plan::host::client::{fd_batch, fd_set, list_length, list_ptr, node_tags};
+use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_batch, fd_set, list_length, node_tags};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::pg;
@@ -136,20 +137,20 @@ pub unsafe extern "C" fn var_mut_cb(
                         let len = list_length(m.row.cast()) as i32;
                         let att_i = att as i16 as i32;
                         let k = if att_i > 0 && att_i <= len {
-                            u2p(list_ptr(m.row.cast(), i64::from(att_i - 1)))
+                            list_node(m.row.cast(), i64::from(att_i - 1))
                         } else {
                             ptr::null_mut()
                         };
-                        if k.is_null() || node_tags(k, false).1 != 7 {
+                        if k.is_null() || node_tags(k.cast(), false).1 != 7 {
                             m.ok = false;
                             return Ok(n);
                         }
-                        let ta = pg::expression_info(k)?;
+                        let ta = pg::expression_info(k.cast())?;
                         if ta.ty != ty {
                             m.ok = false;
                             return Ok(n);
                         }
-                        return Ok(pg::ast_copy(k)?);
+                        return Ok(pg::ast_copy(k.cast())?);
                     }
                 }
             }

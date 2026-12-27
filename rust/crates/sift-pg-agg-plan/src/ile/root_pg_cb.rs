@@ -3,7 +3,7 @@ use super::native;
 use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
 use crate::abi::consts::RTE_CTE;
 use crate::guard::cstr_or_empty;
-use crate::hooks::pg_op;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::remap_var;
 use crate::ile::pg::{
@@ -20,18 +20,19 @@ use core::ffi::{c_char, c_void};
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
     unsafe {
         let mut out = [0u64; 8];
         match op {
             1 => out[0] = classify_expr_kind(u64_ptr(a))?,
-            2 => out[0] = pg_op(5, a, 0, 0)?,
-            3 => out[0] = pg_op(3, a, b, 0)?,
-            4 => out[0] = pg_op(6, a, 0, 0)?,
-            5 => out[0] = pg_op(6, a, 0, 3)?,
+            2 => out[0] = pg_fields::strip(a as *const _),
+            3 => out[0] = native_ast::equal(a as *const _, b as *const _)?,
+            4 => out[0] = native_ast::expr_type(a as *const _)?,
+            5 => out[0] = native_ast::base_type((a) as u32)?,
             6 => out[0] = leaf::deterministic(a)?,
-            10 => out[0] = pg_op(1, a, 0, 0)?,
-            11 => out[0] = pg_op(2, a, 0, b as i64)?,
+            10 => out[0] = pg_fields::length(a as *const _),
+            11 => out[0] = pg_fields::nth(a as *const _, b as i64),
             12 => out[0] = client::list_int(u64_ptr(a), b as i64),
             13 => out[0] = client::list_oid(u64_ptr(a), b as i64),
             14 => out[0] = ptr_u64(pg::append(u64_ptr(a), u64_ptr(b))?),
@@ -45,50 +46,50 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 pg::free_list(u64_ptr(a))?;
             }
             30 => {
-                let vv = pg_op(10, a, 0, 0)?;
+                let vv = pg_fields::var_info(a as *const _);
                 out[0] = vv & 0xffff;
                 out[1] = i64::from(((vv >> 16) & 0xffff) as i16) as u64;
                 out[2] = (vv >> 32) & 0xffff;
-                out[3] = pg_op(10, a, 0, 1)?;
-                out[4] = pg_op(6, a, 0, 1)?;
-                out[5] = pg_op(10, a, 0, 2)?;
+                out[3] = pg_fields::var_type(a as *const _);
+                out[4] = native_ast::typmod(a as *const _)?;
+                out[5] = pg_fields::var_collation(a as *const _);
             }
             31 => match node_tag(u64_ptr(a))? {
                 TAG_OPEXPR => {
-                    let o0 = pg_op(12, a, 0, 0)?;
+                    let o0 = pg_fields::operator(a as *const _);
                     let opno = o0 & 0xffff_ffff;
-                    let args = pg_op(12, a, 0, 1)?;
+                    let args = pg_fields::op_args(a as *const _);
                     out[0] = leaf::operator_function(opno)?;
                     out[1] = opno;
-                    out[2] = pg_op(12, a, 0, 2)?;
+                    out[2] = pg_fields::op_collation(a as *const _);
                     out[3] = 0;
                     out[4] = args;
-                    out[5] = pg_op(1, args, 0, 0)?;
+                    out[5] = pg_fields::length(args as *const _);
                 }
                 TAG_FUNCEXPR => {
-                    let f0 = pg_op(13, a, 0, 0)?;
-                    let args = pg_op(13, a, 0, 1)?;
+                    let f0 = pg_fields::function(a as *const _);
+                    let args = pg_fields::func_args(a as *const _);
                     out[0] = f0 & 0xffff_ffff;
                     out[1] = 0;
-                    out[2] = pg_op(13, a, 0, 2)?;
+                    out[2] = pg_fields::func_collation(a as *const _);
                     out[3] = (f0 >> 32) & 1;
                     out[4] = args;
-                    out[5] = pg_op(1, args, 0, 0)?;
+                    out[5] = pg_fields::length(args as *const _);
                 }
                 _ => {}
             },
             32 => out[0] = leaf::not_arg(a)?,
-            33 => out[0] = pg_op(14, a, 0, 1)?,
+            33 => out[0] = native_ast::bool_args(a as *const _),
             34 => {
-                let nt = pg_op(15, a, 0, 0)?;
+                let nt = native_ast::null_test(a as *const _);
                 out[0] = u64::from((nt & 0xff) == 0);
                 out[1] = (nt >> 8) & 1;
-                out[2] = pg_op(15, a, 0, 1)?;
+                out[2] = native_ast::null_arg(a as *const _);
             }
             35 => {
-                let n = pg_op(5, a, 0, 0)?;
+                let n = pg_fields::strip(a as *const _);
                 if n != 0 && node_tag(u64_ptr(n))? == TAG_CONST {
-                    let kv = pg_op(11, n, 0, 0)?;
+                    let kv = pg_fields::const_info(n as *const _);
                     if (kv >> 32) == 0 && (kv as u32) == TEXTOID {
                         let s = native::text_ptr(n as *mut _)?.cast::<c_char>();
                         out[0] = u64::from(cstr_or_empty(s) == cstr_or_empty(u64_ptr(b)));
@@ -97,9 +98,9 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 }
             }
             36 => {
-                let n = pg_op(5, a, 0, 0)?;
+                let n = pg_fields::strip(a as *const _);
                 if n != 0 && node_tag(u64_ptr(n))? == TAG_CONST {
-                    let kv = pg_op(11, n, 0, 0)?;
+                    let kv = pg_fields::const_info(n as *const _);
                     if (kv >> 32) == 0 && (kv as u32) == JSONBOID {
                         let jw = native::json_vars_raw(n as *mut _)?;
                         out[0] = u64::from(jw[0] != 0 && jw[1] == 0);
@@ -123,14 +124,14 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             45 => {
                 let qw = fields::query(a);
                 out[0] = qw[1];
-                out[1] = pg_op(21, a, 0, 1)?;
+                out[1] = pg_fields::targets(a as *const _);
                 out[2] = qw[0];
                 out[3] = u64::from(qw[4] != 0);
-                out[4] = (pg_op(21, a, 0, 9)? >> 4) & 1;
+                out[4] = (native_ast::query_flags(a as *const _) >> 4) & 1;
             }
             46 => {
                 let rw = fields::rte(b);
-                let rfl = pg_op(22, b, 0, 1)?;
+                let rfl = native_ast::rte_flags(b as *const _)?;
                 let is_lat = ((rfl >> 19) & 1) != 0;
                 let has_rls = a != 0 && root_rte_has_rls_impl(u64_ptr(a), u64_ptr(b))?;
                 let fl = (rw[7] << 32)
@@ -144,7 +145,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[0] = if rw[0] <= RTE_CTE { rw[0] } else { 99 };
                 out[1] = rw[1];
                 out[2] = fl;
-                out[3] = pg_op(22, b, 0, 3)?;
+                out[3] = pg_fields::subquery(b as *const _);
                 out[4] = rw[4];
                 out[5] = rw[5];
                 out[6] = fd_get(u64_ptr(b), FD_RANGETBLENTRY_JOINALIASVARS);
@@ -172,8 +173,8 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             49 => {
                 let te = native::expression_ptr(a, 15, b)?;
                 if !te.is_null() {
-                    out[0] = pg_op(18, ptr_u64(te), 0, 1)? & 1;
-                    out[1] = pg_op(18, ptr_u64(te), 0, 0)?;
+                    out[0] = pg_fields::target_info(te.cast()) & 1;
+                    out[1] = pg_fields::target_expr(te.cast());
                 }
             }
             50 => {
@@ -189,7 +190,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 let parse = rw[1];
                 out[0] = rw[7];
                 out[1] = if parse != 0 {
-                    pg_op(1, pg_op(21, parse, 0, 0)?, 0, 0)?
+                    pg_fields::length((pg_fields::rtable(parse as *const _)) as *const _)
                 } else {
                     0
                 };
@@ -292,8 +293,8 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[0] = u64::from(match b {
                     1 => rinfos_may_raise_impl(u64_ptr(a))?,
                     2 => node_may_raise_impl(u64_ptr(a))?,
-                    3 => pg_op(8, a, 0, 0)? != 0,
-                    4 => pg_op(8, a, 0, 2)? != 0,
+                    3 => native_ast::volatile(a as *const _)? != 0,
+                    4 => native_ast::subplans(a as *const _)? != 0,
                     5 => super::safety::has_any_param_impl(u64_ptr(a))?,
                     6 => native::operand_bool(1, a, 0, 0, core::ptr::null_mut())?,
                     7 => native::operand_bool(2, a, 0, 0, core::ptr::null_mut())?,

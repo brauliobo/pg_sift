@@ -1,6 +1,7 @@
 use super::native;
 use super::safety::{agg_node_quiet, node_may_raise_impl};
-use crate::hooks::{pg_children_iter, pg_op};
+use crate::hooks::pg_children_iter;
+use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_CONST,
@@ -16,6 +17,7 @@ use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, ex_run_main_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_core::sys::crt::host_cb as native_ast;
 const SAGG_TEST_ROW_FILTER: u32 = 0;
 const SAGG_TEST_AGG_FILTER: u32 = 1;
 const SAGG_TEST_BOOL_EXPR: u32 = 2;
@@ -41,8 +43,8 @@ pub fn exists_test_subplan_impl(
         {
             q = u64_ptr(native::make_raw(14, ptr_u64(q), 0, 0, 0, 0, 0, 0, 0)?[1]);
         }
-        if node_tag(q)? == TAG_BOOLEXPR && pg_op(14, ptr_u64(q), 0, 0)? == NOT_EXPR {
-            q = list_nth(u64_ptr(pg_op(14, ptr_u64(q), 0, 1)?), 0)?;
+        if node_tag(q)? == TAG_BOOLEXPR && native_ast::bool_kind(q.cast()) == NOT_EXPR {
+            q = list_nth(u64_ptr(native_ast::bool_args(q.cast())), 0)?;
         }
     }
     exists_subplan_impl(q)
@@ -178,11 +180,11 @@ fn collect_clause_filter_dims(
     mode: u32,
     clause: *mut c_void,
 ) -> Result<(), SiftError> {
-    let conjs = u64_ptr::<c_void>(pg_op(7, ptr_u64(clause), 0, 0)?);
+    let conjs = u64_ptr::<c_void>(native_ast::implicit(clause.cast())?);
     for i in 0..list_len(conjs)? {
         let mut c = list_nth(conjs, i)?;
         if native::operand_bool(15, ptr_u64(c), 0, 0, core::ptr::null_mut())? {
-            let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(c), 0, 1)?);
+            let args = u64_ptr::<c_void>(native_ast::bool_args(c.cast()));
             for j in 0..list_len(args)? {
                 collect_clause_filter_dims(root, sh, mode, list_nth(args, j)?)?;
             }
@@ -193,8 +195,8 @@ fn collect_clause_filter_dims(
         {
             c = u64_ptr(native::make_raw(14, ptr_u64(c), 0, 0, 0, 0, 0, 0, 0)?[1]);
         }
-        if node_tag(c)? == TAG_BOOLEXPR && pg_op(14, ptr_u64(c), 0, 0)? == NOT_EXPR {
-            c = list_nth(u64_ptr(pg_op(14, ptr_u64(c), 0, 1)?), 0)?;
+        if node_tag(c)? == TAG_BOOLEXPR && native_ast::bool_kind(c.cast()) == NOT_EXPR {
+            c = list_nth(u64_ptr(native_ast::bool_args(c.cast())), 0)?;
         }
         if !exists_subplan_impl(c)?.is_null() {
             let tds = unsafe { (*sh).test_dims };
@@ -215,21 +217,21 @@ fn filter_dim_walk(
     }
     match node_tag(n)? {
         TAG_AGGREF => {
-            let flt = u64_ptr::<c_void>(pg_op(16, ptr_u64(n), 0, 2)?);
+            let flt = u64_ptr::<c_void>(pg_fields::agg_filter(n.cast()));
             if !flt.is_null() {
                 collect_clause_filter_dims(root, sh, SAGG_TEST_AGG_FILTER, flt)?;
             }
-            let args = pg_op(16, ptr_u64(n), 0, 1)?;
+            let args = pg_fields::agg_args(n.cast());
             for ch in pg_children_iter(args, 0, 0, false)? {
                 filter_dim_walk(root, sh, u64_ptr(ch))?;
             }
             return Ok(());
         }
         TAG_CASE_EXPR => {
-            let whens = u64_ptr::<c_void>(pg_op(17, ptr_u64(n), 0, 1)?);
+            let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
             for i in 0..list_len(whens)? {
                 let w = list_nth(whens, i)?;
-                let ex = u64_ptr::<c_void>(pg_op(17, ptr_u64(w), 0, 4)?);
+                let ex = u64_ptr::<c_void>(native_ast::when_expr(w.cast()));
                 collect_clause_filter_dims(root, sh, SAGG_TEST_BOOL_EXPR, ex)?;
             }
         }
@@ -294,11 +296,12 @@ fn split_walk(
     }
     match node_tag(n)? {
         TAG_CASE_EXPR => {
-            let def = u64_ptr::<c_void>(pg_op(17, ptr_u64(n), 0, 2)?);
-            let whens = u64_ptr::<c_void>(pg_op(17, ptr_u64(n), 0, 1)?);
+            let def = u64_ptr::<c_void>(native_ast::case_default(n.cast()));
+            let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
             let mut consts = def.is_null() || node_tag(def)? == TAG_CONST;
             for i in 0..list_len(whens)? {
-                let res = u64_ptr::<c_void>(pg_op(17, ptr_u64(list_nth(whens, i)?), 0, 5)?);
+                let res =
+                    u64_ptr::<c_void>(native_ast::when_result((list_nth(whens, i)?) as *const _));
                 consts &= node_tag(res)? == TAG_CONST;
             }
             let mut dummy_ok = true;
@@ -311,7 +314,7 @@ fn split_walk(
             }
         }
         TAG_PARAM => {
-            if (pg_op(19, ptr_u64(n), 0, 0)? & 0xff) as u32 == PARAM_EXTERN {
+            if (native_ast::param(n.cast()) & 0xff) as u32 == PARAM_EXTERN {
                 return Ok(());
             }
             let mut dummy_ok = true;
@@ -393,11 +396,11 @@ pub unsafe extern "C" fn sift_agg_exists_split(
 }
 fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const c_void, SiftError> {
     let cx = sx.cx;
-    let def = u64_ptr::<c_void>(pg_op(17, ptr_u64(cx), 0, 2)?);
+    let def = u64_ptr::<c_void>(native_ast::case_default(cx.cast()));
     if !def.is_null() {
         return Ok(def.cast_const());
     }
-    let tc = pg_op(17, ptr_u64(cx), 0, 3)?;
+    let tc = native_ast::case_type(cx.cast());
     Ok(native::operand_ptr(
         16,
         tc & 0xffff_ffff,
@@ -417,10 +420,10 @@ pub unsafe extern "C" fn sift_agg_exists_split_values(
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         let cx = unsafe { (*sx).cx };
-        let whens = u64_ptr::<c_void>(pg_op(17, ptr_u64(cx), 0, 1)?);
+        let whens = u64_ptr::<c_void>(native_ast::case_arms(cx.cast()));
         let mut out: *mut c_void = ptr::null_mut();
         for i in 0..list_len(whens)? {
-            let res = pg_op(17, ptr_u64(list_nth(whens, i)?), 0, 5)?;
+            let res = native_ast::when_result((list_nth(whens, i)?) as *const _);
             out = native::operand_ptr(8, ptr_u64(out), res, 0, core::ptr::null_mut())?;
         }
         let el = split_else_impl(unsafe { &*(sx) })?;
@@ -465,7 +468,7 @@ fn case_subplans(n: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if matches!(node_tag(n)?, TAG_CASE_EXPR | TAG_COALESCE) {
-        return Ok(pg_op(8, ptr_u64(n), 0, 2)? != 0);
+        return Ok(native_ast::subplans(n.cast())? != 0);
     }
     for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
         if case_subplans(u64_ptr(ch))? {
@@ -486,28 +489,34 @@ fn case_late(n: *const c_void) -> Result<bool, SiftError> {
         }
         return Ok(false);
     }
-    let args = pg_op(16, ptr_u64(n), 0, 1)?;
-    if pg_op(16, ptr_u64(n), 0, 2)? != 0 {
-        return Ok(pg_op(8, args, 0, 2)? != 0);
+    let args = pg_fields::agg_args(n.cast());
+    if pg_fields::agg_filter(n.cast()) != 0 {
+        return Ok(native_ast::subplans(args as *const _)? != 0);
     }
     let mut late = false;
     for i in 0..list_len(u64_ptr(args))? {
-        let ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(list_nth(u64_ptr(args), i)?), 0, 0)?);
+        let ex = u64_ptr::<c_void>(pg_fields::target_expr(
+            (list_nth(u64_ptr(args), i)?) as *const _,
+        ));
         match node_tag(ex)? {
             TAG_CASE_EXPR => {
-                late |= pg_op(8, pg_op(17, ptr_u64(ex), 0, 0)?, 0, 2)? != 0
-                    || pg_op(8, pg_op(17, ptr_u64(ex), 0, 2)?, 0, 2)? != 0;
-                let whens = u64_ptr::<c_void>(pg_op(17, ptr_u64(ex), 0, 1)?);
+                late |= native_ast::subplans((native_ast::case_arg(ex.cast())) as *const _)? != 0
+                    || native_ast::subplans((native_ast::case_default(ex.cast())) as *const _)?
+                        != 0;
+                let whens = u64_ptr::<c_void>(native_ast::case_arms(ex.cast()));
                 for j in 0..list_len(whens)? {
                     let w = list_nth(whens, j)?;
-                    late |= (j > 0 && pg_op(8, pg_op(17, ptr_u64(w), 0, 4)?, 0, 2)? != 0)
-                        || pg_op(8, pg_op(17, ptr_u64(w), 0, 5)?, 0, 2)? != 0;
+                    late |= (j > 0
+                        && native_ast::subplans((native_ast::when_expr(w.cast())) as *const _)?
+                            != 0)
+                        || native_ast::subplans((native_ast::when_result(w.cast())) as *const _)?
+                            != 0;
                 }
             }
             TAG_COALESCE => {
-                let cargs = u64_ptr::<c_void>(pg_op(26, ptr_u64(ex), 0, 0)?);
+                let cargs = u64_ptr::<c_void>(native_ast::coalesce_args(ex.cast()));
                 for j in 1..list_len(cargs)? {
-                    late |= pg_op(8, ptr_u64(list_nth(cargs, j)?), 0, 2)? != 0;
+                    late |= native_ast::subplans((list_nth(cargs, j)?) as *const _)? != 0;
                 }
             }
             _ => {
@@ -522,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_exists_filters_late(
     exprs: *mut sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(true, {
-        Ok(pg_op(8, ptr_u64(filters), 0, 2)? != 0
+        Ok(native_ast::subplans(filters.cast())? != 0
             && (raises_beside_exists(exprs.cast())? || case_late(exprs.cast())?))
     })
 }

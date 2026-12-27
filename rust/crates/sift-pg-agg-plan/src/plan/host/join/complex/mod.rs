@@ -1,8 +1,9 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{ext, join_cb, p2u, u2p};
+use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
+    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
@@ -155,7 +156,7 @@ pub fn ast(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
             let (pk_ok, pkind) = (ap.u[0] != 0, ap.u[1]);
             let alen = list_length(u2p(args).cast());
             let a0_ex = if alen == 1 {
-                let tle = u2p(list_ptr(u2p(args).cast(), 0));
+                let tle = list_node(u2p(args).cast(), 0);
                 read::tle_expr(tle as u64)
             } else {
                 0

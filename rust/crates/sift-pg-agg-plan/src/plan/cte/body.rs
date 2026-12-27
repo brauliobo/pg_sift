@@ -260,8 +260,8 @@ impl CteBodyHost for PgCteHost {
 
     fn query_limits(&self, q: PgPtr) -> (PgPtr, PgPtr) {
         (
-            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_LIMIT_CNT)),
-            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_LIMIT_OFF)),
+            super::leaf::child(q, FD_Q_LIMIT_CNT),
+            super::leaf::child(q, FD_Q_LIMIT_OFF),
         )
     }
 
@@ -325,7 +325,7 @@ impl CteBodyHost for PgCteHost {
         run_col_evaluated_with_having(
             self,
             q,
-            pg_ptr(client::fd_get(q.raw.cast(), FD_Q_HAVING)),
+            super::leaf::child(q, FD_Q_HAVING),
             rti,
             col,
             all,

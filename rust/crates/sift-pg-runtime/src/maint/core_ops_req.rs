@@ -4,8 +4,8 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::vacuum::cut_free_end;
 use super::{
     RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER, SIFT_WK_BM25_READ_PROMOTE,
-    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, leaf_q, maint_opts, my_db_id,
-    now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free,
+    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, maint_opts, maintenance_reads,
+    my_db_id, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free,
     sift_maint_context,
 };
 use crate::crt::progress_ops::sift_progress_step;
@@ -272,16 +272,16 @@ pub unsafe extern "C" fn sift_maint_replace(
 }
 /* ---- Backoff helpers ---- */
 pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, p0: bool) -> i64 {
-    let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-    let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
+    let nap = maintenance_reads::maintenance_naptime() as i64;
+    let lim = maintenance_reads::limit_or() as i64;
     sift_rs_maint_f1_backoff_ms(unsafe { (*meta).flags }, nap, p0, lim)
 }
 pub unsafe extern "C" fn backoff_ms(meta: *const CMetaPageHead) -> i64 {
     unsafe { sift_maint_kind_backoff_ms(meta, false) }
 }
 pub fn sift_maint_in_kind_backoff(m: &CMetaPageHead, p0: bool) -> bool {
-    let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-    let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
+    let nap = maintenance_reads::maintenance_naptime() as i64;
+    let lim = maintenance_reads::limit_or() as i64;
     sift_rs_maint_f1_in_backoff(now_ts(), m.maint_requested_at, m.flags, nap, p0, lim)
 }
 pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
     not_before: i64,
 ) {
     unsafe {
-        let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
+        let pers = maintenance_reads::relation_persistence(index.cast()) as u8;
         if pers == RELPERSISTENCE_TEMP
             || recovery_in_progress()
             || sift_mops_of(index).is_null()
@@ -480,7 +480,7 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
         };
         let host = server_host_ptr();
         if sift_maint_enqueue(m, host, &req) != SIFT_ENQ_UNAVAILABLE && sift_maint_async_enabled() {
-            if leaf_q(2, ptr::null(), ptr::null(), 0) != 0 || sift_worker_in_queue() {
+            if maintenance_reads::async_maintenance() != 0 || sift_worker_in_queue() {
                 sift_maint_wake_here();
             } else {
                 let ptrs = fetch_shmem_ptrs(m);
@@ -532,8 +532,8 @@ pub(super) fn request_worker_impl(
         sift_dir_free(snap);
         io_res?;
         let mut retry_at = 0i64;
-        let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-        let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
+        let nap = maintenance_reads::maintenance_naptime() as i64;
+        let bo_lim = maintenance_reads::limit_or() as i64;
         let started = sift_rs_maint_eval_request_worker(
             now,
             req_at,
@@ -603,7 +603,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             Ok(a.value1 as u32)
         };
         loop {
-            let nap_guc = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
+            let nap_guc = maintenance_reads::maintenance_naptime() as i64;
             let left = nap_guc - ((now_ts() - start) / 1000);
             let mut nap_ms = 0i64;
             let mut worked = false;
