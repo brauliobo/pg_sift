@@ -2,6 +2,7 @@
 #include "common/hashfn.h"
 #include "core/compat.h"
 #include "executor/executor.h"
+#include "executor/instrument.h"
 #include "executor/nodeNestloop.h"
 #include "core/shm/ffi.h"
 #include "host_pg/ffi_pg.h"

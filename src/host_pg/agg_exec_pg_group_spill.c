@@ -766,7 +766,7 @@ extern const char *sift_explain_string(const String *str);
 const char *
 sift_explain_string(const String *str)
 {
-	return strVal(str);
+	return str->sval;
 }
 
 extern const char *sift_explain_attribute(TupleDesc desc, int index);
