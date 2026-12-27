@@ -22,6 +22,20 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
         if rel.is_null() {
             return SiftStatus::Ok;
         }
+        if sift_pg_agg_plan::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
+            use crate::shm::maint_types::{
+                CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK,
+            };
+            crate::maint::runtime::sift_maint_enqueue_here(&CMaintReq {
+                db: crate::maint::my_db_id(),
+                rel: relid,
+                kind: SIFT_MK_QUARANTINE_MARK,
+                tier: SIFT_MAINT_TIER_DEFAULT,
+                ..Default::default()
+            });
+            super::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
+            return SiftStatus::Ok;
+        }
         if super::pg_syms::sift_am_oid_is_derived(super::leaf_q_sql::sql_rel_am(rel) as u32) {
             super::io_meta::sift_meta_restart_maintenance(rel.cast(), true);
             super::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);

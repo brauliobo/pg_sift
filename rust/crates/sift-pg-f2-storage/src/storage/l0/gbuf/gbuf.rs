@@ -17,7 +17,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK, sift_r3_mcxt_switch,
 };
 use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
-use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_alloc};
+use crate::f2::storage::common::{PgFreePtr, corrupt_err, raw_slice, raw_slice_mut, scope_alloc};
 use crate::f2::storage::granule::codes::{sift_rs_granule_point_str, sift_rs_granule_point_tag};
 use crate::f2::storage::granule::core::{
     sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_point_f8, sift_rs_granule_point_ints,
@@ -559,6 +559,7 @@ pub unsafe fn sift_r3_pin_granule_tids(
     unsafe { sift_r3_lazy_granule_open_desc(rel, part.cast(), g, gd, lg.as_mut_ptr()) }?;
     // SAFETY: `sift_r3_lazy_granule_open_desc` initialized `lg`.
     let mut lg = unsafe { lg.assume_init() };
+    let _record = PgFreePtr(lg.rec.cast());
     let tid_chunk: c_int = 0;
     let mut bytes = 0u64;
     unsafe { sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes) }?;

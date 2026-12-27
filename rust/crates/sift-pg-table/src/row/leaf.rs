@@ -88,8 +88,7 @@ struct CColDeltaVerdict {
 }
 
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
-use sift_pg_base::pg::externs::sift_test_phase_wait;
+const SIFT_F2_GATE_ROW_STATE: i32 = 35;
 
 #[inline]
 fn newer_deleter(xmax: u32) -> bool {
@@ -322,7 +321,7 @@ unsafe extern "C" fn row_cb_locked(
         crate::common::tbl_pg_void(rel, || {
             let r = &mut *arg.cast::<LockedRowCtxRs>();
             #[cfg(feature = "testing")]
-            sift_test_phase_wait(18);
+            crate::pg_leaf::sift_f2_pg_gate(SIFT_F2_GATE_ROW_STATE);
             r.verdict = CColDeltaVerdict {
                 result: TM_OK,
                 ..Default::default()

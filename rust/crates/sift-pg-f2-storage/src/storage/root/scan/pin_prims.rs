@@ -196,13 +196,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             usize::try_from(gd.data_len).unwrap_or(0).max(1),
             false,
         )?;
-        struct FreeRec(*mut c_void);
-        impl Drop for FreeRec {
-            fn drop(&mut self) {
-                unsafe { crate::f2::storage::abi::base::pg_free(self.0) };
-            }
-        }
-        let rg = FreeRec(rec.cast());
+        let rg = crate::f2::storage::common::PgFreePtr(rec.cast());
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel,
             part,

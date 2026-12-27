@@ -19,7 +19,7 @@ use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
-use crate::f2::storage::root::scan::locate::CSiftF2Loc;
+use crate::f2::storage::root::scan::locate::{CSiftF2Loc, acquire_tid_index};
 use crate::f2::storage::root::scan::locate_ops::sift_f2s3_loc_indexed_probe_rs;
 use crate::f2::storage::root::scan::scan_prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_release,
@@ -323,14 +323,14 @@ pub(super) unsafe fn loc_point_rs(
                 f2e_loc_plan(rel, pins, false, output, eb)
             })?;
             let mut v: *const CSiftPlanSnapshot = plan_out.cast();
-            let (index, _owned) = if range.is_null() {
-                super::locate::acquire_tid_index(rel, &*v, pins.cast())?
-            } else {
-                (ptr::null_mut(), None)
-            };
             let mut cv = (*v).manifest_version;
             let mut found = false;
 
+            let (index, _owned) = if range.is_null() || !packed.is_null() {
+                acquire_tid_index(rel, &*v, pins.cast())?
+            } else {
+                (ptr::null_mut(), None)
+            };
             if !packed.is_null() {
                 let mut hit_out = ptr::null_mut();
                 let mut arg_out = ptr::null_mut();
@@ -340,7 +340,7 @@ pub(super) unsafe fn loc_point_rs(
                     rel,
                     store,
                     v,
-                    index,
+                    &mut *index,
                     tid,
                     ptr::null(),
                     visitor,
@@ -471,7 +471,7 @@ pub(super) unsafe fn loc_point_rs(
                             rel,
                             store,
                             v,
-                            index,
+                            &mut *index,
                             tid,
                             gcache_get_fn,
                             visitor,

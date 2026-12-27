@@ -277,7 +277,7 @@ pub unsafe fn vac_io_try(
                         },
                     )?;
                     let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
-                    if unsafe { sift_compact_batch_publish(bp) } {
+                    if unsafe { sift_compact_batch_publish(bp) }? {
                         io.a = io.b;
                         io.b0 = unsafe { (*bp).plan_rewrites };
                     }

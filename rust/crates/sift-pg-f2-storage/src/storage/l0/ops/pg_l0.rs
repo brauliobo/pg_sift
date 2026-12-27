@@ -189,18 +189,6 @@ pub unsafe fn sift_r3_l0_xlog_desc_try(buf: *mut c_void, xr: *mut c_void) -> Res
     })()
 }
 
-pub unsafe fn sift_r3_l0_call_del_emit_try(
-    emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
-    arg: *mut c_void,
-    ids: *mut u64,
-    n: c_int,
-) -> Result<(), SiftError> {
-    let mut r = SiftF2BlReq::default()
-        .with_i32s([4, 0, n])
-        .ptrs((emit as *mut c_void, arg, ids));
-    unsafe { bl_op_res(4, &mut r) }
-}
-
 pub unsafe fn sift_r3_l0_stage_row_source_try(
     rel: *mut HostRel,
     out: *mut c_int,

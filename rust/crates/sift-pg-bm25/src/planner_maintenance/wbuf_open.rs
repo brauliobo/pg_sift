@@ -24,9 +24,9 @@ const SIFT_WBUF_HEADER_SIZE: usize = 104;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
-struct WbufSummaryData {
+pub(super) struct WbufSummaryData {
     magic: u32,
-    flags: u32,
+    pub(super) flags: u32,
     ndocs: u64,
     sum_dl: u64,
 }
@@ -213,7 +213,10 @@ pub(crate) fn wbuf_open_totals(
 }
 
 #[inline]
-unsafe fn read_summary_from_page(page_data: *const u8, used: usize) -> Option<WbufSummaryData> {
+pub(super) unsafe fn read_summary_from_page(
+    page_data: *const u8,
+    used: usize,
+) -> Option<WbufSummaryData> {
     if used < SIFT_WBUF_SUMMARY_OFF + core::mem::size_of::<WbufSummaryData>() {
         return None;
     }

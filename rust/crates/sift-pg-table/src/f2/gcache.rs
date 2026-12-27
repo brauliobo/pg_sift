@@ -150,7 +150,7 @@ pub(super) fn drop_b_slot(slot: Option<HostBSlot>) {
 }
 
 fn retained_granule_bytes(cache_limit: usize) -> usize {
-    let scan_budget = (cache_limit / 2).min(sift_cache_scan_bytes());
+    let scan_budget = cache_limit.min(sift_cache_scan_bytes());
     scan_budget / 2
 }
 

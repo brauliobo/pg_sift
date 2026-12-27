@@ -339,12 +339,7 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
 pub unsafe fn write_slice<T: Copy>(dst: *mut T, src: &[T]) {
     if !src.is_empty() {
         // SAFETY: the caller supplies storage, which need not be initialized.
-        let slots = unsafe {
-            core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<T>>(), src.len())
-        };
-        for (slot, &value) in slots.iter_mut().zip(src) {
-            slot.write(value);
-        }
+        unsafe { core::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
     }
 }
 

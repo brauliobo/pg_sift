@@ -23,11 +23,12 @@ use crate::f2::api_slot_vac::{
 use crate::f2::vm::{CVmOrphanSeen, sift_tbl_vm_vacuum_opts};
 use crate::ffi_guard;
 use crate::host::{
-    collect_range_inner, locate_checked_packed_res, pg_mcxt_delete, pg_mcxt_reset,
-    sift_f2_gbuf_unref, sift_f2_par_plan_stream, sift_f2_scan_morsel, sift_f2_scan_morsel_begin,
-    sift_f2_store_morsel_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel,
-    sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current,
-    sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete, store_open_impl,
+    collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref,
+    sift_f2_locate_published_if, sift_f2_par_plan_stream, sift_f2_scan_morsel,
+    sift_f2_scan_morsel_begin, sift_f2_store_morsel_stream, sift_f2_store_scan_close,
+    sift_f2_store_scan_morsel, sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try,
+    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete,
+    store_open_impl,
 };
 use crate::pg_leaf::dml::sift_tbl_f2_tid_reset;
 use crate::pg_leaf::lock::xid_fxid_at;
@@ -40,13 +41,6 @@ use crate::pg_leaf::SIFT_TBL_OFFMASK_WORDS;
 
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CPdelLookup {
-    dead: unsafe extern "C" fn(*mut c_void, u64) -> bool,
-    arg: *mut c_void,
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
@@ -71,9 +65,16 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
         staged: 0,
     };
     let p_ptr = ptr::from_mut(&mut probe).cast();
-    let pdel = CPdelLookup {
-        dead: sift_rs_test_plan_staged_dead,
+    let pdel = crate::types::CSiftPendDelIndex {
+        tid_min: 0,
+        tid_max: u64::MAX,
+        blk_bloom: u64::MAX,
+        n: 0,
+        mask: 0,
+        htab: ptr::null(),
+        lookup: Some(sift_rs_test_plan_staged_dead),
         arg: p_ptr,
+        parent: ptr::null(),
     };
     unsafe {
         sift_f2_scan_morsel_begin(
@@ -440,16 +441,17 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
             let store = store_open_impl(rel)?;
             let mut loc: CSiftF2Loc = unsafe { zeroed() };
             let f = unsafe {
-                locate_checked_packed_res(
+                sift_f2_locate_published_if(
                     rel,
                     store,
                     tid,
+                    false,
+                    ptr::null(),
+                    ptr::null(),
                     ptr::null(),
                     ptr::null_mut(),
-                    ptr::null_mut(),
                     ptr::from_mut(&mut loc),
-                    ptr::null_mut(),
-                )?
+                )
             };
             if f {
                 unsafe { sift_f2_gbuf_unref(loc.gb) };

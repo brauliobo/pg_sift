@@ -4,6 +4,9 @@ pub(super) static TABLE: RootHost = RootHost {
     #[cfg(feature = "host-pg")]
     locate_checked_packed_res: crate::f2::storage::root::scan::locate::locate_checked_packed_res,
     #[cfg(feature = "host-pg")]
+    sift_f2_locate_published_if:
+        crate::f2::storage::root::scan::locate::sift_f2_locate_published_if,
+    #[cfg(feature = "host-pg")]
     partentry_disk_tail_blk: crate::f2::storage::root::tail::prims::partentry_disk_tail_blk,
     #[cfg(feature = "host-pg")]
     sift_batch_flush_rows: crate::f2::storage::root::entry::sift_batch_flush_rows,

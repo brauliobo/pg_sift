@@ -12,7 +12,7 @@ compact CompactHost;
 rs_unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, is_flush: bool);
 rs_unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64);
 rs_unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch);
-c_unsafe fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> bool;
+rs_unsafe fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> Result<bool, sift_host::SiftError>;
 c_unsafe fn sift_compact_plan_rewrites_cut(
     parts: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
     nparts: c_int,

@@ -3,10 +3,8 @@
 #include "col/f2/meta.h"
 #include "col/f2/ffi.h"
 
-extern void sift_f2rs_build_part_id_table(const uint64 *part_ids, int32 n, uint32 *ht, uint32 ht_len);
-extern void sift_f2rs_match_reused_partlists(const uint64 *src_pids, const uint64 *src_gens, int32 src_n, const uint32 *src_ht, uint32 src_ht_len,
-											 uint32 src_mask, const uint64 *new_pids, const uint64 *new_gens, int32 new_n, int32 *match_out,
-											 bool *reused_out);
+extern void sift_test_partition_reuse(const uint64 *old_ids, const uint64 *new_ids, const uint64 *gens, size_t n,
+                                      uint32 *table, int32 *matched, bool *reused);
 extern uint32 sift_f2rs_part_id_table_len(int32 n);
 
 static void
@@ -52,8 +50,7 @@ run_plan_partition_reuse(uint32 n)
 	for (uint32 i = 0; i < n; i++)
 		old_ids[i] = new_ids[n - i - 1] = i + 1;
 	OP_BEGIN();
-	sift_f2rs_build_part_id_table(old_ids, (int32) n, ht, len);
-	sift_f2rs_match_reused_partlists(old_ids, gens, (int32) n, ht, len, len - 1, new_ids, gens, (int32) n, match, reused);
+	sift_test_partition_reuse(old_ids, new_ids, gens, n, ht, match, reused);
 	OP_END();
 	for (uint32 i = 0; i < n; i++)
 		REQUIRE(reused[i] && match[i] == (int32) (n - i - 1));

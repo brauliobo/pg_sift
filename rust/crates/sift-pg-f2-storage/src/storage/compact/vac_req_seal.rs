@@ -15,7 +15,7 @@ use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::common::{PgFreePtr, err_from_buf, invalid_err};
 use crate::f2::storage::compact::xform_ops::pg_dup_array;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
@@ -220,17 +220,6 @@ fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
             flags: p.flags,
         })
         .collect()
-}
-
-struct PgFreePtr(*mut c_void);
-
-impl Drop for PgFreePtr {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: owned PG allocation freed on scope exit.
-            unsafe { pg_free(self.0) };
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

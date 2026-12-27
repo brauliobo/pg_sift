@@ -150,8 +150,38 @@ impl From<&F2RsAutoCandSummaryC> for AutoCandSummary {
 
 // ---- cache.c / cache_views.c ----
 
-pub fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
+#[cfg_attr(feature = "testing", unsafe(no_mangle))]
+pub extern "C" fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
     part_id_table_len(n.max(0) as usize) as u32
+}
+
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_test_partition_reuse(
+    old_ids: *const u64,
+    new_ids: *const u64,
+    gens: *const u64,
+    n: usize,
+    table: *mut u32,
+    matched: *mut i32,
+    reused: *mut bool,
+) {
+    unsafe {
+        let old_ids = core::slice::from_raw_parts(old_ids, n);
+        let new_ids = core::slice::from_raw_parts(new_ids, n);
+        let gens = core::slice::from_raw_parts(gens, n);
+        let table = core::slice::from_raw_parts_mut(table, part_id_table_len(n));
+        build_part_id_table(old_ids, table);
+        match_reused_partlists(
+            old_ids,
+            gens,
+            Some((table, table.len() as u32 - 1)),
+            new_ids,
+            gens,
+            core::slice::from_raw_parts_mut(matched, n),
+            core::slice::from_raw_parts_mut(reused, n),
+        );
+    }
 }
 
 pub fn sift_f2rs_build_part_id_table(part_ids: &[u64], ht: &mut [u32]) {

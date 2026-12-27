@@ -341,16 +341,9 @@ pub unsafe fn sift_r3_stage_rows_among(
 pub unsafe fn sift_r3_stage_stream_dead(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
-    emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_r3_stage_del_stream(stage_of(rel), snap, emit, arg)
-        })
-    }
+    emit: impl FnMut(&mut [u64]) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_stage_del_stream(stage_of(rel), snap, emit) }
 }
 
 /// # Safety

@@ -66,11 +66,10 @@ struct CStructEpochs {
 
 #[repr(C, align(128))]
 struct CDsaCtrl {
-    lock: [u8; 16], // LWLock
-    users: u32,
-    pinned: bool,
-    _pad: [u8; 3],
     handle: u32,
+    lock: [u8; 16],
+    pinned: bool,
+    users: u32,
 }
 
 #[repr(C, align(128))]
@@ -293,15 +292,22 @@ pub(crate) unsafe fn tid_dyn_on_exit() {
         let c = DYN_CTRL.with(Cell::get);
         if !c.is_null() {
             sift_shm_host_lwlock_acq((&raw mut (*c).dsa.lock).cast(), true);
-            dsa_detach(area.cast());
-            if (*c).dsa.users > 0 {
-                (*c).dsa.users -= 1;
+            (*c).dsa.users -= 1;
+            if (*c).dsa.users == 0 && !(*c).dsa.pinned {
+                for shard in &(*c).shard {
+                    let n = shard.nchunks.swap(0, Ordering::AcqRel);
+                    for chunk in &shard.chunk_dp[..n as usize] {
+                        chunk.store(0, Ordering::Release);
+                    }
+                }
+                (*c).dsa.handle = 0;
+                sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), 0);
             }
+            dsa_detach(area.cast());
             sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
         } else {
             dsa_detach(area.cast());
         }
-        sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), 0);
         if !cx.is_null() {
             MemoryContextDelete(cx.cast());
         }

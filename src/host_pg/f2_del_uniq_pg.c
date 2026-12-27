@@ -770,7 +770,7 @@ du_op_uniq(uint32 op, SiftF2DuReq *r) {
 		if (k == 0)
 			*r = (SiftF2DuReq) {.p = {rel, sift_table_index_fetch_begin(rel), table_slot_create(rel, NULL)}};
 		else if (k == 1) {
-			bool		again = false;
+			bool		again = r->i32s[2] != 0;
 			bool		dead = false;
 			r->i32s[1] = table_index_fetch_tuple(DU_M(IndexFetchTableData, r->p[0]), (ItemPointer) r->p[1], r->p[2] ? (Snapshot) r->p[2] : SnapshotAny, DU_M(TupleTableSlot, r->p[3]), &again, &dead);
 			r->i32s[2] = again;

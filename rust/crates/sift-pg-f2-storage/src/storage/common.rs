@@ -83,6 +83,16 @@ pub(crate) unsafe fn host_pfree<T>(ptr_arg: *mut T) {
     }
 }
 
+#[cfg(feature = "host-pg")]
+pub(crate) struct PgFreePtr(pub(crate) *mut c_void);
+
+#[cfg(feature = "host-pg")]
+impl Drop for PgFreePtr {
+    fn drop(&mut self) {
+        unsafe { host_pfree(self.0) };
+    }
+}
+
 /// Alias for `host_pfree` used by `SiftPartBuf` helpers.
 #[cfg(feature = "host-pg")]
 #[inline]

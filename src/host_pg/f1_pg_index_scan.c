@@ -209,7 +209,8 @@ SiftStatus sift_pg_f1_wait_phase(int32 phase, bool *out_flag, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		*out_flag = false;
 #ifdef SIFT_TESTING
-		(sift_test_phase_wait_id(phase));
+		SIFT_TEST_GATE(sift_test_build_gate && phase == SIFT_TEST_PHASE_COL_BUILD_WRITE, 8);
+		sift_test_phase_wait_id(phase);
 #endif
 	}
 	SIFT_HOST_CATCH();

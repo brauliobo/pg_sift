@@ -776,7 +776,10 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
             err,
         ));
     }
-    let mut set = sift_ht::DistinctU64::new(mem_kb * 1024);
+    let mut set = sift_planner::distinct_du64g::Du64GCore::new(
+        mem_kb as u64 * 1024,
+        crate::pipe::pg_exec::dist_pair_radix(),
+    );
     let mut took = 0u64;
     for i in 0..n {
         let gid = if i >= 160_000 && i % 100 == 0 {
@@ -784,9 +787,25 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
         } else {
             (i % 64) as u32
         };
-        let key = ((u64::from(gid)) << 32) ^ i;
-        let _ = set.add(key);
+        let hash = sift_planner::distinct_u64::du64_pair_hash(i, gid);
+        if !set.put_one(gid, i, hash, None) {
+            break;
+        }
         took += 1;
+    }
+    let limit = crate::common::host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
+    set.prepare_groups(limit, None, || pg_check_interrupts(err))?;
+    let mut cursor = 0;
+    let mut counted = 0;
+    while let Some((_, count)) = set.groups_next(&mut cursor) {
+        counted += count;
+    }
+    if counted != took {
+        return Err(pg_raise(
+            0,
+            &format!("distinct groups hold {counted} pairs, accepted {took}"),
+            err,
+        ));
     }
     Ok((took, false))
 }

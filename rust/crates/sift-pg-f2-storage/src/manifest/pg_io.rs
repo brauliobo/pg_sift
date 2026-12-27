@@ -9,7 +9,7 @@ use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmSlab};
 use sift_f2_wire::page::SiftPageType;
 use sift_host::SiftError;
 
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 pub use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, GENERIC_XLOG_FULL_IMAGE};
@@ -275,10 +275,7 @@ impl PgXlog {
     }
 
     pub fn finish(mut self) -> Result<(), SiftError> {
-        let res = host_try(|eb| {
-            // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_xlog_finish_try(&mut self.raw, eb) }
-        });
+        let res = super::rt_io_meta::finish_xlog(&mut self.raw);
         if res.is_ok() {
             // SAFETY: releases all buffers registered in `self.raw` except `self.keep_buf`.
             unsafe { sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf) };

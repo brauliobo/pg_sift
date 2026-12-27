@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(
 pub(crate) unsafe fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
     // SAFETY: checks testing progress gate for maintenance worker.
     let gate = unsafe { super::leaf_q::prog_test_gate() as i32 };
-    let is_bgw = unsafe { !pg::sift_crt_pg_worker_type().is_null() };
+    let is_bgw = crate::crt::vis_dsm_ops::dsm_host_is_bgworker();
     if gate > 0 && gate == phase_seq as i32 && is_bgw {
         sift_rs_r3_progress_set_waiting(true);
         // SAFETY: waits on test gate 12.

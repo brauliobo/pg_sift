@@ -144,8 +144,7 @@ bl_op_l0_stage(uint32 op, SiftF2BlReq *r) {
 			const SiftL0PageIO *io = BL_C(SiftL0PageIO, r->p[0]);
 			const SiftL0ScanVisitor *v = BL_C(SiftL0ScanVisitor, r->p[0]);
 			if (s <= 5)
-				s == 0	 ? ((void (*)(void *, uint64 *, int)) r->p[0])(r->p[1], BL_M(uint64, r->p[2]), r->i32s[2])
-				: s == 1 ? (void) (r->i32s[2] = (int) BL_C(SiftHrefVis, r->p[0])
+				s == 1 ? (void) (r->i32s[2] = (int) BL_C(SiftHrefVis, r->p[0])
 													->xid_status(BL_C(SiftHrefVis, r->p[0])->ctx, r->u32s[0]))
 				: s == 2 ? (void) (r->i32s[2] = BL_C(SiftHrefVis, r->p[0])
 													->pend_deleted(BL_C(SiftHrefVis, r->p[0])->ctx,

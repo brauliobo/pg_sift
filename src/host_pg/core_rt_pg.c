@@ -491,7 +491,12 @@ CRT_ACTION(SiftStatus sift_crt_pg_quote_ident(Relation p0, uint64 *out_ret, Sift
 			   RelationGetRelationName(p0));)
 CRT_ACTION(SiftStatus sift_crt_pg_init_srf(FunctionCallInfo p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (InitMaterializedSRF(p0, 0), (uint64) (uintptr_t) p0->resultinfo);)
 CRT_ACTION(SiftStatus sift_crt_pg_put_values(ReturnSetInfo *p0, Datum *p1, bool *p2, SiftErrBuf *err), tuplestore_putvalues(p0->setResult, p0->setDesc, p1, p2);)
-CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) u0), AccessShareLock);)
+CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, SiftPhaseInputs *inputs, uint64 *out_ret, SiftErrBuf *err),
+           *inputs = sift_phase_inputs();
+           inputs->budget = sift_bound_value(8192);
+           inputs->shared = inputs->active = inputs->leader = sift_bound_value(0);
+           inputs->consumers = sift_bound_value(1);
+           *out_ret = (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) u0), AccessShareLock);)
 CRT_ACTION(SiftStatus sift_crt_pg_end_scan_tx(SiftErrBuf *err), PopActiveSnapshot(), CommitTransactionCommand();)
 extern SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err)

@@ -587,7 +587,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     v: *const CSiftPlanSnapshot,
-    ix_ptr: *mut super::locate::TidIndex,
+    ix: &mut TidIndex,
     tid: u64,
     load_fn: *const c_void,
     visitor: GranuleVisitor<'_>,
@@ -600,7 +600,6 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let view = &*v;
-        let ix = &mut *ix_ptr;
         let mut found = false;
         if !stable || ix.matches(view) {
             let mut err_res = Ok(());

@@ -1,7 +1,7 @@
 //! Live C-ABI cutover replacing `src/col/f2/l0/stage_del.c`, backed by safe
 //! `sift_f2_l0::l0_stage_algo`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
@@ -14,8 +14,8 @@ use crate::f2::storage::common::{
     corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
 };
 use crate::f2::storage::l0::ops::{
-    sift_r3_l0_call_del_emit_try, sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx,
-    st_del_htab_cap_mut, st_del_htab_slot, st_dels, st_dels_disordered_mut, st_ndels_mut,
+    sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx, st_del_htab_cap_mut,
+    st_del_htab_slot, st_dels, st_dels_disordered_mut, st_ndels_mut,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
@@ -218,8 +218,7 @@ pub unsafe fn sift_r3_stage_del_end_sub(
 pub unsafe fn sift_r3_stage_del_stream(
     st: *mut HostTransactionStage,
     snap: *mut sift_abi::HostSnap,
-    emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
-    arg: *mut c_void,
+    mut emit: impl FnMut(&mut [u64]) -> Result<(), SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: records phase visit and sorts `dels` slice by `tid`.
     let ndels = unsafe {
@@ -245,16 +244,14 @@ pub unsafe fn sift_r3_stage_del_stream(
             continue;
         }
         if n == ids.len() {
-            // SAFETY: invokes host-guarded emit callback on `ids[..n]`.
-            unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
+            emit(&mut ids[..n])?;
             n = 0;
         }
         ids[n] = d.tid;
         n += 1;
     }
     if n > 0 {
-        // SAFETY: invokes host-guarded emit callback on remaining `ids[..n]`.
-        unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
+        emit(&mut ids[..n])?;
     }
     Ok(())
 }

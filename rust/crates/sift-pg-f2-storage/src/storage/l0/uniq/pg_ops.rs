@@ -223,13 +223,13 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                     }
                     let hit = unsafe { *hits.hit.add(i) };
                     let mut at = hit.tid;
+                    let mut fr = SiftF2DuReq::default().with_i32s([1]).ptrs((
+                        fetch,
+                        &raw mut at,
+                        dirty.as_mut_ptr(),
+                        slot,
+                    ));
                     while c.found == 0 {
-                        let mut fr = SiftF2DuReq::default().with_i32s([1]).ptrs((
-                            fetch,
-                            &raw mut at,
-                            dirty.as_mut_ptr(),
-                            slot,
-                        ));
                         unsafe { du_op_res(13, &mut fr)? };
                         if fr.i32s[1] == 0 {
                             break;

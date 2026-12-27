@@ -395,7 +395,7 @@ unsafe fn count_visible_rs(
 ) -> Result<i64, SiftStatus> {
     // SAFETY: `plan` and `vis` are valid.
     unsafe {
-        eval_count_gate();
+        status_ok(eval_count_gate(err))?;
         let mut cc = CountCtx {
             plan,
             vis,

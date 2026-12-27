@@ -1,9 +1,11 @@
 use super::lru::*;
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::col::compress::decode_zstd;
 use crate::crt::cachebudget::CCacheKind;
 use crate::crt::host::cache_prog::{sift_cache_commit, sift_cache_free, sift_cache_room};
+use crate::crt::memtrack::sift_mem_raw_bytes;
 use crate::root::host_alloc_in;
-use core::cell::UnsafeCell;
+use core::cell::{Cell, UnsafeCell};
 use core::ffi::c_void;
 use core::mem::offset_of;
 use core::{ptr, slice};
@@ -25,10 +27,21 @@ struct Block {
 
 unsafe extern "C" fn drop_block(entry: *mut c_void) {
     // SAFETY: the LRU owns one allocation per block.
-    unsafe { sift_cache_free((*entry.cast::<Block>()).data.cast()) };
+    unsafe {
+        let block = &*entry.cast::<Block>();
+        BYTES.set(BYTES.get() - block.key.bytes());
+        sift_cache_free(block.data.cast());
+    }
+}
+
+impl BlockKey {
+    fn bytes(&self) -> usize {
+        size_of::<Block>() + self.compressed + self.raw
+    }
 }
 
 thread_local! {
+    static BYTES: Cell<usize> = const { Cell::new(0) };
     static BLOCKS: UnsafeCell<SiftCacheLru> = const { UnsafeCell::new(SiftCacheLru {
         name: c"sift cache zstd blocks".as_ptr(),
         htab_name: ptr::null(),
@@ -56,8 +69,10 @@ thread_local! {
 /// # Safety
 /// Called on the backend thread with a live decoder and writable raw destination.
 pub unsafe fn decode_zstd_block(dctx: *mut c_void, src: &[u8], dst: *mut u8, len: usize) -> bool {
-    if len == 0 || !crate::crt::host::cache_prog::pg_cache_ready() {
-        // SAFETY: an empty frame or standalone unit harness needs no PG cache allocation.
+    if len == 0
+        || !crate::crt::host::cache_prog::pg_cache_ready()
+        || unsafe { sift_pg_base::pg::externs::sift_in_vacuum() }
+    {
         return unsafe { decode_zstd(dctx, src, dst, len) };
     }
     let key = BlockKey {
@@ -78,7 +93,14 @@ pub unsafe fn decode_zstd_block(dctx: *mut c_void, src: &[u8], dst: *mut u8, len
             return false;
         }
         let bytes = src.len() + len;
-        if !sift_cache_room(bytes + size_of::<Block>()) {
+        let budget = sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM);
+        if key.bytes() > budget {
+            return true;
+        }
+        while BYTES.get() + key.bytes() > budget {
+            sift_cache_lru_evict(lru.cast());
+        }
+        if !sift_cache_room(key.bytes()) {
             return true;
         }
         if (*lru).kind.is_null() {
@@ -100,6 +122,7 @@ pub unsafe fn decode_zstd_block(dctx: *mut c_void, src: &[u8], dst: *mut u8, len
         ptr::copy_nonoverlapping(src.as_ptr(), data, src.len());
         ptr::copy_nonoverlapping(dst, data.add(src.len()), len);
         (*entry).data = data;
+        BYTES.set(BYTES.get() + key.bytes());
         if !sift_cache_commit() {
             sift_cache_lru_remove(lru, entry.cast());
         } else {

@@ -72,7 +72,7 @@ pg_actions! {
     sift_crt_pg_quote_ident(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_init_srf(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_put_values(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void);
-    sift_crt_pg_progress_open(u0: u64, out_ret: *mut u64);
+    sift_crt_pg_progress_open(u0: u64, inputs: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_end_scan_tx();
     sift_crt_pg_alloc_local(out_ret: *mut u64);
     sift_crt_pg_begin_stream(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, u0: u64, u1: u64, out_ret: *mut u64);

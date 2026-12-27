@@ -109,7 +109,14 @@ bytea *bm25_make_bytea(const void *p, Size n) {
 	return b;
 }
 static void wbuf_dsm_init_cb(SIFT_DSM_INIT_ARGS) { bm25_wbuf_dsm_init_cb((void *) TYPEALIGN(PG_CACHE_LINE_SIZE, ptr), PG_CACHE_LINE_SIZE); }
-static void run_step_tramp(void *arg) { ((StepFn) ((void **) arg)[2]) (((void **) arg)[0], ((void **) arg)[1], ((void **) arg)[3]); }
+static void
+run_step_tramp(void *arg)
+{
+	void **step = arg;
+
+	SIFT_TEST_GATE(sift_test_step_gate && MyBackendType == B_BG_WORKER, 17);
+	((StepFn) step[2]) (step[0], step[1], step[3]);
+}
 static bool stamp_failure_tramp(SiftMetaPageData *meta, void *arg) {
 	FailureNoteCb *fn = arg;
 	bm25_stamp_failure(&meta->flags, &meta->failures_total);

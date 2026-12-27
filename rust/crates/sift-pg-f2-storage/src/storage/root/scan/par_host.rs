@@ -181,13 +181,6 @@ impl Drop for SourceCurGuard {
     }
 }
 
-type StagedChunks = Vec<(*mut u64, c_int)>;
-
-unsafe extern "C" fn par_staged_collect_cb(arg: *mut c_void, ids: *mut u64, n: c_int) {
-    let chunks = unsafe { &mut *arg.cast::<StagedChunks>() };
-    chunks.push((ids, n));
-}
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn stream_parts_inner<FM, FV>(
     rel: *mut HostRel,
@@ -242,28 +235,21 @@ where
     if !in_rec && unsafe { sift_stage_has_pending(rel) } {
         unsafe { sift_r3_stage_flush(rel) }?;
     }
-    let mut chunks = StagedChunks::new();
     unsafe {
-        host_result!(sift_r3_stage_stream_dead(
-            rel,
-            snap,
-            par_staged_collect_cb,
-            (&raw mut chunks).cast()
-        ))
-    }?;
-    for (ids, n) in chunks {
-        let page = CSiftParPlan {
-            refs: ptr::null_mut(),
-            ref_bytes: size_of::<CSiftParPartRef>(),
-            nrefs: 0,
-            _pad0: 0,
-            staged_dead: ids,
-            nstaged: n.max(0) as u32,
-            _pad1: 0,
-            cdview: ptr::null_mut(),
-            cdview_bytes: 0,
-        };
-        unsafe { par_emit_rs(&mut stream, &page)? };
+        sift_r3_stage_stream_dead(rel, snap, |ids| {
+            let page = CSiftParPlan {
+                refs: ptr::null_mut(),
+                ref_bytes: size_of::<CSiftParPartRef>(),
+                nrefs: 0,
+                _pad0: 0,
+                staged_dead: ids.as_mut_ptr(),
+                nstaged: ids.len() as u32,
+                _pad1: 0,
+                cdview: ptr::null_mut(),
+                cdview_bytes: 0,
+            };
+            par_emit_rs(&mut stream, &page)
+        })?;
     }
 
     let mut rd: CSiftStructRead = unsafe { zeroed() };

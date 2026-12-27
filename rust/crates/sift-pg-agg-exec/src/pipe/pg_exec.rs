@@ -351,6 +351,10 @@ pub unsafe fn vcal_extract_impl(
 // ============================================================================
 
 const DU64G_RADIX_CAP: i64 = 1 << 17;
+
+pub(crate) fn dist_pair_radix() -> u64 {
+    host_limit(c"dist_pair_radix", DU64G_RADIX_CAP).max(0) as u64
+}
 const SIFT_TIER_SPILLABLE: u32 = 4;
 use crate::consts::SIFT_TIER_TAG_MASK;
 const SIFT_TIER2_MAX_BITS: usize = 8192;
@@ -475,7 +479,7 @@ pub unsafe fn sift_du64g_create_ex(
 /// # Safety
 /// `cx` must be a valid PG `MemoryContext`.
 pub unsafe fn sift_du64g_create(cx: *mut c_void, budget_bytes: u64) -> *mut CSiftDu64G {
-    let cap = host_limit(c"dist_pair_radix", DU64G_RADIX_CAP).max(0) as u64;
+    let cap = dist_pair_radix();
     // SAFETY: delegates to `sift_du64g_create_ex`.
     unsafe { sift_du64g_create_ex(cx, budget_bytes, cap) }
 }
@@ -658,7 +662,7 @@ pub unsafe fn sift_tiered_add_slow(
                 result = false;
                 return Ok(());
             }
-            let cap = host_limit(c"dist_pair_radix", DU64G_RADIX_CAP).max(0) as u64;
+            let cap = dist_pair_radix();
             *gflat_ptr = du64g_create_inner(cx, gb, cap)?;
             rc = sift_rs_tiered_add_slow(
                 ts_rs,

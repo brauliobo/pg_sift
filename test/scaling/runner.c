@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "cases.h"
+#include "core/sift_rs_ffi.h"
 #include "op_counters.h"
 
 static int
@@ -83,6 +84,8 @@ main(int argc, char **argv)
 				ran = 0,
 				gates = 0;
 
+	sift_rs_register_host();
+	sift_rs_agg_exec_install();
 	if (argc > 1 && strcmp(argv[1], "--negative-test") == 0)
 		return negative_test();
 	for (int i = 0; i < ncases; i++)

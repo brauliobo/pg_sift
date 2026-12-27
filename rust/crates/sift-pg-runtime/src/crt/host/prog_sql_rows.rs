@@ -54,22 +54,14 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
     out_rejected: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let mut inputs = [0u64; 128];
     let mut rel = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rel, |result| {
-            pg::sift_crt_pg_progress_open(u64::from(relid), result, err)
+            pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast(), result, err)
         })
     });
     let st = (|| -> SiftStatus {
-        let mut inputs = [0u64; 128];
-        let mut dummy = [0u64; 128];
-        st_try!(unsafe {
-            super::leaf_op::prog_phase_inputs(
-                inputs.as_mut_ptr().cast(),
-                dummy.as_mut_ptr().cast(),
-                err,
-            )
-        });
         let phase_id = unsafe { super::pg::sift_crt_pg_agg_phase() as c_int };
         let res_id = unsafe { super::pg::sift_crt_pg_agg_resource() as c_int };
         if count < 0 || count > (PROGRESS_HISTORY as c_int) + 1 {

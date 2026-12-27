@@ -19,6 +19,17 @@ rs_unsafe fn locate_checked_packed_res(
     loc: *mut CSiftF2Loc,
     version: *mut u64,
 ) -> Result<bool, sift_host::SiftError>;
+rs_unsafe fn sift_f2_locate_published_if(
+    rel: *mut HostRel,
+    store: *mut crate::types::CSiftF2Store,
+    tid: u64,
+    live_only: bool,
+    range: *const c_void,
+    accept: *const c_void,
+    remap: *const c_void,
+    arg: *mut c_void,
+    loc: *mut CSiftF2Loc,
+) -> bool;
 rs_safe fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32;
 c_safe fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32;
 c_safe fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int;

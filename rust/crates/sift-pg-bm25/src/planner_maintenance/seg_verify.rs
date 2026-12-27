@@ -35,9 +35,7 @@ use crate::walk_api::CSiftSegStats;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use crate::{SiftSegEntry, SiftTermInfo};
 
-use crate::consts::{
-    SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED, SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF,
-};
+use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
 
 /* ---- Verification (`sift.verify` / `sift_bm25_check`) ---- */
@@ -693,22 +691,13 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
             if r.valid
                 && r.page_type == u64::from(SIFT_PT_WBUFHEADER)
                 && r.generation == e.seg_gen
-                && (r.used as usize) >= SIFT_WBUF_SUMMARY_OFF + 32
+                && let Some(mut summary) = unsafe {
+                    super::wbuf_open::read_summary_from_page(r.data.cast(), r.used as usize)
+                }
             {
-                let mut raw = [0u8; 32];
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        r.data.cast::<u8>().add(SIFT_WBUF_SUMMARY_OFF),
-                        raw.as_mut_ptr(),
-                        32,
-                    );
-                }
-                let magic = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
-                if magic == SIFT_WBUF_SUMMARY_MAGIC {
-                    raw[4..8].fill(0);
-                    host::write_summary(index, raw.as_ptr().cast_mut().cast(), buf, false)?;
-                    rw += 1;
-                }
+                summary.flags = 0;
+                host::write_summary(index, (&raw mut summary).cast(), buf, false)?;
+                rw += 1;
             }
             let _ = write_buffer_ops::unlock(buf);
             break;

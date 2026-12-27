@@ -783,15 +783,6 @@ pub(crate) unsafe fn sift_f2r_pg_rel_meta_ident(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_xlog_finish_done(x: *mut CSiftXlog, tracked: bool) {
-    unsafe {
-        if tracked {
-            crate::host::sift_maint_written(((*x).n as u64) * (SIFT_RS_BLCKSZ as u64));
-        }
-        sift_xlog_release(x);
-    }
-}
-#[inline]
 pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe {
         let mut held = 0u32;

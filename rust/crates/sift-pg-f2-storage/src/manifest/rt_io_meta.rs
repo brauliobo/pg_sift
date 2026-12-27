@@ -97,7 +97,7 @@ use super::core_f2_wrap_f2r::{
     sift_f2r_pg_ios_next_buf_try, sift_f2r_pg_ios_open_stream_try,
     sift_f2r_pg_ios_pace_and_progress, sift_f2r_pg_meta_version_now_try, sift_f2r_pg_nbuffers,
     sift_f2r_pg_page_init, sift_f2r_pg_recycled_failed_before, sift_f2r_pg_rel_meta_ident,
-    sift_f2r_pg_xlog_catch_rel, sift_f2r_pg_xlog_finish_done,
+    sift_f2r_pg_xlog_catch_rel,
 };
 
 #[unsafe(no_mangle)]
@@ -600,11 +600,18 @@ pub unsafe fn sift_f2_track_metadata(rel: *mut sift_abi::HostRel) -> *mut c_void
     TRACKED_METADATA.with(|c| c.replace(rel.cast()))
 }
 
-pub fn xlog_done_inner(x: &mut CSiftXlog) -> Result<(), SiftError> {
+pub(super) fn finish_xlog(x: &mut CSiftXlog) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_xlog_finish_try(x)) }?;
     let tracked = TRACKED_METADATA.with(Cell::get);
-    let is_tracked = !tracked.is_null() && tracked == x.index.cast();
-    unsafe { sift_f2r_pg_xlog_finish_done(x, is_tracked) };
+    if !tracked.is_null() && tracked == x.index.cast() {
+        crate::host::sift_maint_written(x.n as u64 * sift_abi::SIFT_RS_BLCKSZ as u64);
+    }
+    Ok(())
+}
+
+pub fn xlog_done_inner(x: &mut CSiftXlog) -> Result<(), SiftError> {
+    finish_xlog(x)?;
+    unsafe { super::core_f2_leaf::sift_xlog_release(x) };
     Ok(())
 }
 

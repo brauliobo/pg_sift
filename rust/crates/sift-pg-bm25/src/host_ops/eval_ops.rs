@@ -128,8 +128,8 @@ pub(crate) unsafe fn eval_limit_plan_expansions() -> c_int {
 }
 
 #[inline]
-pub(crate) unsafe fn eval_count_gate() {
-    let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 0).run() };
+pub(crate) unsafe fn eval_count_gate(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 0).call(err) }
 }
 
 #[inline]

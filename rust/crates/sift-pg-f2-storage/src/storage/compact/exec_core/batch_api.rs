@@ -328,86 +328,86 @@ pub unsafe fn sift_compact_batch_stage(
 
 /// # Safety
 /// `b` must point to a valid `SiftCompactBatch`.
-pub unsafe extern "C" fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> bool {
+pub unsafe fn sift_compact_batch_publish(
+    b: *mut CSiftCompactBatch,
+) -> Result<bool, sift_host::SiftError> {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         let rel = (*b).rel;
-        run_pg_call_out(rel, false, || {
-            let br = &mut *b;
-            if !br.changed {
+        let br = &mut *b;
+        if !br.changed {
+            return Ok(false);
+        }
+        let bg = sift_maint_step_active();
+        let stripped = br.stripped;
+        pg_try_void(move || {
+            super::f2cv_op::sift_f2c_gate_compact();
+            super::f2cv_op::sift_f2c_gate_release();
+            let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, stripped);
+        })?;
+        let _lineage_lock = if br.nxforms > 0 {
+            let Some(lg) = PageLockGuard::acquire(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg)? else {
+                return Ok(false);
+            };
+            Some(lg)
+        } else {
+            None
+        };
+        let part_id = (*br.entry).part_id;
+        let _part_lock = if bg {
+            let got = pg_try(move || {
+                sift_part_lock_acquire(
+                    rel,
+                    part_id as u32,
+                    SIFT_PART_CHANGE,
+                    PG_EXCLUSIVE_LOCK,
+                    true,
+                )
+            })?;
+            if !got {
                 return Ok(false);
             }
-            let bg = sift_maint_step_active();
-            let stripped = br.stripped;
-            pg_try_void(move || {
-                super::f2cv_op::sift_f2c_gate_compact();
-                super::f2cv_op::sift_f2c_gate_release();
-                let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, stripped);
-            })?;
-            let _lineage_lock = if br.nxforms > 0 {
-                let Some(lg) = PageLockGuard::acquire(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg)? else {
-                    return Ok(false);
-                };
-                Some(lg)
-            } else {
-                None
-            };
-            let part_id = (*br.entry).part_id;
-            let _part_lock = if bg {
-                let got = pg_try(move || {
-                    sift_part_lock_acquire(
-                        rel,
-                        part_id as u32,
-                        SIFT_PART_CHANGE,
-                        PG_EXCLUSIVE_LOCK,
-                        true,
-                    )
-                })?;
-                if !got {
-                    return Ok(false);
-                }
-                Some(PartLockGuard::adopt(rel, part_id, SIFT_PART_CHANGE))
-            } else {
-                None
-            };
-            let _dep_hint = if _lineage_lock.is_some() {
-                pg_try_void(move || sift_transform_dep_hint_begin(rel))?;
-                Some(DepHintGuard)
-            } else {
-                None
-            };
-            let _commit_lock = if _lineage_lock.is_some() {
-                CommitLockGuard::acquire()
-            } else {
-                None
-            };
-            let ok = pg_try(move || {
-                let br2 = &mut *b;
-                if br2.nxforms > 0 {
-                    br2.xform_prep = sift_transform_prepare_batch(br2.rel, br2.xforms, br2.nxforms);
-                    if br2.xform_prep.active {
-                        if br2.xform_prep.nold_ext > 0 {
-                            sift_manifest_batch_retire(
-                                br2.list,
-                                br2.xform_prep.old_ext,
-                                br2.xform_prep.nold_ext,
-                            );
-                        }
-                        sift_manifest_batch_set_scope_ref(br2.list, &br2.xform_prep.sref);
+            Some(PartLockGuard::adopt(rel, part_id, SIFT_PART_CHANGE))
+        } else {
+            None
+        };
+        let _dep_hint = if _lineage_lock.is_some() {
+            pg_try_void(move || sift_transform_dep_hint_begin(rel))?;
+            Some(DepHintGuard)
+        } else {
+            None
+        };
+        let _commit_lock = if _lineage_lock.is_some() {
+            CommitLockGuard::acquire()
+        } else {
+            None
+        };
+        let ok = pg_try(move || {
+            let br2 = &mut *b;
+            if br2.nxforms > 0 {
+                br2.xform_prep = sift_transform_prepare_batch(br2.rel, br2.xforms, br2.nxforms);
+                if br2.xform_prep.active {
+                    if br2.xform_prep.nold_ext > 0 {
+                        sift_manifest_batch_retire(
+                            br2.list,
+                            br2.xform_prep.old_ext,
+                            br2.xform_prep.nold_ext,
+                        );
                     }
+                    sift_manifest_batch_set_scope_ref(br2.list, &br2.xform_prep.sref);
                 }
-                sift_manifest_batch_publish(br2.list, &mut br2.committed)
-            })?;
-            drop(_commit_lock);
-            drop(_dep_hint);
-            drop(_part_lock);
-            drop(_lineage_lock);
-            if !ok {
-                return Ok(false);
             }
-            pg_try_void(move || sift_derived_request_for_base(rel.cast()))?;
-            Ok(true)
-        })
+            sift_manifest_batch_publish(br2.list, &mut br2.committed)
+        })?;
+        drop(_commit_lock);
+        drop(_dep_hint);
+        drop(_part_lock);
+        drop(_lineage_lock);
+        if !ok {
+            return Ok(false);
+        }
+        pg_try_void(move || sift_derived_request_for_base(rel.cast()))?;
+        Ok(true)
     }
 }
 
