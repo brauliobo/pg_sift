@@ -1,10 +1,10 @@
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COLK_GROUP};
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::CpgCall;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::sift_rs_cbatch_add_ver;
 use crate::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
+use crate::leaf::pg;
 use crate::leaf::segment_callbacks::*;
 use crate::order::sort::SortKeysC;
 use crate::table::col::api::SiftColSchema;
@@ -43,18 +43,14 @@ pub(crate) unsafe fn sift_r3_sort_pg_begin(
     nleaf: c_int,
     work_kb: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = crate::f1_cpg_op!(@rust b1_op, 33,
-        i[0] = 0,
-        i[1] = i64::from(nleaf),
-        i[2] = i64::from(work_kb),
-        p[0] = cx.cast())?;
-    Ok(c.u[0] as usize as *mut c_void)
+    let c = unsafe { pg::sort_create(cx.cast(), i64::from(nleaf), i64::from(work_kb)) }?;
+    Ok(c as usize as *mut c_void)
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_ts_begin(
     pg_ts: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 33, i[0] = 1, p[0] = pg_ts).map(|_| ())
+    unsafe { pg::sort_start(pg_ts) }
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
@@ -62,9 +58,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     count_stats: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 2).p(0, pg_ts).b(0, count_stats);
-    // SAFETY: guarded in `sift_f1b1_op`.
-    unsafe { b1_op(33, &mut c, err) }
+    unsafe { pg::raw::sort_end(pg_ts, count_stats, err).0 }
 }
 
 unsafe fn pack_sort_row(
@@ -97,14 +91,10 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
 ) -> SiftStatus {
     // SAFETY: packs row into `buf` in Rust, then puts slot into PG tuplesort under `SIFT_HOST_TRY`.
     unsafe { pack_sort_row(schema, row, k, buf) };
-    let mut c = CpgCall::default()
-        .i(0, 3)
-        .p(0, pg_ts)
-        .p(1, k.cast_mut().cast());
+
     // SAFETY: `buf` is valid after `pack_sort_row`.
-    c.p[2] = unsafe { (*buf).data.cast() };
-    // SAFETY: guarded in `sift_f1b1_op`.
-    unsafe { b1_op(33, &mut c, err) }
+
+    unsafe { pg::raw::sort_put(pg_ts, k.cast_mut().cast(), (*buf).data.cast(), err).0 }
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
@@ -127,7 +117,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_perform(
     pg_ts: *mut c_void,
     rows: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 33, i[0] = 5, p[0] = pg_ts, u[0] = rows).map(|_| ())
+    unsafe { pg::sort_perform(pg_ts, rows) }
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_next(
@@ -139,10 +129,8 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 6).p(0, pg_ts);
-    // SAFETY: guarded in `sift_f1b1_op`.
-    crate::try_status!(unsafe { b1_op(33, &mut c, err) });
-    let q = c.u[0] as usize as *const u8;
+    let c = crate::pg_value!(unsafe { pg::raw::sort_next(pg_ts, err) });
+    let q = c as usize as *const u8;
     if q.is_null() {
         // SAFETY: valid out pointer.
         unsafe { *got_out = false };
@@ -162,16 +150,14 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 7).p(0, pg_ts);
-    // SAFETY: guarded in `sift_f1b1_op`.
-    unsafe { b1_op(33, &mut c, err) }
+    unsafe { pg::raw::sort_drop(pg_ts, err).0 }
 }
 
 pub(crate) unsafe fn sift_r3_sort_spill_gate(
     rows: u64,
     nranges: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 34, u[0] = rows, i[0] = i64::from(nranges)).map(|_| ())
+    unsafe { pg::spill_gate(rows, i64::from(nranges)) }
 }
 
 pub(crate) unsafe fn sift_r3_sort_read_keys(

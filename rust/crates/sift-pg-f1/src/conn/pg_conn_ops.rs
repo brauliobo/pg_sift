@@ -2,6 +2,7 @@
 //! journal recording/creation, dependency/catalog queries, and `cn_op`
 //! (`src/host_pg/f1_pg_parallel_build.c` op 1 + `f1_pg_root_hooks.c`).
 
+use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -13,7 +14,7 @@ use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try, pg_rs_call,
 };
-use crate::amscan::pg_ops::call1;
+
 use crate::col::track::swap::sift_rs_col_swap_origin;
 use crate::common::check_host_st;
 use crate::conn::decl::{sift_conn_parse, sift_conn_specs_free};
@@ -424,9 +425,8 @@ pub(super) unsafe fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, Si
 pub(super) unsafe fn vec_to_oid_list(oids: &[u32]) -> Result<*mut c_void, SiftError> {
     let mut lst: *mut c_void = ptr::null_mut();
     for &o in oids {
-        let mut r = SiftF1APgReq::sub(3).i(1, 1).i(2, 12).p(0, lst).u(0, o);
-        unsafe { call1(1, &mut r)? };
-        lst = r.p[2];
+        let r = unsafe { pg::lappend_oid(lst, o) }?;
+        lst = r;
     }
     Ok(lst)
 }

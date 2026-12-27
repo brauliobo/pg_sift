@@ -1,4 +1,3 @@
-//! Typed Rust wrappers around `sift_f1a3_op` (`src/host_pg/f1_pg_root_hooks.c`) and the
 //! C->Rust callback routers (`sift_rs_f1a3_cb` / `sift_rs_f1a3_cb_try`) for Cluster 3.
 
 use core::ffi::{CStr, c_char, c_int, c_void};

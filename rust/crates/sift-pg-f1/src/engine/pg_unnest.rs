@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest state, column mapping,
 //! and trampolines (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -16,7 +17,7 @@ use crate::abi::pg_req::{
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 pub(super) use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::abi::ws::{SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC, SiftF1ScanC, SiftSrcUnitC};
-use crate::amscan::pg_ops::{call1_infallible, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::engine::preagg_orch::AggAccC;
 use crate::engine::unnest_driver::{sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer};
 pub(super) use crate::engine::{
@@ -272,9 +273,8 @@ pub(super) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut 
     let n = unsafe { list_len(rpv.p[1]) };
     for i in 0..n {
         let v = unsafe { list_nth_ptr(rpv.p[1], i) };
-        let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, v);
-        unsafe { call1_infallible(1, &mut vi) };
-        un_heap_att(u, vi.i32s[4] as i16);
+        let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
+        un_heap_att(u, vi.8 as i16);
     }
     Ok(rpe.p[2])
 }
@@ -508,13 +508,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_un_arm_path_eq(
     a: *const c_void,
     b: *const c_void,
 ) -> bool {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 2)
-        .i(2, 5)
-        .p(0, a.cast_mut())
-        .p(1, b.cast_mut());
-    unsafe { call1_infallible(1, &mut r) };
-    r.b[0]
+    let r = unsafe { pg::scan_equal(a.cast_mut(), b.cast_mut()) }.unwrap_or_default();
+    r
 }
 
 pub(super) unsafe extern "C" fn un_cube_offer_tramp(

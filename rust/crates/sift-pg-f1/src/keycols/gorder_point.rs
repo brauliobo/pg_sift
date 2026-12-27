@@ -10,10 +10,10 @@ use sift_host::SiftError;
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
 use crate::keycols::{
-    KeycolsRelInfoC, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl,
-    scope_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_analyze_if_unknown,
-    sift_r3_kc_col_nullfrac, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno,
-    sift_r3_kc_heap_rows, sift_r3_kc_leaf_name, sift_r3_kc_opt_flags, sift_r3_kc_rel_info,
+    auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl,
+    set_opt, sift_col_format_minor, sift_r3_kc_analyze_if_unknown, sift_r3_kc_col_nullfrac,
+    sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name,
+    sift_r3_kc_opt_flags,
 };
 use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder_meta::{
@@ -126,10 +126,15 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
 }
 
 pub(crate) unsafe fn arrays_open(index: *mut c_void) -> Result<bool, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let opt = unsafe { get_opt_string(index, 2)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let gopt = unsafe { get_opt_string(index, 7)? }.unwrap_or_default();
+    let opt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+    };
+    let gopt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
+            index,
+        ))
+    }
+    .unwrap_or_default();
     if let Some(ref o) = opt {
         let (_, auto_o) = auto_list_body(o);
         if !auto_o {
@@ -167,14 +172,19 @@ pub(crate) unsafe fn auto_gorder_impl(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
         unsafe { set_opt(index, c"key_order", None)? };
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let opt = unsafe { get_opt_string(index, 2)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let gopt = unsafe { get_opt_string(index, 7)? }.unwrap_or_default();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let ko = unsafe { get_opt_string(index, 0)? }.unwrap_or_default();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let kc = unsafe { get_opt_string(index, 8)? }.unwrap_or_default();
+    let opt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+    };
+    let gopt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
+            index,
+        ))
+    }
+    .unwrap_or_default();
+    let ko = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)) }
+        .unwrap_or_default();
+    let kc = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index)) }
+        .unwrap_or_default();
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_opt_flags`.
     unsafe {
         sift_r3_kc_opt_flags(
@@ -197,26 +207,17 @@ pub(crate) unsafe fn auto_gorder_impl(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_analyze_if_unknown`.
         unsafe { sift_r3_kc_analyze_if_unknown(heap, index, eb) }
     })?;
-    let mut rows = 0.0f64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_rows`.
-        unsafe { sift_r3_kc_heap_rows(heap, &mut rows, eb) }
+    let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
+        sift_r3_kc_heap_rows(heap, out, eb)
     })?;
     if rows < GORD_AUTO_ROWS {
         return Ok(());
     }
-    let mut est_idx = 0.0f64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_est_index_bytes`.
-        unsafe { sift_r3_kc_est_index_bytes(heap, index, &mut est_idx, eb) }
+    let est_idx = crate::common::host_out(0.0f64, |out, eb| unsafe {
+        sift_r3_kc_est_index_bytes(heap, index, out, eb)
     })?;
     let index_bytes = est_idx + GORD_ROW_OVERHEAD;
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-        unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-    })?;
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
     // SAFETY: `rel.schema` is valid and non-null per caller contract.
     let ncols = unsafe { (*rel.schema).ncols as usize };
 

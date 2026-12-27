@@ -2,6 +2,7 @@
 //! (`sift_col_pagg_spec`, `sift_col_unit_aggs_sql`, `sift_col_unit_hists_sql`)
 //! and range-count sink (`sift_r3_eng_range_count_begin`) (`f1_pg_parallel_build.c` op 2/3).
 
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -10,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::ws::SiftSrcUnitC;
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::pagg_sql::{PaggSqlCbs, sift_rs_col_unit_pagg_sql};
@@ -97,14 +98,19 @@ unsafe fn key_text_impl(
 ) -> Result<usize, SiftError> {
     if def.lane > 0 || def.lanes > 1 {
         let s = cstr_of(&format!("{key}"));
-        let mut rt = SiftF1APgReq::sub(2)
-            .i(1, 4)
-            .i(2, 3)
-            .p(0, s.as_ptr().cast_mut().cast())
-            .u(0, s.as_bytes().len() as u32)
-            .b(1, true);
-        unsafe { call1(0, &mut rt)? };
-        return Ok(rt.u64s[0] as usize);
+        let rt = unsafe {
+            pg::f4_datum(
+                0,
+                false,
+                0.0,
+                true,
+                s.as_ptr().cast_mut().cast(),
+                s.as_bytes().len() as u32,
+                false,
+                0,
+            )
+        }?;
+        return Ok(rt as usize);
     }
     let mut rtd = SiftF1APgReq::sub(i32::from(def.attno)).p(0, index);
     unsafe { call3(4, &mut rtd)? };
@@ -139,9 +145,9 @@ unsafe fn key_text_impl(
         SIFT_COLT_NUMERIC => sift_col_key_numeric(c_int::from(def.scale), key) as u64,
         SIFT_COLT_FLOAT4 => {
             let f = sift_codec::f8_from_key(key);
-            let mut rf4 = SiftF1APgReq::sub(2).i(1, 4).i(2, 3).f64v(0, f).b(0, true);
-            unsafe { call1(0, &mut rf4)? };
-            rf4.u64s[0]
+            let rf4 =
+                unsafe { pg::f4_datum(0, true, f, false, core::ptr::null_mut(), 0, false, 0) }?;
+            rf4
         }
         SIFT_COLT_FLOAT8 => sift_codec::f8_from_key(key).to_bits(),
         _ => key as u64,
@@ -356,13 +362,8 @@ pub(crate) unsafe fn rc_offer_impl(
         c.segs.len() - 1
     };
     let sc = &c.segs[idx];
-    let mut rbm = SiftF1APgReq::sub(3)
-        .i(1, 1)
-        .i(2, 5)
-        .p(0, sc.read)
-        .i(3, u.sb as i32);
-    unsafe { call1_infallible(1, &mut rbm) };
-    if !sc.counted || rbm.b[0] {
+    let rbm = unsafe { pg::bms_is_member(u.sb as i32, sc.read) };
+    if !sc.counted || rbm {
         return next_call(c);
     }
     unsafe {
@@ -404,32 +405,28 @@ unsafe fn rc_bind(
     lay: *const SiftSrcLayoutC,
     clause: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut rni = SiftF1APgReq::sub(1).i(1, 0).p(0, clause);
-    unsafe { call1_infallible(1, &mut rni) };
-    if rni.i32s[2] != TAG_OP_EXPR || unsafe { list_len(rni.p[1]) } != 2 {
+    let rni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
+    if rni.0 != TAG_OP_EXPR || unsafe { list_len(rni.3) } != 2 {
         return Ok(false);
     }
-    let opno = rni.u32s[0];
-    let a0 = unsafe { list_nth_ptr(rni.p[1], 0) };
-    let a1 = unsafe { list_nth_ptr(rni.p[1], 1) };
-    let mut rki = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-    unsafe { call1_infallible(1, &mut rki) };
-    if rki.i32s[2] != TAG_CONST || rki.b[0] {
+    let opno = rni.1;
+    let a0 = unsafe { list_nth_ptr(rni.3, 0) };
+    let a1 = unsafe { list_nth_ptr(rni.3, 1) };
+    let rki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    if rki.0 != TAG_CONST || rki.4 {
         return Ok(false);
     }
     let mut vn = a0;
-    let mut rvi = SiftF1APgReq::sub(1).i(1, 0).p(0, vn);
-    unsafe { call1_infallible(1, &mut rvi) };
-    if rvi.i32s[2] == TAG_RELABEL {
-        vn = rvi.p[1];
-        rvi = SiftF1APgReq::sub(1).i(1, 0).p(0, vn);
-        unsafe { call1_infallible(1, &mut rvi) };
+    let mut rvi = unsafe { pg::inspect_node(vn) }.unwrap_or_default();
+    if rvi.0 == TAG_RELABEL {
+        vn = rvi.3;
+        rvi = unsafe { pg::inspect_node(vn) }.unwrap_or_default();
     }
-    if rvi.i32s[2] != TAG_VAR || rvi.i32s[3] != 1 || rvi.i32s[5] != 0 || rvi.i32s[4] <= 0 {
+    if rvi.0 != TAG_VAR || rvi.7 != 1 || rvi.9 != 0 || rvi.8 <= 0 {
         return Ok(false);
     }
-    let var_attno = rvi.i32s[4];
-    let var_type = rvi.u32s[0];
+    let var_attno = rvi.8;
+    let var_type = rvi.1;
     c.range.is_str = var_type == TEXTOID;
     let lp = unsafe { heap_att_leaf_impl(host, lay, var_attno)? };
     if lp.is_null() {
@@ -455,45 +452,34 @@ unsafe fn rc_bind(
         return Ok(false);
     }
     c.leaf = l.id;
-    let mut ropc = SiftF1APgReq::sub(0).i(1, 3).i(2, 3).u(0, var_type);
-    unsafe { call1(1, &mut ropc)? };
-    let mut ropf = SiftF1APgReq::sub(0).i(1, 3).i(2, 4).u(0, ropc.u32s[1]);
-    unsafe { call1(1, &mut ropf)? };
-    let mut rs = SiftF1APgReq::sub(0)
-        .i(1, 3)
-        .i(2, 6)
-        .u(0, opno)
-        .u(2, ropf.u32s[1]);
-    unsafe { call1(1, &mut rs)? };
-    let strat = rs.u32s[1] as i32;
+    let ropc = unsafe { pg::scan_default_btree_opclass(var_type) }?;
+    let ropf = unsafe { pg::get_opclass_family(ropc) }?;
+    let rs = unsafe { pg::get_op_opfamily_strategy(opno, ropf) }?;
+    let strat = rs as i32;
     if strat == 0 {
         return Ok(false);
     }
     if c.range.is_str {
         // Read `OpExpr.inputcollid` — check via `f1_pg_index_scan.c`? Note `op == 1, k == 1, m == 0` doesn't return `inputcollid`;
         // let's read `inputcollid` from `f1_pg_index_scan.c` `op == 1, k == 1, m == 0` (`r->u32[1]`)!
-        let collid = rni.u32s[1];
-        if rki.u32s[0] != TEXTOID
-            || collid == 0
-            || (c.range.collid != 0 && c.range.collid != collid)
-        {
+        let collid = rni.2;
+        if rki.1 != TEXTOID || collid == 0 || (c.range.collid != 0 && c.range.collid != collid) {
             return Ok(false);
         }
-        // Check collation deterministic via `rni.b[1]` (added in `f1_pg_index_scan.c` op 1, k=1, m=0)!
-        if !rni.b[1] {
+        // Check collation deterministic via `rni.5` (added in `f1_pg_index_scan.c` op 1, k=1, m=0)!
+        if !rni.5 {
             return Ok(false);
         }
         c.range.collid = collid;
-        let mut rt = SiftF1APgReq::sub(2).i(1, 1).u64v(0, rki.u64s[0]);
-        unsafe { call1(1, &mut rt)? };
+        let rt = unsafe { pg::scan_datum_get_text_pp(rki.6) }?;
         if (strat == BT_LESS || strat == BT_LESS_EQUAL || strat == BT_EQUAL)
             && !unsafe {
                 rc_str_side(
                     &mut c.range.shi,
                     &mut c.range.shilen,
                     &mut c.range.shi_excl,
-                    rt.p[1].cast(),
-                    rt.u32s[0],
+                    rt.0.cast(),
+                    rt.1,
                     strat == BT_LESS,
                 )?
             }
@@ -506,16 +492,16 @@ unsafe fn rc_bind(
                     &mut c.range.slo,
                     &mut c.range.slolen,
                     &mut c.range.slo_excl,
-                    rt.p[1].cast(),
-                    rt.u32s[0],
+                    rt.0.cast(),
+                    rt.1,
                     strat == BT_GREATER,
                 )
             };
         }
         return Ok(true);
     }
-    let ctype = rki.u32s[0];
-    let cval = rki.u64s[0];
+    let ctype = rki.1;
+    let cval = rki.6;
     let x: i64 = if oid_is_int(var_type) && oid_is_int(ctype) {
         match ctype {
             INT2OID => (cval as i16) as i64,

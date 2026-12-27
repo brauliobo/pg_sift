@@ -1,8 +1,8 @@
-//! Flat `sift_f1b3_op` / `sift_f1b3_q` PG leaf helpers, C->Rust callback dispatchers,
 //! `RollupSharedC` / `sift_cpg_rollup_op` orchestration, and SQL SRF/tuple handlers
 //! for Format 1 Slice B Group 3.
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -14,7 +14,7 @@ use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_now_ts,
     sift_cpg_rel_oid, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
 };
-use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
+
 use crate::leaf::segment_callbacks::sift_r3_dir_segs;
 use crate::root::am::sift_col_format_minor;
 use crate::root::c_logic_exports::{
@@ -59,8 +59,6 @@ pub(crate) struct RollupSharedC {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_f1b3_op(op: u32, c: *mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_f1b3_q(op: u32, c: *mut CpgCall) -> u64;
     #[cfg(feature = "testing")]
     static mut sift_test_col_rollup_panic_armed: c_int;
     #[cfg(feature = "testing")]
@@ -73,39 +71,26 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn b3_op(op: u32, c: &mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f1b3_op` guards all throwing PG calls inside `SIFT_HOST_TRY`.
-    unsafe { sift_f1b3_op(op, c, eb) }
-}
-
-#[inline]
-pub(crate) unsafe fn b3_q(op: u32, c: &mut CpgCall) -> u64 {
-    // SAFETY: `sift_f1b3_q` executes only non-throwing PG accessors.
-    unsafe { sift_f1b3_q(op, c) }
-}
-
-#[inline]
 pub(crate) unsafe fn b3_spin(lock_ptr: *mut c_void, acquire: bool) {
-    let mut c = CpgCall::default().p(0, lock_ptr);
-    c.i[0] = if acquire { 0 } else { 1 };
-    // SAFETY: `b2_q(18)` acquires/releases any PG `slock_t *`.
-    unsafe { b2_q(18, &mut c) };
+    unsafe {
+        if acquire {
+            pg::spin_acquire(lock_ptr)
+        } else {
+            pg::spin_release(lock_ptr)
+        }
+    };
 }
 
 unsafe fn rollup_shared_ptr(eb: *mut SiftErrBuf) -> Result<*mut RollupSharedC, SiftStatus> {
-    let mut q = CpgCall::default().i(0, 2);
-    let p = unsafe { b3_q(18, &mut q) } as usize as *mut RollupSharedC;
+    let p = unsafe { pg::rollup_shared_ptr() } as usize as *mut RollupSharedC;
     if !p.is_null() {
         return Ok(p);
     }
-    let mut c = CpgCall::default()
-        .i(0, 1)
-        .u(0, size_of::<RollupSharedC>() as u64);
-    let st = unsafe { b3_op(59, &mut c, eb) };
+    let (st, c) = unsafe { pg::raw::dsm_join(size_of::<RollupSharedC>() as u64, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok(c.u[0] as usize as *mut RollupSharedC)
+    Ok(c as *mut RollupSharedC)
 }
 
 unsafe fn rollup_remember_done(
@@ -151,19 +136,14 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
     match id {
         4 => {
             // worker_exit_cb(code, db)
-            let mut q = CpgCall::default().i(0, 2);
-            let sh = unsafe { b3_q(18, &mut q) } as usize as *mut RollupSharedC;
+
+            let sh = unsafe { pg::rollup_shared_ptr() } as usize as *mut RollupSharedC;
             if sh.is_null() {
                 return;
             }
             let db = b as u32;
-            let mut lq = CpgCall::default().i(0, 5);
-            let lim = unsafe { b3_q(18, &mut lq) } as c_int;
-            let lim = if lim > 0 {
-                lim
-            } else {
-                ROLLUP_WORKERS as c_int
-            };
+
+            let lim = ROLLUP_WORKERS as c_int;
             unsafe {
                 b3_spin(sh.cast(), true);
                 (*sh).skipped +=
@@ -270,13 +250,11 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
     let cr = unsafe { &mut *c };
     match op {
         0 => {
-            let mut rc = CpgCall::default()
-                .i(0, 0)
-                .u(0, size_of::<RollupSharedC>() as u64);
-            let st = unsafe { b3_op(59, &mut rc, eb) };
+            let (st, rc) =
+                unsafe { pg::raw::rollup_register(size_of::<RollupSharedC>() as u64, eb) };
             if st == SiftStatus::Ok {
-                cr.u[0] = rc.u[1];
-                cr.b[0] = rc.u[0] != 0;
+                cr.u[0] = rc.1;
+                cr.b[0] = !rc.0.is_null();
             }
             st
         }
@@ -338,69 +316,55 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
         3 => unsafe { rollup_remember_done(cr.u[0] as u32, cr.u[1], cr.u[2] as u32, eb) },
         4 => {
             let r = unsafe { &*cr.p[0].cast::<RollupReqC>() };
-            let mut rc = CpgCall::default()
-                .i(0, 2)
-                .u(0, u64::from(r.index))
-                .p(0, cr.p[0]);
-            let st = unsafe { b3_op(59, &mut rc, eb) };
+            let (st, rc) = unsafe { pg::raw::rollup_transaction(u64::from(r.index), cr.p[0], eb) };
             if st == SiftStatus::Ok {
-                cr.b[0] = rc.b[0];
-                cr.b[1] = rc.b[1];
-                cr.u[0] = rc.u[1];
+                cr.b[0] = rc.1;
+                cr.b[1] = rc.2;
+                cr.u[0] = rc.3;
             }
             st
         }
         5 => {
             // Start tx + try_open_index + validate
-            crate::f1_cpg_try!(b2_op, 63, eb);
-            let oc = crate::f1_cpg_try!(
-                b2_op,
-                70,
-                eb,
-                u[0] = cr.u[0],
-                i[1] = i64::from(ROW_EXCLUSIVE_LOCK)
-            );
-            let index = oc.u[0] as usize as *mut c_void;
+            crate::pg_value!(unsafe { pg::raw::set_current_statement_start_timestamp(eb) });
+            let oc = crate::pg_value!(unsafe {
+                pg::raw::try_open_index(cr.u[0], i64::from(ROW_EXCLUSIVE_LOCK), eb)
+            });
+            let index = oc;
             cr.p[2] = index;
             let mut ok = false;
             if !index.is_null() {
-                let mut q = CpgCall::default().p(0, index);
-                unsafe { b2_q(21, &mut q) };
-                let mut r_rec = CpgCall::default();
-                let in_rec = unsafe { b2_q(1, &mut r_rec) != 0 };
+                let q = unsafe { pg::index_state(index) };
+
+                let in_rec = unsafe { pg::recovery_in_progress() != 0 };
                 let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-                if q.b[0] && !in_rec && minor >= i32::from(SIFT_COL_FORMAT_TAGS) {
-                    let hc = crate::f1_cpg_try!(b3_op, 59, eb, i[0] = 10, p[0] = index);
-                    ok = (hc.u[0] as u32) == (cr.u[1] as u32);
+                if q.1 && !in_rec && minor >= i32::from(SIFT_COL_FORMAT_TAGS) {
+                    let hc = crate::pg_value!(unsafe { pg::raw::col_pagg_hash(index, eb) });
+                    ok = (hc as u32) == (cr.u[1] as u32);
                 }
             }
             cr.b[0] = ok;
             if ok {
                 cr.i[0] = unsafe { sift_cpg_now_ts() };
-                let mut q = CpgCall::default().p(0, index);
-                unsafe { b2_q(21, &mut q) };
-                let sc = crate::f1_cpg_try!(b2_op, 109, eb, p[0] = cr.p[1], p[1] = q.p[1]);
-                unsafe { *cr.p[0].cast::<*const c_char>() = sc.u[0] as usize as *const c_char };
+                let q = unsafe { pg::index_state(index) };
+                let sc =
+                    crate::pg_value!(unsafe { pg::raw::memory_context_strdup(cr.p[1], q.3, eb) });
+                unsafe { *cr.p[0].cast::<*const c_char>() = sc as usize as *const c_char };
             }
             SiftStatus::Ok
         }
         6 => {
             let index = cr.p[0];
             if cr.b[0] {
-                crate::f1_cpg_try!(
-                    b2_op,
-                    48,
-                    eb,
-                    p[0] = index,
-                    i[1] = i64::from(SIFT_JOB_ROLLUP),
-                    i[2] = cr.i[0]
-                );
+                crate::pg_value!(unsafe {
+                    pg::raw::worker_ok(index, i64::from(SIFT_JOB_ROLLUP), cr.i[0], eb)
+                });
             }
             if !index.is_null() {
                 unsafe { sift_cpg_index_close(index, ROW_EXCLUSIVE_LOCK) };
             }
-            let mut cc = CpgCall::default();
-            unsafe { b2_op(64, &mut cc, eb) }
+
+            unsafe { pg::raw::commit_transaction_command(eb).0 }
         }
         7 => {
             let index = cr.p[0];
@@ -408,23 +372,23 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
             if st != SiftStatus::Ok {
                 return st;
             }
-            let rc = crate::f1_cpg_try!(
-                b2_op,
-                117,
-                eb,
-                p[0] = index,
-                p[1] = unsafe { crate::col::pg_prim::sift_cpg_mcxt_current() }.cast(),
-                b[0] = true
-            );
+            let rc = crate::pg_value!(unsafe {
+                pg::raw::private_relation(
+                    index,
+                    true,
+                    crate::col::pg_prim::sift_cpg_mcxt_current().cast(),
+                    eb,
+                )
+            });
             let CpgDirRead {
                 snap, segs, nsegs, ..
             } = match unsafe { cpg_dir_read(index, eb) } {
                 Ok(d) => d,
                 Err(st) => return st,
             };
-            cr.p[1] = rc.p[1];
-            cr.p[2] = rc.p[2];
-            cr.p[3] = rc.p[3];
+            cr.p[1] = rc.2;
+            cr.p[2] = rc.3;
+            cr.p[3] = rc.4;
             cr.p[4] = snap;
             cr.p[5] = segs.cast();
             cr.i[0] = i64::from(nsegs);
@@ -435,11 +399,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
             let index = cr.p[0];
             #[cfg(feature = "testing")]
             {
-                let mut tq = CpgCall::default().i(0, 7);
                 unsafe {
-                    b3_q(18, &mut tq);
-                    sift_test_col_rollup_panic_armed = tq.i[1] as c_int;
-                    sift_test_col_refresh_sleep_armed = tq.i[2] as c_int;
+                    let tq = pg::rollup_test_flags(core::ptr::null_mut());
+                    sift_test_col_rollup_panic_armed = tq.1 as c_int;
+                    sift_test_col_refresh_sleep_armed = tq.2 as c_int;
                 }
             }
             let st = unsafe {
@@ -488,17 +451,24 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
             st
         }
         10 => {
-            crate::f1_cpg_try!(b2_op, 95, eb, p[0] = cr.p[0]);
+            crate::pg_value!(unsafe { pg::raw::require_writable(cr.p[0], eb) });
             if cr.b[0] && cr.i[0] < 0 {
-                let mut ec = CpgCall::default()
-                    .i(0, 0)
-                    .i(1, i64::from(ERRCODE_INVALID_PARAMETER_VALUE))
-                    .i(2, 21); // ERROR
-                ec.p[0] = c"max_segments must not be negative"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast();
-                return unsafe { b2_op(161, &mut ec, eb) };
+                // ERROR
+
+                return unsafe {
+                    pg::raw::report(
+                        21,
+                        i64::from(ERRCODE_INVALID_PARAMETER_VALUE),
+                        c"max_segments must not be negative"
+                            .as_ptr()
+                            .cast_mut()
+                            .cast(),
+                        core::ptr::null_mut(),
+                        core::ptr::null_mut(),
+                        eb,
+                    )
+                    .0
+                };
             }
             let mut index = ptr::null_mut();
             crate::try_status!(unsafe {
@@ -510,33 +480,33 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
                 )
             });
             let relid = unsafe { sift_cpg_rel_oid(index) };
-            crate::f1_cpg_try!(b3_op, 59, eb, i[0] = 12, u[0] = u64::from(relid));
-            let mut env = CpgCall::default();
-            let db = unsafe { b2_q(19, &mut env) } as u32;
-            let hc = crate::f1_cpg_try!(b3_op, 59, eb, i[0] = 10, p[0] = index);
+            crate::pg_value!(unsafe { pg::raw::check_maintain(u64::from(relid), eb) });
+
+            let db = unsafe { pg::worker_env().0 } as u32;
+            let hc = crate::pg_value!(unsafe { pg::raw::col_pagg_hash(index, eb) });
             cr.p[1] = index;
             cr.u[1] = u64::from(db);
-            cr.u[2] = hc.u[0];
+            cr.u[2] = hc;
             cr.u[3] = u64::from(relid);
             SiftStatus::Ok
         }
         11 => {
             if cr.b[0] {
-                crate::f1_cpg_try!(b3_op, 59, eb, i[0] = 8, p[0] = cr.p[0]);
+                crate::pg_value!(unsafe { pg::raw::col_choices_say(cr.p[0], eb) });
             }
             unsafe { sift_cpg_index_close(cr.p[0], ROW_EXCLUSIVE_LOCK) };
             SiftStatus::Ok
         }
         12 => {
             let index = cr.p[0];
-            let rc = crate::f1_cpg_try!(
-                b2_op,
-                117,
-                eb,
-                p[0] = index,
-                p[1] = unsafe { crate::col::pg_prim::sift_cpg_mcxt_current() }.cast(),
-                b[0] = cr.b[0]
-            );
+            let rc = crate::pg_value!(unsafe {
+                pg::raw::private_relation(
+                    index,
+                    cr.b[0],
+                    crate::col::pg_prim::sift_cpg_mcxt_current().cast(),
+                    eb,
+                )
+            });
             let CpgDirRead {
                 snap, segs, nsegs, ..
             } = match unsafe { cpg_dir_read(index, eb) } {
@@ -546,8 +516,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
             cr.p[1] = snap;
             cr.p[2] = segs.cast();
             cr.i[0] = i64::from(nsegs);
-            cr.p[3] = rc.p[1];
-            cr.p[4] = rc.p[3];
+            cr.p[3] = rc.2;
+            cr.p[4] = rc.4;
             cr.i[1] = i64::from(sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed));
             SiftStatus::Ok
         }
@@ -555,15 +525,11 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
             unsafe { sift_cpg_dir_free(cr.p[0]) };
             SiftStatus::Ok
         }
-        14 => {
-            let mut cc = CpgCall::default().i(0, 13);
-            unsafe { b3_op(59, &mut cc, eb) }
-        }
+        14 => unsafe { pg::raw::reader_check_for_interrupts(eb).0 },
         15 => {
-            let mut hc = CpgCall::default().i(0, 10).p(0, cr.p[0]);
-            let st = unsafe { b3_op(59, &mut hc, eb) };
+            let (st, hc) = unsafe { pg::raw::col_pagg_hash(cr.p[0], eb) };
             if st == SiftStatus::Ok {
-                cr.u[0] = hc.u[0];
+                cr.u[0] = hc;
             }
             st
         }
@@ -585,8 +551,8 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
         Ok(p) => p,
         Err(st) => return st,
     };
-    let mut env = CpgCall::default();
-    let db = unsafe { b2_q(19, &mut env) } as u32;
+
+    let db = unsafe { pg::worker_env().0 } as u32;
     let (mut waiting, mut busy) = (0, 0);
     let (req, refr, skip, drop) = unsafe {
         b3_spin(sh.cast(), true);
@@ -630,8 +596,8 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
         Ok(p) => p,
         Err(st) => return st,
     };
-    let mut env = CpgCall::default();
-    let db = unsafe { b2_q(19, &mut env) } as u32;
+
+    let db = unsafe { pg::worker_env().0 } as u32;
     let mut lim = ROLLUP_QUEUE;
     let mut rsi = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) });
@@ -662,19 +628,28 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
     }
     let _ = &mut lim;
     for r in copy.iter().take(n) {
-        let mut tc = CpgCall::default().i(0, 11);
-        tc.p[0] = if r.busy {
-            c"refreshing".as_ptr().cast_mut().cast()
-        } else {
-            c"queued".as_ptr().cast_mut().cast()
-        };
-        crate::try_status!(unsafe { b3_op(59, &mut tc, eb) });
+        let tc;
+
+        crate::try_status!(unsafe {
+            {
+                let (status, value) = pg::raw::cstring_to_text(
+                    if r.busy {
+                        c"refreshing".as_ptr().cast_mut().cast()
+                    } else {
+                        c"queued".as_ptr().cast_mut().cast()
+                    },
+                    eb,
+                );
+                tc = value;
+                status
+            }
+        });
         let v: [usize; 5] = [
             r.index as usize,
             r.seg_gen as usize,
             r.units as usize,
             r.at as usize,
-            tc.u[0] as usize,
+            tc as usize,
         ];
         let nulls = [false; 5];
         crate::try_status!(unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr(), eb) });

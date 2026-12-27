@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 global-order walk host, `gord_op`,
 //! Top-N source, and `f1_order_ops` callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -12,7 +13,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::SiftOrdBoundC;
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::gorder::GWalkHostCbs;
 use crate::root::pg_callbacks::{call3, list_len, list_nth_ptr, rel_meta_info};
@@ -202,9 +203,8 @@ pub(super) unsafe fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftEr
     let mut r = SiftF1APgReq::sub(0).i(1, 1).u(0, opno).u(2, typid);
     unsafe { f1a2_try(2, &mut r)? };
     let opf = r.u32s[1];
-    let mut rs = SiftF1APgReq::sub(0).i(1, 3).i(2, 6).u(0, opno).u(2, opf);
-    unsafe { call1(1, &mut rs)? };
-    Ok(rs.u32s[1] as i32)
+    let rs = unsafe { pg::get_op_opfamily_strategy(opno, opf) }?;
+    Ok(rs as i32)
 }
 
 pub(super) unsafe fn cmp_clause(
@@ -213,34 +213,29 @@ pub(super) unsafe fn cmp_clause(
     att: &mut i16,
     val: &mut i64,
 ) -> Result<i32, SiftError> {
-    let mut ni = SiftF1APgReq::sub(1).i(1, 0).p(0, n);
-    unsafe { call1_infallible(1, &mut ni) };
-    if ni.i32s[2] != TAG_OP_EXPR || unsafe { list_len(ni.p[1]) } != 2 {
+    let ni = unsafe { pg::inspect_node(n) }.unwrap_or_default();
+    if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3) } != 2 {
         return Ok(0);
     }
-    let a0 = unsafe { list_nth_ptr(ni.p[1], 0) };
-    let a1 = unsafe { list_nth_ptr(ni.p[1], 1) };
-    let mut i0 = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
-    let mut i1 = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-    unsafe {
-        call1_infallible(1, &mut i0);
-        call1_infallible(1, &mut i1);
-    }
-    let swap = i0.i32s[2] == TAG_CONST;
+    let a0 = unsafe { list_nth_ptr(ni.3, 0) };
+    let a1 = unsafe { list_nth_ptr(ni.3, 1) };
+    let i0 = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
+    let i1 = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    let swap = i0.0 == TAG_CONST;
     let (vi, ci) = if swap { (&i1, &i0) } else { (&i0, &i1) };
-    if vi.i32s[2] != TAG_VAR
-        || ci.i32s[2] != TAG_CONST
-        || vi.i32s[3] != relid as i32
-        || vi.i32s[5] != 0
-        || ci.b[0]
-        || !int_key_type(vi.u32s[0])
-        || !(ci.u32s[0] == vi.u32s[0] || (oid_is_int(ci.u32s[0]) && oid_is_int(vi.u32s[0])))
+    if vi.0 != TAG_VAR
+        || ci.0 != TAG_CONST
+        || vi.7 != relid as i32
+        || vi.9 != 0
+        || ci.4
+        || !int_key_type(vi.1)
+        || !(ci.1 == vi.1 || (oid_is_int(ci.1) && oid_is_int(vi.1)))
     {
         return Ok(0);
     }
-    let strat = unsafe { btree_strategy(ni.u32s[0], vi.u32s[0])? };
-    *att = vi.i32s[4] as i16;
-    *val = key_of(ci.u32s[0], ci.u64s[0]);
+    let strat = unsafe { btree_strategy(ni.1, vi.1)? };
+    *att = vi.8 as i16;
+    *val = key_of(ci.1, ci.6);
     Ok(if strat != 0 && swap {
         bt_commute(strat)
     } else {
@@ -255,49 +250,42 @@ pub(super) unsafe fn pin_values(
     att: &mut i16,
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
 ) -> Result<usize, SiftError> {
-    let mut ni = SiftF1APgReq::sub(1).i(1, 0).p(0, n);
-    unsafe { call1_infallible(1, &mut ni) };
-    if ni.i32s[2] != TAG_SAO_EXPR {
+    let ni = unsafe { pg::inspect_node(n) }.unwrap_or_default();
+    if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let a0 = unsafe { list_nth_ptr(ni.p[1], 0) };
-    let a1 = unsafe { list_nth_ptr(ni.p[1], 1) };
-    let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
-    let mut ci = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-    unsafe {
-        call1_infallible(1, &mut vi);
-        call1_infallible(1, &mut ci);
-    }
-    if !ni.b[0]
-        || vi.i32s[2] != TAG_VAR
-        || ci.i32s[2] != TAG_CONST
-        || vi.i32s[3] != relid as i32
-        || vi.i32s[5] != 0
-        || ci.b[0]
-        || !int_key_type(vi.u32s[0])
+    let a0 = unsafe { list_nth_ptr(ni.3, 0) };
+    let a1 = unsafe { list_nth_ptr(ni.3, 1) };
+    let vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
+    let ci = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    if !ni.4
+        || vi.0 != TAG_VAR
+        || ci.0 != TAG_CONST
+        || vi.7 != relid as i32
+        || vi.9 != 0
+        || ci.4
+        || !int_key_type(vi.1)
     {
         return Ok(0);
     }
-    let mut ret = SiftF1APgReq::sub(0).i(1, 3).i(2, 2).u(0, ci.u32s[0]);
-    unsafe { call1(1, &mut ret)? };
-    if ret.u32s[1] != vi.u32s[0] || unsafe { btree_strategy(ni.u32s[0], vi.u32s[0])? } != BT_EQUAL {
+    let ret = unsafe { pg::get_element_type(ci.1) }?;
+    if ret != vi.1 || unsafe { btree_strategy(ni.1, vi.1)? } != BT_EQUAL {
         return Ok(0);
     }
-    let mut rd = SiftF1APgReq::sub(2).i(1, 0).u64v(0, ci.u64s[0]).b(0, true);
-    unsafe { call1(1, &mut rd)? };
-    let nel = rd.i32s[3].max(0) as usize;
+    let rd = unsafe { pg::datum_get_array_type_p(ci.6, true) }?;
+    let nel = rd.6.max(0) as usize;
     if nel == 0 || nel > SIFT_GORD_PIN_MAX {
         return Ok(0);
     }
-    let el = rd.p[2].cast::<u64>();
-    let nl = rd.p[3].cast::<bool>();
+    let el = rd.4.cast::<u64>();
+    let nl = rd.5.cast::<bool>();
     for i in 0..nel {
         if unsafe { *nl.add(i) } {
             return Ok(0);
         }
-        vals[i] = key_of(vi.u32s[0], unsafe { *el.add(i) });
+        vals[i] = key_of(vi.1, unsafe { *el.add(i) });
     }
-    *att = vi.i32s[4] as i16;
+    *att = vi.8 as i16;
     Ok(nel)
 }
 
@@ -388,20 +376,17 @@ unsafe extern "C" fn gw_prepare_quals(
                     }
                 }
                 if !said {
-                    let mut ra = SiftF1APgReq::sub(3).i(1, 1).i(2, 4).p(0, rest).p(1, q);
-                    unsafe { call1(1, &mut ra)? };
-                    rest = ra.p[2];
+                    let ra = unsafe { pg::scan_lappend(rest, q) }?;
+                    rest = ra;
                 }
             }
             if !rest.is_null() {
-                let mut rpull = SiftF1APgReq::sub(3).i(1, 0).p(1, rest).u(0, sh.relid);
-                unsafe { call1(1, &mut rpull)? };
-                let atts = rpull.p[0];
+                let rpull = unsafe { pg::pull_varattnos(core::ptr::null_mut(), rest, sh.relid) }?;
+                let atts = rpull;
                 let mut a = -1;
                 loop {
-                    let mut rn = SiftF1APgReq::sub(3).i(1, 1).i(2, 8).p(0, atts).i(3, a);
-                    unsafe { call1_infallible(1, &mut rn) };
-                    a = rn.i32s[4];
+                    let rn = unsafe { pg::bms_next_member(atts, a) };
+                    a = rn;
                     if a < 0 {
                         break;
                     }
@@ -455,23 +440,17 @@ unsafe extern "C" fn gw_fetch_confirm(
             let ans = if hnull != isnull || hnull {
                 hnull == isnull
             } else if p.collid != 0 {
-                let mut rt = SiftF1APgReq::sub(2).i(1, 1).u64v(0, rg.u64s[0]);
-                unsafe { call1(1, &mut rt)? };
-                rt.u32s[0] == slen
+                let rt = unsafe { pg::scan_datum_get_text_pp(rg.u64s[0]) }?;
+                rt.1 == slen
                     && unsafe {
-                        core::slice::from_raw_parts(rt.p[1].cast::<u8>(), slen as usize)
+                        core::slice::from_raw_parts(rt.0.cast::<u8>(), slen as usize)
                             == core::slice::from_raw_parts(str_p.cast::<u8>(), slen as usize)
                     }
             } else if !check {
                 true
             } else {
-                let mut rik = SiftF1APgReq::sub(2)
-                    .i(1, 4)
-                    .i(2, 2)
-                    .u(0, p.typid)
-                    .u64v(0, rg.u64s[0]);
-                unsafe { call1(0, &mut rik)? };
-                rik.i64s[0] == key
+                let rik = unsafe { pg::int_key(p.typid, rg.u64s[0]) }?;
+                rik == key
             };
             unsafe { *ok = ans };
             Ok(())
@@ -554,14 +533,18 @@ unsafe extern "C" fn gw_fill_unit(
         *vals.add((p.heap_att - 1) as usize) = if lead_isnull {
             0
         } else if p.collid != 0 {
-            let mut rt = SiftF1APgReq::sub(2)
-                .i(1, 4)
-                .i(2, 3)
-                .p(0, lead_str.cast_mut().cast())
-                .u(0, lead_slen)
-                .b(1, true);
-            call1_infallible(0, &mut rt);
-            rt.u64s[0] as usize
+            let rt = pg::f4_datum(
+                0,
+                false,
+                0.0,
+                true,
+                lead_str.cast_mut().cast(),
+                lead_slen,
+                false,
+                0,
+            )
+            .unwrap_or_default();
+            rt as usize
         } else {
             key_datum(p.typid, lead_key)
         };
@@ -601,14 +584,17 @@ unsafe extern "C" fn gw_extract_keys(
                     *val.add(j) = if rg.b[0] {
                         0
                     } else {
-                        let mut rc = SiftF1APgReq::sub(2)
-                            .i(1, 4)
-                            .i(2, 3)
-                            .u64v(0, rg.u64s[0])
-                            .b(2, p.byval[j])
-                            .i(3, i32::from(p.typlen[j]));
-                        call1(0, &mut rc)?;
-                        rc.u64s[0] as usize
+                        let rc = pg::f4_datum(
+                            rg.u64s[0],
+                            false,
+                            0.0,
+                            false,
+                            core::ptr::null_mut(),
+                            0,
+                            p.byval[j],
+                            i32::from(p.typlen[j]),
+                        )?;
+                        rc as usize
                     };
                 }
             }
@@ -633,14 +619,10 @@ unsafe extern "C" fn gw_lead_datum(
             let d = if isnull {
                 0
             } else if p.collid != 0 {
-                let mut rt = SiftF1APgReq::sub(2)
-                    .i(1, 4)
-                    .i(2, 3)
-                    .p(0, str_p.cast_mut().cast())
-                    .u(0, slen)
-                    .b(1, true);
-                unsafe { call1(0, &mut rt)? };
-                rt.u64s[0] as usize
+                let rt = unsafe {
+                    pg::f4_datum(0, false, 0.0, true, str_p.cast_mut().cast(), slen, false, 0)
+                }?;
+                rt as usize
             } else {
                 key_datum(p.typid, key)
             };

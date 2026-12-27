@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded scan begin, index-tuple emission, and public C AM-scan
-//! entrypoints for Format 1 (`src/host_pg/f1_pg_index_scan.c` op 0 + `f1_pg_root_hooks.c`).
+//! entrypoints for Format 1.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -19,8 +20,8 @@ use crate::amscan::amscan_core::{
     sift_rs_col_gettuple_inner,
 };
 use crate::amscan::pg_ops::{
-    call1, call1_infallible, col_rel_scan_info, ensure_fetch_impl, form_index_tuple, inv_err,
-    r3_d_ord_index_rel, scan_fields, status_from_res, tdesc_attr, test_flag,
+    col_rel_scan_info, ensure_fetch_impl, form_index_tuple, inv_err, r3_d_ord_index_rel,
+    scan_fields, status_from_res, tdesc_attr,
 };
 use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, tid_to_key_d};
 use crate::core::ctest::SiftColPredC;
@@ -135,18 +136,17 @@ pub(crate) unsafe fn r3_d_scan_begin_pg_try(
                 if (*so).heap.is_null() {
                     (*so).heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
                 }
-                let _ = test_flag(5, 0, idx);
-                let mut rp = SiftF1APgReq::sub(2)
-                    .i(1, 3)
-                    .p(0, scan)
-                    .p(1, (*so).defs.cast())
-                    .i(2, ncols)
-                    .p(2, (*so).first.cast())
-                    .p(3, idx)
-                    .p(4, (*so).preds.cast());
-                call1(0, &mut rp)?;
-                let sat = rp.b[0];
-                let mut recheck = rp.b[1];
+                pg::invalidate(idx)?;
+                let rp = pg::scan_preds(
+                    (*so).defs.cast(),
+                    ncols,
+                    (*so).first.cast(),
+                    idx,
+                    scan,
+                    (*so).preds.cast(),
+                )?;
+                let sat = rp.0;
+                let mut recheck = rp.1;
                 (*so).npreds = if sat {
                     sift_col_preds_keep((*so).preds.cast(), nkeys)
                 } else {
@@ -167,7 +167,7 @@ pub(crate) unsafe fn r3_d_scan_begin_pg_try(
                     }
                 }
                 (*so).log = ptr::null_mut();
-                if !test_flag(2, 0, ptr::null_mut()) && rowkey && is_mvcc {
+                if !pg::no_hide() && rowkey && is_mvcc {
                     let mut log_p = ptr::null_mut();
                     let mut eb = SiftErrBuf::zeroed();
                     let st = sift_rs_col_log(idx, true, &mut log_p, &mut eb);
@@ -215,13 +215,8 @@ pub(crate) unsafe fn r3_d_scan_begin_pg_try(
                         );
                         crate::common::check_host_st(st, &eb)?;
                     }
-                    let mut rb = SiftF1APgReq::sub(2)
-                        .i(1, 4)
-                        .i(2, 4)
-                        .p(0, (*so).src)
-                        .p(1, (*so).preds.cast())
-                        .i(3, (*so).npreds);
-                    call1(0, &mut rb)?;
+
+                    pg::col_begin((*so).src, (*so).preds.cast(), (*so).npreds)?;
                     let tids = sift_col_point_tids((*so).src, ptr::addr_of_mut!((*so).ndtids));
                     if !tids.is_null() {
                         let nt = (*so).ndtids as usize;
@@ -270,14 +265,9 @@ pub(crate) unsafe fn r3_d_scan_begin_pg_try(
         })();
         unsafe { mcxt_switch(old) };
         body?;
-        let mut rn = SiftF1APgReq::sub(2)
-            .i(1, 4)
-            .i(2, 1)
-            .p(0, idx)
-            .p(1, unsafe { (*so).src })
-            .p(2, scan);
+
         // SAFETY: updates pgstat and scan note under `SIFT_HOST_TRY`.
-        unsafe { call1(0, &mut rn)? };
+        unsafe { pg::pgstat_count_index_scan(idx, (*so).src, scan) }?;
         Ok(())
     })();
     status_from_res(res, err)
@@ -299,15 +289,9 @@ pub(crate) unsafe fn r3_d_tomb_hides_pg_try(
             // SAFETY: `i < n`.
             let e = unsafe { &*ents.add(i) };
             if e.kind != SIFT_TOMB_LOCK {
-                let mut rv = SiftF1APgReq::sub(2)
-                    .i(1, 4)
-                    .i(2, 5)
-                    .p(0, snap)
-                    .p(1, ptr::from_ref(e).cast_mut().cast());
-                // SAFETY: invokes `sift_tomb_verdict` under `SIFT_HOST_TRY`.
-                unsafe { call1(0, &mut rv)? };
-                if rv.i32s[3] == SIFT_TOMB_DELETES {
-                    let _ = test_flag(3, 0, ptr::null_mut());
+                let rv = unsafe { pg::tomb_verdict(snap, ptr::from_ref(e).cast_mut().cast()) }?;
+                if rv == SIFT_TOMB_DELETES {
+                    let _ = unsafe { pg::count_hidden() };
                     hides = true;
                     break;
                 }
@@ -327,15 +311,11 @@ pub(crate) unsafe fn r3_d_tbm_add_tuples_try(
     recheck: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(2)
-        .i(1, 4)
-        .i(2, 0)
-        .p(0, tbm)
-        .p(1, tids.cast_mut().cast())
-        .i(3, ntids)
-        .b(0, recheck);
     // SAFETY: invokes `tbm_add_tuples` under `SIFT_HOST_TRY`.
-    status_from_res(unsafe { call1(0, &mut r) }, err)
+    status_from_res(
+        unsafe { pg::tbm_add_tuples(tbm, tids.cast_mut().cast(), ntids, recheck) },
+        err,
+    )
 }
 
 pub(crate) unsafe fn r3_d_returns_str_pg(
@@ -407,14 +387,17 @@ unsafe fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<us
             ptr::copy_nonoverlapping(s.cast::<u8>(), u, UUID_LEN);
             return Ok(u as usize);
         }
-        let mut r = SiftF1APgReq::sub(2)
-            .i(1, 4)
-            .i(2, 3)
-            .p(0, s.cast_mut().cast())
-            .u(0, len as u32)
-            .b(1, true);
-        call1(0, &mut r)?;
-        Ok(r.u64s[0] as usize)
+        let r = pg::f4_datum(
+            0,
+            false,
+            0.0,
+            true,
+            s.cast_mut().cast(),
+            len as u32,
+            false,
+            0,
+        )?;
+        Ok(r as usize)
     }
 }
 
@@ -429,13 +412,17 @@ unsafe fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<us
             }
             SIFT_COLT_BOOL => Ok(usize::from(*v.i.add(k) != 0)),
             SIFT_COLT_FLOAT4 => {
-                let mut r = SiftF1APgReq::sub(2)
-                    .i(1, 4)
-                    .i(2, 3)
-                    .f64v(0, *v.f.add(k))
-                    .b(0, true);
-                call1(0, &mut r)?;
-                Ok(r.u64s[0] as usize)
+                let r = pg::f4_datum(
+                    0,
+                    true,
+                    *v.f.add(k),
+                    false,
+                    core::ptr::null_mut(),
+                    0,
+                    false,
+                    0,
+                )?;
+                Ok(r as usize)
             }
             SIFT_COLT_FLOAT8 => Ok((*v.f.add(k)).to_bits() as usize),
             SIFT_COLT_NUMERIC => Ok(sift_flip7_types_key_numeric(
@@ -480,22 +467,27 @@ unsafe fn am_heap_str(
     let isn = rg.b[0];
     let mut v = rg.u64s[0] as usize;
     if !isn {
-        let mut rc = SiftF1APgReq::sub(2)
-            .i(1, 4)
-            .i(2, 3)
-            .u64v(0, v as u64)
-            .b(2, attbyval)
-            .i(3, attlen);
-        // SAFETY: invokes `datumCopy` under `SIFT_HOST_TRY`.
-        unsafe { call1(0, &mut rc)? };
-        v = rc.u64s[0] as usize;
+        let rc = unsafe {
+            pg::f4_datum(
+                v as u64,
+                false,
+                0.0,
+                false,
+                core::ptr::null_mut(),
+                0,
+                attbyval,
+                attlen,
+            )
+        }?;
+        v = rc as usize;
     }
-    let mut rclr = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 3)
-        .p(0, unsafe { (*so).slot });
+
     // SAFETY: invokes `ExecClearTuple(so->slot)`.
-    unsafe { call1_infallible(3, &mut rclr) };
+    {
+        {
+            let _ = unsafe { pg::exec_clear_tuple((*so).slot) };
+        }
+    };
     Ok((v, isn))
 }
 
@@ -532,10 +524,8 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
 
 #[inline]
 unsafe fn bms_member(bms: *mut c_void, x: i32) -> bool {
-    let mut r = SiftF1APgReq::sub(3).i(1, 1).i(2, 5).p(0, bms).i(3, x);
-    // SAFETY: calls `bms_is_member` via `f1_pg_index_scan.c`.
-    unsafe { call1_infallible(1, &mut r) };
-    r.b[0]
+    let r = unsafe { pg::bms_is_member(x, bms) };
+    r
 }
 
 unsafe fn am_can_return_bool(index: *mut c_void, attno: c_int) -> Result<bool, SiftError> {
@@ -758,15 +748,17 @@ pub(crate) unsafe fn r3_d_emit_tuple_pg_try(
                     itup_ptr = t;
                 }
             }
-            let mut r = SiftF1APgReq::sub(1)
-                .i(1, 3)
-                .p(0, scan)
-                .p(1, itup_ptr)
-                .u(0, blk)
-                .u(1, u32::from(tid.ip_posid))
-                .b(0, (*so).recheck)
-                .b(1, want_itup);
-            call1_infallible(0, &mut r);
+
+            {
+                let _ = pg::scan_tuple(
+                    scan,
+                    blk,
+                    u32::from(tid.ip_posid),
+                    (*so).recheck,
+                    want_itup,
+                    itup_ptr,
+                );
+            };
         }
         Ok(())
     })();

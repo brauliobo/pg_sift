@@ -35,7 +35,7 @@ pub(crate) use crate::table::col::setsum::{
 
 /// Snapshot of index column metadata queried from PG relcache.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct KeycolsRelInfoC {
     pub schema: *const SiftColSchema,
     pub pagg: *const SiftCPaggSpecC,
@@ -55,9 +55,8 @@ pub(crate) use pg_ops::{
     sift_r3_kc_auto_paths_jsonb, sift_r3_kc_close_heap, sift_r3_kc_col_nullfrac,
     sift_r3_kc_col_stats, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
     sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_ktab_spec,
-    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_opt_str,
-    sift_r3_kc_redecide_notice, sift_r3_kc_rel_info, sift_r3_kc_set_option,
-    sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
+    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_redecide_notice,
+    sift_r3_kc_set_option, sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
 };
 
 #[inline]
@@ -116,18 +115,8 @@ pub(crate) unsafe fn set_opt(
     }
 }
 
-pub(crate) unsafe fn get_opt_string(
-    index: *mut c_void,
-    which: c_int,
-) -> Result<Option<String>, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_opt_str`.
-    let p = unsafe { sift_r3_kc_opt_str(index, which) }?;
-    if p.is_null() {
-        Ok(None)
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`.
-        Ok(Some(unsafe { cstr_to_str(p) }.to_owned()))
-    }
+pub(crate) unsafe fn get_opt_string(p: *const c_char) -> Option<String> {
+    (!p.is_null()).then(|| unsafe { cstr_to_str(p) }.to_owned())
 }
 
 pub(crate) unsafe fn is_entity_impl(
@@ -165,10 +154,8 @@ pub(crate) unsafe fn point_key_impl(
     let Some((nd, corr, _width)) = (unsafe { kc_col_stats(heap, hatt)? }) else {
         return Ok(None);
     };
-    let mut rows = 0.0f64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_rows`.
-        unsafe { sift_r3_kc_heap_rows(heap, &mut rows, eb) }
+    let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
+        sift_r3_kc_heap_rows(heap, out, eb)
     })?;
     if nd < POINT_AUTO_UNIQUE * rows {
         return Ok(None);
@@ -267,8 +254,8 @@ pub(crate) unsafe fn scope_key_impl(
     index: *mut c_void,
     build: bool,
 ) -> Result<Option<String>, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let ko = unsafe { get_opt_string(index, 0)? }.unwrap_or_default();
+    let ko = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)) }
+        .unwrap_or_default();
     // SAFETY: reads keycols option flags from `index`.
     let flags = unsafe { kc_opt_flags(index) };
     if !ko.is_empty() && !flags.ko_auto {
@@ -281,12 +268,7 @@ pub(crate) unsafe fn scope_key_impl(
             unsafe { sift_r3_kc_analyze_if_unknown(heap, index, eb) }
         })?;
     }
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-        unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-    })?;
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
     // SAFETY: `rel.schema` is valid and non-null per caller contract.
     let ncols = unsafe { (*rel.schema).ncols as usize };
     let mut lead: Option<&SiftColDef> = None;
@@ -303,10 +285,8 @@ pub(crate) unsafe fn scope_key_impl(
     };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
     let hatt = unsafe { sift_r3_kc_heap_attno(index, ld) };
-    let mut rows = 0.0f64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_rows`.
-        unsafe { sift_r3_kc_heap_rows(heap, &mut rows, eb) }
+    let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
+        sift_r3_kc_heap_rows(heap, out, eb)
     })?;
     if hatt == 0
         || ld.parent >= 0
@@ -499,14 +479,9 @@ pub unsafe fn sift_rs_col_auto_keys(
             unsafe { *out = false };
             return Ok(());
         }
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-            unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-        })?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-        let kc_opt = unsafe { get_opt_string(index, 1)? };
+        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
+        let kc_opt =
+            unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)) };
         // SAFETY: `rel.pagg` is valid and properly aligned per caller contract.
         let pagg = unsafe { &*rel.pagg };
         if kc_opt.is_some() && !pagg.keyauto {
@@ -601,18 +576,30 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut c_void, err: *mut SiftErrBuf
             sift_r3_kc_open_heap(index, true, &mut heap, output, err)
         })?;
         let res = (|| -> Result<(), SiftError> {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-            let arr = unsafe { get_opt_string(index, 2)? }.unwrap_or_default();
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-            let pt = unsafe { get_opt_string(index, 3)? }.unwrap_or_default();
+            let arr = unsafe {
+                get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+            }
+            .unwrap_or_default();
+            let pt = unsafe {
+                get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
+                    index,
+                ))
+            }
+            .unwrap_or_default();
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_gorder_impl`.
             unsafe { auto_gorder_impl(heap, index, false)? };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_point_impl`.
             unsafe { auto_point_impl(heap, index)? };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-            let arr2 = unsafe { get_opt_string(index, 2)? }.unwrap_or_default();
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-            let pt2 = unsafe { get_opt_string(index, 3)? }.unwrap_or_default();
+            let arr2 = unsafe {
+                get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+            }
+            .unwrap_or_default();
+            let pt2 = unsafe {
+                get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
+                    index,
+                ))
+            }
+            .unwrap_or_default();
             let mut what = String::new();
             if arr != arr2 {
                 what.push_str(&format!("order_array_columns = '{arr2}' (was '{arr}'); "));

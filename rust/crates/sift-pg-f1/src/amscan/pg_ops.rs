@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded PG leaf adapters and public C AM-scan entrypoints for
-//! Format 1 (`src/host_pg/f1_pg_index_scan.c` op 0 + `f1_pg_root_hooks.c`).
+//! Format 1.
 
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -9,7 +10,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a1_try};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, SiftOrdMergeC, key_to_tid_d};
 use crate::root::pg_callbacks::{
@@ -30,18 +31,6 @@ pub(super) use crate::scan::{
 };
 pub(super) use crate::track::SIFT_TOMB_LOCK;
 pub(super) const SIFT_TOMB_DELETES: i32 = 1;
-
-#[inline]
-pub unsafe fn call1(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    // SAFETY: `f1a1_try` wraps PG calls inside `SIFT_HOST_TRY`.
-    unsafe { f1a1_try(op, r) }
-}
-
-#[inline]
-pub unsafe fn call1_infallible(op: u32, r: &mut SiftF1APgReq) {
-    // SAFETY: used only for infallible PG read-only / cleanup leaf calls.
-    let _ = unsafe { f1a1_try(op, r) };
-}
 
 #[inline]
 pub fn status_from_res(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
@@ -66,19 +55,8 @@ pub(super) unsafe fn scan_fields(
     bool,
     bool,
 ) {
-    let mut r = SiftF1APgReq::sub(1).i(1, 1).p(0, scan.cast_mut());
-    // SAFETY: reads `IndexScanDesc` fields via `f1_pg_index_scan.c`.
-    unsafe { call1_infallible(0, &mut r) };
-    (
-        r.p[1].cast(),
-        r.p[2],
-        r.p[3],
-        r.p[4],
-        r.p[5],
-        r.i32s[2],
-        r.b[0],
-        r.b[1],
-    )
+    let r = unsafe { pg::scan_fields(scan.cast_mut()) };
+    (r.0.cast(), r.1, r.2, r.3, r.4, r.5, r.6, r.7)
 }
 
 #[inline]
@@ -87,14 +65,8 @@ pub(super) unsafe fn tdesc_attr(
     att_idx: i32,
     align_off: usize,
 ) -> (u32, i32, bool, usize) {
-    let mut r = SiftF1APgReq::sub(2)
-        .i(1, 1)
-        .p(0, desc.cast_mut())
-        .i(2, att_idx)
-        .u64v(0, align_off as u64);
-    // SAFETY: reads `TupleDescAttr(desc, att_idx)` via `f1_pg_index_scan.c`.
-    unsafe { call1_infallible(0, &mut r) };
-    (r.u32s[0], r.i32s[3], r.b[0], r.u64s[1] as usize)
+    let r = unsafe { pg::att_align_nominal(desc.cast_mut(), att_idx, align_off as u64) };
+    (r.0, r.1, r.2, r.3 as usize)
 }
 
 #[inline]
@@ -103,26 +75,14 @@ pub(super) unsafe fn form_index_tuple(
     vals: *const usize,
     nulls: *const bool,
 ) -> Result<(*mut c_void, usize, usize), SiftError> {
-    let mut r = SiftF1APgReq::sub(2)
-        .i(1, 0)
-        .p(0, desc)
-        .p(1, vals.cast_mut().cast())
-        .p(2, nulls.cast_mut().cast());
-    // SAFETY: invokes `index_form_tuple` under `SIFT_HOST_TRY`.
-    unsafe { call1(0, &mut r)? };
-    Ok((r.p[3], r.u64s[0] as usize, r.u64s[1] as usize))
+    let r = unsafe { pg::index_form_tuple(desc, vals.cast_mut().cast(), nulls.cast_mut().cast()) }?;
+    Ok((r.0, r.1 as usize, r.2 as usize))
 }
 
 #[inline]
 unsafe fn int_key_pg(typid: u32, datum: usize) -> Result<i64, SiftError> {
-    let mut r = SiftF1APgReq::sub(2)
-        .i(1, 4)
-        .i(2, 2)
-        .u(0, typid)
-        .u64v(0, datum as u64);
-    // SAFETY: invokes `sift_int_key` under `SIFT_HOST_TRY`.
-    unsafe { call1(0, &mut r)? };
-    Ok(r.i64s[0])
+    let r = unsafe { pg::int_key(typid, datum as u64) }?;
+    Ok(r)
 }
 
 #[inline]
@@ -152,18 +112,6 @@ unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
             }
         }
     }
-}
-
-#[inline]
-pub(super) fn test_flag(which: i32, arg: u64, rel: *mut c_void) -> bool {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 6)
-        .i(2, which)
-        .u64v(0, arg)
-        .p(0, rel);
-    // SAFETY: reads/updates testing flag under `SIFT_HOST_TRY`.
-    unsafe { call1_infallible(0, &mut r) };
-    r.b[0]
 }
 
 #[inline]
@@ -198,9 +146,12 @@ pub(super) unsafe fn col_rel_scan_info(
 }
 
 pub(crate) unsafe fn r3_d_gbuf_register() {
-    let mut r = SiftF1APgReq::sub(0).i(1, 0);
     // SAFETY: registers `f1a1_gbuf_kind` with cache budget.
-    unsafe { call1_infallible(0, &mut r) };
+    unsafe {
+        {
+            let _ = pg::scan_cache_register();
+        }
+    };
 }
 
 pub(crate) unsafe fn r3_d_ordm_register_release_try(
@@ -208,17 +159,24 @@ pub(crate) unsafe fn r3_d_ordm_register_release_try(
     g: *mut SiftOrdMergeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(0).i(1, 3).p(0, cxt.cast()).p(1, g.cast());
     // SAFETY: registers `sift_rs_ordm_release` callback on `cxt`.
-    status_from_res(unsafe { call1(0, &mut r) }, err)
+    status_from_res(
+        unsafe {
+            Ok::<_, sift_host::SiftError>(pg::memory_context_register_reset_callback(
+                g.cast(),
+                cxt.cast(),
+            ))
+        },
+        err,
+    )
 }
 
 pub(crate) unsafe fn r3_d_noskip_enabled() -> bool {
-    test_flag(0, 0, ptr::null_mut())
+    unsafe { pg::no_skip() }
 }
 
 pub(crate) unsafe fn r3_d_gdead_stat_add(delta: u64) {
-    let _ = test_flag(1, delta, ptr::null_mut());
+    let _ = unsafe { pg::count_dead(delta) };
 }
 
 pub(crate) unsafe fn r3_d_cgord_str_order_try(
@@ -419,16 +377,17 @@ pub(crate) unsafe fn r3_d_ord_heap_key_pg_try(
 }
 
 pub(crate) unsafe fn r3_d_ord_work_mem_kb() -> usize {
-    let mut r = SiftF1APgReq::sub(0).i(1, 5);
-    // SAFETY: reads `work_mem` GUC via `f1_pg_index_scan.c`.
-    unsafe { call1_infallible(0, &mut r) };
-    r.u64s[0] as usize
+    let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
+    r.0 as usize
 }
 
 pub(crate) unsafe fn r3_d_ord_spill_visit() {
-    let mut r = SiftF1APgReq::sub(0).i(1, 2);
     // SAFETY: records spill phase visit.
-    unsafe { call1_infallible(0, &mut r) };
+    unsafe {
+        {
+            let _ = pg::scan_phase_visit();
+        }
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -442,19 +401,18 @@ pub(crate) unsafe fn r3_d_ord_sort_begin_pg_try(
     sget_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(3)
-        .i(1, 0)
-        .p(0, cxt.cast())
-        .b(0, desc)
-        .b(1, pair)
-        .u64v(0, mem_kb as u64);
-    let res = unsafe { call1(0, &mut r) };
+    let mut r: (*mut c_void, *mut c_void, *mut c_void) = Default::default();
+    let res = {
+        unsafe { pg::ord_sort_create(desc, pair, cxt.cast(), mem_kb as u64) }.map(|value| {
+            r = value;
+        })
+    };
     if res.is_ok() {
         // SAFETY: output pointers are valid.
         unsafe {
-            *sort_out = r.p[1];
-            *sput_out = r.p[2];
-            *sget_out = r.p[3];
+            *sort_out = r.2;
+            *sput_out = r.0;
+            *sget_out = r.1;
         }
     }
     status_from_res(res, err)
@@ -469,25 +427,19 @@ pub(crate) unsafe fn r3_d_ord_sort_put_pg_try(
     tid: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(3)
-        .i(1, 1)
-        .p(0, sort)
-        .p(1, sput)
-        .i64v(0, g)
-        .i64v(1, k)
-        .b(0, knull)
-        .u64v(0, tid);
     // SAFETY: invokes `tuplesort_puttupleslot` under `SIFT_HOST_TRY`.
-    status_from_res(unsafe { call1(0, &mut r) }, err)
+    status_from_res(
+        unsafe { pg::ord_sort_put(sput, g, k, tid, knull, sort) },
+        err,
+    )
 }
 
 pub(crate) unsafe fn r3_d_ord_sort_perform_pg_try(
     sort: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(3).i(1, 3).p(0, sort).b(0, false);
     // SAFETY: invokes `tuplesort_performsort` under `SIFT_HOST_TRY`.
-    status_from_res(unsafe { call1(0, &mut r) }, err)
+    status_from_res(unsafe { pg::ord_sort_perform(sort) }, err)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -501,17 +453,21 @@ pub(crate) unsafe fn r3_d_ord_sort_next_pg_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(3).i(1, 2).p(0, sort).p(1, sget);
-    let res = unsafe { call1(0, &mut r) };
+    let mut r: (bool, i64, bool, i64, u64) = Default::default();
+    let res = {
+        unsafe { pg::ord_sort_next(sget, sort) }.map(|value| {
+            r = value;
+        })
+    };
     if res.is_ok() {
         // SAFETY: output pointers are valid.
         unsafe {
-            *out = r.b[0];
-            if r.b[0] {
-                *g = r.i64s[0];
-                *knull = r.b[1];
-                *k = r.i64s[1];
-                *tid = key_to_tid_d(r.u64s[0]);
+            *out = r.0;
+            if r.0 {
+                *g = r.1;
+                *knull = r.2;
+                *k = r.3;
+                *tid = key_to_tid_d(r.4);
             }
         }
     }
@@ -519,12 +475,13 @@ pub(crate) unsafe fn r3_d_ord_sort_next_pg_try(
 }
 
 pub(crate) unsafe fn r3_d_ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget: *mut c_void) {
-    let mut r1 = SiftF1APgReq::sub(3).i(1, 3).p(0, sort).b(0, true);
     let mut r2 = SiftF1APgReq::sub(7).p(0, sput).b(1, true);
     let mut r3 = SiftF1APgReq::sub(7).p(0, sget).b(1, true);
     // SAFETY: releases tuplesort and both tuple table slots.
     unsafe {
-        call1_infallible(0, &mut r1);
+        {
+            let _ = pg::ord_sort_end(sort);
+        };
         call3_infallible(20, &mut r2);
         call3_infallible(20, &mut r3);
     }
@@ -547,10 +504,8 @@ pub(crate) unsafe fn r3_d_ord_pair_key_pg_try(
             *only = 0;
         }
         if nkeys > 0 {
-            let mut r = SiftF1APgReq::sub(2).i(1, 2).p(0, scan).i(2, 0);
-            // SAFETY: reads `scan->keyData[0]`.
-            unsafe { call1_infallible(0, &mut r) };
-            let (attno, strat, flags, arg) = (r.i32s[3], r.i32s[4], r.i32s[5], r.u64s[0] as usize);
+            let r = unsafe { pg::sk_argument(scan, 0) };
+            let (attno, strat, flags, arg) = (r.0, r.1, r.2, r.3 as usize);
             if nkeys != 1
                 || attno != 1
                 || strat != BT_EQUAL_STRATEGY as i32
@@ -624,15 +579,10 @@ pub(crate) unsafe fn r3_d_ord_fill_pg(
         }
         let td = &*tid;
         let blk = ((td.bi_hi as u32) << 16) | (td.bi_lo as u32);
-        let mut r = SiftF1APgReq::sub(1)
-            .i(1, 3)
-            .p(0, scan)
-            .p(1, t)
-            .u(0, blk)
-            .u(1, u32::from(td.ip_posid))
-            .b(0, false)
-            .b(1, true);
-        call1_infallible(0, &mut r);
+
+        {
+            let _ = pg::scan_tuple(scan, blk, u32::from(td.ip_posid), false, true, t);
+        };
     }
 }
 
@@ -659,15 +609,15 @@ pub(crate) unsafe fn r3_d_ambeginscan_pg_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 0)
-        .p(0, index)
-        .i(2, nkeys)
-        .i(3, norderbys);
-    let res = unsafe { call1(0, &mut r) };
+    let mut r: *mut c_void = Default::default();
+    let res = {
+        unsafe { pg::scan_begin(index, nkeys, norderbys) }.map(|value| {
+            r = value;
+        })
+    };
     if res.is_ok() {
         // SAFETY: `out` is valid.
-        unsafe { *out = r.p[1] };
+        unsafe { *out = r };
     }
     status_from_res(res, err)
 }
@@ -689,12 +639,12 @@ pub(crate) unsafe fn r3_d_fetch_end_pg(so: *mut ColScanOpaqueC) {
 }
 
 pub(crate) unsafe fn r3_d_amrescan_copy_keys(scan: *mut c_void, keys: *const c_void) {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .p(0, scan)
-        .p(1, keys.cast_mut());
     // SAFETY: copies `ScanKeyData` array into `scan->keyData`.
-    unsafe { call1_infallible(0, &mut r) };
+    unsafe {
+        {
+            let _ = pg::scan_keys(scan, keys.cast_mut());
+        }
+    };
 }
 
 pub(crate) unsafe fn r3_d_amendscan_finish_pg_try(

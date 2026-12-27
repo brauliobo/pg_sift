@@ -1,7 +1,7 @@
-//! Flat `sift_f1b2_op` / `sift_f1b2_q` PG leaf helpers, C->Rust callback dispatchers,
 //! `maint_col_ops` vtable callbacks, and `sift_rs_col_stamps_sql` for Slice B Group 2.
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call_out;
@@ -11,8 +11,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    CpgCall, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_srf_init,
-    sift_cpg_srf_put,
+    sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_srf_init, sift_cpg_srf_put,
 };
 use crate::core::xstamp::SiftXStampC;
 use crate::maint::fold_hooks::fold_dead_cb_rs;
@@ -30,10 +29,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use crate::store::eng::{SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP};
 
-unsafe extern "C" {
-    pub(crate) fn sift_f1b2_op(op: u32, c: *mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_f1b2_q(op: u32, c: *mut CpgCall) -> u64;
-}
+unsafe extern "C" {}
 
 /// Computes PostgreSQL `MAKE_SQLSTATE` for a 5-char ASCII SQLSTATE code.
 #[inline]
@@ -44,18 +40,6 @@ pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     let c3 = (code[3].wrapping_sub(b'0') & 0x3F) as i64;
     let c4 = (code[4].wrapping_sub(b'0') & 0x3F) as i64;
     c0 + (c1 << 6) + (c2 << 12) + (c3 << 18) + (c4 << 24)
-}
-
-#[inline]
-pub(crate) unsafe fn b2_op(op: u32, c: &mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f1b2_op` guards all throwing PG calls inside `SIFT_HOST_TRY`.
-    unsafe { sift_f1b2_op(op, c, eb) }
-}
-
-#[inline]
-pub(crate) unsafe fn b2_q(op: u32, c: &mut CpgCall) -> u64 {
-    // SAFETY: `sift_f1b2_q` only executes non-throwing PG accessors.
-    unsafe { sift_f1b2_q(op, c) }
 }
 
 /// Central void C->Rust callback dispatcher for `f1_pg_maint.c`.
@@ -108,14 +92,13 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                             "the net pre-aggregates need {ne} extents, the header holds 500"
                         ))
                         .unwrap_or_default();
-                        let mut ec = CpgCall::default().i(0, 0).i(1, pg_sqlstate(b"54000")); // ERRCODE_PROGRAM_LIMIT_EXCEEDED
-                        ec.i[2] = 21; // ERROR
-                        ec.p[0] = msg.as_ptr().cast_mut().cast();
-                        ec.p[2] = c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
+                        // ERRCODE_PROGRAM_LIMIT_EXCEEDED
+                        // ERROR
+
+                        return pg::raw::report(21, pg_sqlstate(b"54000"), msg.as_ptr().cast_mut().cast(), core::ptr::null_mut(), c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
                             .as_ptr()
                             .cast_mut()
-                            .cast();
-                        return b2_op(161, &mut ec, eb);
+                            .cast(), eb).0;
                     }
                     sift_rs_cseg_close(seg, eb)
                 });
@@ -270,10 +253,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut tc = CpgCall::default().i(1, 11);
-            let s = b2_op(116, &mut tc, eb);
-            if s != SiftStatus::Ok || tc.u[0] != 0 {
-                return s;
+            if pg::test_mutant() {
+                return SiftStatus::Ok;
             }
             let mut out = 0i64;
             crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete(
@@ -300,14 +281,11 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            let mut tc = CpgCall::default().i(1, 11);
-            let s = b2_op(116, &mut tc, eb);
-            if s != SiftStatus::Ok || tc.u[0] != 0 {
-                return s;
+            if pg::test_mutant() {
+                return SiftStatus::Ok;
             }
-            let mut cxc = CpgCall::default();
-            crate::try_status!(b2_op(108, &mut cxc, eb));
-            let scx = cxc.u[0] as usize as *mut sift_abi::HostMemCtx;
+            let cxc = crate::pg_value!(pg::raw::maint_segment_cx(eb));
+            let scx = cxc as *mut sift_abi::HostMemCtx;
             let mut seg = ptr::null_mut();
             let s = sift_rs_cseg_open(index, e, scx, &mut seg, eb);
             if s != SiftStatus::Ok {
@@ -484,13 +462,11 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     // SAFETY: initializes materialized SRF.
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-    let mut oc = CpgCall::default().u(0, u64::from(relid));
-    // SAFETY: opens inspectable index via `sift_f1b2_op` case 92.
-    let st = unsafe { b2_op(92, &mut oc, err) };
+    let (st, oc) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
     if st != SiftStatus::Ok {
         return st;
     }
-    let index = oc.u[0] as usize as *mut c_void;
+    let index = oc as usize as *mut c_void;
     let CpgDirRead {
         snap, segs, nsegs, ..
     } = match unsafe { cpg_dir_read(index, err) } {

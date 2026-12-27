@@ -4,9 +4,9 @@ use super::gorder_point::*;
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
 use crate::common::host_out;
 use crate::keycols::{
-    KeycolsRelInfoC, append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl,
-    list_has_str, point_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_heap_attno,
-    sift_r3_kc_heap_rows, sift_r3_kc_leaf_name, sift_r3_kc_rel_info,
+    append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, list_has_str,
+    point_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
+    sift_r3_kc_leaf_name,
 };
 use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_void};
@@ -23,25 +23,23 @@ pub(crate) unsafe fn auto_point_impl(
     {
         return Ok(());
     }
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-        unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-    })?;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let opt = unsafe { get_opt_string(index, 3)? }.unwrap_or_default();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-    let ordopt = unsafe { get_opt_string(index, 2)? };
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
+    let opt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
+            index,
+        ))
+    }
+    .unwrap_or_default();
+    let ordopt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+    };
     let ordauto = ordopt.as_deref().is_some_and(|s| auto_list_body(s).1) && rel.key_cut;
     let (_, autolist) = auto_list_body(&opt);
     if !opt.is_empty() && !autolist {
         return Ok(());
     }
-    let mut rows = 0.0f64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_rows`.
-        unsafe { sift_r3_kc_heap_rows(heap, &mut rows, eb) }
+    let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
+        sift_r3_kc_heap_rows(heap, out, eb)
     })?;
     let mut base = 0.0f64;
     crate::guard::host_try(|eb| {
@@ -108,8 +106,8 @@ pub(crate) unsafe fn auto_point_impl(
     // SAFETY: reads keycols option flags from `index`.
     let rk_on = unsafe { super::kc_opt_flags(index) }.rk_on;
     if rk_on {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-        let rk = unsafe { get_opt_string(index, 9)? }.unwrap_or_default();
+        let rk = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_row_key(index)) }
+            .unwrap_or_default();
         if !list_has_str(&list, &rk) {
             append_name(&mut list, &rk);
         }
@@ -142,12 +140,7 @@ pub unsafe fn sift_rs_col_group_reason(
     crate::ffi_guard!(err, {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`.
         let target = unsafe { cstr_to_str(name) };
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-            unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-        })?;
+        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         // SAFETY: `rel.schema` is valid and non-null per caller contract.
         let ncols = unsafe { (*rel.schema).ncols as usize };
         let mut result = String::from("hint");
@@ -227,12 +220,7 @@ pub unsafe fn sift_rs_col_build_gap(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-            unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-        })?;
+        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         if !rel.key_cut {
             // SAFETY: `out` is valid and within bounds per caller contract.
             unsafe { *out = 0 };
@@ -250,10 +238,14 @@ pub unsafe fn sift_rs_col_build_gap(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_point_base_bytes`.
             unsafe { sift_r3_kc_point_base_bytes(heap, index, &mut row, eb) }
         })?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-        let pt = unsafe { get_opt_string(index, 3)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-        let ord = unsafe { get_opt_string(index, 2)? };
+        let pt = unsafe {
+            get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
+                index,
+            ))
+        };
+        let ord = unsafe {
+            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+        };
         row += point_dir_bytes(tuples, -1.0) * (list_len(pt.as_deref()) as f64)
             + 5.0 * (list_len(ord.as_deref()) as f64);
         let max_blk = f64::from(u32::MAX - 1) / 2.0;

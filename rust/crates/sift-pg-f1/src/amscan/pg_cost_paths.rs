@@ -1,6 +1,7 @@
 //! Planner cost extraction, ordered/address path generation, and rel-info hooks
-//! for Format 1 AM scan (`src/host_pg/f1_pg_index_scan.c` op 1 + `f1_pg_root_hooks.c`).
+//! for Format 1 AM scan.
 
+use crate::leaf::pg;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -11,7 +12,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::col::scope::make::sift_rs_scope_journal_managed;
 use crate::common::check_host_st;
 use crate::host::sift_rs_col_is_scope_journal;
@@ -82,17 +83,15 @@ pub(super) struct CostEnv {
 }
 
 pub(super) unsafe fn cost_env() -> CostEnv {
-    let mut r = SiftF1APgReq::sub(0).i(1, 5);
-    // SAFETY: reads planner GUC values and `sift_col_am_oid()`.
-    unsafe { call1_infallible(0, &mut r) };
+    let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
     CostEnv {
-        seq_page_cost: r.f64s[0],
-        cpu_tuple_cost: r.f64s[1],
-        cpu_index_tuple_cost: r.f64s[2],
-        cpu_operator_cost: r.f64s[3],
-        enable_col_scan: r.b[0],
-        enable_agg: r.b[1],
-        col_am_oid: r.u32s[0],
+        seq_page_cost: r.1,
+        cpu_tuple_cost: r.2,
+        cpu_index_tuple_cost: r.3,
+        cpu_operator_cost: r.4,
+        enable_col_scan: r.5,
+        enable_agg: r.6,
+        col_am_oid: r.7,
     }
 }
 
@@ -115,30 +114,9 @@ pub(super) unsafe fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> 
     Ok(out)
 }
 
-pub(super) unsafe fn bms_op_ptr(
-    w: i32,
-    a: *mut c_void,
-    b: *mut c_void,
-    x: i32,
-) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftF1APgReq::sub(3).i(1, 1).i(2, w).p(0, a).p(1, b).i(3, x);
-    // SAFETY: runs PG bms/list op under `SIFT_HOST_TRY`.
-    unsafe { call1(1, &mut r)? };
-    Ok(r.p[2])
-}
-
-pub(super) unsafe fn bms_op_bool(w: i32, a: *mut c_void, b: *mut c_void, x: i32) -> bool {
-    let mut r = SiftF1APgReq::sub(3).i(1, 1).i(2, w).p(0, a).p(1, b).i(3, x);
-    // SAFETY: infallible PG bms predicate.
-    unsafe { call1_infallible(1, &mut r) };
-    r.b[0]
-}
-
 pub(super) unsafe fn bms_next(bms: *mut c_void, prev: i32) -> i32 {
-    let mut r = SiftF1APgReq::sub(3).i(1, 1).i(2, 8).p(0, bms).i(3, prev);
-    // SAFETY: calls `bms_next_member`.
-    unsafe { call1_infallible(1, &mut r) };
-    r.i32s[4]
+    let r = unsafe { pg::bms_next_member(bms, prev) };
+    r
 }
 
 pub(super) unsafe fn pull_varattnos(
@@ -146,47 +124,13 @@ pub(super) unsafe fn pull_varattnos(
     node: *mut c_void,
     varno: u32,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftF1APgReq::sub(3).i(1, 0).p(0, bm).p(1, node).u(0, varno);
-    // SAFETY: invokes `pull_varattnos` under `SIFT_HOST_TRY`.
-    unsafe { call1(1, &mut r)? };
-    Ok(r.p[0])
+    let r = unsafe { pg::pull_varattnos(bm, node, varno) }?;
+    Ok(r)
 }
 
-pub(super) unsafe fn node_inspect(node: *mut c_void) -> SiftF1APgReq {
-    let mut r = SiftF1APgReq::sub(1).i(1, 0).p(0, node);
-    // SAFETY: reads PG `Node` tag and payload fields.
-    unsafe { call1_infallible(1, &mut r) };
+pub(super) unsafe fn node_inspect(node: *mut c_void) -> pg::NodeInfo {
+    let r = unsafe { pg::inspect_node(node) }.unwrap_or_default();
     r
-}
-
-pub(super) unsafe fn pg_oid_query(
-    w: i32,
-    u0: u32,
-    u2: u32,
-    i3: i32,
-    p0: *mut c_void,
-) -> Result<u32, SiftError> {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 3)
-        .i(2, w)
-        .u(0, u0)
-        .u(2, u2)
-        .i(3, i3)
-        .p(0, p0);
-    // SAFETY: calls PG opclass/opfamily/exprType leaf under `SIFT_HOST_TRY`.
-    unsafe { call1(1, &mut r)? };
-    Ok(r.u32s[1])
-}
-
-pub(super) unsafe fn pg_bool_query(
-    w: i32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-) -> Result<bool, SiftError> {
-    let mut r = SiftF1APgReq::sub(0).i(1, 2).i(2, w).p(0, p0).p(1, p1);
-    // SAFETY: calls PG planner predicate under `SIFT_HOST_TRY`.
-    unsafe { call1(1, &mut r)? };
-    Ok(r.b[0])
 }
 
 unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError> {
@@ -197,14 +141,9 @@ unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), Si
     let st = unsafe { sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb) };
     check_host_st(st, &eb)?;
 
-    let mut ra = SiftF1APgReq::sub(2)
-        .i(1, 0)
-        .u64v(0, const_datum)
-        .b(0, false);
-    // SAFETY: detoasts array header to inspect `VARSIZE`.
-    unsafe { call1(1, &mut ra)? };
-    let arr_ptr = ra.p[1].cast::<u8>();
-    let arr_sz = ra.u32s[1] as usize;
+    let ra = unsafe { pg::datum_get_array_type_p(const_datum, false) }?;
+    let arr_ptr = ra.0.cast::<u8>();
+    let arr_sz = ra.2 as usize;
 
     if !cx.is_null() {
         let hit = SET_MEMO.with(|cell| {
@@ -231,12 +170,10 @@ unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), Si
         }
     }
 
-    let mut rd = SiftF1APgReq::sub(2).i(1, 0).u64v(0, const_datum).b(0, true);
-    // SAFETY: deconstructs array under `SIFT_HOST_TRY`.
-    unsafe { call1(1, &mut rd)? };
-    let el = rd.p[2].cast::<usize>();
-    let nl = rd.p[3].cast::<bool>();
-    let n = rd.i32s[3].max(0) as usize;
+    let rd = unsafe { pg::datum_get_array_type_p(const_datum, true) }?;
+    let el = rd.4.cast::<usize>();
+    let nl = rd.5.cast::<bool>();
+    let n = rd.6.max(0) as usize;
 
     let alloc_cx = if !cx.is_null() {
         cx
@@ -267,9 +204,7 @@ unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), Si
         // SAFETY: `vals` has `m` initialized elements.
         unsafe { core::slice::from_raw_parts_mut(vals, m) }.sort_unstable();
     }
-    let mut rt = SiftF1APgReq::sub(0).i(1, 6).i(2, 4);
-    // SAFETY: increments `sift_col_key_sorts` under `SIFT_TESTING`.
-    unsafe { call1_infallible(0, &mut rt) };
+    let _ = unsafe { pg::count_sorts() };
 
     if !cx.is_null() {
         let need_save = SET_MEMO.with(|cell| cell.borrow().used < 4);
@@ -314,62 +249,42 @@ unsafe fn clause_range(
     *nset = 0;
 
     let ni = unsafe { node_inspect(clause) };
-    let tag = ni.i32s[2];
+    let tag = ni.0;
     if tag != TAG_OP_EXPR && tag != TAG_SAO_EXPR {
         return Ok(false);
     }
-    let opno = ni.u32s[0];
-    let args = ni.p[1];
+    let opno = ni.1;
+    let args = ni.3;
     let left = unsafe { list_nth_ptr(args, 0) };
     let right0 = unsafe { list_nth_ptr(args, 1) };
-    let mut strat = unsafe { pg_oid_query(6, opno, opfamily, 0, ptr::null_mut())? as i32 };
+    let mut strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
 
-    let mut re = SiftF1APgReq::sub(0)
-        .i(1, 4)
-        .p(0, root)
-        .p(1, right0)
-        .b(0, true);
-    // SAFETY: calls `estimate_expression_value`.
-    unsafe { call1(1, &mut re)? };
-    let right = re.p[2];
+    let re = unsafe { pg::estimate_expression_value(root, right0) }?;
+    let right = re;
     let ri = unsafe { node_inspect(right) };
-    if ri.i32s[2] != TAG_CONST || ri.b[0] {
+    if ri.0 != TAG_CONST || ri.4 {
         return Ok(false);
     }
-    let ctype = ri.u32s[0];
-    let cval = ri.u64s[0];
-    let ltype = unsafe { pg_oid_query(1, 0, 0, 0, left)? };
+    let ctype = ri.1;
+    let cval = ri.6;
+    let ltype = unsafe { pg::expr_type(left) }?;
     let rtype = if tag == TAG_OP_EXPR {
         ctype
     } else {
-        unsafe { pg_oid_query(2, ctype, 0, 0, ptr::null_mut())? }
+        unsafe { pg::get_element_type(ctype) }?
     };
 
-    let mut rx = SiftF1APgReq::sub(0)
-        .i(1, 5)
-        .u(0, ltype)
-        .u(1, rtype)
-        .b(1, false);
-    // SAFETY: calls `xtime_pair`.
-    unsafe { call1(1, &mut rx)? };
-    if rx.b[0] {
+    let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;
+    if rx.0 {
         if tag != TAG_OP_EXPR {
             return Ok(false);
         }
-        let mut rxb = SiftF1APgReq::sub(0)
-            .i(1, 5)
-            .u(0, ltype)
-            .u(1, ctype)
-            .u64v(0, cval)
-            .i(3, strat)
-            .b(1, true);
-        // SAFETY: calls `xtime_bound`.
-        unsafe { call1(1, &mut rxb)? };
-        if rxb.i32s[2] != 1 {
+        let rxb = unsafe { pg::xtime_pair(ltype, ctype, true, cval, strat) }?;
+        if rxb.1 != 1 {
             return Ok(false);
         }
-        strat = rxb.i32s[3];
-        let v = rxb.i64s[0];
+        strat = rxb.2;
+        let v = rxb.3;
         apply_bound(strat, v, lo, hi);
         return Ok(true);
     }
@@ -385,10 +300,8 @@ unsafe fn clause_range(
         return Ok(true);
     }
 
-    let mut ra = SiftF1APgReq::sub(2).i(1, 0).u64v(0, cval).b(0, false);
-    // SAFETY: reads array element type.
-    unsafe { call1(1, &mut ra)? };
-    let et = ra.u32s[0];
+    let ra = unsafe { pg::datum_get_array_type_p(cval, false) }?;
+    let et = ra.1;
     if strat != BT_EQUAL
         || !matches!(
             et,
@@ -412,13 +325,11 @@ unsafe fn prefix_clause(args: *mut c_void, strategy: i32) -> Result<bool, SiftEr
     }
     let snd = unsafe { list_nth_ptr(args, 1) };
     let ci = unsafe { node_inspect(snd) };
-    if ci.i32s[2] != TAG_CONST || ci.b[0] || ci.u32s[0] != TEXTOID {
+    if ci.0 != TAG_CONST || ci.4 || ci.1 != TEXTOID {
         return Ok(false);
     }
-    let mut rt = SiftF1APgReq::sub(2).i(1, 1).u64v(0, ci.u64s[0]);
-    // SAFETY: detoasts text datum.
-    unsafe { call1(1, &mut rt)? };
-    let len = rt.u32s[0] as usize;
+    let rt = unsafe { pg::scan_datum_get_text_pp(ci.6) }?;
+    let len = rt.1 as usize;
     if len == 0 {
         return Ok(false);
     }
@@ -426,38 +337,30 @@ unsafe fn prefix_clause(args: *mut c_void, strategy: i32) -> Result<bool, SiftEr
         return Ok(true);
     }
     // SAFETY: `len > 0` so first byte is readable.
-    let b0 = unsafe { *rt.p[1].cast::<u8>() };
+    let b0 = unsafe { *rt.0.cast::<u8>() };
     Ok(b0 != b'%' && b0 != b'_' && b0 != b'\\')
 }
 
-unsafe fn ios_var_columns(ii_r: &SiftF1APgReq, rel_r: &SiftF1APgReq) -> Result<c_int, SiftError> {
-    let relid = rel_r.u32s[0];
-    let mut used = unsafe { pull_varattnos(ptr::null_mut(), rel_r.p[1], relid)? };
-    let nri = unsafe { list_len(rel_r.p[2]) };
+unsafe fn ios_var_columns(
+    ii_r: &pg::IndexInfo,
+    rel_r: &pg::RelationInfo,
+) -> Result<c_int, SiftError> {
+    let relid = rel_r.6;
+    let mut used = unsafe { pull_varattnos(ptr::null_mut(), rel_r.0, relid)? };
+    let nri = unsafe { list_len(rel_r.1) };
     for i in 0..nri {
-        let ri = unsafe { list_nth_ptr(rel_r.p[2], i) };
-        let mut rri = SiftF1APgReq::sub(1).i(1, 5).i(2, 1).p(0, ri);
-        // SAFETY: reads `RestrictInfo.clause`.
-        unsafe { call1_infallible(1, &mut rri) };
-        used = unsafe { pull_varattnos(used, rri.p[1], relid)? };
+        let ri = unsafe { list_nth_ptr(rel_r.1, i) };
+        let rri = unsafe { pg::pseudoconstant(ri) };
+        used = unsafe { pull_varattnos(used, rri.0, relid)? };
     }
-    let nk = ii_r.i32s[2];
-    let keys = ii_r.p[4].cast::<i16>();
-    let colls = ii_r.p[5].cast::<u32>();
+    let nk = ii_r.9;
+    let keys = ii_r.3.cast::<i16>();
+    let colls = ii_r.4.cast::<u32>();
     let mut n = 0;
     for col in 0..nk as usize {
         // SAFETY: `col < nk`.
         let (coll, k) = unsafe { (*colls.add(col), *keys.add(col)) };
-        if coll != 0
-            && unsafe {
-                bms_op_bool(
-                    5,
-                    used,
-                    ptr::null_mut(),
-                    i32::from(k) - FIRST_LOW_INVALID_ATTNO,
-                )
-            }
-        {
+        if coll != 0 && unsafe { pg::bms_is_member(i32::from(k) - FIRST_LOW_INVALID_ATTNO, used) } {
             n += 1;
         }
     }
@@ -471,29 +374,24 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     nris: c_int,
     out_sel: *mut f64,
 ) -> Result<(), SiftError> {
-    let mut rp = SiftF1APgReq::sub(1).i(1, 1).p(0, path);
-    // SAFETY: reads `IndexPath.indexinfo`.
-    unsafe { call1_infallible(1, &mut rp) };
-    let mut rii = SiftF1APgReq::sub(1).i(1, 2).p(0, rp.p[1]);
-    unsafe { call1_infallible(1, &mut rii) };
-    let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rii.p[1]);
-    unsafe { call1_infallible(1, &mut rrel) };
+    let rp = unsafe { pg::path_info(path) };
+    let rii = unsafe { pg::index_info(rp.0, false, false) };
+    let rrel = unsafe { pg::scan_relation_info(rii.0, false, core::ptr::null_mut()) };
     let mut lst = ptr::null_mut();
     for i in 0..nris as usize {
         // SAFETY: `i < nris`.
-        lst = unsafe { bms_op_ptr(4, lst, *ris.add(i), 0)? };
+        lst = unsafe { pg::scan_lappend(lst, *ris.add(i)) }?;
     }
-    let mut rs = SiftF1APgReq::sub(0)
-        .i(1, 1)
-        .p(0, root)
-        .p(1, lst)
-        .u(0, rrel.u32s[0])
-        .b(0, true);
-    let sel_res = unsafe { call1(1, &mut rs) };
+    let mut rs: f64 = Default::default();
+    let sel_res = {
+        unsafe { pg::clauselist_selectivity(root, lst, rrel.6) }.map(|value| {
+            rs = value;
+        })
+    };
     unsafe { list_free(lst) };
     sel_res?;
     // SAFETY: `out_sel` is writable.
-    unsafe { *out_sel = rs.f64s[0] };
+    unsafe { *out_sel = rs };
     Ok(())
 }
 
@@ -504,14 +402,11 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
     out: *mut CostPlanInC,
 ) -> Result<(), SiftError> {
     let env = unsafe { cost_env() };
-    let mut rp = SiftF1APgReq::sub(1).i(1, 1).p(0, path);
-    unsafe { call1_infallible(1, &mut rp) };
-    let mut rii = SiftF1APgReq::sub(1).i(1, 2).p(0, rp.p[1]);
-    unsafe { call1_infallible(1, &mut rii) };
-    let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rii.p[1]);
-    unsafe { call1_infallible(1, &mut rrel) };
+    let rp = unsafe { pg::path_info(path) };
+    let rii = unsafe { pg::index_info(rp.0, false, false) };
+    let rrel = unsafe { pg::scan_relation_info(rii.0, false, core::ptr::null_mut()) };
 
-    let indexoid = rii.u32s[0];
+    let indexoid = rii.7;
     let irel = unsafe { index_open(indexoid, ACCESS_SHARE_LOCK)? };
     let close_on_err = |irel: *mut c_void| {
         let _ = unsafe { index_close(irel, ACCESS_SHARE_LOCK) };
@@ -541,15 +436,10 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
 
     let mut irel_open = true;
     let inner = (|| -> Result<(), SiftError> {
-        let mut rgc = SiftF1APgReq::sub(0)
-            .i(1, 0)
-            .p(0, root)
-            .p(1, path)
-            .f64v(0, loop_count);
-        unsafe { call1(1, &mut rgc)? };
-        let mut num_index_tuples = rgc.f64s[1];
-        let mut index_sel = rgc.f64s[2];
-        let num_sa_scans = rgc.f64s[3];
+        let rgc = unsafe { pg::genericcostestimate(root, path, loop_count) }?;
+        let mut num_index_tuples = rgc.0;
+        let mut index_sel = rgc.1;
+        let num_sa_scans = rgc.2;
 
         let mut handed = 0.0f64;
         let mut eb = SiftErrBuf::zeroed();
@@ -567,28 +457,27 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         o.num_index_tuples = num_index_tuples;
         o.index_selectivity = index_sel;
         o.num_sa_scans = num_sa_scans;
-        o.rel_pages = rrel.f64s[0];
-        o.rel_tuples = rrel.f64s[1];
-        o.index_pages = rii.f64s[0];
+        o.rel_pages = rrel.8;
+        o.rel_tuples = rrel.9;
+        o.index_pages = rii.11;
         o.seq_page_cost = env.seq_page_cost;
         o.cpu_tuple_cost = env.cpu_tuple_cost;
         o.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
-        o.nkeycolumns = rii.i32s[2];
-        o.is_index_scan = rp.b[0];
-        o.is_index_only = rp.b[1];
+        o.nkeycolumns = rii.9;
+        o.is_index_scan = rp.6;
+        o.is_index_only = rp.7;
 
-        let scandir = rp.i32s[3];
-        let pathkeys = rp.p[5];
+        let scandir = rp.8;
+        let pathkeys = rp.4;
         if scandir != 0 && !pathkeys.is_null() {
             let mut pair = false;
             let mut te0_expr = ptr::null_mut();
-            if !rii.p[2].is_null() {
-                let te0 = unsafe { list_nth_ptr(rii.p[2], 0) };
-                let mut rte = SiftF1APgReq::sub(1).i(1, 5).i(2, 2).p(0, te0);
-                unsafe { call1_infallible(1, &mut rte) };
-                te0_expr = rte.p[1];
-                if !rte.p[2].is_null() {
-                    let nm = unsafe { CStr::from_ptr(rte.p[2].cast()) };
+            if !rii.1.is_null() {
+                let te0 = unsafe { list_nth_ptr(rii.1, 0) };
+                let rte = unsafe { pg::resname(te0) };
+                te0_expr = rte.0;
+                if !rte.1.is_null() {
+                    let nm = unsafe { CStr::from_ptr(rte.1.cast()) };
                     pair = nm.to_bytes() == b"sift_ordered_pair_scan";
                 }
             }
@@ -600,16 +489,11 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 || (leaf >= 0
                     && !pagg.is_null()
                     && unsafe { (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE });
-            o.ordered_groups = if pair && !rp.p[2].is_null() {
+            o.ordered_groups = if pair && !rp.1.is_null() {
                 1.0
             } else if pair {
-                let mut rng = SiftF1APgReq::sub(0)
-                    .i(1, 1)
-                    .p(0, root)
-                    .p(1, te0_expr)
-                    .f64v(1, rrel.f64s[1].max(1.0));
-                unsafe { call1(1, &mut rng)? };
-                rng.f64s[0].min(num_index_tuples)
+                let rng = unsafe { pg::group_count(root, te0_expr, rrel.9.max(1.0)) }?;
+                rng.min(num_index_tuples)
             } else {
                 0.0
             };
@@ -618,7 +502,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             return Ok(());
         }
 
-        let nk = rii.i32s[2] as usize;
+        let nk = rii.9 as usize;
         let first_copy =
             unsafe { palloc_cur((nk + 1) * size_of::<c_int>(), false)? }.cast::<c_int>();
         // SAFETY: `rcr.p[7]` holds `cr->first` with `nk + 1` entries.
@@ -637,24 +521,19 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             0
         };
 
-        let mut rroot = SiftF1APgReq::sub(1).i(1, 4).p(0, root);
-        unsafe { call1_infallible(1, &mut rroot) };
-        let ic_list = rp.p[2];
+        let rroot = unsafe { pg::query_info(root) };
+        let ic_list = rp.1;
         let nic = unsafe { list_len(ic_list) };
-        if rroot.b[0] {
+        if rroot.7 {
             for i in 0..nic {
                 let ic = unsafe { list_nth_ptr(ic_list, i) };
-                let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
-                unsafe { call1_infallible(1, &mut ric) };
-                let nq = unsafe { list_len(ric.p[1]) };
+                let ric = unsafe { pg::indexquals(ic) };
+                let nq = unsafe { list_len(ric.1) };
                 for j in 0..nq {
-                    let ri = unsafe { list_nth_ptr(ric.p[1], j) };
-                    let mut rri = SiftF1APgReq::sub(1).i(1, 5).i(2, 1).p(0, ri);
-                    unsafe { call1_infallible(1, &mut rri) };
-                    if unsafe { pg_bool_query(6, rri.p[1], root)? } {
-                        o.rescan = 0.9
-                            * (rrel.f64s[0] * env.seq_page_cost
-                                + rrel.f64s[1] * env.cpu_tuple_cost);
+                    let ri = unsafe { list_nth_ptr(ric.1, j) };
+                    let rri = unsafe { pg::pseudoconstant(ri) };
+                    if unsafe { pg::f1a1_exec_param_of_parent(rri.0, root) }? {
+                        o.rescan = 0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
                     }
                 }
             }
@@ -663,34 +542,31 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let mut total_q = 0usize;
         for i in 0..nic {
             let ic = unsafe { list_nth_ptr(ic_list, i) };
-            let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
-            unsafe { call1_infallible(1, &mut ric) };
-            total_q += unsafe { list_len(ric.p[1]).max(0) as usize };
+            let ric = unsafe { pg::indexquals(ic) };
+            total_q += unsafe { list_len(ric.1).max(0) as usize };
         }
         let qs = if total_q > 0 {
             unsafe { palloc_cur(total_q * size_of::<CostQualC>(), true)? }.cast::<CostQualC>()
         } else {
             ptr::null_mut()
         };
-        let opfams = rii.p[3].cast::<u32>();
+        let opfams = rii.2.cast::<u32>();
         let mut qi = 0usize;
         for i in 0..nic {
             let ic = unsafe { list_nth_ptr(ic_list, i) };
-            let mut ric = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, ic);
-            unsafe { call1_infallible(1, &mut ric) };
-            let col = ric.i32s[3];
+            let ric = unsafe { pg::indexquals(ic) };
+            let col = ric.0;
             let leaf = unsafe { *first_copy.add((col + 1) as usize) };
             let opf = unsafe { *opfams.add(col as usize) };
-            let nq = unsafe { list_len(ric.p[1]) };
+            let nq = unsafe { list_len(ric.1) };
             for j in 0..nq {
-                let ri = unsafe { list_nth_ptr(ric.p[1], j) };
-                let mut rri = SiftF1APgReq::sub(1).i(1, 5).i(2, 1).p(0, ri);
-                unsafe { call1_infallible(1, &mut rri) };
-                let cl = rri.p[1];
+                let ri = unsafe { list_nth_ptr(ric.1, j) };
+                let rri = unsafe { pg::pseudoconstant(ri) };
+                let cl = rri.0;
                 let ci = unsafe { node_inspect(cl) };
-                let tag = ci.i32s[2];
+                let tag = ci.0;
                 let opno = if tag == TAG_OP_EXPR || tag == TAG_SAO_EXPR {
-                    ci.u32s[0]
+                    ci.1
                 } else {
                     0
                 };
@@ -703,26 +579,19 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 q.is_op = tag == TAG_OP_EXPR;
                 q.is_sao = tag == TAG_SAO_EXPR;
                 q.is_nulltest = tag == TAG_NULL_TEST;
-                q.use_or = q.is_sao && ci.b[0];
+                q.use_or = q.is_sao && ci.4;
                 q.strategy = if opno != 0 {
-                    unsafe { pg_oid_query(6, opno, opf, 0, ptr::null_mut())? as c_int }
+                    unsafe { pg::get_op_opfamily_strategy(opno, opf) }? as c_int
                 } else {
                     0
                 };
-                q.is_prefix = q.is_op && unsafe { prefix_clause(ci.p[1], q.strategy)? };
-                let mut rcs = SiftF1APgReq::sub(0)
-                    .i(1, 1)
-                    .p(0, root)
-                    .p(1, ri)
-                    .u(0, rrel.u32s[0])
-                    .b(1, true);
-                unsafe { call1(1, &mut rcs)? };
-                q.sel = rcs.f64s[0];
+                q.is_prefix = q.is_op && unsafe { prefix_clause(ci.3, q.strategy)? };
+                let rcs = unsafe { pg::clause_selectivity(root, ri, rrel.6) }?;
+                q.sel = rcs;
                 q.arr_len = if q.is_sao {
-                    let snd = unsafe { list_nth_ptr(ci.p[1], 1) };
-                    let mut ral = SiftF1APgReq::sub(0).i(1, 1).p(0, root).p(1, snd).b(2, true);
-                    unsafe { call1(1, &mut ral)? };
-                    ral.f64s[0]
+                    let snd = unsafe { list_nth_ptr(ci.3, 1) };
+                    let ral = unsafe { pg::array_length(root, snd) }?;
+                    ral
                 } else {
                     1.0
                 };
@@ -748,12 +617,12 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                         q.set = set_p;
                         if !q.has_range
                             && q.is_op
-                            && unsafe { list_len(ci.p[1]) } == 2
+                            && unsafe { list_len(ci.3) } == 2
                             && q.strategy == BT_EQUAL
                         {
-                            let a0 = unsafe { node_inspect(list_nth_ptr(ci.p[1], 0)) };
-                            let a1 = unsafe { node_inspect(list_nth_ptr(ci.p[1], 1)) };
-                            if a0.i32s[2] != TAG_CONST && a1.i32s[2] != TAG_CONST {
+                            let a0 = unsafe { node_inspect(list_nth_ptr(ci.3, 0)) };
+                            let a1 = unsafe { node_inspect(list_nth_ptr(ci.3, 1)) };
+                            if a0.0 != TAG_CONST && a1.0 != TAG_CONST {
                                 q.is_param_eq = true;
                             }
                         }

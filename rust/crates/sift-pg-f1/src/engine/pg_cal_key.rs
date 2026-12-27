@@ -1,5 +1,6 @@
 //! Format 1 calendar keys and tests.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -10,7 +11,7 @@ use sift_host::SiftError;
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
-use crate::amscan::pg_ops::call1_infallible;
+
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::engine::preagg_orch::{PredHostCbs, SiftF1PredC, SiftSrcHistC};
 use crate::engine::{
@@ -405,11 +406,10 @@ unsafe extern "C" fn ph_cal_next(grain: c_int, day: i64) -> i64 {
 }
 
 unsafe extern "C" fn ph_text_bytes(tp: *const c_void, p: *mut *const u8, len: *mut u32) {
-    let mut r = SiftF1APgReq::sub(2).i(1, 1).u64v(0, tp as usize as u64);
-    unsafe { call1_infallible(1, &mut r) };
+    let r = unsafe { pg::scan_datum_get_text_pp(tp as usize as u64) }.unwrap_or_default();
     unsafe {
-        *p = r.p[1].cast();
-        *len = r.u32s[0];
+        *p = r.0.cast();
+        *len = r.1;
     }
 }
 

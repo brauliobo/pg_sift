@@ -1,5 +1,6 @@
 //! `cn_op` dispatcher for Format 1 connection driver (`conn_driver.rs`).
 
+use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -10,7 +11,7 @@ use sift_host::SiftError;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, SiftF1APgReq, f1a2_try, pg_rs_call};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_choices_par::col_final_name_impl;
 use crate::col::pg_prim::CpgCall;
@@ -427,11 +428,12 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 unsafe { pg_notice(&msg, None, None)? };
             } else {
                 let cm = cstr_of(&msg);
-                let mut rl = SiftF1APgReq::sub(1)
-                    .i(1, 6)
-                    .p(0, cm.as_ptr().cast_mut().cast())
-                    .b(0, false);
-                unsafe { call1_infallible(2, &mut rl) };
+
+                {
+                    {
+                        let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+                    }
+                };
             }
         }
         11 => {
@@ -488,12 +490,10 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let mut rlk = SiftF1APgReq::sub(1).i(1, 2).i(2, 0).u(0, hm.oid);
             unsafe { f1a2_try(1, &mut rlk)? };
             let trim = if c.b[0] {
-                let mut rsn = SiftF1APgReq::sub(1).i(1, 5).b(0, true).b(1, false);
-                unsafe { call1(2, &mut rsn)? };
-                let mut rsi = SiftF1APgReq::sub(1).i(1, 2).i(2, 5).p(0, rsn.p[1]);
+                let rsn = unsafe { pg::scan_register_snapshot(false) }?;
+                let mut rsi = SiftF1APgReq::sub(1).i(1, 2).i(2, 5).p(0, rsn);
                 let res_i = unsafe { f1a2_try(1, &mut rsi) };
-                let mut run = SiftF1APgReq::sub(1).i(1, 5).p(0, rsn.p[1]).b(0, false);
-                unsafe { call1_infallible(2, &mut run) };
+                let _ = unsafe { pg::scan_unregister_snapshot(rsn) }.unwrap_or_default();
                 res_i?;
                 rsi.u32s[0]
             } else {

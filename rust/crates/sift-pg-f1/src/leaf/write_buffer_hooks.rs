@@ -1,6 +1,7 @@
 //! Rust orchestration for Format 1 write-buffer PG hooks (`r3_b_*`, replacing `f1_pg_wbuf.c`).
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -8,10 +9,10 @@ use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::col::pg_prim::{CpgCall, sift_cpg_dir_free, sift_cpg_rel_indrelid};
+use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_rel_indrelid};
 use crate::core::batch::SiftColRowC;
 use crate::lane::lane::sift_rs_f1_lane_refresh;
-use crate::leaf::rollup_callbacks::{b3_op, b3_q};
+
 use crate::leaf::segment_callbacks::sift_r3_dir_segs_raw_ptr;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -112,41 +113,32 @@ pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut c_void, slots_max: c_int
 
 #[inline]
 pub(crate) unsafe fn r3_b_write_buffer_limit_kb(index: *mut c_void) -> u64 {
-    let mut q = CpgCall::default().i(0, 8).p(0, index);
-    unsafe { b3_q(18, &mut q) }
+    unsafe { pg::write_buffer_limit(index) }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_wbuf_key_leaf_pg(index: *mut c_void) -> c_int {
-    let mut q = CpgCall::default().i(0, 9).p(0, index);
-    unsafe { b3_q(18, &mut q) as i64 as c_int }
+    unsafe { pg::write_buffer_key(index) as i64 as c_int }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_rel_locator(index: *const c_void, loc: *mut CRelFileLocator) {
-    let mut q = CpgCall::default()
-        .i(0, 10)
-        .p(0, index.cast_mut())
-        .p(1, loc.cast());
-    unsafe { b3_q(18, &mut q) };
+    let _ = unsafe { pg::relation_locator(loc.cast(), index.cast_mut()) };
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_rel_tablespace(index: *const c_void) -> u32 {
-    let mut q = CpgCall::default().i(0, 11).p(0, index.cast_mut());
-    unsafe { b3_q(18, &mut q) as u32 }
+    unsafe { pg::reltablespace(index.cast_mut()) as u32 }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_rel_needs_wal(index: *const c_void) -> bool {
-    let mut q = CpgCall::default().i(0, 12).p(0, index.cast_mut());
-    unsafe { b3_q(18, &mut q) != 0 }
+    unsafe { pg::relation_needs_wal(index.cast_mut()) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_rel_uses_local_bufs(index: *const c_void) -> bool {
-    let mut q = CpgCall::default().i(0, 13).p(0, index.cast_mut());
-    unsafe { b3_q(18, &mut q) != 0 }
+    unsafe { pg::relation_uses_local_buffers(index.cast_mut()) != 0 }
 }
 
 pub(crate) unsafe fn r3_b_rel_schema_and_hint(
@@ -155,26 +147,20 @@ pub(crate) unsafe fn r3_b_rel_schema_and_hint(
     hint_out: *mut SiftCWbufHintC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().p(0, index).p(2, hint_out.cast());
-    let st = unsafe { b3_op(120, &mut c, err) };
+    let (st, c) = unsafe { pg::raw::buffer_relation(index, hint_out.cast(), err) };
     if st == SiftStatus::Ok {
-        unsafe { *schema_out = c.p[1].cast() };
+        unsafe { *schema_out = c.1.cast() };
     }
     st
 }
 
 #[inline]
 pub(crate) unsafe fn r3_b_rel_set_hint(index: *mut c_void, hint: *const SiftCWbufHintC) {
-    let mut q = CpgCall::default()
-        .i(0, 14)
-        .p(0, index)
-        .p(1, hint.cast_mut().cast());
-    unsafe { b3_q(18, &mut q) };
+    unsafe { pg::set_buffer_hint(index, hint.cast_mut().cast()) };
 }
 
 pub(crate) unsafe fn r3_b_invalidate_plans_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default().u(0, u64::from(heapoid));
-    unsafe { b3_op(121, &mut c, err) }
+    unsafe { pg::raw::cache_invalidate_relcache_by_relid(u64::from(heapoid), err).0 }
 }
 
 pub(crate) unsafe fn r3_b_flag_overflow_try(
@@ -202,11 +188,8 @@ pub(crate) unsafe fn r3_b_flag_overflow_try(
                     mask,
                     jmask,
                 };
-                let mut c = CpgCall::default()
-                    .i(0, 0)
-                    .p(0, index)
-                    .p(1, (&raw mut arg).cast());
-                res = unsafe { b3_op(122, &mut c, err) };
+
+                res = unsafe { pg::raw::lane_update(index, (&raw mut arg).cast(), err).0 };
                 if res != SiftStatus::Ok {
                     break;
                 }
@@ -217,8 +200,7 @@ pub(crate) unsafe fn r3_b_flag_overflow_try(
                 }
                 #[cfg(feature = "testing")]
                 {
-                    let mut tc = CpgCall::default().p(0, index).i(1, 2);
-                    let _ = unsafe { crate::leaf::maintenance_callbacks::b2_op(116, &mut tc, err) };
+                    let _ = unsafe { pg::raw::test_inval(index, err).0 };
                 }
             }
             unsafe {
@@ -247,11 +229,7 @@ pub(crate) unsafe fn r3_b_flag_ref_try(
     for i in 0..(nsegs.max(0) as usize) {
         let e = unsafe { &*segs.add(i) };
         if e.seg_gen == seg_gen && u16::from(e.format) < SIFT_COL_FORMAT_REFBUF {
-            let mut c = CpgCall::default()
-                .i(0, 1)
-                .p(0, index)
-                .p(1, (&raw mut g).cast());
-            res = unsafe { b3_op(122, &mut c, err) };
+            res = unsafe { pg::raw::lane_publish(index, (&raw mut g).cast(), err).0 };
             if res != SiftStatus::Ok {
                 break;
             }
@@ -300,16 +278,11 @@ pub(crate) unsafe fn r3_b_lane_lock_tail_try(
     buf_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 1)
-        .p(0, index)
-        .u(0, seg_gen)
-        .p(1, tails.cast_mut().cast());
-    let st = unsafe { b3_op(123, &mut c, err) };
+    let (st, c) = unsafe { pg::raw::lane_lock_tail(index, seg_gen, tails.cast_mut().cast(), err) };
     if st == SiftStatus::Ok {
         unsafe {
-            *lane_out = c.i[1] as c_int;
-            *buf_out = c.u[0] as i64 as c_int;
+            *lane_out = c.1 as c_int;
+            *buf_out = c.0 as i64 as c_int;
         }
     }
     st
@@ -357,16 +330,24 @@ pub(crate) unsafe fn r3_b_write_row_try(
                 spans: false,
                 _pad2: [0; 7],
             };
-            let mut c = CpgCall::default()
-                .i(0, 2)
-                .i(1, i64::from(cur_buf))
-                .u(0, hs as u64)
-                .p(0, index)
-                .p(1, (&raw mut pa).cast())
-                .b(0, false);
-            crate::try_status!(unsafe { b3_op(123, &mut c, err) });
+            let c = crate::pg_value!(unsafe {
+                pg::raw::page_edit_begin(
+                    i64::from(cur_buf),
+                    hs as u64,
+                    false,
+                    (&raw mut pa).cast(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    0,
+                    false,
+                    index,
+                    err,
+                )
+            });
             unsafe {
-                *tail_out = c.u[1] as u32;
+                *tail_out = c as u32;
                 *crossed_out = crossed;
             }
             return SiftStatus::Ok;
@@ -382,20 +363,22 @@ pub(crate) unsafe fn r3_b_write_row_try(
             spans: done + n < len,
             _pad2: [0; 7],
         };
-        let mut c = CpgCall::default()
-            .i(0, 3)
-            .i(1, i64::from(lane))
-            .i(2, i64::from(cur_buf))
-            .p(0, index)
-            .p(1, (&raw mut pa).cast())
-            .u(0, hr.seg_gen)
-            .u(1, u64::from(hr.hdr))
-            .u(2, hs as u64)
-            .u(3, u64::from(limit))
-            .b(0, place);
-        crate::try_status!(unsafe { b3_op(123, &mut c, err) });
-        cur_buf = c.u[0] as i64 as c_int;
-        crossed |= c.b[1];
+        let c = crate::pg_value!(unsafe {
+            pg::raw::lane_grow(
+                index,
+                hr.seg_gen,
+                u64::from(hr.hdr),
+                i64::from(lane),
+                i64::from(cur_buf),
+                hs as u64,
+                u64::from(limit),
+                place,
+                (&raw mut pa).cast(),
+                err,
+            )
+        });
+        cur_buf = c.0 as i64 as c_int;
+        crossed |= c.1;
         if place {
             first = false;
             done += n;
@@ -405,8 +388,7 @@ pub(crate) unsafe fn r3_b_write_row_try(
 
 #[inline]
 pub(crate) unsafe fn r3_b_pend_page_room(buf: c_int) -> usize {
-    let mut q = CpgCall::default().i(0, 15).i(1, i64::from(buf));
-    unsafe { b3_q(18, &mut q) as usize }
+    unsafe { pg::lane_room(i64::from(buf)) as usize }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -422,20 +404,22 @@ pub(crate) unsafe fn r3_b_pend_write_batch_try(
     has_keys: bool,
     n: c_int,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = crate::f1_cpg_op!(@rust b3_op, 123,
-        i[0] = 2,
-        i[1] = i64::from(buf),
-        i[2] = i64::from(n),
-        u[0] = hs as u64,
-        p[0] = index,
-        p[1] = tids.cast_mut().cast(),
-        p[2] = flags.cast_mut().cast(),
-        p[3] = payloads.cast_mut().cast(),
-        p[4] = lens.cast_mut().cast(),
-        p[5] = keys.cast_mut().cast(),
-        b[0] = true,
-        b[1] = has_keys)?;
-    Ok(c.u[1] as u32)
+    let c = unsafe {
+        pg::page_edit_begin(
+            i64::from(buf),
+            hs as u64,
+            true,
+            tids.cast_mut().cast(),
+            flags.cast_mut().cast(),
+            payloads.cast_mut().cast(),
+            lens.cast_mut().cast(),
+            keys.cast_mut().cast(),
+            i64::from(n),
+            has_keys,
+            index,
+        )
+    }?;
+    Ok(c as u32)
 }
 
 pub(crate) unsafe fn r3_b_lane_iter_init_try(
@@ -490,27 +474,30 @@ pub(crate) unsafe fn r3_b_ref_fetch_try(
     let rr = unsafe { &mut *r };
     let index = rr.cur.index;
     let mut env = B3RefFetchEnvC { raw: [0; 12] };
-    let mut oc = CpgCall::default()
-        .i(0, 0)
-        .p(0, index)
-        .p(1, (&raw mut env).cast());
-    crate::try_status!(unsafe { b3_op(124, &mut oc, err) });
-    let schema = oc.u[0] as usize as *const SiftColSchema;
+    let oc = crate::pg_value!(unsafe { pg::raw::fetch_begin(index, (&raw mut env).cast(), err) });
+    let schema = oc as usize as *const SiftColSchema;
     let mut res = SiftStatus::Ok;
     for i in 0..(n.max(0) as usize) {
         let x = unsafe { &mut **ord.add(i) };
         let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
-        let mut fc = CpgCall::default()
-            .i(0, 1)
-            .p(0, (&raw mut env).cast())
-            .p(1, (&raw const x.tid).cast_mut().cast())
-            .p(2, (&raw mut row).cast())
-            .u(0, u64::from(x.xmin));
-        res = unsafe { b3_op(124, &mut fc, err) };
+        let fc;
+        res = unsafe {
+            {
+                let (status, value) = pg::raw::fetch_tuple(
+                    (&raw mut env).cast(),
+                    (&raw const x.tid).cast_mut().cast(),
+                    u64::from(x.xmin),
+                    (&raw mut row).cast(),
+                    err,
+                );
+                fc = value;
+                status
+            }
+        };
         if res != SiftStatus::Ok {
             break;
         }
-        let what = fc.u[0] as i64 as c_int;
+        let what = fc as i64 as c_int;
         if what != 0 {
             x.gone = what == 1;
             if x.gone {
@@ -559,20 +546,19 @@ pub(crate) unsafe fn r3_b_ref_fetch_try(
         if res != SiftStatus::Ok {
             break;
         }
-        let mut rc = CpgCall::default().i(0, 2).p(0, (&raw mut env).cast());
-        res = unsafe { b3_op(124, &mut rc, err) };
+
+        res = unsafe { pg::raw::fetch_reset((&raw mut env).cast(), err).0 };
         if res != SiftStatus::Ok {
             break;
         }
     }
-    let mut cc = CpgCall::default().i(0, 3).p(0, (&raw mut env).cast());
-    let cst = unsafe { b3_op(124, &mut cc, err) };
+
+    let cst = unsafe { pg::raw::fetch_end((&raw mut env).cast(), err).0 };
     if res != SiftStatus::Ok { res } else { cst }
 }
 
 pub(crate) unsafe fn r3_b_ref_rebuild_gate_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 8);
-    unsafe { b3_op(126, &mut c, err) }
+    unsafe { pg::raw::test_gate(err).0 }
 }
 
 pub(crate) use crate::leaf::arena_sort::*;

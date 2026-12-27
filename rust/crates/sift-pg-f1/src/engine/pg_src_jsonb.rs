@@ -2,6 +2,7 @@
 //! vtable callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
 use crate::engine::cube_abi::with_f1_rel;
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -12,7 +13,7 @@ use sift_host::SiftError;
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::src::{SIFT_F1_MAX_TEXT_TESTS, SiftF1SrcC, SiftF1TextTestC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcDictC, SiftSrcVecC};
-use crate::amscan::pg_ops::call1;
+
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::misc_orch::{
@@ -165,13 +166,8 @@ unsafe fn src_filter_key_impl(
         // `linitial(l->path)` is PG `String *`; get text datum via `f1_pg_root_hooks.c`? No, `String` is `{ NodeTag (4), pad (4), char *sval (8) }`:
         let sval = unsafe { *(k0.cast::<*const c_char>().add(1)) };
         let slen = unsafe { core::ffi::CStr::from_ptr(sval).to_bytes().len() as u32 };
-        let mut rk = SiftF1APgReq::sub(2)
-            .i(1, 4)
-            .i(2, 3)
-            .p(0, sval.cast_mut().cast())
-            .u(0, slen)
-            .b(1, true);
-        unsafe { call1(0, &mut rk)? };
+        let rk =
+            unsafe { pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0) }?;
         let mut rft = SiftF1APgReq::sub(1)
             .i(1, 1)
             .i(2, 16)
@@ -200,7 +196,7 @@ unsafe fn src_filter_key_impl(
         let mut fctx = FilterKeyCtx {
             s: ptr::from_mut(s),
             attno: l.attno,
-            key: rk.u64s[0] as usize,
+            key: rk as usize,
             bits,
         };
         Ok(unsafe {
@@ -501,13 +497,8 @@ unsafe fn jsonb_key_leaf_impl(
                 && l.name[0] != b'#' as c_char
                 && typed_leaf(l.typid)
             {
-                let mut req = SiftF1APgReq::sub(0)
-                    .i(1, 2)
-                    .i(2, 5)
-                    .p(0, l.path)
-                    .p(1, path.cast_mut());
-                unsafe { call1(1, &mut req)? };
-                if req.b[0] {
+                let req = unsafe { pg::scan_equal(l.path, path.cast_mut()) }?;
+                if req {
                     return Ok(i as c_int);
                 }
             }
@@ -618,10 +609,8 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                                 for k in 0..llen {
                                     let a = list_nth_ptr(path.cast_mut(), k);
                                     let b = list_nth_ptr(l.path, k);
-                                    let mut req =
-                                        SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, a).p(1, b);
-                                    call1(1, &mut req)?;
-                                    if !req.b[0] {
+                                    let req = pg::scan_equal(a, b)?;
+                                    if !req {
                                         ok_eq = false;
                                         break;
                                     }
@@ -631,13 +620,8 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                                 }
                             }
                         } else {
-                            let mut req = SiftF1APgReq::sub(0)
-                                .i(1, 2)
-                                .i(2, 5)
-                                .p(0, l.path)
-                                .p(1, path.cast_mut());
-                            call1(1, &mut req)?;
-                            if req.b[0] {
+                            let req = pg::scan_equal(l.path, path.cast_mut())?;
+                            if req {
                                 return Ok(true);
                             }
                         }

@@ -1,5 +1,6 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 unnest batch processing, heap fallback and fused arms.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -12,7 +13,7 @@ use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::{SiftAggInputC, SiftVecC};
 use crate::abi::ws::SiftF1ElemSpecC;
 use crate::abi::ws::{SiftAggBatchC, SiftF1ElemBatchC, SiftF1ScanC};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::engine::pg_unnest::{
     F1UnnestArmMap, FLOAT8OID, INT2OID, INT4OID, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS,
     SIFT_AGG_XSTREAMS, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I64, SVEC_STRVIEW,
@@ -96,8 +97,11 @@ unsafe fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
         .b(3, true);
     unsafe { f1a2_try(2, &mut rsv)? };
     if u.hqual.is_null() {
-        let mut rrst = SiftF1APgReq::sub(1).i(1, 1).i(2, 1).p(0, u.econtext);
-        unsafe { call1_infallible(3, &mut rrst) };
+        {
+            {
+                let _ = unsafe { pg::reset_expr_context(u.econtext) };
+            }
+        };
         return Ok(true);
     }
     let mut rq = SiftF1APgReq::sub(0)
@@ -148,11 +152,10 @@ unsafe fn un_heap_elems(
         unsafe { f1a2_try(3, &mut rrc)? };
         return Ok(rrc.u32s[0]);
     }
-    let mut rd = SiftF1APgReq::sub(2).i(1, 0).u64v(0, d).b(0, true);
-    unsafe { call1(1, &mut rd)? };
-    let nel = rd.i32s[3].max(0) as usize;
-    let elems = rd.p[2].cast::<u64>();
-    let nulls = rd.p[3].cast::<bool>();
+    let rd = unsafe { pg::datum_get_array_type_p(d, true) }?;
+    let nel = rd.6.max(0) as usize;
+    let elems = rd.4.cast::<u64>();
+    let nulls = rd.5.cast::<bool>();
     let et0 = st.etype[0];
     let el_type = unsafe { (*st.el).r#type };
     let old = unsafe { mcxt_switch(u.bcx) };
@@ -175,10 +178,8 @@ unsafe fn un_heap_elems(
             }
             *valid.add(k >> 6) |= 1u64 << (k & 63);
             if et0 == SVEC_STRVIEW {
-                let mut rt = SiftF1APgReq::sub(2).i(1, 1).u64v(0, *elems.add(k));
-                call1(1, &mut rt)?;
-                *data.cast::<SiftStrViewC>().add(k) =
-                    SiftStrViewC::make(rt.p[1].cast(), rt.u32s[0]);
+                let rt = pg::scan_datum_get_text_pp(*elems.add(k))?;
+                *data.cast::<SiftStrViewC>().add(k) = SiftStrViewC::make(rt.0.cast(), rt.1);
             } else {
                 let raw = *elems.add(k);
                 let iv = match el_type {

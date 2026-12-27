@@ -1,6 +1,7 @@
 //! `ColBuild` lifecycle, batch/page flushing, heap/SB scanning, serial build,
-//! and `bld_op` driver (`src/host_pg/f1_pg_index_scan.c` op 2).
+//! and `bld_op` driver.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -13,7 +14,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::sift_rs_scope_report;
 use crate::build::orch::sift_rs_colb_copy_row;
@@ -140,16 +141,16 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
                 .add(s * crate::pagg::types::SIFT_COL_MAX_COLS)
         };
         for i in 0..n as usize {
-            let mut ra = SiftF1APgReq::sub(0)
-                .i(1, 1)
-                .i(2, 5)
-                .p(0, sb.batch.cast())
-                .p(1, src.cast_mut().cast())
-                .u(0, unsafe { *b.srow.add(i) })
-                .i(3, sb.scope_leaf)
-                .i64v(0, unsafe { *b.skey.add(i) })
-                .p(2, scols.cast_mut().cast());
-            unsafe { call1(2, &mut ra)? };
+            unsafe {
+                pg::cbatch_add_scoped(
+                    sb.batch.cast(),
+                    src.cast_mut().cast(),
+                    *b.srow.add(i),
+                    sb.scope_leaf,
+                    *b.skey.add(i),
+                    scols.cast_mut().cast(),
+                )
+            }?;
         }
         unsafe { colb_flush_batch(sb)? };
     }
@@ -272,8 +273,7 @@ pub(super) unsafe fn build_cb_impl(
     isnull: *const bool,
 ) -> Result<(), SiftError> {
     let b = unsafe { &mut *state.cast::<ColBuild>() };
-    let mut rti = SiftF1APgReq::sub(0).i(1, 6).i(2, 5).p(0, b.index);
-    unsafe { call1_infallible(0, &mut rti) };
+    let _ = unsafe { pg::invalidate(b.index) };
     let t = unsafe { &*tid };
     let blk = ((u32::from(t.bi_hi)) << 16) | u32::from(t.bi_lo);
     if blk != b.page {
@@ -305,9 +305,8 @@ unsafe fn heap_tuples_est(heap: *mut c_void, pages: u32) -> Result<f64, SiftErro
     let mut rows = 0u64;
     for i in 0..take {
         let blk = (u64::from(i) * u64::from(pages) / u64::from(take)) as u32;
-        let mut r = SiftF1APgReq::sub(1).i(1, 3).p(0, heap).u(0, blk);
-        unsafe { call1(2, &mut r)? };
-        rows += r.u64s[0];
+        let r = unsafe { pg::scan_read_buffer(heap, blk) }?;
+        rows += r;
     }
     Ok(if take > 0 {
         rows as f64 * f64::from(pages) / f64::from(take)
@@ -411,9 +410,8 @@ unsafe fn colb_alloc(
             let tuples = unsafe { heap_tuples_est(heap, pages)? };
             Ok((pages, tuples))
         } else {
-            let mut re = SiftF1APgReq::sub(1).i(1, 2).p(0, heap);
-            unsafe { call1(2, &mut re)? };
-            Ok((re.u32s[0], re.f64s[0]))
+            let re = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
+            Ok((re.0, re.1))
         }
     });
     let _ = unsafe { table_close(heap, NO_LOCK) };
@@ -512,14 +510,8 @@ pub(super) unsafe fn colb_begin(
             index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope,
         )?
     };
-    let mut rf = SiftF1APgReq::sub(0)
-        .i(1, 0)
-        .i(2, 2)
-        .p(0, index)
-        .p(1, b.cxt.cast())
-        .u64v(0, b.share);
-    unsafe { call1(2, &mut rf)? };
-    b.fill = rf.p[3];
+    let rf = unsafe { pg::conn_fill_begin(index, b.cxt.cast(), b.share) }?;
+    b.fill = rf;
     if nscope > 0 {
         b.nscope = b.r.nscope;
         b.metagen = true;
@@ -559,34 +551,21 @@ pub(super) unsafe fn colb_scan(
     let old = unsafe { mcxt_switch(b.cxt) };
     let res = (|| -> Result<f64, SiftError> {
         if b.btree != 0 {
-            let mut rii = SiftF1APgReq::sub(2).i(1, 3).p(0, info);
-            unsafe { call1_infallible(2, &mut rii) };
-            let is_conc = rii.b[0];
-            let mut rsn = SiftF1APgReq::sub(1).i(1, 5).b(0, true).b(1, is_conc);
-            unsafe { call1(2, &mut rsn)? };
-            let snap = rsn.p[1];
-            let mut rbh = SiftF1APgReq::sub(2).i(1, 3).p(0, info).b(3, true);
-            unsafe { call1_infallible(2, &mut rbh) };
+            let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+            let is_conc = rii.0;
+            let rsn = unsafe { pg::scan_register_snapshot(is_conc) }?;
+            let snap = rsn;
+            let _ = unsafe { pg::ii_broken_hot_chain(info, false, true) };
             let bt = b.btree;
             let tup_res = unsafe { colb_btree_scan(b, heap, info, snap, bt, None) };
-            let mut run = SiftF1APgReq::sub(1).i(1, 5).p(0, snap).b(0, false);
-            unsafe { call1_infallible(2, &mut run) };
+            let _ = unsafe { pg::scan_unregister_snapshot(snap) };
             tup_res
         } else {
             if b.r.key_cut || b.nscope > 0 {
                 unsafe { colb_spill_sample(b, heap, info)? };
             }
-            let mut rs = SiftF1APgReq::sub(1)
-                .i(1, 0)
-                .p(0, heap)
-                .p(1, b.index)
-                .p(2, info)
-                .p(3, ptr::from_mut(b).cast())
-                .b(0, false)
-                .b(1, true)
-                .b(2, true);
-            unsafe { call1(2, &mut rs)? };
-            Ok(rs.f64s[0])
+            let rs = unsafe { pg::build_scan(heap, b.index, info, ptr::from_mut(b).cast()) }?;
+            Ok(rs)
         }
     })();
     unsafe { mcxt_switch(old) };
@@ -607,26 +586,19 @@ pub(super) unsafe fn colb_scan_sb(
     let st = sb << SIFT_SB_SHIFT;
     let cnt = SIFT_SB_PAGES.min(nblocks - st);
     let res = (|| -> Result<f64, SiftError> {
-        let mut rsc = SiftF1APgReq::sub(1)
-            .i(1, 1)
-            .p(0, heap)
-            .p(1, snapshot)
-            .u(0, st)
-            .u(1, cnt);
-        unsafe { call1(2, &mut rsc)? };
-        let mut rs = SiftF1APgReq::sub(1)
-            .i(1, 0)
-            .i(2, 0)
-            .p(0, heap)
-            .p(1, b.index)
-            .p(2, info)
-            .p(3, ptr::from_mut(b).cast())
-            .p(4, rsc.p[2])
-            .u(0, 0)
-            .u(1, INVALID_BLOCK_NUMBER)
-            .b(0, true);
-        unsafe { call1(2, &mut rs)? };
-        Ok(rs.f64s[0])
+        let rsc = unsafe { pg::table_beginscan_strat(heap, snapshot, st, cnt) }?;
+        let rs = unsafe {
+            pg::build_range(
+                heap,
+                b.index,
+                info,
+                ptr::from_mut(b).cast(),
+                rsc,
+                0,
+                INVALID_BLOCK_NUMBER,
+            )
+        }?;
+        Ok(rs)
     })();
     unsafe { mcxt_switch(old) };
     let tuples = res?;
@@ -658,8 +630,8 @@ pub(super) unsafe fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         for sb in &mut b.scopes {
             finish_runs(sb)?;
         }
-        let mut rfe = SiftF1APgReq::sub(0).i(1, 1).i(2, 3).p(0, b.fill);
-        call1(2, &mut rfe)?;
+
+        pg::conn_fill_end(b.fill)?;
         for s in 0..b.scopes.len() {
             let mut eb = SiftErrBuf::zeroed();
             let rows = segs_sum(b.segs, b.nsegs, false);
@@ -710,9 +682,8 @@ pub(super) unsafe fn serial_build(
             &eb,
         )?;
     }
-    let mut rii = SiftF1APgReq::sub(2).i(1, 3).p(0, info);
-    unsafe { call1_infallible(2, &mut rii) };
-    let is_conc = rii.b[0];
+    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    let is_conc = rii.0;
     let wt = unsafe {
         pg_wt_begin(
             index,
@@ -773,8 +744,8 @@ pub(super) unsafe fn serial_build(
     let index_tuples = b.indexed;
     if !key_cut {
         let hash = unsafe { (*b.r.schema).hash };
-        let mut rm = SiftF1APgReq::sub(0).i(1, 1).i(2, 2).p(0, wt).u(0, hash);
-        unsafe { call1(2, &mut rm)? };
+
+        unsafe { pg::store_init_meta_ex(wt, hash) }?;
     }
     unsafe { pg_wt_finish(wt)? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
@@ -784,10 +755,6 @@ pub(super) unsafe fn serial_build(
         &eb,
     )?;
     unsafe { colb_free(b) };
-    let mut rres = SiftF1APgReq::sub(2)
-        .i(1, 4)
-        .f64v(0, heap_tuples)
-        .f64v(1, index_tuples);
-    unsafe { call1(2, &mut rres)? };
-    Ok(rres.p[0])
+    let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
+    Ok(rres)
 }

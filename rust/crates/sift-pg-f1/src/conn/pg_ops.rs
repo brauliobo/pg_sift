@@ -3,6 +3,7 @@
 //! moved out of `f1_pg_scope.c`.
 
 use crate::leaf::helpers::cpg_out;
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -13,11 +14,9 @@ use crate::abi::bm::{
     SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
 };
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::core::SiftColBatchC;
-use crate::leaf::segment_callbacks::{
-    b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range,
-};
+use crate::leaf::segment_callbacks::{maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
@@ -96,18 +95,18 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
     scope_leaf_out: *mut c_int,
     time_leaf_out: *mut c_int,
 ) {
-    let mut c = CpgCall::default().p(0, r.cast_mut()).i(0, i64::from(scope));
     // SAFETY: non-throwing accessor.
-    let tl = unsafe { b1_q(11, &mut c) } as i64 as c_int;
+    let c = unsafe { pg::scope_time_leaf(r.cast_mut(), i64::from(scope)) };
+    let tl = c.0 as i64 as c_int;
     // SAFETY: valid out pointers.
     unsafe {
-        *scope_leaf_out = c.i[1] as c_int;
+        *scope_leaf_out = c.1 as c_int;
         *time_leaf_out = tl;
     }
 }
 
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
-    crate::f1_cpg_q!(b1_q, 12, p[0] = head.cast());
+    unsafe { pg::hook(head.cast()) };
 }
 
 pub(crate) unsafe fn sift_r3_scope_register_drop(
@@ -125,26 +124,25 @@ pub(crate) unsafe fn sift_r3_scope_snap_begin(
     is_par_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 0);
+    let (st, c) = unsafe { pg::raw::latest_snapshot(err) };
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
-            *snap_out = c.u[0] as usize as *mut c_void;
-            *is_par_out = c.b[0];
+            *snap_out = c.0 as usize as *mut c_void;
+            *is_par_out = c.1;
         }
     }
     st
 }
 
 pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 60, err, i[0] = 1, p[0] = snap).0
+    unsafe { pg::raw::unregister_snapshot(snap, err) }.0
 }
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: *mut c_void) -> u32 {
-    let mut c = CpgCall::default().p(0, snap);
     // SAFETY: non-throwing snapshot field read.
-    unsafe { b1_q(13, &mut c) as u32 }
+    unsafe { pg::xmin(snap) as u32 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -161,20 +159,19 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
 ) -> SiftStatus {
     // SAFETY: initialize count.
     unsafe { *n_out = 0 };
-    let (st, c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 0, p[0] = index, p[1] = mcxt.cast());
-    if st != SiftStatus::Ok || c.u[0] == 0 {
+    let (st, c) = unsafe { pg::raw::scope_info(index, mcxt.cast(), err) };
+    if st != SiftStatus::Ok || c.0 == 0 {
         return st;
     }
-    let n = c.i[0] as usize;
-    let specs = c.p[2];
-    let rel_p = c.p[3];
-    let indrelid = c.u[1] as u32;
-    let hc = crate::f1_cpg_try!(b1_op, 62, err, i[0] = 0, u[0] = u64::from(indrelid));
-    let heap = hc.u[0] as usize as *mut c_void;
+    let n = c.1 as usize;
+    let specs = c.2;
+    let rel_p = c.3;
+    let indrelid = c.4 as u32;
+    let hc = crate::pg_value!(unsafe { pg::raw::table_open(u64::from(indrelid), err) });
+    let heap = hc;
     let snap_xmin = {
-        let mut sc = CpgCall::default().p(0, snap);
         // SAFETY: non-throwing snapshot xmin read.
-        unsafe { b1_q(13, &mut sc) as u32 }
+        unsafe { pg::xmin(snap) as u32 }
     };
     let mut out_st = SiftStatus::Ok;
     // SAFETY: valid out pointer.
@@ -183,44 +180,44 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         // SAFETY: caller provides space for `n * 3` ScopeSrcC and `n * SIFT_SCOPE_JOURNALS` stamps.
         let src0 = unsafe { srcs_out.add(i * 3) };
         let stamp0 = unsafe { stamps_out.add(i * SIFT_SCOPE_JOURNALS) };
-        let (st, s0) = crate::f1_cpg_op!(
-            b1_op,
-            61,
-            err,
-            i[0] = 1,
-            i[1] = i as i64,
-            i[2] = 0,
-            p[0] = index,
-            p[1] = heap,
-            p[2] = specs,
-            p[3] = mcxt.cast(),
-            p[4] = src0.cast(),
-            p[5] = rel_p
-        );
+        let (st, s0) = unsafe {
+            pg::raw::scope_relation(
+                index,
+                specs,
+                i as i64,
+                src0.cast(),
+                0,
+                rel_p,
+                heap,
+                mcxt.cast(),
+                err,
+            )
+        };
         if st != SiftStatus::Ok {
             out_st = st;
             break;
         }
-        let nsrc = s0.u[0] as usize;
+        let nsrc = s0.0 as usize;
         // SAFETY: valid out pointers.
         unsafe {
             *nsrc_out.add(i) = nsrc as c_int;
-            *fk_leaves_out.add(i) = s0.i[1] as c_int;
+            *fk_leaves_out.add(i) = s0.1 as c_int;
         }
         for h in 1..nsrc {
             let srch = unsafe { src0.add(h) };
-            let (st, _) = crate::f1_cpg_op!(
-                b1_op,
-                61,
-                err,
-                i[0] = 1,
-                i[1] = i as i64,
-                i[2] = h as i64,
-                p[0] = index,
-                p[1] = heap,
-                p[2] = specs,
-                p[4] = srch.cast()
-            );
+            let (st, _) = unsafe {
+                pg::raw::scope_relation(
+                    index,
+                    specs,
+                    i as i64,
+                    srch.cast(),
+                    h as i64,
+                    core::ptr::null_mut(),
+                    heap,
+                    core::ptr::null_mut(),
+                    err,
+                )
+            };
             if st != SiftStatus::Ok {
                 out_st = st;
                 break;
@@ -234,36 +231,27 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         if out_st != SiftStatus::Ok {
             break;
         }
-        let (st, tc) = crate::f1_cpg_op!(
-            b1_op,
-            61,
-            err,
-            i[0] = 2,
-            i[1] = i as i64,
-            p[0] = index,
-            p[1] = snap,
-            p[2] = stamp0.cast()
-        );
+        let (st, tc) = unsafe { pg::raw::scope_take(index, i as i64, snap, stamp0.cast(), err) };
         if st != SiftStatus::Ok {
             out_st = st;
             break;
         }
-        if (tc.u[0] as i64) != 0 {
+        if (tc as i64) != 0 {
             for j in 0..nsrc {
                 // SAFETY: sets fallback xmin on non-OK take.
                 unsafe { (*stamp0.add(j)).xmin = snap_xmin };
             }
         }
     }
-    let mut cc = CpgCall::default().i(0, 1).p(0, heap);
+
     let mut eb2 = SiftErrBuf::zeroed();
     // SAFETY: closes heap relation.
-    let _ = unsafe { b1_op(62, &mut cc, &mut eb2) };
+    let _ = unsafe { pg::raw::table_close(heap, &mut eb2).0 };
     out_st
 }
 
 pub(crate) unsafe fn sift_r3_scope_close_rel(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 62, i[0] = 1, p[0] = rel).map(|_| ())
+    unsafe { pg::table_close(rel) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_carry_info(
@@ -272,10 +260,10 @@ pub(crate) unsafe fn sift_r3_scope_carry_info(
     nj_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 3, p[0] = index, p[1] = nj_out.cast());
+    let (st, c) = unsafe { pg::raw::scope_config(index, nj_out.cast(), err) };
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointer.
-        unsafe { *n_out = c.u[0] as c_int };
+        unsafe { *n_out = c as c_int };
     }
     st
 }
@@ -285,9 +273,9 @@ pub(crate) unsafe fn sift_r3_scope_parent_rows(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b1_op, 6, err, p[0] = rel, b[1] = true);
+    let call = unsafe { pg::raw::table_relation_estimate_size(rel, true, err) };
     // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.d[0]) }
+    unsafe { cpg_out(call, out, |c| c.2) }
 }
 
 #[inline]
@@ -299,7 +287,7 @@ pub(crate) unsafe fn sift_r3_scope_maint_work_mem_kb() -> usize {
 pub(crate) unsafe fn sift_r3_scope_refuse_entries(
     max_entries: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 63, i[0] = 0, u[0] = u64::from(max_entries)).map(|_| ())
+    unsafe { pg::scope_limit_error(u64::from(max_entries), core::ptr::null_mut()) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_scan_pairs(
@@ -313,7 +301,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
     // SAFETY: valid `ScopeSrcC` pointer.
     let s = unsafe { &*src };
     if collect_km && !s.km.is_null() {
-        crate::f1_cpg_try!(b1_op, 64, err, i[0] = 0, p[0] = s.km);
+        crate::pg_value!(unsafe { pg::raw::keymap_collect_begin(s.km, err) });
     }
     let st =
         unsafe { conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg, err) };
@@ -321,8 +309,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         return st;
     }
     if collect_km && !s.km.is_null() {
-        let mut kc = CpgCall::default().i(0, 1).p(0, s.km);
-        return unsafe { b1_op(64, &mut kc, err) };
+        return unsafe { pg::raw::keymap_collect_end(s.km, err).0 };
     }
     SiftStatus::Ok
 }
@@ -375,7 +362,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
     let s = raw.cast::<SiftConnProbeScanC>();
     crate::try_status!(unsafe { conn_probe_open_rs(probe.cast(), s, err) });
     if !km.is_null() {
-        crate::f1_cpg_try!(b1_op, 64, err, i[0] = 2, p[0] = km);
+        crate::pg_value!(unsafe { pg::raw::keymap_hold(km, err) });
     }
     // SAFETY: valid out pointer.
     unsafe { *run_out = s.cast() };
@@ -443,7 +430,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !km.is_null() {
-        crate::f1_cpg_try!(b1_op, 64, err, i[0] = 3, p[0] = km);
+        crate::pg_value!(unsafe { pg::raw::keymap_release(km, err) });
     }
     let st = unsafe { conn_probe_close_rs(run.cast(), err) };
     if st == SiftStatus::Ok {
@@ -461,23 +448,18 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !kma.is_null() {
-        let (st, kc) = crate::f1_cpg_op!(b1_op, 64, err, i[0] = 4, p[0] = kma, u[0] = datum as u64);
+        let (st, kc) = unsafe { pg::raw::keymap_code(kma, datum as u64, err) };
         if st == SiftStatus::Ok {
             // SAFETY: valid out pointer.
-            unsafe { *out = if kc.u[0] != 0 { kc.i[0] } else { 0 } };
+            unsafe { *out = if kc.0 != 0 { kc.1 } else { 0 } };
         }
         return st;
     }
-    let call = crate::f1_cpg_op!(
-        b1_op,
-        66,
-        err,
-        i[0] = 3,
-        u[0] = u64::from(ty),
-        u[1] = datum as u64
-    );
+    let call = (sift_abi::SiftStatus::Ok, unsafe {
+        pg::datum_get_int16(u64::from(ty), datum as u64)
+    });
     // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as i64) }
+    unsafe { cpg_out(call, out, |c| c as i64) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
@@ -486,14 +468,7 @@ pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
     fk_leaf: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 64,
-        i[0] = 5,
-        i[1] = i64::from(fk_leaf),
-        p[0] = kma,
-        p[1] = b.cast_mut().cast(),
-        p[2] = out.cast()
-    )
-    .map(|_| ())
+    unsafe { pg::keymap_batch_codes(kma, b.cast_mut().cast(), i64::from(fk_leaf), out.cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_meta_floor_get(
@@ -501,13 +476,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_get(
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    crate::f1_cpg_q!(
-        b1_q,
-        15,
-        p[0] = meta.cast_mut(),
-        p[1] = out.cast(),
-        i[0] = i64::from(scope)
-    );
+    unsafe { pg::meta_floor_get(out.cast(), meta.cast_mut(), i64::from(scope)) };
 }
 
 pub(crate) unsafe fn sift_r3_meta_floor_put(
@@ -515,13 +484,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_put(
     scope: c_int,
     stamp: *const SiftConnStampC,
 ) {
-    crate::f1_cpg_q!(
-        b1_q,
-        16,
-        p[0] = meta,
-        p[1] = stamp.cast_mut().cast(),
-        i[0] = i64::from(scope)
-    );
+    unsafe { pg::meta_floor_set(meta, i64::from(scope), stamp.cast_mut().cast()) };
 }
 
 pub(crate) unsafe fn sift_r3_dir_read_full(
@@ -559,16 +522,14 @@ pub(crate) unsafe fn sift_r3_scope_dir_update_lower(
     index: *mut c_void,
     mine: *const SiftScopeStampsC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 65, i[0] = 1, p[0] = index, p[1] = mine.cast_mut().cast())
-        .map(|_| ())
+    unsafe { pg::lower_directory(index, mine.cast_mut().cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_dir_update_put(
     index: *mut c_void,
     fs: *const SiftScopeStampsC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 65, i[0] = 2, p[0] = index, p[1] = fs.cast_mut().cast())
-        .map(|_| ())
+    unsafe { pg::put_directory(index, fs.cast_mut().cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_precheck_info(
@@ -578,12 +539,12 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
     nblocks_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 4, p[0] = index, p[1] = heap);
+    let (st, c) = unsafe { pg::raw::scope_count(index, heap, err) };
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
-            *n_out = c.i[0] as c_int;
-            *nblocks_out = c.u[0] as u32;
+            *n_out = c.1 as c_int;
+            *nblocks_out = c.0 as u32;
         }
     }
     st
@@ -592,7 +553,7 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
 pub(crate) unsafe fn sift_r3_scope_precheck_minor_err(
     index: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 63, i[0] = 1, p[0] = index).map(|_| ())
+    unsafe { pg::scope_index_error(index) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_sample_open(
@@ -601,12 +562,12 @@ pub(crate) unsafe fn sift_r3_scope_sample_open(
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 2, p[1] = heap);
+    let (st, c) = unsafe { pg::raw::snapshot_slot_create(heap, err) };
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
-            *snap_out = c.u[0] as usize as *mut c_void;
-            *slot_out = c.p[1];
+            *snap_out = c.0 as usize as *mut c_void;
+            *slot_out = c.1;
         }
     }
     st
@@ -617,7 +578,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_close(
     slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 60, err, i[0] = 3, p[0] = snap, p[1] = slot).0
+    unsafe { pg::raw::snapshot_slot_drop(slot, snap, err) }.0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -636,54 +597,32 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
     nrows_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ac = crate::f1_cpg_try!(
-        b1_op,
-        61,
-        err,
-        i[0] = 5,
-        i[1] = i64::from(scope),
-        p[0] = index,
-        p[1] = heap
-    );
-    let attno = ac.i[0] as i16;
-    let typid = ac.u[0] as u32;
-    let sc = crate::f1_cpg_try!(
-        b1_op,
-        19,
-        err,
-        i[0] = 0,
-        p[0] = heap,
-        p[1] = snap,
-        u[0] = u64::from(start),
-        u[1] = u64::from(nblocks),
-        b[0] = false
-    );
-    let scan = sc.u[0] as usize as *mut c_void;
+    let ac =
+        crate::pg_value!(unsafe { pg::raw::scope_attribute(index, heap, i64::from(scope), err) });
+    let attno = ac.1 as i16;
+    let typid = ac.0 as u32;
+    let sc = crate::pg_value!(unsafe {
+        pg::raw::heap_scan_begin(heap, snap, u64::from(start), u64::from(nblocks), false, err)
+    });
+    let scan = sc.0;
     let mut n = 0u32;
     let mut out_st = SiftStatus::Ok;
     loop {
-        let (st, nc) = crate::f1_cpg_op!(b1_op, 19, err, i[0] = 1, p[0] = scan, p[1] = slot);
+        let (st, nc) = unsafe { pg::raw::heap_scan_next(scan, slot, err) };
         if st != SiftStatus::Ok {
             out_st = st;
             break;
         }
-        if nc.u[0] == 0 {
+        if nc == 0 {
             break;
         }
-        let (st, dc) = crate::f1_cpg_op!(
-            b1_op,
-            66,
-            err,
-            i[0] = 0,
-            i[1] = i64::from(attno),
-            p[0] = slot
-        );
+        let (st, dc) = unsafe { pg::raw::slot_getattr(slot, i64::from(attno), err) };
         if st != SiftStatus::Ok {
             out_st = st;
             break;
         }
-        let isnull = dc.b[0];
-        let datum = dc.u[1] as usize;
+        let isnull = dc.2;
+        let datum = dc.1 as usize;
         // SAFETY: grows `fk` and `nulls` buffers in CurrentMemoryContext as needed.
         unsafe {
             if n >= *cap {
@@ -729,9 +668,9 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
         }
         n += 1;
     }
-    let mut cc = CpgCall::default().i(0, 2).p(0, scan);
+
     let mut eb2 = SiftErrBuf::zeroed();
-    let _ = unsafe { b1_op(19, &mut cc, &mut eb2) };
+    let _ = unsafe { pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0 };
     if out_st == SiftStatus::Ok {
         // SAFETY: valid out pointer.
         unsafe { *nrows_out = n };
@@ -751,18 +690,19 @@ pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
     run_blocks: u32,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 61,
-        i[0] = 6,
-        i[1] = i64::from(scope),
-        i[2] = i64::from(n),
-        p[0] = index,
-        d[0] = ratio,
-        d[1] = se,
-        u[0] = sigmas.to_bits(),
-        u[1] = rows.to_bits(),
-        u[2] = u64::from(run_blocks),
-        u[3] = u64::from(nblocks)
-    )
+    unsafe {
+        pg::scope_journal(
+            index,
+            i64::from(scope),
+            sigmas.to_bits(),
+            rows.to_bits(),
+            ratio,
+            se,
+            i64::from(n),
+            u64::from(run_blocks),
+            u64::from(nblocks),
+        )
+    }
     .map(|_| ())
 }
 

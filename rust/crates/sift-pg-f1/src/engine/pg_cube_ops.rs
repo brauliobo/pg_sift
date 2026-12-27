@@ -2,6 +2,7 @@
 //! pre-aggregate sink constructors, and `f1_preagg_ops` callbacks.
 
 use crate::engine::cube_abi::with_f1_rel;
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -12,7 +13,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::ws::{SiftF1ScanC, SiftSrcUnitC};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::engine::cube_abi::{CubeBindInC, DcBindInC, SiftF1UnitSinkC};
@@ -348,35 +349,31 @@ unsafe fn dc_bind_one(
     vp: &mut *const u8,
     vl: &mut u32,
 ) -> Result<bool, SiftError> {
-    let mut ni = SiftF1APgReq::sub(1).i(1, 0).p(0, clause);
-    unsafe { call1_infallible(1, &mut ni) };
-    if ni.i32s[2] != TAG_OP_EXPR || unsafe { list_len(ni.p[1]) } != 2 {
+    let ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
+    if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3) } != 2 {
         return Ok(false);
     }
-    let a0 = unsafe { list_nth_ptr(ni.p[1], 0) };
-    let a1 = unsafe { list_nth_ptr(ni.p[1], 1) };
-    let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
-    unsafe { call1_infallible(1, &mut vi) };
-    if vi.i32s[2] == TAG_RELABEL && vi.u32s[0] == TEXTOID {
-        vi = SiftF1APgReq::sub(1).i(1, 0).p(0, vi.p[1]);
-        unsafe { call1_infallible(1, &mut vi) };
+    let a0 = unsafe { list_nth_ptr(ni.3, 0) };
+    let a1 = unsafe { list_nth_ptr(ni.3, 1) };
+    let mut vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
+    if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
+        vi = unsafe { pg::inspect_node(vi.3) }.unwrap_or_default();
     }
-    let mut ki = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-    unsafe { call1_infallible(1, &mut ki) };
-    if vi.i32s[2] != TAG_VAR
-        || vi.i32s[3] != 1
-        || vi.i32s[5] != 0
-        || vi.i32s[4] <= 0
-        || vi.u32s[0] != TEXTOID
-        || ki.i32s[2] != TAG_CONST
-        || ki.b[0]
-        || ki.u32s[0] != TEXTOID
-        || ni.u32s[1] == 0
-        || !ni.b[1]
+    let ki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
+    if vi.0 != TAG_VAR
+        || vi.7 != 1
+        || vi.9 != 0
+        || vi.8 <= 0
+        || vi.1 != TEXTOID
+        || ki.0 != TAG_CONST
+        || ki.4
+        || ki.1 != TEXTOID
+        || ni.2 == 0
+        || !ni.5
     {
         return Ok(false);
     }
-    let l = unsafe { heap_att_leaf_impl(host, lay, vi.i32s[4])? };
+    let l = unsafe { heap_att_leaf_impl(host, lay, vi.8)? };
     if l.is_null() {
         return Ok(false);
     }
@@ -385,24 +382,22 @@ unsafe fn dc_bind_one(
         return Ok(false);
     }
     *leaf_out = lref.id;
-    let mut rt = SiftF1APgReq::sub(2).i(1, 1).u64v(0, ki.u64s[0]);
-    unsafe { call1(1, &mut rt)? };
-    let mut len = rt.u32s[0];
-    let mut ropc = SiftF1APgReq::sub(0).i(1, 4).u(0, ni.u32s[0]).b(0, false);
-    unsafe { call1(1, &mut ropc)? };
+    let rt = unsafe { pg::scan_datum_get_text_pp(ki.6) }?;
+    let mut len = rt.1;
+    let ropc = unsafe { pg::operator_name(ni.1) }?;
     // Check `get_opcode(opno) != F_TEXTLIKE` via opname `"~~"` (which is `F_TEXTLIKE` on text)!
-    let is_like = !ropc.p[2].is_null()
-        && unsafe { core::ffi::CStr::from_ptr(ropc.p[2].cast()).to_bytes() } == b"~~";
+    let is_like =
+        !ropc.is_null() && unsafe { core::ffi::CStr::from_ptr(ropc.cast()).to_bytes() } == b"~~";
     let _ = F1_TEXTLIKE_OID;
     if !is_like {
-        *vp = rt.p[1].cast();
+        *vp = rt.0.cast();
         *vl = len;
-        let is_c = unsafe { sift_collate_is_c(ni.u32s[1]) };
-        *op_out = unsafe { sift_rs_eng_dc_cmp_op(ropc.p[2].cast(), is_c) };
+        let is_c = unsafe { sift_collate_is_c(ni.2) };
+        *op_out = unsafe { sift_rs_eng_dc_cmp_op(ropc.cast(), is_c) };
         return Ok(*op_out != 0);
     }
     let lit = unsafe { palloc_cur(len as usize + 1, false)? };
-    let sh = unsafe { sift_like_parse(rt.p[1].cast(), len, lit, &mut len) };
+    let sh = unsafe { sift_like_parse(rt.0.cast(), len, lit, &mut len) };
     *op_out = match sh as u32 {
         F1_LIKE_PREFIX => SIFT_COLOP_PREFIX as c_int,
         SIFT_LIKE_EQUAL => SIFT_COLOP_EQ as c_int,

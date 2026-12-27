@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 parallel index build and parallel merge
-//! workers (`src/host_pg/f1_pg_parallel_build.c` op 0 + `f1_pg_index_scan.c` op 2).
+//! workers (`src/host_pg/f1_pg_parallel_build.c` op 0).
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -14,7 +15,7 @@ use crate::abi::bm::SiftMemTrackerC;
 #[cfg(feature = "testing")]
 use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_btree_ops::{BtPlan, BtRange, colb_btree_scan};
 use crate::build::pg_build_ops::{
@@ -223,18 +224,8 @@ unsafe fn merge_slices(
             break;
         }
         let dst = unsafe { out.add((i as usize) * (nmax as usize)) };
-        let mut rms = SiftF1APgReq::sub(0)
-            .i(1, 3)
-            .p(0, index)
-            .p(1, in_p)
-            .p(2, dst.cast())
-            .i(2, n)
-            .u(0, i)
-            .i(3, nslices)
-            .i(4, npart)
-            .i(5, nmax)
-            .b(0, true);
-        unsafe { call1(2, &mut rms)? };
+
+        unsafe { pg::col_merge_slice(index, in_p, n, i, nslices, npart, nmax, dst.cast()) }?;
     }
     Ok(())
 }
@@ -251,16 +242,9 @@ unsafe fn colp_merge_impl(
     let mut rent = SiftF1APgReq::sub(0).i(1, 0).b(0, false);
     unsafe { f1a2_try(0, &mut rent)? };
     let ldr = rent.p[0];
-    let mut rwb = SiftF1APgReq::sub(0).i(1, 4).i(2, nworkers + 1).b(0, true);
-    unsafe { call1(2, &mut rwb)? };
+    let rwb = unsafe { pg::col_merge_writer_budget(nworkers + 1) }?;
     let nmax = unsafe {
-        sift_rs_col_merge_slice_room(
-            in_segs,
-            n,
-            rwb.u64s[0],
-            nslices,
-            SIFT_DIR_WIDE_MAX_I32 as u64,
-        )
+        sift_rs_col_merge_slice_room(in_segs, n, rwb, nslices, SIFT_DIR_WIDE_MAX_I32 as u64)
     };
     let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
     unsafe { f1a2_try(0, &mut rsz)? };
@@ -321,17 +305,18 @@ unsafe fn colp_merge_impl(
     }
     let mut rend = SiftF1APgReq::sub(0).i(1, 3).p(0, ldr).b(0, false);
     unsafe { f1a2_try(0, &mut rend)? };
-    let mut rsw = SiftF1APgReq::sub(0)
-        .i(1, 3)
-        .p(0, index)
-        .p(1, in_segs.cast_mut().cast())
-        .p(2, made.cast())
-        .i(2, n)
-        .i(3, nout)
-        .i64v(0, start)
-        .i(4, if partitions { nout } else { 0 })
-        .b(0, false);
-    unsafe { call1(2, &mut rsw)? };
+
+    unsafe {
+        pg::col_merge_switch(
+            index,
+            in_segs.cast_mut().cast(),
+            n,
+            made.cast(),
+            nout,
+            start,
+            if partitions { nout } else { 0 },
+        )
+    }?;
     Ok(true)
 }
 
@@ -341,10 +326,9 @@ pub(crate) unsafe fn sift_colp_build_impl(
     info: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let max_w = unsafe { f1_limit_get(c"par_build_workers".as_ptr(), PAR_MAX_WORKERS) } as c_int;
-    let mut rii = SiftF1APgReq::sub(2).i(1, 3).p(0, info);
-    unsafe { call1_infallible(2, &mut rii) };
-    let is_conc = rii.b[0];
-    let mut nworkers = rii.i32s[2].min(max_w);
+    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    let is_conc = rii.0;
+    let mut nworkers = rii.2.min(max_w);
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
     #[cfg(feature = "testing")]
     let par_always = crate::build::sift_test_col_parallel_always.load(Ordering::Relaxed);
@@ -357,9 +341,8 @@ pub(crate) unsafe fn sift_colp_build_impl(
     unsafe { f1a2_try(0, &mut rpw)? };
     if rpw.i32s[3] < 0 {
         let limit = unsafe { f1_limit_get(c"par_build_rows".as_ptr(), PAR_BUILD_ROWS) };
-        let mut rest = SiftF1APgReq::sub(1).i(1, 2).p(0, heap);
-        unsafe { call1(2, &mut rest)? };
-        let tuples = rest.f64s[0];
+        let rest = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
+        let tuples = rest.1;
         let env = unsafe { build_env_info() };
         if limit != PAR_BUILD_ROWS || env.min_parallel_table_scan_size < 1024 {
             let scale = (f64::from(env.min_parallel_table_scan_size) / 1024.0).min(1.0);
@@ -567,10 +550,9 @@ unsafe fn bt_range_of(sh: *mut c_void, i: u32) -> Result<BtRange, SiftError> {
     let lim = i.min(nbound.saturating_sub(1));
     if nbound > 0 {
         for k in 0..=lim {
-            let mut rr = SiftF1APgReq::sub(1).i(1, 2).i(2, 2).p(0, p);
-            unsafe { call1(3, &mut rr)? };
-            p = rr.p[0];
-            let key = rr.u64s[0] as usize;
+            let rr = unsafe { pg::datum_restore(p) }?;
+            p = rr.1;
+            let key = rr.0 as usize;
             if i > 0 && k == i - 1 {
                 lo = key;
             }
@@ -659,27 +641,19 @@ pub(crate) unsafe fn colb_btree_build_par(
     }
     let mut kb = 0usize;
     for bd in &plan.bound {
-        let mut re = SiftF1APgReq::sub(1)
-            .i(1, 2)
-            .i(2, 0)
-            .u64v(0, bd.key as u64)
-            .b(0, attbyval)
-            .i(3, attlen);
-        unsafe { call1(3, &mut re)? };
-        kb += re.u64s[1] as usize;
+        let re = unsafe { pg::datum_estimate_space(bd.key as u64, attbyval, attlen) }?;
+        kb += re.0 as usize;
     }
     let nblks = unsafe { pg_rel_nblocks(heap)? };
     let nsbs = ((u64::from(nblks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
     let segcap = unsafe { sift_rs_colb_segs_bound(index, nsbs) };
-    let mut rii = SiftF1APgReq::sub(2).i(1, 3).p(0, info);
-    unsafe { call1_infallible(2, &mut rii) };
-    let is_conc = rii.b[0];
+    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    let is_conc = rii.0;
     let snap = if is_conc {
         ptr::null_mut()
     } else {
-        let mut rsn = SiftF1APgReq::sub(1).i(1, 5).b(0, true).b(1, false);
-        unsafe { call1(2, &mut rsn)? };
-        rsn.p[1]
+        let rsn = unsafe { pg::scan_register_snapshot(false) }?;
+        rsn
     };
     let mut rent = SiftF1APgReq::sub(0).i(1, 0).b(0, is_conc);
     unsafe { f1a2_try(0, &mut rent)? };
@@ -728,22 +702,14 @@ pub(crate) unsafe fn colb_btree_build_par(
         *ubase = 0;
         for k in 0..nb {
             let bd = &plan.bound[(k + 1) * plan.bound.len() / (nb + 1)];
-            let mut rser = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .i(2, 1)
-                .p(0, kp)
-                .u64v(0, bd.key as u64)
-                .b(0, attbyval)
-                .i(3, attlen);
-            call1(3, &mut rser)?;
-            kp = rser.p[0];
+            let rser = pg::datum_serialize(kp, bd.key as u64, attbyval, attlen)?;
+            kp = rser;
             *ubase.add(k + 1) = (bd.before / 32) as u32 + ((k + 1) as u32) * 1024;
         }
         *ubase.add(nb + 1) = (plan.entries / 32) as u32 + ((nb + 1) as u32) * 1024;
         *ubase.add(nb + 2) = 0;
     }
-    let mut rbh = SiftF1APgReq::sub(2).i(1, 3).p(0, info).b(3, true);
-    unsafe { call1_infallible(2, &mut rbh) };
+    let _ = unsafe { pg::ii_broken_hot_chain(info, false, true) };
     let Some(nlaunched) = (unsafe { launch_build(ldr, index, nworkers)? }) else {
         return Ok(ptr::null_mut());
     };
@@ -872,10 +838,6 @@ unsafe fn launch_build(
 }
 
 unsafe fn build_result(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
-    let mut rres = SiftF1APgReq::sub(2)
-        .i(1, 4)
-        .f64v(0, heap_tuples)
-        .f64v(1, index_tuples);
-    unsafe { call1(2, &mut rres)? };
-    Ok(rres.p[0])
+    let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
+    Ok(rres)
 }

@@ -1,4 +1,5 @@
 use super::pg_ops::*;
+use crate::leaf::pg;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use core::ffi::{c_int, c_void};
@@ -7,9 +8,9 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::{SiftColFillC, SiftConnStampC};
-use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::core::SiftColBatchC;
-use crate::leaf::segment_callbacks::{b1_op, b1_q};
+
 use crate::seg::SiftColSegmentC;
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -98,29 +99,18 @@ pub(crate) unsafe fn conn_fill_batch_rs(
                 && unsafe { ((*kv.nulls.add((row / 64) as usize) >> (row % 64)) & 1) != 0 };
             if (!fc.keys.is_null() || !fc.probe.is_null()) && !is_null {
                 if !fc.keys.is_null() {
-                    let kc = crate::f1_cpg_try!(
-                        b1_op,
-                        69,
-                        err,
-                        i[0] = 4,
-                        i[1] = unsafe { *kv.key.add(row as usize) },
-                        p[0] = fc.keys
-                    );
-                    one = kc.u[0] != 0;
+                    let kc = crate::pg_value!(unsafe {
+                        pg::raw::conn_keyset_has_one(fc.keys, *kv.key.add(row as usize), err)
+                    });
+                    one = kc != 0;
                 } else {
                     one = unsafe { *fc.one.add(row as usize) };
                 }
                 fc.orphans |= !one;
             }
-            crate::f1_cpg_try!(
-                b1_op,
-                69,
-                err,
-                i[0] = 3,
-                i[1] = i64::from(fc.found),
-                p[0] = view.cast(),
-                b[0] = !one
-            );
+            crate::pg_value!(unsafe {
+                pg::raw::cfound_put(view.cast(), i64::from(fc.found), !one, err)
+            });
         }
     }
     SiftStatus::Ok
@@ -147,38 +137,21 @@ pub(crate) unsafe fn conn_fill_end_rs(hook: *mut SiftColFillC, err: *mut SiftErr
     SiftStatus::Ok
 }
 
-unsafe fn conn_fill_step(
-    mode: i64,
-    i: usize,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    p3: *mut c_void,
-    p5: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> Result<CpgCall, SiftStatus> {
-    crate::f1_cpg_op!(@result b1_op, 69, err,
-        i[0] = mode, i[1] = i as i64,
-        p[0] = p0, p[1] = p1, p[2] = p2, p[3] = p3, p[5] = p5,
-    )
-}
-
 unsafe fn conn_probe_oid(
     key: i16,
     parent: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let c =
-        crate::f1_cpg_op!(@result b1_op, 69, err, i[0] = 2, i[1] = i64::from(key), p[0] = parent)?;
-    Ok(c.u[0] as u32)
+    let c = pg::checked(unsafe { pg::raw::col_row_key_unique(parent, i64::from(key), err) })?;
+    Ok(c as u32)
 }
 
 unsafe fn open_conn_ctx<T>(
     indrelid: u32,
     mcxt: *mut HostMemCtx,
-    snap_mode: i64,
+    register: bool,
     err: *mut SiftErrBuf,
-) -> Result<(*mut c_void, *mut T, CpgCall), SiftStatus> {
+) -> Result<(*mut c_void, *mut T, (*mut c_void, bool)), SiftStatus> {
     let heap = unsafe { crate::leaf::helpers::b1_open_rel(indrelid, err)? };
     let ptr_t = match unsafe { crate::leaf::helpers::cpg_palloc_typed::<T>(mcxt, 1, true, err) } {
         Ok(p) => p,
@@ -187,7 +160,12 @@ unsafe fn open_conn_ctx<T>(
             return Err(st);
         }
     };
-    let (st, sc) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = snap_mode);
+    let (st, sc) = if register {
+        unsafe { pg::raw::register_transaction_snapshot(err) }
+    } else {
+        let (st, snap) = unsafe { pg::raw::transaction_snapshot(err) };
+        (st, (snap, false))
+    };
     if st != SiftStatus::Ok {
         unsafe { crate::leaf::helpers::b1_close_heap(heap) };
         return Err(st);
@@ -202,57 +180,57 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     out: *mut *mut SiftColFillC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::f1_cpg_try!(b1_op, 69, err, i[0] = 0, p[0] = index, p[1] = mcxt.cast());
-    let nconn = c.u[0] as c_int;
+    let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index, mcxt.cast(), err) });
+    let nconn = c.0 as c_int;
     if nconn == 0 {
         // SAFETY: valid out pointer.
         unsafe { *out = ptr::null_mut() };
         return SiftStatus::Ok;
     }
-    let rel_p = c.p[2];
-    let specs = c.p[3];
-    let indrelid = c.u[1] as u32;
-    let (heap, f, sc) = match unsafe { open_conn_ctx::<SiftConnFillC>(indrelid, mcxt, 4, err) } {
+    let rel_p = c.1;
+    let specs = c.2;
+    let indrelid = c.3 as u32;
+    let (heap, f, sc) = match unsafe { open_conn_ctx::<SiftConnFillC>(indrelid, mcxt, true, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
-    crate::f1_cpg_q!(b1_q, 20, p[0] = f.cast());
+    unsafe { pg::conn_fill_begin_rs(f.cast()) };
     unsafe {
         (*f).cx = mcxt;
         (*f).nconn = nconn;
     }
-    let is_par = sc.b[0];
-    let snap = sc.u[0] as usize as *mut c_void;
+    let is_par = sc.1;
+    let snap = sc.0;
     let mut probing = false;
     let mut out_st = SiftStatus::Ok;
     for i in 0..(nconn as usize) {
-        let rc = match unsafe {
-            conn_fill_step(1, i, heap, index, rel_p, specs, ptr::null_mut(), err)
-        } {
+        let rc = match pg::checked(unsafe {
+            pg::raw::conn_index_column(heap, index, rel_p, specs, i as i64, err)
+        }) {
             Ok(c) => c,
             Err(st) => {
                 out_st = st;
                 break;
             }
         };
-        let pidx = rc.u[0] as u32;
-        let parent = rc.p[4];
+        let pidx = rc.0 as u32;
+        let parent = rc.1;
         // SAFETY: `f` is freshly allocated.
         let fc = unsafe { &mut (*f).c[i] };
-        fc.found = rc.i[0] as c_int;
-        fc.fk_leaf = rc.i[1] as c_int;
+        fc.found = rc.2 as c_int;
+        fc.fk_leaf = rc.3 as c_int;
         if pidx != 0 {
-            let key = rc.i[2] as i16;
-            let parent_rows = rc.d[0];
-            match crate::f1_cpg_op!(@result b1_op, 62, err, i[0] = 2, u[0] = u64::from(pidx)) {
+            let key = rc.4 as i16;
+            let parent_rows = rc.5;
+            match pg::checked(unsafe { pg::raw::index_open(u64::from(pidx), err) }) {
                 Err(st) => out_st = st,
                 Ok(ic) => {
-                    let pindex = ic.u[0] as usize as *mut c_void;
-                    let (st, tc) = crate::f1_cpg_op!(b1_op, 69, err, i[0] = 6, p[0] = index);
+                    let pindex = ic as usize as *mut c_void;
+                    let (st, tc) = unsafe { pg::raw::col_test_inval(index, err) };
                     if st != SiftStatus::Ok {
                         out_st = st;
                     } else {
-                        let no_hz = tc.u[0] != 0;
+                        let no_hz = tc != 0;
                         let mut want_probe = false;
                         let st = unsafe {
                             crate::conn::conn_driver::sift_rs_conn_fill_one(
@@ -298,7 +276,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                         }
                     }
                     let mut eb2 = SiftErrBuf::zeroed();
-                    crate::f1_cpg_op!(b1_op, 62, &mut eb2, i[0] = 3, p[0] = pindex);
+                    unsafe { pg::raw::index_close(pindex, &mut eb2) };
                 }
             }
         }
@@ -329,40 +307,42 @@ pub(crate) unsafe fn conn_stale_begin_rs(
     out: *mut *mut SiftConnStaleC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::f1_cpg_try!(b1_op, 69, err, i[0] = 0, p[0] = index, p[1] = mcxt.cast());
-    let n = c.u[0] as c_int;
+    let c = crate::pg_value!(unsafe { pg::raw::col_is_index(index, mcxt.cast(), err) });
+    let n = c.0 as c_int;
     if n == 0 {
         // SAFETY: valid out pointer.
         unsafe { *out = ptr::null_mut() };
         return SiftStatus::Ok;
     }
-    let specs = c.p[3];
-    let indrelid = c.u[1] as u32;
-    let (heap, s, sc) = match unsafe { open_conn_ctx::<SiftConnStaleC>(indrelid, mcxt, 5, err) } {
+    let specs = c.2;
+    let indrelid = c.3 as u32;
+    let (heap, s, sc) = match unsafe { open_conn_ctx::<SiftConnStaleC>(indrelid, mcxt, false, err) }
+    {
         Ok(v) => v,
         Err(st) => return st,
     };
-    let snap = sc.u[0] as usize as *mut c_void;
+    let snap = sc.0;
     // SAFETY: initializes freshly allocated `SiftConnStaleC`.
     let sr = unsafe { &mut *s };
     sr.n = n;
     sr.snap = snap;
     let mut out_st = SiftStatus::Ok;
     for i in 0..(n as usize) {
-        let rc =
-            match unsafe { conn_fill_step(5, i, index, heap, specs, ptr::null_mut(), snap, err) } {
-                Ok(c) => c,
-                Err(st) => {
-                    out_st = st;
-                    break;
-                }
-            };
-        sr.heap[i] = rc.p[3];
-        sr.index[i] = rc.p[4];
-        sr.vouches[i] = rc.u[0] != 0;
-        sr.lineage[i] = rc.u[1];
-        sr.horizon[i] = rc.u[2] as u32;
-        sr.rows[i] = rc.d[0];
+        let rc = match pg::checked(unsafe {
+            pg::raw::conn_route_serving(index, heap, specs, i as i64, snap, err)
+        }) {
+            Ok(c) => c,
+            Err(st) => {
+                out_st = st;
+                break;
+            }
+        };
+        sr.heap[i] = rc.1;
+        sr.index[i] = rc.2;
+        sr.vouches[i] = rc.0 != 0;
+        sr.lineage[i] = rc.3;
+        sr.horizon[i] = rc.4 as u32;
+        sr.rows[i] = rc.5;
     }
     unsafe { crate::leaf::helpers::b1_close_heap(heap) };
     if out_st == SiftStatus::Ok {
@@ -404,9 +384,9 @@ pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: *mut SiftErr
     let sr = unsafe { &*s };
     for i in 0..(sr.n.max(0) as usize) {
         if !sr.index[i].is_null() {
-            crate::f1_cpg_try!(b1_op, 62, err, i[0] = 3, p[0] = sr.index[i]);
+            crate::pg_value!(unsafe { pg::raw::index_close(sr.index[i], err) });
         }
-        crate::f1_cpg_try!(b1_op, 62, err, i[0] = 1, p[0] = sr.heap[i]);
+        crate::pg_value!(unsafe { pg::raw::table_close(sr.heap[i], err) });
     }
     SiftStatus::Ok
 }
@@ -456,9 +436,8 @@ pub unsafe fn sift_conn_probe_begin(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(parent, |eb| {
-            let mut uc = CpgCall::default().i(0, 2).i(1, i64::from(key)).p(0, parent);
-            crate::try_status!(b1_op(69, &mut uc, eb));
-            conn_probe_begin_on_rs(cx, parent, uc.u[0] as u32, key, snap, &mut out, eb)
+            let uc = crate::pg_value!(pg::raw::col_row_key_unique(parent, i64::from(key), eb));
+            conn_probe_begin_on_rs(cx, parent, uc as u32, key, snap, &mut out, eb)
         });
     }
     out
@@ -593,8 +572,7 @@ pub unsafe extern "C" fn sift_conn_pred_begin(pr: *mut c_void, btree: u32) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default().i(0, 0).p(0, pr).u(0, u64::from(btree));
-            b1_op(68, &mut c, eb)
+            pg::raw::expression_index_open(pr, u64::from(btree), eb).0
         });
     }
 }
@@ -605,9 +583,8 @@ pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_voi
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default().i(0, 1).p(0, pr.cast_mut()).p(1, slot);
-            let st = b1_op(68, &mut c, eb);
-            ok = c.u[0] != 0;
+            let (st, c) = pg::raw::get_per_tuple_expr_context(pr.cast_mut(), slot, eb);
+            ok = c != 0;
             st
         });
     }
@@ -618,10 +595,7 @@ pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_voi
 pub unsafe extern "C" fn sift_conn_pred_end(pr: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default().i(0, 2).p(0, pr);
-            b1_op(68, &mut c, eb)
-        });
+        pg_rs_call(ptr::null_mut(), |eb| pg::raw::free_executor_state(pr, eb).0);
     }
 }
 

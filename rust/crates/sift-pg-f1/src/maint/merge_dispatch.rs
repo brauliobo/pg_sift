@@ -3,6 +3,7 @@
 //! and direct C-ABI maint/merge exports moved out of `f1_pg_maint.c` and
 //! `f1_pg_maint_fold.c`.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -15,7 +16,7 @@ use crate::col::pg_prim::{
 };
 use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
 use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
-use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
+
 use crate::leaf::segment_callbacks::{
     sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
@@ -35,33 +36,32 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
         1 => {
             let index = cr.p[0];
             let p = if cr.i[0] > 0 { cr.i[0] } else { 1 };
-            let mut q = CpgCall::default().p(0, index).i(4, p).i(5, 1);
-            let bud = unsafe { b2_q(22, &mut q) };
-            let mut env = CpgCall::default();
-            unsafe { b2_q(19, &mut env) };
+            let q = unsafe { pg::maintenance_settings(index, p, 1) };
+            let bud = q.0;
+            let env = unsafe { pg::worker_env() };
             let (mut cut0, mut nscope) = (0i64, 0i64);
-            if q.b[0] {
-                let mut rc = CpgCall::default().p(0, index).b(0, false);
-                let _ = unsafe { b2_op(117, &mut rc, eb) };
-                nscope = rc.i[1];
-                if q.b[1] {
-                    cut0 = i64::from(unsafe { *rc.p[4].cast::<c_int>() });
+            if q.8 {
+                let (_, rc) =
+                    unsafe { pg::raw::private_relation(index, false, core::ptr::null_mut(), eb) };
+                nscope = rc.8;
+                if q.9 {
+                    cut0 = i64::from(unsafe { *rc.5.cast::<c_int>() });
                 }
             }
-            cr.u[0] = q.u[1];
+            cr.u[0] = q.1;
             cr.u[1] = bud;
-            cr.u[2] = q.u[2];
-            cr.u[3] = q.u[3];
+            cr.u[2] = q.2;
+            cr.u[3] = q.3;
             cr.u[4] = u64::from(unsafe { sift_cpg_rel_oid(index) });
-            cr.u[5] = q.i[3] as u64;
+            cr.u[5] = q.7 as u64;
             cr.i[0] = cut0;
             cr.i[1] = nscope;
-            cr.i[2] = q.i[0];
-            cr.i[3] = q.i[1];
-            cr.i[4] = q.i[2];
-            cr.b[0] = q.b[0];
-            cr.b[1] = q.b[1];
-            cr.b[2] = env.b[3];
+            cr.i[2] = q.4;
+            cr.i[3] = q.5;
+            cr.i[4] = q.6;
+            cr.b[0] = q.8;
+            cr.b[1] = q.9;
+            cr.b[2] = env.6;
             SiftStatus::Ok
         }
         2 => {
@@ -103,17 +103,13 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
             crate::try_status!(unsafe {
                 view_open_rs(cr.p[0], cr.p[1], cr.p[2].cast(), &mut v, eb)
             });
-            let mut uc = CpgCall::default().p(0, cr.p[1]);
-            let st = unsafe { b2_op(106, &mut uc, eb) };
-            if st == SiftStatus::Ok {
-                cr.p[0] = v.cast();
-                cr.u[0] = uc.u[0];
-            }
-            st
+            cr.p[0] = v.cast();
+            cr.u[0] = unsafe { pg::cseg_dir_units(cr.p[1]) };
+            SiftStatus::Ok
         }
         5 => {
-            let pc = crate::f1_cpg_try!(b2_op, 102, eb, p[0] = cr.p[0], p[1] = cr.p[1]);
-            let uc = crate::f1_cpg_try!(b2_op, 106, eb, p[0] = cr.p[1]);
+            let pc = crate::pg_value!(unsafe { pg::raw::scans_paid(cr.p[0], cr.p[1], eb) });
+            let uc = unsafe { pg::cseg_dir_units(cr.p[1]) };
             let (mut shared_listed, mut shared) = (0u64, 0u64);
             let mut nsegs = 0;
             let segs = unsafe { sift_r3_dir_segs(cr.p[1], &mut nsegs) };
@@ -128,43 +124,39 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
                     eb,
                 )
             });
-            cr.u[0] = pc.u[0];
-            cr.u[1] = uc.u[0];
+            cr.u[0] = pc;
+            cr.u[1] = uc;
             cr.u[2] = shared;
             cr.u[3] = shared_listed;
             SiftStatus::Ok
         }
         6 => unsafe { sift_r3_mem_assert_within(cr.p[0].cast(), eb) },
         7 => {
-            let mut cxc = CpgCall::default();
-            let st = unsafe { b2_op(108, &mut cxc, eb) };
+            let (st, cxc) = unsafe { pg::raw::maint_segment_cx(eb) };
             if st == SiftStatus::Ok {
-                cr.p[0] = cxc.u[0] as usize as *mut c_void;
+                cr.p[0] = cxc;
             }
             st
         }
         8 => {
-            let pc = crate::f1_cpg_try!(b2_op, 1, eb, p[0] = cr.p[0], p[1] = cr.p[1]);
-            let mut polc = CpgCall::default().p(0, cr.p[0]).i(0, 3);
-            let st = unsafe { b2_op(99, &mut polc, eb) };
+            let pc = crate::pg_value!(unsafe { pg::raw::dir_parts_read(cr.p[0], cr.p[1], eb) });
+            let (st, polc) = unsafe { pg::raw::merge_policy(cr.p[0], eb) };
             if st == SiftStatus::Ok {
-                cr.i[0] = pc.u[0] as i64;
-                cr.p[0] = pc.p[0];
-                cr.p[1] = pc.p[1];
-                cr.p[2] = polc.u[0] as usize as *mut c_void;
+                cr.i[0] = pc.0 as i64;
+                cr.p[0] = pc.1;
+                cr.p[1] = pc.2;
+                cr.p[2] = polc as usize as *mut c_void;
             }
             st
         }
         9 | 10 => {
-            let mut pc = CpgCall::default()
-                .p(0, cr.p[0])
-                .p(1, cr.p[1])
-                .p(2, cr.p[2])
-                .b(0, cr.b[0]);
-            pc.i[0] = if op == 9 { 1 } else { 2 };
-            let st = unsafe { b2_op(99, &mut pc, eb) };
+            let (st, pc) = if op == 9 {
+                unsafe { pg::raw::merge_pick(cr.p[0], cr.p[1], cr.b[0], cr.p[2], eb) }
+            } else {
+                unsafe { pg::raw::merge_pick_dead(cr.p[0], cr.p[1], cr.p[2], eb) }
+            };
             if st == SiftStatus::Ok {
-                cr.i[0] = pc.u[0] as i64;
+                cr.i[0] = pc as i64;
             }
             st
         }
@@ -183,20 +175,22 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
             }
             st
         }
-        12 => {
-            let mut rc = CpgCall::default()
-                .p(0, cr.p[0])
-                .p(1, cr.p[1])
-                .p(2, cr.p[2])
-                .p(3, cr.p[3])
-                .i(1, cr.i[0])
-                .i(2, cr.i[1])
-                .i(3, cr.i[2])
-                .u(0, cr.i[3] as u64)
-                .i(4, cr.i[4])
-                .i(5, cr.i[5]);
-            unsafe { b2_op(36, &mut rc, eb) }
-        }
+        12 => unsafe {
+            pg::raw::maint_inputs(
+                cr.p[0],
+                cr.p[1],
+                cr.i[0],
+                cr.p[2],
+                cr.i[1],
+                cr.i[2],
+                cr.i[3] as u64,
+                cr.i[4],
+                cr.i[5],
+                cr.p[3],
+                eb,
+            )
+            .0
+        },
         13 => {
             if cr.b[0] {
                 cr.i[0] = unsafe { sift_cpg_now_ts() };
@@ -244,18 +238,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
             });
             cr.b[1] = rec;
             if rec {
-                let mc = crate::f1_cpg_try!(
-                    b2_op,
-                    105,
-                    eb,
-                    p[0] = cr.p[0],
-                    p[1] = cr.p[1],
-                    i[1] = cr.i[0],
-                    i[2] = cr.i[1],
-                    i[3] = cr.i[2],
-                    b[0] = cr.b[0]
-                );
-                cr.b[0] = mc.u[0] != 0;
+                let mc = crate::pg_value!(unsafe {
+                    pg::raw::colp_merge(cr.p[0], cr.p[1], cr.i[0], cr.i[1], cr.i[2], cr.b[0], eb)
+                });
+                cr.b[0] = mc != 0;
             } else {
                 cr.b[0] = false;
             }
@@ -263,33 +249,35 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
         }
         18 => {
             let cur = unsafe { sift_cpg_mcxt_current() };
-            let sc = crate::f1_cpg_try!(b2_op, 83, eb, p[0] = cr.p[0], p[1] = cur.cast());
-            let st_p = sc.u[0] as usize as *mut c_void;
+            let sc =
+                crate::pg_value!(unsafe { pg::raw::scope_stale_begin(cr.p[0], cur.cast(), eb) });
+            let st_p = sc as usize as *mut c_void;
             if st_p.is_null() {
                 cr.b[0] = false;
                 return SiftStatus::Ok;
             }
-            let mut fc = CpgCall::default().p(0, st_p);
-            let st = unsafe { b2_op(85, &mut fc, eb) };
-            let mut ec = CpgCall::default().p(0, st_p);
+            let (st, fc) = unsafe { pg::raw::scope_floor_stale(st_p, eb) };
+
             let mut eb2 = SiftErrBuf::zeroed();
-            let _ = unsafe { b2_op(86, &mut ec, &mut eb2) };
+            let _ = unsafe { pg::raw::scope_stale_end(st_p, &mut eb2).0 };
             if st == SiftStatus::Ok {
-                cr.b[0] = fc.u[0] != 0;
+                cr.b[0] = fc != 0;
             }
             st
         }
         20 => {
             let index = cr.p[0];
             let s = cr.i[0] as usize;
-            let rc = crate::f1_cpg_try!(b2_op, 117, eb, p[0] = index, b[0] = false);
-            cr.i[0] = i64::from(unsafe { *rc.p[5].cast::<c_int>().add(s) });
+            let rc = crate::pg_value!(unsafe {
+                pg::raw::private_relation(index, false, core::ptr::null_mut(), eb)
+            });
+            cr.i[0] = i64::from(unsafe { *rc.6.cast::<c_int>().add(s) });
             if !cr.b[0] {
                 let all = cr.p[1];
                 let mut ansegs = 0;
                 let asegs = unsafe { sift_r3_dir_segs(all, &mut ansegs) };
-                let ac = crate::f1_cpg_try!(b2_op, 5, eb, i[1] = i64::from(ansegs));
-                let f = ac.u[0] as usize as *mut c_void;
+                let ac = crate::pg_value!(unsafe { pg::raw::dir_alloc(i64::from(ansegs), eb) });
+                let f = ac;
                 let mut fnsegs = 0;
                 let fsegs = unsafe { sift_r3_dir_segs(f, &mut fnsegs) };
                 let mut n = 0usize;

@@ -2,6 +2,7 @@
 //! orphan worker/SHM, and direct C-ABI exports (replacing `f1_pg_track.c` and
 //! `f1_pg_track_drop.c`).
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call_out;
@@ -9,11 +10,11 @@ use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
-    CpgCall, sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row,
+    sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row,
     sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index};
-use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
+
 use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_normal};
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -55,19 +56,17 @@ pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
     nxids: c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tx = CpgCall::default();
-    crate::try_status!(unsafe { b2_op(63, &mut tx, eb) });
+    crate::try_status!(unsafe { pg::raw::set_current_statement_start_timestamp(eb).0 });
     for i in 0..(nxids.max(0) as usize) {
         let x = unsafe { *xids.add(i) };
         if xid_is_normal(x) {
-            let mut wc = CpgCall::default().u(0, u64::from(x));
-            crate::try_status!(unsafe { b2_op(155, &mut wc, eb) });
+            crate::try_status!(unsafe { pg::raw::xact_lock_table_wait(u64::from(x), eb).0 });
         }
     }
-    let mut cc = CpgCall::default();
-    let st = unsafe { b2_op(64, &mut cc, eb) };
-    let mut q = CpgCall::default().i(0, 3);
-    let wcx = unsafe { b2_q(20, &mut q) } as usize as *mut HostMemCtx;
+
+    let st = unsafe { pg::raw::commit_transaction_command(eb).0 };
+
+    let wcx = unsafe { pg::worker_cleanup() }.cast::<HostMemCtx>();
     unsafe { crate::col::pg_prim::sift_cpg_mcxt_switch(wcx) };
     st
 }
@@ -78,23 +77,19 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tx = CpgCall::default();
-    crate::try_status!(unsafe { b2_op(63, &mut tx, eb) });
-    let mut q = CpgCall::default().i(0, 3);
-    let wcx = unsafe { b2_q(20, &mut q) } as usize as *mut HostMemCtx;
-    let mut c = CpgCall::default()
-        .u(0, u64::from(funcoid))
-        .u(1, 0)
-        .b(0, true)
-        .p(0, wcx.cast());
-    crate::try_status!(unsafe { b2_op(158, &mut c, eb) });
-    let mut cc = CpgCall::default();
-    let st = unsafe { b2_op(64, &mut cc, eb) };
+    crate::try_status!(unsafe { pg::raw::set_current_statement_start_timestamp(eb).0 });
+
+    let wcx = unsafe { pg::worker_cleanup() }.cast::<HostMemCtx>();
+    let c = crate::pg_value!(unsafe {
+        pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, true, wcx.cast(), eb)
+    });
+
+    let st = unsafe { pg::raw::commit_transaction_command(eb).0 };
     unsafe { crate::col::pg_prim::sift_cpg_mcxt_switch(wcx) };
     if st == SiftStatus::Ok {
         unsafe {
-            *out_arr = c.p[1].cast();
-            *out_n = c.u[0] as c_int;
+            *out_arr = c.1.cast();
+            *out_n = c.0 as c_int;
         }
     }
     st
@@ -105,11 +100,10 @@ pub(crate) unsafe fn sift_r3_drop_worker_drop_one(
     relid: u32,
     funcoid: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = crate::f1_cpg_op!(@rust b2_op, 157,
-        u[0] = u64::from(trig_oid),
-        u[1] = u64::from(relid),
-        u[2] = u64::from(funcoid))?;
-    Ok(c.u[0] != 0)
+    let c = unsafe {
+        pg::drop_worker_drop_one_inner(u64::from(trig_oid), u64::from(relid), u64::from(funcoid))
+    }?;
+    Ok(c != 0)
 }
 
 pub(crate) unsafe fn sift_r3_drop_worker_check_done(
@@ -121,8 +115,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
     out_rerun: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rc = CpgCall::default();
-    crate::try_status!(unsafe { b2_op(156, &mut rc, eb) });
+    crate::try_status!(unsafe { pg::raw::reset_latch(eb).0 });
     let shm = unsafe { orphan_shm_ptr() };
     let slot = slot_p.cast::<OrphanDbSlotC>();
     unsafe { orphan_spin(shm, true) };
@@ -133,8 +126,8 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
         sr.worker_pid = 0;
         sr.procno = 0;
         sr.state = 0;
-        let mut oc = CpgCall::default().i(0, 0).i(1, -1).b(0, false);
-        unsafe { b2_q(20, &mut oc) };
+
+        unsafe { pg::worker_slot(false, -1) };
         done = true;
     }
     unsafe { orphan_spin(shm, false) };
@@ -146,23 +139,22 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
 }
 
 pub(crate) unsafe fn sift_r3_drop_worker_nap(nap_ms: c_int) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b2_op, 152, i[1] = i64::from(nap_ms)).map(|_| ())
+    unsafe { pg::worker_nap(i64::from(nap_ms)) }
 }
 
 pub(crate) unsafe fn sift_r3_drop_worker_leave(eb: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    unsafe { b2_op(28, &mut c, eb) }
+    unsafe { pg::raw::lock_release(eb).0 }
 }
 
 pub(crate) unsafe fn sift_r3_drop_convert_impl(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut wc = CpgCall::default().p(0, c"sift.col_track_convert()".as_ptr().cast_mut().cast());
-    crate::try_status!(unsafe { b2_op(95, &mut wc, eb) });
-    let mut su = CpgCall::default();
-    crate::try_status!(unsafe { b2_op(160, &mut su, eb) });
-    if su.u[0] == 0 {
+    crate::try_status!(unsafe {
+        pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast_mut().cast(), eb).0
+    });
+    let su = crate::pg_value!(unsafe { pg::raw::superuser(eb) });
+    if su == 0 {
         return unsafe {
             ereport_b2(
                 PG_ERROR,
@@ -176,24 +168,29 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
     }
     let mut funcoid = INVALID_OID;
     crate::try_status!(unsafe { sift_rs_col_track_function(false, &mut funcoid, eb) });
-    let mut lc = CpgCall::default().u(0, u64::from(funcoid)).b(0, false);
-    crate::try_status!(unsafe { b2_op(158, &mut lc, eb) });
-    let arr = lc.p[1].cast::<TrackTriggerC>();
-    let cnt = lc.u[0] as usize;
+    let lc = crate::pg_value!(unsafe {
+        pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, false, core::ptr::null_mut(), eb)
+    });
+    let arr = lc.1.cast::<TrackTriggerC>();
+    let cnt = lc.0 as usize;
     let mut n = 0;
     for i in 0..cnt {
         let t = unsafe { *arr.add(i) };
-        let mut lkc = CpgCall::default()
-            .u(0, u64::from(t.relid))
-            .i(1, i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK));
-        crate::try_status!(unsafe { b2_op(26, &mut lkc, eb) });
+
+        crate::try_status!(unsafe {
+            pg::raw::lock_relation_oid(
+                u64::from(t.relid),
+                i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK),
+                eb,
+            )
+            .0
+        });
         let mut idx = INVALID_OID;
         crate::try_status!(unsafe { sift_rs_col_track_legacy_trigger_index(t.oid, &mut idx, eb) });
         if oid_is_valid(idx) {
-            let mut dc = CpgCall::default()
-                .u(0, u64::from(t.oid))
-                .u(1, u64::from(idx));
-            crate::try_status!(unsafe { b2_op(159, &mut dc, eb) });
+            crate::try_status!(unsafe {
+                pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb).0
+            });
             n += 1;
         }
     }
@@ -356,9 +353,14 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut c_void) -> usize {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let relid = sift_cpg_arg_oid(fcinfo, 0);
-            let mut oc = CpgCall::default().u(0, u64::from(relid));
-            crate::try_status!(b2_op(92, &mut oc, eb));
-            let index = oc.u[0] as usize as *mut c_void;
+            let oc;
+            crate::try_status!({
+                let (status, value) =
+                    pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), eb);
+                oc = value;
+                status
+            });
+            let index = oc as usize as *mut c_void;
             let heapoid = sift_cpg_rel_indrelid(index);
             let mut heap = ptr::null_mut();
             let st = sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb);

@@ -1,5 +1,6 @@
 //! Public Format 1 gorder/Top-N entrypoints and `f1_order_ops` vtable callbacks.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -9,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::amscan::key_to_tid_d;
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder::GWalkWinnersOut;
@@ -35,19 +36,18 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
 
 unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_int, SiftError> {
-    let mut qi = SiftF1APgReq::sub(1).i(1, 0).p(0, q);
-    unsafe { call1_infallible(1, &mut qi) };
-    if qi.i32s[2] != TAG_OP_EXPR || unsafe { list_len(qi.p[1]) } != 2 {
+    let qi = unsafe { pg::inspect_node(q) }.unwrap_or_default();
+    if qi.0 != TAG_OP_EXPR || unsafe { list_len(qi.3) } != 2 {
         return Ok(-1);
     }
-    let (i0, i1) = unsafe { super::pg_preagg_pred::binary_args(qi.p[1]) };
-    if i0.i32s[2] != TAG_VAR || !(i1.i32s[2] == TAG_CONST || i1.i32s[2] == TAG_PARAM) {
+    let (i0, i1) = unsafe { super::pg_preagg_pred::binary_args(qi.3) };
+    if i0.0 != TAG_VAR || !(i1.0 == TAG_CONST || i1.0 == TAG_PARAM) {
         return Ok(-1);
     }
-    if !int_key_type(i0.u32s[0]) || unsafe { btree_strategy(qi.u32s[0], i0.u32s[0])? } != BT_EQUAL {
+    if !int_key_type(i0.1) || unsafe { btree_strategy(qi.1, i0.1)? } != BT_EQUAL {
         return Ok(-1);
     }
-    let lp = unsafe { sift_f1_att_leaf(lay, i0.i32s[4]) };
+    let lp = unsafe { sift_f1_att_leaf(lay, i0.8) };
     Ok(if lp.is_null() {
         -1
     } else {
@@ -275,13 +275,8 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
                         let nul = *s.w.nul.add(at);
                         row.nulls |= u8::from(nul) << j;
                         if !nul {
-                            let mut rik = SiftF1APgReq::sub(2)
-                                .i(1, 4)
-                                .i(2, 2)
-                                .u(0, s.typid[j])
-                                .u64v(0, *s.w.val.add(at) as u64);
-                            call1(0, &mut rik)?;
-                            row.key[j] = rik.i64s[0];
+                            let rik = pg::int_key(s.typid[j], *s.w.val.add(at) as u64)?;
+                            row.key[j] = rik;
                         }
                     }
                     let mut ro = SiftF1APgReq::sub(0)

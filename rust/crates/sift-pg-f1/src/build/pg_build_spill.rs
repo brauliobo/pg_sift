@@ -1,6 +1,7 @@
 //! Spill pricing, key sampling, open-unit spillover, and scope reporting for
-//! Format 1 index build (`src/host_pg/f1_pg_index_scan.c` op 2).
+//! Format 1 index build.
 
+use crate::leaf::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -13,7 +14,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::bm25::SiftSegEntry;
 use crate::build::open_orch::{
     sift_rs_colb_key_leaf, sift_rs_colb_key_of, sift_rs_colb_make_room, sift_rs_colb_open_allowed,
@@ -56,11 +57,9 @@ use crate::store::store::sift_rs_f1_store_new_gen;
 use crate::table::col::dict::SiftColValueC;
 
 unsafe fn temp_room() -> (f64, i32) {
-    let mut r = SiftF1APgReq::sub(2).i(1, 0);
-    // SAFETY: queries `statvfs` on temp tablespaces.
-    unsafe { call1_infallible(2, &mut r) };
-    let room = r.f64s[0];
-    let n = r.i32s[2].max(1);
+    let r = unsafe { pg::prepare_temp_tablespaces() }.unwrap_or_default();
+    let room = r.0;
+    let n = r.1.max(1);
     #[cfg(feature = "testing")]
     let room = {
         let ov = crate::build::sift_test_col_temp_free_kb.load(Ordering::Relaxed);
@@ -75,7 +74,7 @@ unsafe fn temp_room() -> (f64, i32) {
     } else {
         room * f64::from(n) / 2.0
     };
-    (scaled, r.i32s[3])
+    (scaled, r.2)
 }
 
 pub(super) unsafe fn spill_fits_raw(need: f64, limit: &mut f64, room: &mut f64) -> bool {
@@ -205,16 +204,16 @@ pub(super) unsafe fn colb_spill_price(
                 bi_lo: 0,
                 ip_posid: 0,
             };
-            let mut rs = SiftF1APgReq::sub(1)
-                .i(1, 0)
-                .i(2, 1)
-                .p(0, heap)
-                .p(1, index)
-                .p(2, info)
-                .p(3, ptr::from_mut(&mut p).cast())
-                .u(0, st)
-                .u(1, SIFT_SB_PAGES.min(nb - st));
-            unsafe { call1(2, &mut rs)? };
+            let _ = unsafe {
+                pg::price_scan(
+                    heap,
+                    index,
+                    info,
+                    ptr::from_mut(&mut p).cast(),
+                    st,
+                    SIFT_SB_PAGES.min(nb - st),
+                )
+            }?;
             held.push(p.batch);
         }
         let mut refs: Vec<SiftColRowRefC> = Vec::with_capacity(16384);
@@ -711,16 +710,22 @@ pub(super) unsafe fn colb_spill_sample(
             + u64::from(nsb) / u64::from(take) / 2)
             * u64::from(SIFT_SB_PAGES)) as u32;
         if st < nb {
-            let mut rs = SiftF1APgReq::sub(1)
-                .i(1, 0)
-                .i(2, 2)
-                .p(0, heap)
-                .p(1, b.index)
-                .p(2, info)
-                .p(3, ptr::from_mut(&mut sm).cast())
-                .u(0, st)
-                .u(1, SIFT_SB_PAGES.min(nb - st));
-            if let Err(e) = unsafe { call1(2, &mut rs) } {
+            let mut rs: f64 = Default::default();
+            if let Err(e) = {
+                unsafe {
+                    pg::sample_scan(
+                        heap,
+                        b.index,
+                        info,
+                        ptr::from_mut(&mut sm).cast(),
+                        st,
+                        SIFT_SB_PAGES.min(nb - st),
+                    )
+                }
+                .map(|value| {
+                    rs = value;
+                })
+            } {
                 unsafe { mcxt_delete(sm.cx) };
                 return Err(e);
             }
@@ -761,9 +766,8 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     let path_s = path_c.to_str().unwrap_or("");
     let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
     let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
-    let mut rsp = SiftF1APgReq::sub(0).i(1, 5).p(0, index).i(2, s);
-    unsafe { call1(2, &mut rsp)? };
-    let limit = rsp.f64s[0];
+    let rsp = unsafe { pg::scope_multiplicity(index, s) }?;
+    let limit = rsp.1;
     let mut eb2 = SiftErrBuf::zeroed();
     let st = unsafe {
         sift_rs_colb_scope_report_msg(

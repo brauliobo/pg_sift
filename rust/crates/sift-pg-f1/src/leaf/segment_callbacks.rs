@@ -1,7 +1,7 @@
-//! Flat `sift_f1b1_op` / `sift_f1b1_q` PG leaf wrappers, `seg_rs_call`, and C callback
 //! dispatchers for Format 1 Slice B Group 1 (keycols, order/seg_write, scope/conn, seg).
 
 use crate::leaf::helpers::cpg_out;
+use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -10,7 +10,6 @@ use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::abi::bm::{
     SiftColFillC, SiftColFirstUnitFn, SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC,
 };
-use crate::col::pg_prim::CpgCall;
 use crate::core::SiftColBatchC;
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::host::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
@@ -27,8 +26,6 @@ pub(crate) use crate::pg::externs::sift_host_pg_mcxt_create_small;
 pub(crate) use sift_pg_base::pg::externs::sift_pg_raise_status;
 
 unsafe extern "C" {
-    pub(crate) fn sift_f1b1_op(op: u32, c: *mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_f1b1_q(op: u32, c: *mut CpgCall) -> u64;
     pub(crate) fn sift_f1b1_seg_corrupt_raise(
         rel: *mut c_void,
         seg_gen: u64,
@@ -41,25 +38,12 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn pg_prng_seed(state: *mut u64, seed: u64) {
-    crate::f1_cpg_q!(b1_q, 33, p[0] = state.cast(), u[0] = seed);
+    unsafe { pg::pg_prng_seed(state.cast(), seed) };
 }
 
 #[inline]
 pub(crate) unsafe fn pg_prng_uint64_range(state: *mut u64, lo: u64, hi: u64) -> u64 {
-    let mut q = CpgCall::default().p(0, state.cast()).u(0, lo).u(1, hi);
-    unsafe { b1_q(34, &mut q) }
-}
-
-#[inline]
-pub(crate) unsafe fn b1_op(op: u32, c: &mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sift_f1b1_op` guards all PG throwing calls inside `SIFT_HOST_TRY`.
-    unsafe { sift_f1b1_op(op, c, eb) }
-}
-
-#[inline]
-pub(crate) unsafe fn b1_q(op: u32, c: &mut CpgCall) -> u64 {
-    // SAFETY: `sift_f1b1_q` only executes non-throwing PG accessors.
-    unsafe { sift_f1b1_q(op, c) }
+    unsafe { pg::pg_prng_uint64_range(state.cast(), lo, hi) }
 }
 
 /// Calls a `SiftStatus`-returning FFI helper matching `SEG_GEN_RS_CALL` semantics.
@@ -340,14 +324,8 @@ pub(crate) unsafe fn sift_r3_mcxt_create(
         // SAFETY: `sift_host_pg_mcxt_create_small` wraps PG alloc in `SIFT_HOST_TRY`.
         return unsafe { sift_host_pg_mcxt_create_small(parent, name, out, err) };
     }
-    let call = crate::f1_cpg_op!(
-        b1_op,
-        35,
-        err,
-        p[0] = parent.cast(),
-        p[1] = name.cast_mut().cast()
-    );
-    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *mut HostMemCtx) }
+    let call = unsafe { pg::raw::mem_allocset_create(parent.cast(), name.cast_mut().cast(), err) };
+    unsafe { cpg_out(call, out, |c| c as usize as *mut HostMemCtx) }
 }
 
 pub(crate) unsafe fn sift_r3_own(
@@ -356,15 +334,7 @@ pub(crate) unsafe fn sift_r3_own(
     drop_fn: unsafe extern "C" fn(*mut c_void),
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        36,
-        err,
-        p[0] = cx.cast(),
-        p[1] = ptr_v,
-        p[2] = drop_fn as *mut c_void
-    )
-    .0
+    unsafe { pg::raw::rs_own(cx.cast(), ptr_v, drop_fn as *mut c_void, err) }.0
 }
 
 pub(crate) unsafe fn sift_r3_si_init(
@@ -372,7 +342,7 @@ pub(crate) unsafe fn sift_r3_si_init(
     si: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 37, err, p[0] = cx.cast(), p[1] = si.cast()).0
+    unsafe { pg::raw::memory_context_switch_to(cx.cast(), si.cast(), err) }.0
 }
 
 pub(crate) unsafe fn sift_r3_mem_init_sub(
@@ -382,23 +352,22 @@ pub(crate) unsafe fn sift_r3_mem_init_sub(
     budget: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        38,
-        err,
-        i[0] = 0,
-        p[0] = t.cast(),
-        p[1] = name.cast_mut().cast(),
-        p[2] = cx.cast(),
-        u[0] = budget as u64
-    )
+    unsafe {
+        pg::raw::mem_init_sub(
+            t.cast(),
+            name.cast_mut().cast(),
+            cx.cast(),
+            budget as u64,
+            err,
+        )
+    }
     .0
 }
 
 pub(crate) unsafe fn sift_r3_mem_rebase(
     t: *mut SiftMemTrackerC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 38, i[0] = 1, p[0] = t.cast()).map(|_| ())
+    unsafe { pg::mem_rebase(t.cast()) }
 }
 
 #[inline]
@@ -411,7 +380,7 @@ pub(crate) unsafe fn sift_r3_mem_assert_within(
     t: *mut SiftMemTrackerC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f1_cpg_op!(b1_op, 38, err, i[0] = 2, p[0] = t.cast()).0
+    unsafe { pg::raw::mem_assert_within(t.cast(), err) }.0
 }
 
 pub(crate) unsafe fn sift_r3_sw_begin(
@@ -420,9 +389,9 @@ pub(crate) unsafe fn sift_r3_sw_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b1_op, 39, err, i[0] = 0, p[0] = wt, u[0] = seg_gen);
+    let call = unsafe { pg::raw::sw_begin(wt, seg_gen, err) };
     // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *mut c_void) }
+    unsafe { cpg_out(call, out, |c| c as usize as *mut c_void) }
 }
 
 #[inline]
@@ -442,16 +411,7 @@ pub(crate) unsafe fn sift_r3_sw_write_file(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f1_cpg_op!(
-        b1_op,
-        39,
-        err,
-        i[0] = 1,
-        p[0] = sw,
-        p[1] = file.cast(),
-        u[0] = len
-    )
-    .0
+    unsafe { pg::raw::sw_write_file(sw, file.cast(), len, err) }.0
 }
 
 #[inline]
@@ -474,21 +434,12 @@ pub(crate) unsafe fn sift_r3_live_write(
     npages_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(
-        b1_op,
-        40,
-        err,
-        i[0] = 0,
-        p[0] = wt,
-        u[0] = seg_gen,
-        u[1] = u64::from(nsb_span),
-        u[2] = rows
-    );
+    let (st, c) = unsafe { pg::raw::live_write(wt, seg_gen, u64::from(nsb_span), rows, err) };
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
-            *first_out = c.u[0] as u32;
-            *npages_out = c.u[1] as u32;
+            *first_out = c.0 as u32;
+            *npages_out = c.1 as u32;
         }
     }
     st
@@ -505,28 +456,26 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
     blk_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = crate::f1_cpg_op!(
-        b1_op,
-        40,
-        err,
-        i[0] = 1,
-        p[0] = wt,
-        p[1] = hdr.cast_mut().cast(),
-        p[2] = ext.cast_mut().cast(),
-        p[3] = extra.cast_mut().cast(),
-        u[0] = u64::from(n),
-        u[1] = u64::from(extralen)
-    );
+    let call = unsafe {
+        pg::raw::wt_write_seghdr(
+            wt,
+            hdr.cast_mut().cast(),
+            ext.cast_mut().cast(),
+            u64::from(n),
+            extra.cast_mut().cast(),
+            u64::from(extralen),
+            err,
+        )
+    };
     // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, blk_out, |c| c.u[0] as u32) }
+    unsafe { cpg_out(call, blk_out, |c| c as u32) }
 }
 
 pub(crate) unsafe fn sift_r3_fill_batch(
     fill: *mut SiftColFillC,
     batch: *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 41, i[0] = 0, p[0] = fill.cast(), p[1] = batch.cast())
-        .map(|_| ())
+    unsafe { pg::batch(fill.cast(), batch.cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_fill_stamp(
@@ -534,21 +483,15 @@ pub(crate) unsafe fn sift_r3_fill_stamp(
     idx: c_int,
     out: *mut SiftConnStampC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 41,
-        i[0] = 1,
-        i[1] = i64::from(idx),
-        p[0] = fill.cast_mut().cast(),
-        p[1] = out.cast()
-    )
-    .map(|_| ())
+    unsafe { pg::stamp(out.cast(), fill.cast_mut().cast(), i64::from(idx)) }.map(|_| ())
 }
 
 pub(crate) unsafe fn sift_r3_fill_scope_journals(
     fill: *const SiftColFillC,
     scope: c_int,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = crate::f1_cpg_op!(@rust b1_op, 41, i[0] = 2, i[1] = i64::from(scope), p[0] = fill.cast_mut().cast())?;
-    Ok(c.u[0] as i64 as c_int)
+    let c = unsafe { pg::scope_journals(fill.cast_mut().cast(), i64::from(scope)) }?;
+    Ok(c as i64 as c_int)
 }
 
 pub(crate) unsafe fn sift_r3_fill_scope_stamp(
@@ -557,13 +500,14 @@ pub(crate) unsafe fn sift_r3_fill_scope_stamp(
     journal: c_int,
     out: *mut SiftConnStampC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 41,
-        i[0] = 3,
-        i[1] = i64::from(scope),
-        i[2] = i64::from(journal),
-        p[0] = fill.cast_mut().cast(),
-        p[1] = out.cast()
-    )
+    unsafe {
+        pg::scope_stamp(
+            out.cast(),
+            fill.cast_mut().cast(),
+            i64::from(scope),
+            i64::from(journal),
+        )
+    }
     .map(|_| ())
 }
 
@@ -576,16 +520,7 @@ pub(crate) unsafe fn sift_r3_first_unit_cb(
     let Some(f) = fn_ptr else {
         return SiftStatus::Ok;
     };
-    crate::f1_cpg_op!(
-        b1_op,
-        41,
-        err,
-        i[0] = 4,
-        p[0] = f as *mut c_void,
-        p[1] = arg,
-        p[2] = batch.cast_mut().cast()
-    )
-    .0
+    unsafe { pg::raw::first_unit_cb(f as *mut c_void, arg, batch.cast_mut().cast(), err) }.0
 }
 
 #[inline]
@@ -615,7 +550,7 @@ pub(crate) unsafe fn sift_r3_ord_batch_add_from(
     src: *const SiftColBatchC,
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 30, p[0] = dst.cast(), p[1] = src.cast_mut().cast(), u[0] = u64::from(r)).map(|_| ())
+    unsafe { pg::cbatch_add_from(dst.cast(), src.cast_mut().cast(), u64::from(r)) }
 }
 
 pub(crate) unsafe fn sift_r3_ord_first_unit(
@@ -623,12 +558,9 @@ pub(crate) unsafe fn sift_r3_ord_first_unit(
     seg: *mut SiftColSegmentC,
     lo: *const crate::order::BoundKeyC,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = crate::f1_cpg_op!(@rust b1_op, 31,
-        i[0] = 0,
-        p[0] = ctx.cast_mut().cast(),
-        p[1] = seg.cast(),
-        p[2] = lo.cast_mut().cast())?;
-    Ok(c.u[0] as u32)
+    let c =
+        unsafe { pg::colk_first_unit(ctx.cast_mut().cast(), seg.cast(), lo.cast_mut().cast()) }?;
+    Ok(c as u32)
 }
 
 pub(crate) unsafe fn sift_r3_ord_unit_head(
@@ -637,14 +569,7 @@ pub(crate) unsafe fn sift_r3_ord_unit_head(
     u: u32,
     bk: *mut crate::order::BoundKeyC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::f1_cpg_op!(@rust b1_op, 31,
-        i[0] = 1,
-        p[0] = ctx.cast_mut().cast(),
-        p[1] = seg.cast(),
-        p[2] = bk.cast(),
-        u[0] = u64::from(u)
-    )
-    .map(|_| ())
+    unsafe { pg::colk_unit_head(ctx.cast_mut().cast(), seg.cast(), u64::from(u), bk.cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_ord_slice_bounds(
@@ -655,20 +580,19 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     out: *mut *mut crate::order::BoundKeyC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(
-        b1_op,
-        31,
-        err,
-        i[0] = 2,
-        i[1] = i64::from(nseg),
-        p[0] = ctx.cast_mut().cast(),
-        p[1] = seg.cast_mut().cast()
-    );
+    let (st, c) = unsafe {
+        pg::raw::colk_slice_bounds(
+            ctx.cast_mut().cast(),
+            seg.cast_mut().cast(),
+            i64::from(nseg),
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
-            *out = c.u[0] as usize as *mut crate::order::BoundKeyC;
-            *n_out = c.u[1];
+            *out = c.0 as *mut crate::order::BoundKeyC;
+            *n_out = c.1;
         }
     }
     st
@@ -678,8 +602,8 @@ pub(crate) unsafe fn sift_r3_ord_index_cut(
     index: *mut c_void,
     cut_out: *mut c_int,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = crate::f1_cpg_op!(@rust b1_op, 32, p[0] = index, p[1] = cut_out.cast())?;
-    Ok(c.u[0] as c_int)
+    let c = unsafe { pg::col_rel(index, cut_out.cast()) }?;
+    Ok(c as c_int)
 }
 
 pub(crate) use crate::leaf::segment_hooks::*;

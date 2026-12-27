@@ -1,5 +1,6 @@
 //! `gord_op` dispatcher and rows-fold / head-sink helpers (`f1_pg_parallel_build.c` op 2/3).
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -9,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
-use crate::amscan::pg_ops::call1;
+
 use crate::col::pg_prim::CpgCall;
 use crate::common::check_host_st;
 use crate::core::store_card::SiftSrcLayoutC;
@@ -484,13 +485,8 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                     .i(3, c.i[0] as i32)
                     .b(0, true);
                 unsafe { f1a2_try(3, &mut rsq)? };
-                let mut rcat = SiftF1APgReq::sub(3)
-                    .i(1, 1)
-                    .i(2, 9)
-                    .p(0, rsq.p[2])
-                    .p(1, spec.vqual);
-                unsafe { call1(1, &mut rcat)? };
-                val.clauses = rcat.p[2];
+                let rcat = unsafe { pg::list_concat(rsq.p[2], spec.vqual) }?;
+                val.clauses = rcat;
                 unsafe { *sh = val };
                 Ok(sh)
             })();

@@ -2,6 +2,7 @@
 //! advisory, `sift_col_index_choices`, `sift_help`, and build peak memory tracking
 //! (`src/host_pg/f1_pg_parallel_build.c` op 0 + `f1_pg_root_hooks.c`).
 
+use crate::leaf::pg;
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -45,7 +46,6 @@ unsafe extern "C" {
     static sift_test_col_spool_est_bytes: core::sync::atomic::AtomicI32;
     static sift_test_col_spool_ranges: core::sync::atomic::AtomicI32;
 }
-use crate::amscan::pg_ops::{call1, call1_infallible};
 
 unsafe fn ch_str_op(
     which: i32,
@@ -167,9 +167,8 @@ unsafe fn same_opt(a: *const c_char, b: *const c_char) -> bool {
 }
 
 unsafe fn is_rebuilding(index: *mut c_void) -> Result<bool, SiftError> {
-    let mut r1 = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, index).b(1, false);
-    unsafe { call1(3, &mut r1)? };
-    if r1.b[0] {
+    let r1 = unsafe { pg::reindex_is_processing_index(index, false, core::ptr::null_mut()) }?;
+    if r1.0 {
         return Ok(true);
     }
     let mut r2 = SiftF1APgReq::sub(1).i(1, 4);
@@ -211,13 +210,8 @@ unsafe fn say_same_layout(heap: *mut c_void, index: *mut c_void) -> Result<(), S
                     .to_str()
                     .unwrap_or("");
                 if onm != nm {
-                    let mut req = SiftF1APgReq::sub(0)
-                        .i(1, 2)
-                        .i(2, 5)
-                        .p(0, rom.p[6])
-                        .p(1, idx_pred);
-                    unsafe { call1(1, &mut req)? };
-                    if req.b[0]
+                    let req = unsafe { pg::scan_equal(rom.p[6], idx_pred) }?;
+                    if req
                         && unsafe {
                             same_opt(opt_str(o, 2), opt_str(index, 2))
                                 && same_opt(opt_str(o, 5), opt_str(index, 5))
@@ -299,8 +293,7 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         1 => {
             let idx = c.p[0];
-            let mut rti = SiftF1APgReq::sub(0).i(1, 6).i(2, 5).p(0, idx);
-            unsafe { call1_infallible(0, &mut rti) };
+            let _ = unsafe { pg::invalidate(idx) };
             let (ls, _, _, _) = leaf_cache_entry(idx, ptr::null())?;
             c.p[1] = ls.cast_mut().cast();
         }
@@ -431,20 +424,14 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             unsafe { f1a2_try(0, &mut rfk)? };
             let mut fk = rfk.p[1];
             for i in 0..im.natts as usize {
-                let mut rdel = SiftF1APgReq::sub(3)
-                    .i(1, 1)
-                    .i(2, 1)
-                    .p(0, fk)
-                    .i(3, i32::from(unsafe { *im.indkey.add(i) }));
-                unsafe { call1(1, &mut rdel)? };
-                fk = rdel.p[2];
+                let rdel = unsafe { pg::bms_del_member(fk, i32::from(*im.indkey.add(i))) }?;
+                fk = rdel;
             }
             let mut nm = String::new();
             let mut an = -1;
             loop {
-                let mut rnx = SiftF1APgReq::sub(3).i(1, 1).i(2, 8).p(0, fk).i(3, an);
-                unsafe { call1_infallible(1, &mut rnx) };
-                an = rnx.i32s[4];
+                let rnx = unsafe { pg::bms_next_member(fk, an) };
+                an = rnx;
                 if an < 0 {
                     break;
                 }
@@ -498,9 +485,8 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         13 => {
             let idx = c.p[0];
-            let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, idx);
-            unsafe { call1(2, &mut rsp)? };
-            let has = !rsp.p[3].is_null();
+            let rsp = unsafe { pg::scan_scope_specs(idx) }?;
+            let has = !rsp.is_null();
             let mut coded = false;
             let mut two = false;
             let mut eb2 = SiftErrBuf::zeroed();
@@ -523,10 +509,9 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         14 => unsafe { say_same_layout(c.p[0], c.p[1])? },
         15 => {
             let idx = c.p[0];
-            let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, idx);
-            unsafe { call1(2, &mut rsp)? };
+            let rsp = unsafe { pg::scan_scope_specs(idx) }?;
             c.p[1] = unsafe { col_final_name_impl(idx)? }.cast_mut().cast();
-            c.b[0] = !rsp.p[3].is_null();
+            c.b[0] = !rsp.is_null();
             c.i[0] = i64::from(
                 crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
             );
@@ -708,10 +693,9 @@ thread_local! {
 
 #[cfg(feature = "testing")]
 unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
-    let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 5).p(0, cx);
-    unsafe { call1_infallible(2, &mut r) };
-    let self_b = r.u64s[0] as usize;
-    let nm: *const c_char = r.p[1].cast();
+    let r = unsafe { pg::memory_context_mem_allocated(cx) };
+    let self_b = r.3 as usize;
+    let nm: *const c_char = r.0.cast();
     for i in 0..8 {
         if self_b > top[i].1 {
             for j in (i + 1..8).rev() {
@@ -721,21 +705,19 @@ unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
             break;
         }
     }
-    let mut k = r.p[2];
+    let mut k = r.1;
     while !k.is_null() {
         unsafe { peak_walk(k, top) };
-        let mut rk = SiftF1APgReq::sub(2).i(1, 2).i(2, 5).p(0, k);
-        unsafe { call1_infallible(2, &mut rk) };
-        k = rk.p[3];
+        let rk = unsafe { pg::memory_context_mem_allocated(k) };
+        k = rk.2;
     }
 }
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn r3_peak_begin() {
-    let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 4);
-    unsafe { call1_infallible(2, &mut r) };
-    let stmt = r.i64s[0];
-    let now = r.u64s[0] as usize;
+    let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
+    let stmt = r.0;
+    let now = r.2 as usize;
     let same = PEAK_STMT.with(|s| {
         if s.get() == stmt {
             true
@@ -765,10 +747,9 @@ pub(crate) unsafe fn r3_peak_begin() {
 pub unsafe extern "C" fn sift_colb_peak_note() {
     #[cfg(feature = "testing")]
     {
-        let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 4);
-        unsafe { call1_infallible(2, &mut r) };
-        let now = r.u64s[0] as usize;
-        let top_cx = r.p[0];
+        let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
+        let now = r.2 as usize;
+        let top_cx = r.1;
         let max_prev = PEAK_MAX.with(Cell::get);
         if now <= max_prev {
             return;
@@ -800,11 +781,12 @@ pub unsafe extern "C" fn sift_colb_peak_note() {
                 "sift_col build peak {} kB: {buf}",
                 now.saturating_sub(base) / 1024
             ));
-            let mut rl = SiftF1APgReq::sub(1)
-                .i(1, 6)
-                .p(0, cm.as_ptr().cast_mut().cast())
-                .b(0, true);
-            unsafe { call1_infallible(2, &mut rl) };
+
+            {
+                {
+                    let _ = unsafe { pg::build_log(true, cm.as_ptr().cast_mut().cast()) };
+                }
+            };
         }
     }
 }

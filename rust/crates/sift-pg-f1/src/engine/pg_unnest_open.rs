@@ -1,5 +1,6 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest setup, cube/count extraction and source reads.
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -10,7 +11,7 @@ use sift_host::SiftError;
 use super::{UnnestColumn, UnnestLayout};
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftAggInputC;
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::core::ctest::SiftColPredC;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::pg_cal_key::SiftAggPgItemC;
@@ -126,9 +127,8 @@ pub(super) unsafe fn open_core(
     unsafe { f1a2_try(3, &mut rpv)? };
     for i in 0..unsafe { list_len(rpv.p[1]) } {
         let v = unsafe { list_nth_ptr(rpv.p[1], i) };
-        let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, v);
-        unsafe { call1_infallible(1, &mut vi) };
-        un_heap_att(u, vi.i32s[4] as i16);
+        let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
+        un_heap_att(u, vi.8 as i16);
     }
     if !spec.exec.is_null() {
         u.hqual = unsafe { (*spec.exec.cast::<CSiftAggExec>()).heap_qual };
@@ -180,10 +180,9 @@ pub(super) unsafe fn open_core(
     unsafe { f1a2_try(3, &mut rlpv)? };
     for i in 0..unsafe { list_len(rlpv.p[1]) } {
         let v = unsafe { list_nth_ptr(rlpv.p[1], i) };
-        let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, v);
-        unsafe { call1_infallible(1, &mut vi) };
-        if vi.i32s[3] != INNER_VARNO as i32 {
-            un_heap_att(u, vi.i32s[4] as i16);
+        let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
+        if vi.7 != INNER_VARNO as i32 {
+            un_heap_att(u, vi.8 as i16);
         }
     }
     for i in 0..spec.nkeys as usize {
@@ -711,9 +710,8 @@ pub(super) unsafe fn open_source(
         let mut rrv = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, q).p(1, host);
         unsafe { f1a2_try(2, &mut rrv)? };
         if !rrv.b[0] {
-            let mut ra = SiftF1APgReq::sub(3).i(1, 1).i(2, 4).p(0, stored).p(1, q);
-            unsafe { call1(1, &mut ra)? };
-            stored = ra.p[2];
+            let ra = unsafe { pg::scan_lappend(stored, q) }?;
+            stored = ra;
         }
     }
     let mut rhq = SiftF1APgReq::sub(0)
@@ -733,18 +731,13 @@ pub(super) unsafe fn open_source(
         f1a2_try(3, &mut rhq)?;
         f1a2_try(3, &mut rsq)?;
     }
-    let mut rcat = SiftF1APgReq::sub(3)
-        .i(1, 1)
-        .i(2, 9)
-        .p(0, rhq.p[2])
-        .p(1, rsq.p[2]);
-    unsafe { call1(1, &mut rcat)? };
-    if !rcat.p[2].is_null() {
+    let rcat = unsafe { pg::list_concat(rhq.p[2], rsq.p[2]) }?;
+    if !rcat.is_null() {
         let mut rvq = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 4)
             .p(0, unsafe { cur_mcxt() }.cast())
-            .p(1, rcat.p[2])
+            .p(1, rcat)
             .p(2, estate)
             .p(3, ptr::from_mut(&mut probe).cast())
             .p(4, cand);
@@ -835,11 +828,13 @@ pub(super) unsafe fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
     }
     let mut rsl = SiftF1APgReq::sub(7).p(0, u.heap_slot).b(1, true);
     let mut rec = SiftF1APgReq::sub(0).i(1, 2).i(2, 2).p(0, u.econtext);
-    let mut res = SiftF1APgReq::sub(1).i(1, 1).i(2, 2).p(0, u.estate);
+
     unsafe {
         call3_infallible(20, &mut rsl);
         let _ = f1a2_try(2, &mut rec);
-        call1_infallible(3, &mut res);
+        {
+            let _ = pg::scan_free_executor_state(u.estate);
+        };
         mcxt_delete(u.bcx);
     }
     Ok(())
@@ -849,7 +844,6 @@ unsafe fn open_heap_slot(heap: *mut c_void) -> Result<(*mut c_void, *mut c_void)
     let mut rhs = SiftF1APgReq::sub(0).i(1, 5).p(0, heap).b(1, true);
     unsafe { f1a2_try(2, &mut rhs)? };
     let slot = rhs.p[1];
-    let mut res_st = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).p(0, slot);
-    unsafe { call1(3, &mut res_st)? };
-    Ok((slot, res_st.p[1]))
+    let res_st = unsafe { pg::create_executor_state(slot) }?;
+    Ok((slot, res_st.0))
 }

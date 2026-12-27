@@ -1,5 +1,4 @@
 //! Shared `SiftF1APgReq` request struct and `SIFT_HOST_TRY`-guarded PG C-API leaf
-//! dispatchers (`sift_f1a1_op`, `sift_f1a2_op`, `sift_f1a3_op`) for Format 1 F1 PG Slice A.
 
 use core::ffi::c_void;
 use core::ptr;
@@ -7,7 +6,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::err_from_buf;
 pub use sift_pg_base::pg::frame::pg_rs_call;
 
 pub(crate) use crate::abi::consts::pg_sqlstate;
@@ -106,54 +104,16 @@ impl SiftF1APgReq {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_f1a1_op(op: u32, r: *mut SiftF1APgReq, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_f1a2_op(op: u32, r: *mut SiftF1APgReq, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_f1a3_op(op: u32, r: *mut SiftF1APgReq, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 #[inline]
-unsafe fn dispatch_raw(
-    which: u8,
-    op: u32,
-    r: *mut SiftF1APgReq,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees `r` and `eb` are valid; all three C ops wrap PG calls in `SIFT_HOST_TRY`.
-    unsafe {
-        match which {
-            1 => sift_f1a1_op(op, r, eb),
-            2 => sift_f1a2_op(op, r, eb),
-            _ => sift_f1a3_op(op, r, eb),
-        }
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn f1a_try(which: u8, op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: forwarded to `dispatch_raw` with valid stack `SiftErrBuf`.
-    let st = unsafe { dispatch_raw(which, op, r, &mut eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, &eb))
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn f1a1_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    // SAFETY: delegates to `f1a_try` for shard A1.
-    unsafe { f1a_try(1, op, r) }
-}
-
-#[inline]
 pub unsafe fn f1a2_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    // SAFETY: delegates to `f1a_try` for shard A2.
-    unsafe { f1a_try(2, op, r) }
+    crate::guard::host_try(|eb| unsafe { sift_f1a2_op(op, r, eb) })
 }
 
 #[inline]
 pub(crate) unsafe fn f1a3_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
-    // SAFETY: delegates to `f1a_try` for shard A3.
-    unsafe { f1a_try(3, op, r) }
+    crate::guard::host_try(|eb| unsafe { sift_f1a3_op(op, r, eb) })
 }

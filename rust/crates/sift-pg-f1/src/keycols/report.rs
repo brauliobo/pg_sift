@@ -14,11 +14,10 @@ use crate::abi::bm::{
 };
 use crate::bm25::SiftSegEntry;
 use crate::keycols::{
-    KeycolsRelInfoC, SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM,
-    SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS, append_name, cstr_to_str, get_opt_string,
-    key_shaped_impl, set_chosen, sift_catalog_write_ok, sift_col_format_minor,
-    sift_r3_kc_close_heap, sift_r3_kc_ktab_spec, sift_r3_kc_leaf_name, sift_r3_kc_open_heap,
-    sift_r3_kc_rel_info, sift_r3_kc_try_lock_heap,
+    SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST,
+    SIFT_CSET_PRES, SIFT_CSET_RUNS, append_name, cstr_to_str, get_opt_string, key_shaped_impl,
+    set_chosen, sift_catalog_write_ok, sift_col_format_minor, sift_r3_kc_close_heap,
+    sift_r3_kc_ktab_spec, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::seg::prune::sift_rs_cseg_pre_census;
@@ -59,16 +58,13 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
             unsafe { *out = false };
             return Ok(());
         }
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-            unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-        })?;
+        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         // SAFETY: `rel.pagg` is valid and properly aligned per caller contract.
         let pagg = unsafe { &*rel.pagg };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-        if unsafe { get_opt_string(index, 1)? }.is_some() && !pagg.keyauto {
+        if unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)) }
+            .is_some()
+            && !pagg.keyauto
+        {
             // SAFETY: `out` is valid and within bounds per caller contract.
             unsafe { *out = false };
             return Ok(());
@@ -161,19 +157,18 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-            unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-        })?;
+        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         // SAFETY: `spec` is valid and within bounds per caller contract.
         unsafe { *spec = *rel.pagg };
         // SAFETY: `spec` is valid and properly aligned per caller contract.
         let sr = unsafe { &mut *spec };
-        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `get_opt_string`.
-            || (unsafe { get_opt_string(index, 1)? }.is_some() && !sr.keyauto)
+        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
+            < i32::from(SIFT_COL_FORMAT_PRESENCE)
+            || (unsafe {
+                get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index))
+            }
+            .is_some()
+                && !sr.keyauto)
         {
             return Ok(());
         }
@@ -245,12 +240,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rel_info`.
-            unsafe { sift_r3_kc_rel_info(index, &mut rel, eb) }
-        })?;
+        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         // SAFETY: `rel.pagg` is valid and properly aligned per caller contract.
         let spec = unsafe { &*rel.pagg };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.

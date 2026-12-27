@@ -3,6 +3,7 @@
 
 #![cfg(feature = "testing")]
 
+use crate::leaf::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -18,7 +19,7 @@ use crate::abi::pg_req::{
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC};
 use crate::amscan::key_to_tid_d;
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::col::pg_prim::sift_cpg_active_snap;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::misc_test_sql::{TestF1OpsInfoC, sift_rs_f1_ext_test_sql};
@@ -377,9 +378,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         } else {
             let mut rtd = SiftF1APgReq::sub(i32::from(heap_att)).p(0, heap);
             unsafe { call3(4, &mut rtd)? };
-            let mut ret = SiftF1APgReq::sub(0).i(1, 3).i(2, 2).u(0, rtd.u32s[0]);
-            unsafe { call1(1, &mut ret)? };
-            ret.u32s[1]
+            let ret = unsafe { pg::get_element_type(rtd.u32s[0]) }?;
+            ret
         };
         let gtype = if group_att > 0 {
             let gha = unsafe { heap_attribute(rel, is_table, group_att)? };
@@ -484,10 +484,12 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 ptr::null_mut(),
             );
         }
-        let mut rfe = SiftF1APgReq::sub(1).i(1, 1).i(2, 2).p(0, estate);
+
         let mut rgf = SiftF1APgReq::sub(0).i(1, 4).i(2, 2).p(0, g).b(1, true);
         unsafe {
-            call1_infallible(3, &mut rfe);
+            {
+                let _ = pg::scan_free_executor_state(estate);
+            };
             f1a2_try(3, &mut rgf)?;
         }
         let mut vals = [0usize; 4];
@@ -549,13 +551,9 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
         .b(1, true)
         .b(2, true);
     unsafe { f1a2_try(0, &mut rarg)? };
-    let mut ra = SiftF1APgReq::sub(2)
-        .i(1, 0)
-        .u64v(0, rarg.u64s[0])
-        .b(0, true);
-    unsafe { call1(1, &mut ra)? };
-    let nt = ra.i32s[3].max(0) as usize;
-    let el = ra.p[2].cast::<usize>();
+    let ra = unsafe { pg::datum_get_array_type_p(rarg.u64s[0], true) }?;
+    let nt = ra.6.max(0) as usize;
+    let el = ra.4.cast::<usize>();
     let blks = unsafe { palloc_cur(nt.max(1) * size_of::<u32>(), false)? }.cast::<u32>();
     let offs = unsafe { palloc_cur(nt.max(1) * size_of::<u16>(), false)? }.cast::<u16>();
     for i in 0..nt {

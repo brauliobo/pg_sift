@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 source document/JSON/text/TID helpers and
 //! `f1_jsonb_ops` vtable callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
 
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -12,7 +13,7 @@ use sift_host::SiftError;
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC};
-use crate::amscan::pg_ops::{call1, call1_infallible};
+
 use crate::common::check_host_st;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
@@ -162,9 +163,8 @@ pub(super) unsafe fn src_fetch_doc_impl(
     if s.doc_estate.is_null() {
         let old = unsafe { mcxt_switch(s.cx) };
         let res = (|| -> Result<(), SiftError> {
-            let mut re = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).p(0, s.fslot);
-            unsafe { call1(3, &mut re)? };
-            s.doc_estate = re.p[1];
+            let re = unsafe { pg::create_executor_state(s.fslot) }?;
+            s.doc_estate = re.0;
             let na = unsafe { (*s.lay).natts } as usize;
             s.doc_expr = unsafe { palloc_cur(na * size_of::<*mut c_void>(), true)? }.cast();
             Ok(())
@@ -197,8 +197,12 @@ pub(super) unsafe fn src_fetch_doc_impl(
     let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, s.doc_estate);
     unsafe { f1a2_try(2, &mut res_es)? };
     let ec = res_es.p[3];
-    let mut rrst = SiftF1APgReq::sub(1).i(1, 1).i(2, 1).p(0, ec);
-    unsafe { call1_infallible(3, &mut rrst) };
+
+    {
+        {
+            let _ = unsafe { pg::reset_expr_context(ec) };
+        }
+    };
     let mut rev = SiftF1APgReq::sub(0)
         .i(1, 2)
         .i(2, 4)
@@ -539,11 +543,9 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
     if !ovf && !v.isnull.is_null() && unsafe { *v.isnull.add(ru) != 0 } {
         return;
     }
-    let mut ci = SiftF1APgReq::sub(1)
-        .i(1, 0)
-        .p(0, s.r#in.col[idx].numeric_match.cast_mut());
-    unsafe { call1_infallible(1, &mut ci) };
-    let wanted = ci.u64s[0] as i64;
+    let ci =
+        unsafe { pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut()) }.unwrap_or_default();
+    let wanted = ci.6 as i64;
     let mut out_v = 0i64;
     let f = unsafe { *v.data.cast::<f64>().add(ru) };
     if ovf || !unsafe { sift_f1_num_match(f, wanted, &mut out_v) } {

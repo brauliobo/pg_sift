@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 index build, spill, scope, serial build,
-//! C-ABI build entrypoints, and `sift_rs_f1a1_cb` router (`f1_pg_index_scan.c` op 2).
+//! C-ABI build entrypoints, and `sift_rs_f1a1_cb` router.
 
+use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -11,7 +12,7 @@ use sift_host::SiftError;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::amscan::ord_merge::{sift_rs_gbuf_evict_pick, sift_rs_gbuf_oldest};
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::{sift_rs_scope_refuse, sift_rs_scope_report};
@@ -76,25 +77,16 @@ pub(super) struct BuildEnvInfo {
 }
 
 pub(super) unsafe fn build_env_info() -> BuildEnvInfo {
-    let mut r = SiftF1APgReq::sub(2).i(1, 1);
-    // SAFETY: reads PG build globals and `f1a1_cb_table`.
-    unsafe { call1_infallible(2, &mut r) };
-    let [
-        _,
-        _,
-        maintenance_work_mem,
-        nbuffers,
-        min_parallel_table_scan_size,
-        ..,
-    ] = r.i32s;
+    let r = unsafe { pg::build_env_info() };
+    let (maintenance_work_mem, nbuffers, min_parallel_table_scan_size, ..) = r;
     BuildEnvInfo {
         maintenance_work_mem,
         nbuffers,
         min_parallel_table_scan_size,
-        journal_empty: r.b[0],
-        col_building: r.u32s[0],
-        max_alloc_size: r.u64s[0] as usize,
-        scan_sum_off: r.u64s[1] as usize,
+        journal_empty: r.3,
+        col_building: r.4,
+        max_alloc_size: r.5 as usize,
+        scan_sum_off: r.6 as usize,
     }
 }
 
@@ -167,65 +159,56 @@ pub(super) unsafe fn pg_cbatch_add(
     batch: *mut SiftColBatchC,
     row: *const SiftColRowC,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 1)
-        .i(2, 4)
-        .p(0, batch.cast())
-        .p(1, row.cast_mut().cast());
     // SAFETY: calls `sift_cbatch_add` under `SIFT_HOST_TRY`.
-    unsafe { call1(2, &mut r) }
+    unsafe { pg::scan_cbatch_add(batch.cast(), row.cast_mut().cast()) }
 }
 
 pub(super) unsafe fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(0).i(1, 6).i(2, 6).i(3, phase);
+    let mut r: bool = Default::default();
     // SAFETY: invokes `sift_test_phase_wait` under `SIFT_HOST_TRY`.
-    unsafe { call1(0, &mut r) }
+    {
+        unsafe { pg::wait_phase(phase) }.map(|value| {
+            r = value;
+        })
+    }
 }
 
 pub(super) unsafe fn pg_progress_update(param: i32, val: i64) {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 4)
-        .i(2, param)
-        .i64v(0, val)
-        .b(1, true);
     // SAFETY: calls `pgstat_progress_update_param`.
-    unsafe { call1_infallible(2, &mut r) };
+    {
+        {
+            let _ = unsafe { pg::progress_update(param, val) };
+        }
+    };
 }
 
 pub(super) unsafe fn pg_progress_incr(param: i32, delta: i64) {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 4)
-        .i(2, param)
-        .i64v(0, delta)
-        .b(0, true);
     // SAFETY: calls `pgstat_progress_parallel_incr_param`.
-    unsafe { call1_infallible(2, &mut r) };
+    {
+        {
+            let _ = unsafe { pg::progress_increment(param, delta) };
+        }
+    };
 }
 
 pub(super) unsafe fn pg_build_heap_total(heap: *mut c_void) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(1).i(1, 4).p(0, heap).b(2, true);
     // SAFETY: calls `sift_build_heap_total`.
-    unsafe { call1(2, &mut r) }
+    unsafe { pg::build_heap_total(heap) }
 }
 
 pub(super) unsafe fn pg_wt_begin(index: *mut c_void, mode: i32) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftF1APgReq::sub(0).i(1, 0).i(2, 0).p(0, index).i(3, mode);
-    // SAFETY: calls `sift_wt_begin`.
-    unsafe { call1(2, &mut r)? };
-    Ok(r.p[3])
+    let r = unsafe { pg::wt_begin(index, mode) }?;
+    Ok(r)
 }
 
 pub(super) unsafe fn pg_wt_finish(wt: *mut c_void) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(0).i(1, 1).i(2, 0).p(0, wt);
     // SAFETY: calls `sift_wt_finish`.
-    unsafe { call1(2, &mut r) }
+    unsafe { pg::wt_finish(wt) }
 }
 
 pub(super) unsafe fn pg_mem_budget(parts: i32) -> usize {
-    let mut r = SiftF1APgReq::sub(0).i(1, 4).i(2, parts).i(3, 1);
-    // SAFETY: calls `sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, parts, 1)`.
-    unsafe { call1_infallible(2, &mut r) };
-    r.u64s[0] as usize
+    let r = unsafe { pg::maint_budget(parts, 1) }.unwrap_or_default();
+    r as usize
 }
 
 pub(crate) unsafe fn pg_mem_init_sub(
@@ -234,21 +217,20 @@ pub(crate) unsafe fn pg_mem_init_sub(
     cx: *mut HostMemCtx,
     budget: usize,
 ) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(2)
-        .i(1, 2)
-        .i(2, 2)
-        .p(0, mt.cast())
-        .p(1, name.as_ptr().cast_mut().cast())
-        .p(2, cx.cast())
-        .u64v(0, budget as u64);
     // SAFETY: initializes `SiftMemTracker`.
-    unsafe { call1(2, &mut r) }
+    unsafe {
+        pg::scan_mem_init_sub(
+            mt.cast(),
+            name.as_ptr().cast_mut().cast(),
+            cx.cast(),
+            budget as u64,
+        )
+    }
 }
 
 pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<(), SiftError> {
-    let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 3).p(0, mt.cast());
     // SAFETY: checks `SiftMemTracker`.
-    unsafe { call1(2, &mut r) }
+    unsafe { pg::scan_mem_assert_within(mt.cast()) }
 }
 
 pub(super) unsafe fn pg_rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
@@ -423,20 +405,12 @@ pub(crate) unsafe fn sift_r3_bld_publish_dir(
     if stamped {
         let next = unsafe { xid_op(3)? };
         for i in 0..nsegs as usize {
-            let mut rx = SiftF1APgReq::sub(1)
-                .i(1, 6)
-                .p(0, unsafe { segs.add(i).cast() })
-                .u(0, next);
-            unsafe { call1(3, &mut rx)? };
+            unsafe { pg::seg_set_xstamp(segs.add(i).cast(), next) }?;
         }
     }
-    let mut rp = SiftF1APgReq::sub(0)
-        .i(1, 2)
-        .p(0, index)
-        .p(1, segs.cast())
-        .i(2, nsegs);
+
     // SAFETY: publishes segments via `sift_dir_update`.
-    unsafe { call1(2, &mut rp) }
+    unsafe { pg::publish_segments(segs.cast(), nsegs, index) }
 }
 
 pub(crate) unsafe fn sift_r3_bld_init_meta(
@@ -455,8 +429,8 @@ pub(crate) unsafe fn sift_r3_bld_init_meta(
     };
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
     let hash = unsafe { (*cr.schema).hash };
-    let mut rm = SiftF1APgReq::sub(0).i(1, 1).i(2, 2).p(0, wt).u(0, hash);
-    unsafe { call1(2, &mut rm)? };
+
+    unsafe { pg::store_init_meta_ex(wt, hash) }?;
     unsafe { pg_wt_finish(wt) }
 }
 
@@ -474,9 +448,12 @@ pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut c_void, nsbs: u32) -> c_
 }
 
 pub(super) unsafe fn colb_scan_watch(acc: *mut c_void) {
-    let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 1).p(0, acc);
     // SAFETY: sets or clears `sift_cenc_scan_hook`.
-    unsafe { call1_infallible(2, &mut r) };
+    unsafe {
+        {
+            let _ = pg::colb_scan_watch(acc);
+        }
+    };
 }
 
 pub(super) unsafe fn colb_scan_report(
@@ -560,12 +537,13 @@ pub(super) unsafe fn colb_scan_report(
         "sift_col index \"{inm}\": compression = 'auto' takes lz4 for {nlz4} and keeps zstd for {nkept} of the {tot} text column{pl}: {det}"
     );
     let cm = crate::root::pg_callbacks::cstr_of(&msg);
-    let mut rl = SiftF1APgReq::sub(1)
-        .i(1, 6)
-        .p(0, cm.as_ptr().cast_mut().cast())
-        .b(0, false);
+
     // SAFETY: logs DEBUG1 message.
-    unsafe { call1_infallible(2, &mut rl) };
+    {
+        {
+            let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+        }
+    };
     Ok(())
 }
 
@@ -691,12 +669,16 @@ pub unsafe extern "C" fn sift_col_ambuild(
         let outer = build_env_info().col_building;
         let mut rmeta = SiftF1APgReq::default().p(0, index);
         call3_infallible(1, &mut rmeta);
-        let mut rset = SiftF1APgReq::sub(2).i(1, 2).i(2, 0).u(0, rmeta.u32s[0]);
-        call1_infallible(2, &mut rset);
+
+        {
+            let _ = pg::col_ambuild(rmeta.u32s[0]);
+        };
         pg_rs_call(ptr::null_mut(), |eb| {
             let st = sift_rs_col_ambuild(heap, index, info, &mut out, eb);
-            let mut rrst = SiftF1APgReq::sub(2).i(1, 2).i(2, 0).u(0, outer);
-            call1_infallible(2, &mut rrst);
+
+            {
+                let _ = pg::col_ambuild(outer);
+            };
             st
         });
     }

@@ -2,6 +2,7 @@
 //! (`f1_hybrid_ops`, `sift_f1_scope_ops`, `sift_cpg_hyb_*`, `sift_cpg_scope_*`).
 
 use crate::engine::cube_abi::with_f1_rel;
+use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -15,7 +16,7 @@ use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::SiftAggBatchC;
 use crate::abi::ws::{SIFT_AGG_SCORE_ATTNO, SiftF1RelC};
-use crate::amscan::pg_ops::{call1, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::conn::decl::sift_conn_integer_type;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::misc_driver::{
@@ -569,9 +570,8 @@ pub(crate) unsafe fn sift_cpg_scope_key_pairs(
     pairs_out: *mut *const SiftScopePairC,
     n_out: *mut u32,
 ) -> Result<(), SiftError> {
-    let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, rel);
-    unsafe { call1(2, &mut rsp)? };
-    let sp = unsafe { &*rsp.p[3].cast::<SiftScopeSpecsHeadC>() };
+    let rsp = unsafe { pg::scan_scope_specs(rel) }?;
+    let sp = unsafe { &*rsp.cast::<SiftScopeSpecsHeadC>() };
     let kname = unsafe { (*sp.s[ord as usize]).key_name };
     let mut eb2 = SiftErrBuf::zeroed();
     let st = unsafe {
@@ -612,9 +612,8 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut c_void) -> bool {
             crate::ffi_guard!(eb, {
                 let rm = rel_meta_info(rel)?;
                 if rm.relkind as u32 == RELKIND_INDEX {
-                    let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, rel);
-                    call1(2, &mut rsp)?;
-                    out = !rsp.p[3].is_null();
+                    let rsp = pg::scan_scope_specs(rel)?;
+                    out = !rsp.is_null();
                 }
                 Ok(())
             })
@@ -629,9 +628,8 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut c_void) -> c_int {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, rel);
-                call1(2, &mut rsp)?;
-                out = (*rsp.p[3].cast::<SiftScopeSpecsHeadC>()).n;
+                let rsp = pg::scan_scope_specs(rel)?;
+                out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
                 Ok(())
             })
         });
@@ -650,9 +648,8 @@ pub unsafe extern "C" fn sift_rs_f1_scp_layout(
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
                 let rm = rel_meta_info(rel)?;
-                let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, rel);
-                call1(2, &mut rsp)?;
-                let sp = &*rsp.p[3].cast::<SiftScopeSpecsHeadC>();
+                let rsp = pg::scan_scope_specs(rel)?;
+                let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
                 let fk_nm = (*sp.s[ord as usize]).fk;
                 let mut ran = SiftF1APgReq::sub(10)
                     .u(0, rm.indrelid)

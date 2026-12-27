@@ -1,6 +1,7 @@
 //! Replaced-index rebuild (`colb_old_open`/`close`/`build`) and `bt_op`
-//! dispatcher (`src/host_pg/f1_pg_index_scan.c` op 3).
+//! dispatcher.
 
+use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -11,7 +12,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::SiftF1APgReq;
-use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::amscan::pg_ops::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
 use crate::build::open_orch::sift_rs_colb_spill_leaf_of;
@@ -78,14 +79,9 @@ struct ColOld {
 
 unsafe fn replaced_locator(index: *mut c_void) -> Result<Option<(u32, u32, u32)>, SiftError> {
     let mut vers: Vec<ClsVer> = Vec::new();
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 5)
-        .i(2, 0)
-        .p(0, index)
-        .p(1, ptr::from_mut(&mut vers).cast())
-        .b(1, true);
-    unsafe { call1(3, &mut r)? };
-    let (my_spc, my_db) = (r.u32s[0], r.u32s[1]);
+    let r =
+        unsafe { pg::reindex_is_processing_index(index, true, ptr::from_mut(&mut vers).cast()) }?;
+    let (my_spc, my_db) = (r.1, r.2);
     let im = unsafe { rel_meta_info(index)? };
     let mut cur_idx = match vers.iter().position(|v| v.self_tid == v.next_tid) {
         Some(i) if vers[i].file == im.relnum => i,
@@ -130,34 +126,24 @@ unsafe fn colb_old_open(
             return Ok(None);
         }
     }
-    let mut rii = SiftF1APgReq::sub(2).i(1, 3).p(0, info);
-    unsafe { call1_infallible(2, &mut rii) };
-    if rii.b[0] {
+    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    if rii.0 {
         return Ok(None);
     }
-    let mut rre = SiftF1APgReq::sub(1).i(1, 5).i(2, 0).p(0, index).b(1, false);
-    unsafe { call1(3, &mut rre)? };
-    if !rre.b[0] {
+    let rre = unsafe { pg::reindex_is_processing_index(index, false, core::ptr::null_mut()) }?;
+    if !rre.0 {
         return Ok(None);
     }
     let im = unsafe { rel_meta_info(index)? };
-    let mut rh = SiftF1APgReq::sub(2).i(1, 5).p(0, heap);
-    unsafe { call1_infallible(2, &mut rh) };
-    if !im.indisvalid || !im.is_ready || !rh.b[1] {
+    let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
+    if !im.indisvalid || !im.is_ready || !rh.2 {
         return Ok(None);
     }
     let Some((spc, db, relnum)) = (unsafe { replaced_locator(index)? }) else {
         return Ok(None);
     };
-    let mut rvw = SiftF1APgReq::sub(1)
-        .i(1, 5)
-        .i(2, 1)
-        .p(0, index)
-        .u(0, spc)
-        .u(1, db)
-        .u(2, relnum);
-    unsafe { call1(3, &mut rvw)? };
-    let view = rvw.p[1];
+    let rvw = unsafe { pg::col_rel_file_view(index, spc, db, relnum) }?;
+    let view = rvw;
     let mut o = Box::new(ColOld {
         view,
         in_segs: Vec::new(),
@@ -170,13 +156,10 @@ unsafe fn colb_old_open(
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     o.why = unsafe { sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn) };
     if o.why.is_null() {
-        let mut rpk = SiftF1APgReq::sub(1).i(1, 5).i(2, 3).p(0, view);
-        unsafe { call1(3, &mut rpk)? };
+        let rpk = unsafe { pg::meta_peek_format(view) }?;
         if unsafe { sift_index_quarantined(view) } {
             o.why = c"the index is out of service".as_ptr();
-        } else if rpk.i32s[3] != SIFT_FMT_KNOWN as i32
-            || rpk.u32s[0] != u32::from(SIFT_FORMAT_MAJOR)
-        {
+        } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
             o.why = c"the replaced index is not Format 1".as_ptr();
         } else {
             let (snap, segs, nsegs, _, _, _, _, _, _) =
@@ -284,15 +267,14 @@ unsafe extern "C" fn rs_ob_fill_begin(
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(0)
-        .i(1, 0)
-        .i(2, 2)
-        .p(0, idx)
-        .p(1, cx.cast())
-        .u64v(0, br);
-    let res = unsafe { call1(2, &mut r) };
+    let mut r: *mut c_void = Default::default();
+    let res = {
+        unsafe { pg::conn_fill_begin(idx, cx.cast(), br) }.map(|value| {
+            r = value;
+        })
+    };
     if res.is_ok() {
-        unsafe { *out = r.p[3] };
+        unsafe { *out = r };
     }
     status_from_res(res, eb)
 }
@@ -306,8 +288,7 @@ unsafe extern "C" fn rs_colk_run_rows(
 }
 
 unsafe extern "C" fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(0).i(1, 1).i(2, 3).p(0, fl);
-    status_from_res(unsafe { call1(2, &mut r) }, eb)
+    status_from_res(unsafe { pg::conn_fill_end(fl) }, eb)
 }
 
 unsafe extern "C" fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
@@ -320,8 +301,12 @@ unsafe extern "C" fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
 unsafe fn colb_old_close(o: *mut ColOld) {
     if !o.is_null() {
         let b = unsafe { Box::from_raw(o) };
-        let mut r = SiftF1APgReq::sub(1).i(1, 5).i(2, 2).p(0, b.view);
-        unsafe { call1_infallible(3, &mut r) };
+
+        {
+            {
+                let _ = unsafe { pg::col_rel_file_view_close(b.view) };
+            }
+        };
     }
 }
 
@@ -386,25 +371,19 @@ unsafe fn colb_old_build(
             };
             check_host_st(st, &eb)?;
         }
-        let mut rmf = SiftF1APgReq::sub(0)
-            .i(1, 0)
-            .i(2, 1)
-            .p(0, index)
-            .p(1, o.view)
-            .p(2, in_arr.as_mut_ptr().cast())
-            .i(3, nin)
-            .i(4, n_base as i32);
-        unsafe { call1(2, &mut rmf)? };
-        let (out_segs, nout) = (rmf.p[3].cast::<SiftSegEntry>(), rmf.i32s[5]);
+        let rmf = unsafe {
+            pg::col_merge_from(
+                index,
+                o.view,
+                in_arr.as_mut_ptr().cast(),
+                nin,
+                n_base as i32,
+            )
+        }?;
+        let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
         if !wt.is_null() {
-            let mut rwr = SiftF1APgReq::sub(0)
-                .i(1, 1)
-                .i(2, 1)
-                .p(0, wt)
-                .p(1, rel.cast())
-                .i(3, nrel);
             unsafe {
-                call1(2, &mut rwr)?;
+                pg::wt_release(wt, rel.cast(), nrel)?;
                 pg_wt_finish(wt)?;
             }
         }
@@ -416,19 +395,14 @@ unsafe fn colb_old_build(
             unsafe { sift_rs_colb_publish(index, out_segs, nout, false, &mut eb) },
             &eb,
         )?;
-        let mut rh = SiftF1APgReq::sub(2).i(1, 5).p(0, heap);
-        unsafe { call1_infallible(2, &mut rh) };
-        let heap_tuples = if rh.f64s[0] >= 0.0 { rh.f64s[0] } else { rows };
+        let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
+        let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
         unsafe { pg_mem_assert_within(&mut mt)? };
         unsafe { mcxt_switch(caller) };
-        let mut rres = SiftF1APgReq::sub(2)
-            .i(1, 4)
-            .f64v(0, heap_tuples)
-            .f64v(1, rows);
-        unsafe { call1(2, &mut rres)? };
+        let rres = unsafe { pg::build_alloc(heap_tuples, rows) }?;
         #[cfg(feature = "testing")]
         crate::build::sift_test_col_from_index_used.store(1, Ordering::Relaxed);
-        Ok(rres.p[0])
+        Ok(rres)
     })();
     unsafe {
         mcxt_switch(caller);
@@ -443,27 +417,24 @@ pub(super) unsafe fn bt_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let (heap, index, info) = (c.p[0], c.p[1], c.p[2]);
             let caller = unsafe { cur_mcxt() };
             let pcx = unsafe { mcxt_create(caller, c"sift_col build choose", true)? };
-            let mut rii = SiftF1APgReq::sub(2).i(1, 3).p(0, info);
-            unsafe { call1_infallible(2, &mut rii) };
-            let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, index);
-            unsafe { call1(2, &mut rsp)? };
-            let par = rii.i32s[2] > 0 && rsp.p[3].is_null();
+            let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+            let rsp = unsafe { pg::scan_scope_specs(index) }?;
+            let par = rii.2 > 0 && rsp.is_null();
             let env = unsafe { build_env_info() };
             let early = c.b[0] || env.journal_empty;
             let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
             c.p[3] = pcx.cast();
             c.p[4] = caller.cast();
             c.i[0] = i64::from(if par {
-                1 + rii.i32s[2].min(SIFT_COL_BTREE_WORKERS)
+                1 + rii.2.min(SIFT_COL_BTREE_WORKERS)
             } else {
                 1
             });
             c.b[1] = early;
             c.b[2] = cr.key_cut;
             if !early {
-                let mut rest = SiftF1APgReq::sub(1).i(1, 2).p(0, heap);
-                unsafe { call1(2, &mut rest)? };
-                let rows = rest.f64s[0].max(0.0) as u64;
+                let rest = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
+                let rows = rest.1.max(0.0) as u64;
                 c.u[0] = u64::from(unsafe { pg_rel_nblocks(heap)? });
                 c.u[1] = rows;
                 let lim =
@@ -492,11 +463,12 @@ pub(super) unsafe fn bt_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                     let cm = cstr_of(&format!(
                         "sift_col index \"{inm}\" is built from the heap: {why}"
                     ));
-                    let mut rl = SiftF1APgReq::sub(1)
-                        .i(1, 6)
-                        .p(0, cm.as_ptr().cast_mut().cast())
-                        .b(0, false);
-                    unsafe { call1_infallible(2, &mut rl) };
+
+                    {
+                        {
+                            let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+                        }
+                    };
                 }
                 c.p[3] = Box::into_raw(old).cast();
             } else {
