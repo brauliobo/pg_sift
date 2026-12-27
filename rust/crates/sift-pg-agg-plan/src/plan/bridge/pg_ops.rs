@@ -432,31 +432,22 @@ pub fn cstr_eq(a: u64, b: u64) -> bool {
     unsafe { CStr::from_ptr(u2p(a)).to_bytes() == CStr::from_ptr(u2p(b)).to_bytes() }
 }
 
+use crate::plan::cte::tree::{TreeChildren, tree_children};
+
 #[inline]
-pub fn expr_kids(n: u64, mutator: bool) -> Result<Vec<u64>, SiftError> {
-    use crate::plan::abi::rewrite::{
-        REWRITE_TAG_CONST, REWRITE_TAG_PARAM, REWRITE_TAG_RTE, REWRITE_TAG_VAR,
+pub fn expr_kids(n: u64, mutator: bool) -> Result<TreeChildren, SiftError> {
+    use crate::plan::abi::rewrite::REWRITE_TAG_RTE;
+    let node = if matches!(tag_of(n), 0 | REWRITE_TAG_RTE) {
+        0
+    } else {
+        n
     };
-    match tag_of(n) {
-        0 | REWRITE_TAG_RTE | REWRITE_TAG_VAR | REWRITE_TAG_CONST | REWRITE_TAG_PARAM => {
-            return Ok(Vec::new());
-        }
-        _ => {}
-    }
-    if !mutator {
-        return crate::hooks::pg_children(n, 0, 0, false);
-    }
-    let l = pg_try(49, &[n, 1, 0])?[0];
-    list_to_vec(l)
+    tree_children(node, false, mutator, 0)
 }
 
 #[inline]
-pub fn query_kids(q: u64, mutator: bool, flags: i32) -> Result<Vec<u64>, SiftError> {
-    if !mutator {
-        return crate::hooks::pg_children(q, 1, flags, false);
-    }
-    let l = pg_try(49, &[q, 3, flags as u64])?[0];
-    list_to_vec(l)
+pub fn query_kids(q: u64, mutator: bool, flags: i32) -> Result<TreeChildren, SiftError> {
+    tree_children(q, true, mutator, flags as u64)
 }
 
 #[inline]

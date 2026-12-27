@@ -456,10 +456,10 @@ fn pk_ext_dispatch(
             let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
             let mut depth = 0i32;
             let mut kids = query_kids(a, true, flags)?;
-            for k in &mut kids {
+            for k in kids.remaining() {
                 *k = replace_var_mut(*k, a, e_rti, cjrti, e_att, av, &mut depth)?;
             }
-            let _ = query_replace_kids(a, &kids, flags)?;
+            let _ = query_replace_kids(a, kids.remaining(), flags)?;
             for rte in list_to_vec(read::query_rtable(a))? {
                 if read::rte_kind(rte) == 3 {
                     let jv = node_get(2, rte, 2)[0];

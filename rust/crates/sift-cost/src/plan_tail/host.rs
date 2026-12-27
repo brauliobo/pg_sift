@@ -716,11 +716,18 @@ pub fn mutate_kids<H: PlanTailHost>(
     mut f: impl FnMut(u64) -> Result<u64, H::Error>,
 ) -> Result<u64, H::Error> {
     let kids = h.walk_children(node, 1, skip_const)?;
-    let mut out = Vec::with_capacity(kids.len());
-    for k in kids {
-        out.push(f(k)?);
+    let mut local = [0; 8];
+    let mut wide;
+    let out = if kids.len() <= local.len() {
+        &mut local[..kids.len()]
+    } else {
+        wide = vec![0; kids.len()];
+        &mut wide[..]
+    };
+    for (slot, k) in out.iter_mut().zip(kids) {
+        *slot = f(k)?;
     }
-    h.mutate_children(node, &out)
+    h.mutate_children(node, out)
 }
 
 /// Walks a `UNION ALL` `SetOperationStmt` tree and collects `(rti, subquery)` pairs for each arm.

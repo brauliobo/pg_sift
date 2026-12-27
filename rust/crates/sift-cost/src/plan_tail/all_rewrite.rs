@@ -348,12 +348,7 @@ fn walk_all_expr<H: PlanTailHost>(h: &H, n: u64, w: &mut AllWalk) -> Result<u64,
         }
         _ => {
             w.in_where_conj = false;
-            let kids = h.walk_children(n, 1, 1)?;
-            let mut new_kids = Vec::with_capacity(kids.len());
-            for k in kids {
-                new_kids.push(walk_all_expr(h, k, w)?);
-            }
-            let out = h.mutate_children(n, &new_kids)?;
+            let out = mutate_kids(h, n, 1, |k| walk_all_expr(h, k, w))?;
             w.in_where_conj = saved_conj;
             Ok(out)
         }

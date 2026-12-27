@@ -467,32 +467,54 @@ SiftStatus
 sift_ile_expression(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus status;
+
+	switch (arg1)
+	{
+		case 4:
+			if (stack_is_too_deep())
+				break;
+			out[0] = 0;
+			return SIFT_STATUS_OK;
+		case 5: out[0] = IsInParallelMode(); return SIFT_STATUS_OK;
+		case 6: out[0] = IsTransactionState(); return SIFT_STATUS_OK;
+		case 7: out[0] = bms_is_subset(P(const Bitmapset, arg0), P(const Bitmapset, arg2)); return SIFT_STATUS_OK;
+		case 8: out[0] = bms_is_empty(P(const Bitmapset, arg0)); return SIFT_STATUS_OK;
+		case 9: out[0] = list_member_int(P(const List, arg0), (int) arg2); return SIFT_STATUS_OK;
+		case 10: out[0] = list_nth_oid(P(const List, arg0), (int) arg2); return SIFT_STATUS_OK;
+		case 14: out[0] = is_andclause(P(const void, arg0)); return SIFT_STATUS_OK;
+		case 15: out[0] = U(get_tle_by_resno(P(List, arg0), (AttrNumber) arg2)); return SIFT_STATUS_OK;
+		case 16: out[0] = U(P(const RangeTblEntry, arg0)->securityQuals); return SIFT_STATUS_OK;
+		case 17: out[0] = P(const FuncExpr, arg0)->funcvariadic; return SIFT_STATUS_OK;
+		case 0: case 1: case 2: case 3: case 11: case 12: case 13: break;
+		default: out[0] = P(const FuncExpr, arg0)->funccollid; return SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, status)
 	{
-		out[0] =
-			((arg1 == 0	  ? (set_opfuncid(P(OpExpr, arg0)),
-							 p4(out, P(OpExpr, arg0)->opfuncid, P(OpExpr, arg0)->opresulttype,
-								P(OpExpr, arg0)->opcollid, P(OpExpr, arg0)->inputcollid))
-			  : arg1 == 1 ? (set_sa_opfuncid(P(ScalarArrayOpExpr, arg0)),
-							 p3(out, P(ScalarArrayOpExpr, arg0)->opfuncid,
-								P(ScalarArrayOpExpr, arg0)->inputcollid, U(P(ScalarArrayOpExpr, arg0)->args)))
-			  : arg1 == 4 ? (check_stack_depth(), 0)
-			  : arg1 == 11 ? (list_free(P(List, arg0)), 0)
-			  : arg1 == 2  ? U(eval_const_expressions(NULL, P(Node, arg0)))
-			  : arg1 == 3  ? sift_pg_expr_nonstrict(P(Node, arg0))
-			  : arg1 == 5  ? IsInParallelMode()
-			  : arg1 == 6  ? IsTransactionState()
-			  : arg1 == 7  ? bms_is_subset(P(const Bitmapset, arg0), P(const Bitmapset, arg2))
-			  : arg1 == 8  ? bms_is_empty(P(const Bitmapset, arg0))
-			  : arg1 == 9  ? list_member_int(P(const List, arg0), (int)arg2)
-			  : arg1 == 10 ? list_nth_oid(P(const List, arg0), (int)arg2)
-			  : arg1 == 12 ? U(list_make1(P(void, arg0)))
-			  : arg1 == 13 ? U(list_make2(P(void, arg0), P(void, arg2)))
-			  : arg1 == 14 ? is_andclause(P(const void, arg0))
-			  : arg1 == 15 ? U(get_tle_by_resno(P(List, arg0), (AttrNumber)arg2))
-			  : arg1 == 16 ? U(P(const RangeTblEntry, arg0)->securityQuals)
-			  : arg1 == 17 ? P(const FuncExpr, arg0)->funcvariadic
-						   : P(const FuncExpr, arg0)->funccollid));
+		switch (arg1)
+		{
+			case 0:
+			{
+				OpExpr *op = P(OpExpr, arg0);
+
+				set_opfuncid(op);
+				out[0] = p4(out, op->opfuncid, op->opresulttype, op->opcollid, op->inputcollid);
+				break;
+			}
+			case 1:
+			{
+				ScalarArrayOpExpr *op = P(ScalarArrayOpExpr, arg0);
+
+				set_sa_opfuncid(op);
+				out[0] = p3(out, op->opfuncid, op->inputcollid, U(op->args));
+				break;
+			}
+			case 2: out[0] = U(eval_const_expressions(NULL, P(Node, arg0))); break;
+			case 3: out[0] = sift_pg_expr_nonstrict(P(Node, arg0)); break;
+			case 4: check_stack_depth(); out[0] = 0; break;
+			case 11: list_free(P(List, arg0)); out[0] = 0; break;
+			case 12: out[0] = U(list_make1(P(void, arg0))); break;
+			case 13: out[0] = U(list_make2(P(void, arg0), P(void, arg2))); break;
+		}
 	}
 	SIFT_HOST_CATCH();
 	return status;

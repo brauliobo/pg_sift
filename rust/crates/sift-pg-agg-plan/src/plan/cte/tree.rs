@@ -35,12 +35,48 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::host::client::read;
 
+#[derive(Debug)]
+pub struct TreeChildren {
+    local: [u64; 8],
+    wide: Vec<u64>,
+    count: usize,
+    index: usize,
+}
+
+impl TreeChildren {
+    pub fn remaining(&mut self) -> &mut [u64] {
+        let items = if self.wide.is_empty() {
+            &mut self.local[..]
+        } else {
+            &mut self.wide
+        };
+        &mut items[self.index..self.count]
+    }
+}
+
+impl Iterator for TreeChildren {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        let item = *self.remaining().first()?;
+        self.index += 1;
+        Some(item)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.count - self.index;
+        (len, Some(len))
+    }
+}
+
+impl ExactSizeIterator for TreeChildren {}
+
 pub(crate) fn tree_children(
     node: u64,
     query: bool,
     mutate: bool,
     flags: u64,
-) -> Result<impl ExactSizeIterator<Item = u64>, SiftError> {
+) -> Result<TreeChildren, SiftError> {
     let collect = |buf: &mut [u64]| {
         if !mutate {
             return sift_pg_core::sys::crt::host_cb::pg_children_into(
@@ -73,7 +109,12 @@ pub(crate) fn tree_children(
         wide.resize(count, 0);
         collect(&mut wide)?;
     }
-    Ok((0..count).map(move |i| if wide.is_empty() { local[i] } else { wide[i] }))
+    Ok(TreeChildren {
+        local,
+        wide,
+        count,
+        index: 0,
+    })
 }
 
 pub fn walk_children(
@@ -233,12 +274,11 @@ where
     if let Some(repl) = f(node)? {
         return Ok(repl);
     }
-    let kids = tree_children(node, false, true, 0)?;
-    let mut repls = Vec::with_capacity(kids.len());
-    for c in kids {
-        repls.push(mutate_expr(c, f)?);
+    let mut kids = tree_children(node, false, true, 0)?;
+    for c in kids.remaining() {
+        *c = mutate_expr(*c, f)?;
     }
-    mut_apply(node, false, 0, &repls)
+    mut_apply(node, false, 0, kids.remaining())
 }
 
 pub fn mutate_query<F>(q: u64, qtw_flags: u64, f: &mut F) -> Result<u64, SiftError>
@@ -249,12 +289,11 @@ where
         return Ok(0);
     }
     pg_leaf::ast_check_stack()?;
-    let kids = tree_children(q, true, true, qtw_flags)?;
-    let mut repls = Vec::with_capacity(kids.len());
-    for c in kids {
-        repls.push(mutate_expr(c, f)?);
+    let mut kids = tree_children(q, true, true, qtw_flags)?;
+    for c in kids.remaining() {
+        *c = mutate_expr(*c, f)?;
     }
-    mut_apply(q, true, qtw_flags, &repls)
+    mut_apply(q, true, qtw_flags, kids.remaining())
 }
 
 /// Walks a `PlannedStmt` in exact `sift_agg_stmt_walk` order.

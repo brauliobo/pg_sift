@@ -262,7 +262,11 @@ impl S1HybPlanHost {
     }
 }
 
-fn has_text_index(root: u64, rel: u64) -> Result<bool, SiftError> {
+unsafe extern "C" {
+    fn sift_ap_hyb_init(scratch: *mut core::ffi::c_void);
+}
+
+fn prepare_hybrid(root: u64, rel: u64, scratch: u64) -> Result<bool, SiftError> {
     let sh = s1_ast_6(50, [root, rel, 0, 0, 0, 0], 0, 0)?;
     if (sh[2] >> 32) == 0 {
         return Ok(false);
@@ -270,6 +274,8 @@ fn has_text_index(root: u64, rel: u64) -> Result<bool, SiftError> {
     let ixl = sh[3];
     for i in 0..(pg_op(1, ixl, 0, 0)? as i64) {
         if (s1_ast_6(50, [pg_op(2, ixl, 0, i)?, 0, 0, 0, 0, 0], 1, 0)?[1] & 1) != 0 {
+            // SAFETY: both hybrid entries supply a writable ApHybPlanScratch for this call.
+            unsafe { sift_ap_hyb_init(scratch as *mut _) };
             return Ok(true);
         }
     }
@@ -280,7 +286,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
         210 => {
             let (root, rel, rte, scratch) = (r.a[0], r.a[1], r.a[2], r.a[3]);
-            if !has_text_index(root, rel)? {
+            if !prepare_hybrid(root, rel, scratch)? {
                 return Ok(());
             }
             let mut host = S1HybPlanHost {
@@ -300,7 +306,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         211 => {
             let (root, rel, out, extra, scratch) = (r.a[0], r.a[1], r.a[2], r.a[3], r.a[4]);
-            if !has_text_index(root, rel)? {
+            if !prepare_hybrid(root, rel, scratch)? {
                 return Ok(());
             }
             let rte = s1_ast_6(50, [root, rel, 0, 0, 0, 0], 4, 1)?[3];

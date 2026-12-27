@@ -68,8 +68,35 @@ NODE_CALL(sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err),
     SIFT_U64_PTR(copyObject(node)))
 NODE_READ(sift_ast_strip(Node *node),
     SIFT_U64_PTR(sift_strip_relabel(node)))
-NODE_CALL(sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err),
-    exprType(node))
+extern SiftStatus sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err)
+{
+    SiftStatus st;
+
+    switch (node ? nodeTag(node) : T_Invalid)
+    {
+        case T_Var: *out = ((const Var *) node)->vartype; break;
+        case T_Const: *out = ((const Const *) node)->consttype; break;
+        case T_Param: *out = ((const Param *) node)->paramtype; break;
+        case T_Aggref: *out = ((const Aggref *) node)->aggtype; break;
+        case T_FuncExpr: *out = ((const FuncExpr *) node)->funcresulttype; break;
+        case T_OpExpr: *out = ((const OpExpr *) node)->opresulttype; break;
+        case T_RelabelType: *out = ((const RelabelType *) node)->resulttype; break;
+        case T_BoolExpr:
+        case T_ScalarArrayOpExpr:
+        case T_NullTest:
+        case T_BooleanTest: *out = BOOLOID; break;
+        default:
+            SIFT_HOST_TRY(err, st)
+            {
+                *out = exprType(node);
+            }
+            SIFT_HOST_CATCH();
+            return st;
+    }
+    return SIFT_STATUS_OK;
+}
 NODE_CALL(sift_ast_typmod(const Node *node, uint64 *out, SiftErrBuf *err),
     (uint64) (int64) exprTypmod(node))
 NODE_CALL(sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err),

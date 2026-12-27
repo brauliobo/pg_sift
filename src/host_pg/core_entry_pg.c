@@ -641,10 +641,13 @@ SIFT_PG_LEAF(sift_entry_pg_quarantine_area, (void *arg_p0, void **arg_p1, bool a
 	(*arg_u321) = (uint32) dsa_get_handle(a);
 	MemoryContextSwitchTo(old);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_locator,
-			 (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
+extern SiftStatus sift_entry_pg_locator(void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
 			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i320, bool *arg_b0, bool *arg_b1, bool *arg_b2,
-			  void **arg_p1, void **arg_p2, SiftErrBuf *err))
+			  void **arg_p1, void **arg_p2, SiftErrBuf *err);
+SiftStatus
+sift_entry_pg_locator(void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
+			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i320, bool *arg_b0, bool *arg_b1, bool *arg_b2,
+			  void **arg_p1, void **arg_p2, SiftErrBuf *err)
 {
 	Relation	idx = arg_p0;
 	(*arg_u320) = idx->rd_locator.dbOid;
@@ -659,8 +662,8 @@ SIFT_PG_LEAF(sift_entry_pg_locator,
 	(*arg_b2) = idx->rd_index != NULL && idx->rd_index->indisunique;
 	(*arg_p1) = (void *) RelationGetRelationName(idx);
 	(*arg_p2) = idx->rd_indexcxt;
+	return SIFT_STATUS_OK;
 }
-SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_relation_info, (uint32 arg_u320, bool *arg_b0, uint32 *arg_u321, uint32 *arg_u322, SiftErrBuf *err)) {
 	HeapTuple	t = SearchSysCache1(RELOID, ObjectIdGetDatum(arg_u320));
 	if (((*arg_b0) = HeapTupleIsValid(t)))

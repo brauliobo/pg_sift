@@ -553,12 +553,11 @@ fn below_join_strip_mut(n: u64) -> Result<u64, SiftError> {
     if ph_below_join(n) {
         return below_join_strip_mut(node_get(38, n, 0)[0]);
     }
-    let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
-    for k in kids {
-        nkids.push(below_join_strip_mut(k)?);
+    let mut kids = expr_kids(n, true)?;
+    for k in kids.remaining() {
+        *k = below_join_strip_mut(*k)?;
     }
-    expr_replace_kids(n, &nkids)
+    expr_replace_kids(n, kids.remaining())
 }
 
 fn nonstrict_below_join_walk(n: u64) -> Result<bool, SiftError> {

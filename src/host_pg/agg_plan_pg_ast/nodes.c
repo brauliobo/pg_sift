@@ -698,13 +698,61 @@ static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
 	return expression_tree_walker(n, ap_deep_walk_cb, w);
 }
 
-AP_PG_CALL(sift_ap_mutate_expr_buffer,
-		   (Node * node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err),
-		   ApTreeBuf tb = {buffer, 0, capacity, apply};
-		   Node *result = (Node *) expression_tree_mutator(node, ap_mut_buf_cb, &tb);
-		   if (!apply && !IsA(node, List) && result != node && result != NULL)
+/* The mutator visits argument lists as single children and includes null fields. */
+static bool
+ap_mut_fields(Node *node, ApTreeBuf *tb)
+{
+	Node *child;
+
+	switch (nodeTag(node))
+	{
+		case T_List:
+			foreach_ptr(Node, item, (List *) node)
+				ap_mut_buf_cb(item, tb);
+			return true;
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr: child = (Node *) ((OpExpr *) node)->args; break;
+		case T_FuncExpr: child = (Node *) ((FuncExpr *) node)->args; break;
+		case T_BoolExpr: child = (Node *) ((BoolExpr *) node)->args; break;
+		case T_ScalarArrayOpExpr: child = (Node *) ((ScalarArrayOpExpr *) node)->args; break;
+		case T_TargetEntry: child = (Node *) ((TargetEntry *) node)->expr; break;
+		case T_RelabelType: child = (Node *) ((RelabelType *) node)->arg; break;
+		case T_NullTest: child = (Node *) ((NullTest *) node)->arg; break;
+		case T_BooleanTest: child = (Node *) ((BooleanTest *) node)->arg; break;
+		case T_RangeTblRef:
+		case T_SortGroupClause:
+		case T_CaseTestExpr: return true;
+		default: return false;
+	}
+	ap_mut_buf_cb(child, tb);
+	return true;
+}
+
+extern SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool apply,
+											uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err)
+{
+	ApTreeBuf tb = {buffer, 0, capacity, apply};
+	SiftStatus st;
+
+	if (!apply && node && !stack_is_too_deep() && ap_mut_fields(node, &tb))
+	{
+		*out = tb.n;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		Node *result = expression_tree_mutator(node, ap_mut_buf_cb, &tb);
+
+		if (!apply && result != node && result != NULL)
 			pfree(result);
-		   *out = apply ? SIFT_U64_PTR(result) : tb.n)
+		*out = apply ? SIFT_U64_PTR(result) : tb.n;
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 AP_PG_CALL(sift_ap_walk_expr_children, (Node * node, List **out, SiftErrBuf *err), List *kids = NIL;
 		   expression_tree_walker(node, ap_collect_child_cb, &kids); *out = kids)
 AP_PG_CALL(sift_ap_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
@@ -722,7 +770,7 @@ AP_PG_CALL(sift_ap_raw_walk_expr, (Node *node, void *callback, void *context, ui
 	*out = expression_tree_walker(node, (bool (*) (Node *, void *)) callback, context))
 AP_PG_CALL(sift_ap_mutate_query_buffer, (Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err),
 	ApTreeBuf tb = {buffer, 0, capacity, apply};
-	Node *result = (Node *) query_tree_mutator(node, ap_mut_buf_cb, &tb, flags);
+	Node *result = (Node *) query_tree_mutator(node, ap_mut_buf_cb, &tb, apply ? flags : flags & ~QTW_DONT_COPY_QUERY);
 	*out = apply ? SIFT_U64_PTR(result) : tb.n)
 AP_PG_CALL(sift_ap_walk_query_children, (Query * node, int flags, List **out, SiftErrBuf *err), List *kids = NIL;
 		   query_tree_walker(node, ap_collect_child_cb, &kids, flags); *out = kids)
