@@ -26,40 +26,14 @@ use crate::shared::F2AggLeafArgs;
 use crate::shared::SiftColPred;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
-pub(crate) unsafe fn u_pg_heap_fetch_qual(
-    u: *mut CUnRun,
-    tid: u64,
-    found_out: *mut bool,
-    kept_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let ur = unsafe { &mut *u };
-    let mut ft = F2AggLeafArgs::ws(10, 0)
-        .us_arr([tid])
-        .ptrs((&raw mut ur.vet,));
-    crate::try_status!(unsafe { call_b(100, &mut ft, err) });
-    unsafe { *found_out = ft.b[0] };
-    if !ur.econtext.is_null() {
-        let vet_slot = ur.vet.slot;
-        let mut cp = F2AggLeafArgs::ws(9, 17)
-            .bs_arr([true])
-            .ptrs((ur.hrow, vet_slot));
-        crate::try_status!(unsafe { call_c(200, &mut cp, err) });
-        let mut se = F2AggLeafArgs::ws(9, 21).ptrs((ur.econtext, cp.p[0]));
-        unsafe { call_c(200, &mut se, err) };
-        let mut rs = F2AggLeafArgs::ws(9, 20).ptrs((ur.econtext,));
-        unsafe { call_c(200, &mut rs, err) };
-    }
-    if ur.hqual.is_null() {
-        unsafe { *kept_out = true };
-        return SiftStatus::Ok;
-    }
-    let mut qv = F2AggLeafArgs::ws(9, 19).ptrs((ur.hqual, ur.econtext));
-    let st = unsafe { call_c(200, &mut qv, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *kept_out = qv.b[0] };
-    }
-    st
+unsafe extern "C" {
+    pub(crate) fn sift_f2agg_unnest_qual(
+        run: *mut CUnRun,
+        tid: u64,
+        found: *mut bool,
+        kept: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 
 pub(crate) unsafe fn u_pg_try_col_read(

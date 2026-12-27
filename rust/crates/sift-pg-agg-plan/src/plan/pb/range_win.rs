@@ -35,8 +35,7 @@ use super::range::{
 };
 use super::{
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, SiftPbLeafArgs, list_len, list_nth,
-    list_nth_int, list_nth_oid, node_tag, pg_cat_oid, pg_cat_str, pg_equal, pg_expr_walk,
-    pg_lappend, pg_query_walk,
+    list_nth_int, list_nth_oid, node_tag, pg_equal, pg_expr_walk, pg_lappend, pg_query_walk,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
 
@@ -358,9 +357,11 @@ pub(super) fn win_compat_order_rs(
                 if wfi.reference as u32 != winref {
                     continue;
                 }
-                let ns = pg_cat_oid(10, wfi.function, 0, 0, 0)? as u32;
+                let ns = pg_leaf::function_info(wfi.function)?.namespace as u32;
                 let name = if ns == PG_CATALOG_NAMESPACE {
-                    pg_cat_str(4, wfi.function, 0, ptr::null())?
+                    pg_leaf::function_info(wfi.function)?
+                        .name
+                        .cast::<core::ffi::c_char>()
                 } else {
                     ptr::null_mut()
                 };
@@ -602,7 +603,7 @@ fn scope_rw_tables_walk(
         let fa = backend::sift_range::inheritors(rti.relid)?;
         for i in 0..list_len(fa) {
             let leaf = list_nth_oid(fa, i);
-            if pg_cat_oid(8, leaf as u64, 0, 0, 0)? == RELKIND_RELATION {
+            if pg_leaf::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, key_rel, key_att, rels)?;
             }
         }

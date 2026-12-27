@@ -3,6 +3,7 @@
 //! and op-support checks, and `agg_inner_quals`).
 
 use crate::abi::consts::{RELKIND_MATVIEW, RTE_RELATION};
+use crate::ile::leaf;
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -31,8 +32,8 @@ use super::bounds::{
 };
 use super::pg_leaf::{TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR};
 use super::pg_leaf::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_VAR, expr_type, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw,
-    list_len, list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+    TAG_CONST, TAG_FUNCEXPR, TAG_VAR, expr_type, ile_op_bool, ile_op_ptr, ile_op_raw, list_len,
+    list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
 };
 use super::safety::cast_raises_impl;
 
@@ -150,7 +151,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
             true
         } else {
             let kv = pg_op(11, ptr_u64(vars), 0, 0)?;
-            (kv >> 32) == 0 && (ile_op(322, &[ptr_u64(vars), 4])? & 1) == 0
+            (kv >> 32) == 0 && (leaf::json_flags(vars)? & 1) == 0
         }
     } else {
         false
@@ -158,7 +159,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
     let quiet = !silent.is_null()
         && node_tag(silent)? == TAG_CONST
         && (pg_op(11, ptr_u64(silent), 0, 0)? >> 32) == 0
-        && (ile_op(320, &[ptr_u64(silent)])? != 0);
+        && (leaf::constant_value(ptr_u64(silent))? != 0);
     if no_object {
         return Ok(true);
     }
@@ -327,7 +328,7 @@ fn build_object_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftEr
     for i in 0..n {
         let a = list_nth(args, i)?;
         let et = expr_type(a)?;
-        let t = ile_op(111, &[8, u64::from(et)])? as u32;
+        let t = leaf::base_type(et)? as u32;
         if i % 2 == 0 {
             if node_tag(a)? != TAG_CONST
                 || (pg_op(11, ptr_u64(a), 0, 0)? >> 32) != 0
@@ -355,7 +356,7 @@ fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
             if (pg_op(11, ptr_u64(n), 0, 0)? >> 32) != 0 {
                 return Ok(false);
             }
-            Ok((ile_op(322, &[ptr_u64(n), 4])? & 2) == 0)
+            Ok((leaf::json_flags(n)? & 2) == 0)
         }
         TAG_CASE_EXPR => {
             let whens = u64_ptr::<c_void>(pg_op(17, ptr_u64(n), 0, 1)?);
@@ -564,7 +565,7 @@ pub fn user_range(typid: u32) -> Result<bool, SiftError> {
     if typid < FIRST_NORMAL_OID {
         return Ok(false);
     }
-    let t = ile_op(111, &[8, u64::from(typid)])? as u32;
+    let t = leaf::base_type(typid)? as u32;
     Ok(t >= FIRST_NORMAL_OID
         && (ile_op_bool(111, &[3, u64::from(t)])? || ile_op_bool(111, &[4, u64::from(t)])?))
 }
@@ -573,7 +574,8 @@ pub fn user_opr(opr: u32) -> Result<bool, SiftError> {
     if opr == 0 {
         return Ok(false);
     }
-    Ok(opr >= FIRST_NORMAL_OID || (ile_op(122, &[u64::from(opr)])? as u32) >= FIRST_NORMAL_OID)
+    Ok(opr >= FIRST_NORMAL_OID
+        || (leaf::operator_function(u64::from(opr))? as u32) >= FIRST_NORMAL_OID)
 }
 
 pub fn own_comparison(t: u32) -> Result<bool, SiftError> {
@@ -624,7 +626,7 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
     ) {
         return Ok(false);
     }
-    let mut t = ile_op(111, &[8, u64::from(typid)])? as u32;
+    let mut t = leaf::base_type(typid)? as u32;
     let elem = pg_op(25, u64::from(t), 0, 11)? as u32;
     if t == RECORDOID {
         return Ok(true);
@@ -633,9 +635,9 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
         return user_compared(elem, depth + 1);
     }
     if ile_op_bool(111, &[4, u64::from(t)])? {
-        t = ile_op(111, &[2, u64::from(t)])? as u32;
+        t = leaf::multirange_range(t)? as u32;
     }
-    let tt = ile_op(111, &[0, u64::from(t)])?;
+    let tt = leaf::type_kind(t)?;
     if tt != TYPTYPE_COMPOSITE {
         return Ok(t >= FIRST_NORMAL_OID
             && (ile_op_bool(111, &[3, u64::from(t)])? || (depth > 0 && tt != TYPTYPE_ENUM)));
@@ -644,7 +646,7 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let mut attrs = [0u32; 256];
-    let n = ile_op(113, &[u64::from(t), ptr_u64(attrs.as_mut_ptr()), 256])? as usize;
+    let n = leaf::attributes(t, attrs.as_mut_ptr().cast(), 256)? as usize;
     for &at in &attrs[..n.min(256)] {
         if user_compared(at, depth + 1)? {
             return Ok(true);
@@ -661,12 +663,12 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
         CALL_RAISES_TAG_ARRAY_EXPR => Ok(fields::array_expr(ptr_u64(n))[0] != 0),
         TAG_SUBSCRIPTING_REF => {
             let sw = fields::subscript(ptr_u64(n));
-            Ok(sw[0] != 0 || (ile_op(111, &[6, sw[1]])? as u32) >= FIRST_NORMAL_OID)
+            Ok(sw[0] != 0 || (leaf::subscript_handler(sw[1])? as u32) >= FIRST_NORMAL_OID)
         }
         TAG_JSON_IS_PRED => {
             let ex = fields::json_predicate(ptr_u64(n))[0] as *mut core::ffi::c_void;
             let et = expr_type(ex)?;
-            Ok((ile_op(111, &[8, u64::from(et)])? as u32) == BYTEAOID)
+            Ok((leaf::base_type(et)? as u32) == BYTEAOID)
         }
         _ => Ok(false),
     }
@@ -701,13 +703,13 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
         let chs = ile_op_ptr(116, &[0, u64::from(relid)])?;
         let mut found = false;
         for i in 0..list_len(chs)? {
-            let ch = ile_op(38, &[ptr_u64(chs), 10, i as u64])?;
-            if ile_op(103, &[ch])? == RELKIND_FOREIGN_TABLE {
+            let ch = crate::plan::host::client::list_oid(chs, i as i64);
+            if leaf::relation_kind(ch)? == RELKIND_FOREIGN_TABLE {
                 found = true;
                 break;
             }
         }
-        ile_op(38, &[ptr_u64(chs), 11])?;
+        crate::plan::host::pg_leaf::free_list(chs)?;
         if found {
             return Ok(true);
         }

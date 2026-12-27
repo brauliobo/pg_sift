@@ -1,4 +1,4 @@
-//! Rust orchestration for Format 1 merge PG hooks (`sift_cpg_mrg_op`,
+//! Format 1 merge hooks (
 //! `sift_cpg_mrg_exec_op`, `sift_cpg_mrg_rel_info`, `view_open`, `sift_cpg_mrg_*`)
 //! and direct C-ABI maint/merge exports moved out of `f1_pg_maint.c` and
 //! `f1_pg_maint_fold.c`.
@@ -537,5 +537,3 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_exec_op(
         _ => SiftStatus::Ok,
     }
 }
-
-pub(crate) use super::merge_dispatch::sift_cpg_mrg_op;

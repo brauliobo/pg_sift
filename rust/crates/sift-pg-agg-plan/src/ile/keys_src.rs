@@ -2,6 +2,7 @@
 //! `src/host_pg/agg_exec_inset_keys.c`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::ile::leaf;
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -43,8 +44,8 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     if rm[0] != 0 && col_am != 0 {
         let ixs = ile_op_ptr(125, &[2, ptr_u64(rel)])?;
         for i in 0..list_len(ixs)? {
-            let ix = ile_op(38, &[ptr_u64(ixs), 10, i as u64])?;
-            if ile_op(125, &[9, ix])? as u32 == col_am && !ile_op_bool(125, &[10, ix])? {
+            let ix = crate::plan::host::client::list_oid(ixs, i as i64);
+            if leaf::access_method(ix)? as u32 == col_am && !ile_op_bool(125, &[10, ix])? {
                 found = true;
                 break;
             }
@@ -53,14 +54,14 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     if !found && rm[1] == RELKIND_PARTITIONED_TABLE {
         let chs = ile_op_ptr(125, &[5, u64::from(relid)])?;
         for i in 0..list_len(chs)? {
-            let ch = ile_op(38, &[ptr_u64(chs), 10, i as u64])? as u32;
+            let ch = crate::plan::host::client::list_oid(chs, i as i64) as u32;
             if rel_scannable_impl(ch)? {
                 found = true;
                 break;
             }
         }
     }
-    ile_op(125, &[1, ptr_u64(rel)])?;
+    leaf::close_relation(rel)?;
     Ok(found)
 }
 
@@ -278,11 +279,11 @@ fn table_qual_cost_impl(
     if vqual.is_null() {
         return Ok(0.0);
     }
-    let heap = ile_op_ptr(411, &[0, u64::from(relid), (NO_LOCK as u64)])?;
+    let heap = ile_op_ptr(411, &[0, u64::from(relid), NO_LOCK as u64])?;
     // SAFETY: zeroed `SiftAggInputC`.
     let mut inp: SiftAggInputC = unsafe { core::mem::zeroed() };
-    ile_op(416, &[4, 0, ptr_u64(&mut inp), ptr_u64(heap)])?;
-    ile_op(411, &[1, ptr_u64(heap), (NO_LOCK as u64)])?;
+    leaf::init_table((&raw mut inp).cast(), heap)?;
+    leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
     for i in 0..list_len(vqual)? {
         let cl = list_nth(vqual, i)?;
@@ -343,7 +344,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
             row_frac: unsafe { sift_agg_rel_row_frac(relid) },
             groups,
             f_join: 0.0,
-            ncols_read: ile_op(224, &[6, ptr_u64(spec)])? as c_int,
+            ncols_read: leaf::columns_read(spec.cast())? as c_int,
             natts: r2[0] as c_int,
         };
         let granules = (ci.tuples.max(1.0) / g.granule_rows).ceil().max(1.0);
@@ -423,15 +424,15 @@ pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
         let heapoid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
         let mut n = 0usize;
         if rel_is_tbl(root, rel)? {
-            let heap = ile_op_ptr(411, &[0, u64::from(heapoid), (ACCESS_SHARE_LOCK as u64)])?;
+            let heap = ile_op_ptr(411, &[0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64])?;
             // SAFETY: `n < cap` and `out` is zero-initialized.
             let dst = unsafe { &mut *out.add(n) };
             dst.reloid = heapoid;
             dst.heapoid = heapoid;
             dst.is_table = true;
             dst.scan_relid = rti;
-            ile_op(416, &[4, 0, ptr_u64(&mut dst.input), ptr_u64(heap)])?;
-            ile_op(411, &[1, ptr_u64(heap), (NO_LOCK as u64)])?;
+            leaf::init_table((&raw mut dst.input).cast(), heap)?;
+            leaf::close_table(heap, NO_LOCK as u64)?;
             n += 1;
         }
         for i in 0..list_len(ixs)? {
@@ -450,7 +451,7 @@ pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
             dst.is_table = false;
             dst.scan_relid = rti;
             dst.ix = ix;
-            ile_op(416, &[4, 1, ptr_u64(&mut dst.input), ptr_u64(ix)])?;
+            leaf::init_index((&raw mut dst.input).cast(), ix)?;
             n += 1;
         }
         // SAFETY: `n_out` is writable.
@@ -526,11 +527,11 @@ pub unsafe extern "C" fn sift_agg_source_enter(
             source
         } else {
             let indrelid = ile_op_raw(125, &[14, ptr_u64(source)])?[3];
-            ile_op_ptr(411, &[0, indrelid, (NO_LOCK as u64)])?
+            ile_op_ptr(411, &[0, indrelid, NO_LOCK as u64])?
         };
-        ile_op(416, &[4, 6, ptr_u64(heap), ptr_u64(snap)])?;
+        leaf::predicate_lock(heap, snap)?;
         if !is_table {
-            ile_op(411, &[1, ptr_u64(heap), (NO_LOCK as u64)])?;
+            leaf::close_table(heap, NO_LOCK as u64)?;
         }
         Ok(())
     })
@@ -571,10 +572,10 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
 pub fn rescan_child_impl(node: *mut c_void, child: *mut c_void) -> Result<(), SiftError> {
     let n_chg = ile_op_raw(41, &[ptr_u64(node), 2])?[1];
     if n_chg != 0 {
-        ile_op(416, &[4, 7, ptr_u64(child), n_chg])?;
+        leaf::change_params(child, n_chg)?;
     }
     if ile_op_raw(41, &[ptr_u64(child), 2])?[1] == 0 {
-        ile_op(416, &[4, 8, ptr_u64(child)])?;
+        leaf::rescan(child)?;
     }
     Ok(())
 }

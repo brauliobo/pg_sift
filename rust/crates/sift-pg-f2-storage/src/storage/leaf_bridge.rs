@@ -366,77 +366,33 @@ unsafe extern "C" {
     pub fn pg_register_reset(cx: *mut HostMemCtx, callback: *mut c_void);
 }
 
+pub use sift_pg_base::pg::externs::{
+    bms_free as pg_bms_free, bms_is_member as pg_bms_is_member, list_free as pg_list_free,
+};
+
 #[inline]
-pub unsafe fn pg_list_len(l: *const c_void) -> c_int {
-    if l.is_null() {
-        return 0;
-    }
-    let mut a = F2AggLeafArgs::default();
-    a.p[0] = l.cast_mut();
-    unsafe { call_a(A_LIST_OP, &mut a, ptr::null_mut()) };
-    a.s[0]
+pub unsafe fn pg_list_len(list: *const c_void) -> c_int {
+    unsafe { sift_pg_sys::pg_list_len(list.cast()) as c_int }
 }
 
 #[inline]
-pub unsafe fn pg_list_nth(l: *const c_void, idx: c_int) -> *mut c_void {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 1;
-    a.p[0] = l.cast_mut();
-    a.s[0] = idx;
-    unsafe { call_a(A_LIST_OP, &mut a, ptr::null_mut()) };
-    a.p[0]
+pub unsafe fn pg_list_nth(list: *const c_void, index: c_int) -> *mut c_void {
+    unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), index as usize).expect("valid list index") }
 }
 
 #[inline]
-pub unsafe fn pg_list_nth_int(l: *const c_void, idx: c_int) -> c_int {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 2;
-    a.p[0] = l.cast_mut();
-    a.s[0] = idx;
-    unsafe { call_a(A_LIST_OP, &mut a, ptr::null_mut()) };
-    a.s[0]
+unsafe fn list_cell(list: *const c_void, index: c_int) -> *mut sift_pg_sys::ListCell {
+    unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), index as usize).expect("valid list index") }
 }
 
 #[inline]
-pub unsafe fn pg_list_nth_oid(l: *const c_void, idx: c_int) -> u32 {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 3;
-    a.p[0] = l.cast_mut();
-    a.s[0] = idx;
-    unsafe { call_a(A_LIST_OP, &mut a, ptr::null_mut()) };
-    a.w[0]
+pub unsafe fn pg_list_nth_int(list: *const c_void, index: c_int) -> c_int {
+    unsafe { sift_pg_sys::pg_cell_int(list_cell(list, index)) }
 }
 
 #[inline]
-pub unsafe fn pg_list_free(l: *mut c_void) {
-    if !l.is_null() {
-        let mut a = F2AggLeafArgs::default();
-        a.w[0] = 4;
-        a.p[0] = l;
-        unsafe { call_a(A_LIST_OP, &mut a, ptr::null_mut()) };
-    }
-}
-
-#[inline]
-pub unsafe fn pg_bms_is_member(x: c_int, bms: *const c_void) -> bool {
-    if bms.is_null() {
-        return false;
-    }
-    let mut a = F2AggLeafArgs::default();
-    a.p[0] = bms.cast_mut();
-    a.s[0] = x;
-    unsafe { call_a(A_BMS_OP, &mut a, ptr::null_mut()) };
-    a.b[0]
-}
-
-#[inline]
-pub unsafe fn pg_bms_free(bms: *mut c_void) {
-    if !bms.is_null() {
-        let mut a = F2AggLeafArgs::default();
-        a.w[0] = 1;
-        a.p[0] = bms;
-        unsafe { call_a(A_BMS_OP, &mut a, ptr::null_mut()) };
-    }
+pub unsafe fn pg_list_nth_oid(list: *const c_void, index: c_int) -> u32 {
+    unsafe { sift_pg_sys::pg_cell_oid(list_cell(list, index)) }
 }
 
 /// Pure-Rust orchestration of PG placeholder datum construction (replaces `leaf_a_placeholder`).

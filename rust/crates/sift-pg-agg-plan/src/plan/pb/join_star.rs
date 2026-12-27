@@ -29,8 +29,8 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 
 use super::core_bridge::plan_fact_ok_rs;
 use super::{
-    SiftPbLeafArgs, bms_membership, bms_next_member, list_len, list_nth, node_tag, pg_cat_oid,
-    pg_copy_object, pg_equal, pg_expr_mut,
+    SiftPbLeafArgs, bms_membership, bms_next_member, list_len, list_nth, node_tag, pg_copy_object,
+    pg_equal, pg_expr_mut,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 
@@ -77,7 +77,7 @@ pub(super) fn star_fit_push_rs(
     let typid = xd.ftype[ku];
     let is_period = matches!(xd.mode, 5 | 8 | 9 | 10 | 12); // sift_star_period
     let ktype = if is_period {
-        pg_cat_oid(18, xd.ktype[ku] as u64, 0, 0, 0)? as u32 // get_range_subtype
+        pg_leaf::type_cache(xd.ktype[ku] as u64, 0x800)?.element_type as u32 // get_range_subtype
     } else {
         xd.ktype[ku]
     };
@@ -520,15 +520,15 @@ pub(super) fn star_lazy_match_const_col_rs(
             let opno = if side == 0 {
                 oi.op_or_result_type as u32
             } else {
-                pg_cat_oid(14, oi.op_or_result_type, 0, 0, 0)? as u32 // get_commutator
+                pg_leaf::operator_info(oi.op_or_result_type)?.commutator as u32 // get_commutator
             };
             let strat = if opno != 0 {
-                pg_cat_oid(2, opno as u64, opfamily as u64, 0, 0)? as c_int
+                pg_leaf::operator_strategy(opno as u64, opfamily as u64)? as c_int
             } else {
                 0
             };
             let proc = if opno != 0 {
-                pg_cat_oid(0, opno as u64, 0, 0, 0)? as u32
+                pg_leaf::operator_info(opno as u64)?.function as u32
             } else {
                 0
             };

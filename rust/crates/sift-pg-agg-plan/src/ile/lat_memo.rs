@@ -3,6 +3,7 @@
 //! and `sift_planner::exists_rel_plan`.
 
 use crate::abi::consts::RTE_SUBQUERY;
+use crate::ile::leaf;
 use crate::ile::pg_leaf::{raise_cte_level, remap_var, set_join_quals};
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::{
@@ -386,7 +387,7 @@ impl_pg_ast_host_forward!(IleMemoBridge);
 impl LateralMemoHost for IleMemoBridge {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
         let glob = fields::planner(root)[2];
-        let cxt = ile_op(227, &[31, glob])?;
+        let cxt = leaf::chunk_context(glob)?;
         Ok((glob, cxt))
     }
     fn register_glob_cb(&mut self, glob: PgPtr, cxt: PgPtr) -> Result<(), SiftError> {
@@ -419,7 +420,7 @@ impl LateralMemoHost for IleMemoBridge {
         if build_sup == 0 {
             return Ok(0);
         }
-        ile_op(46, &[build_sup, have, sup_arg])
+        leaf::build_superset(build_sup, have, sup_arg)
     }
     fn copy_in_cxt(
         &mut self,
@@ -430,7 +431,7 @@ impl LateralMemoHost for IleMemoBridge {
         let old = mcxt_switch(u64_ptr(cxt))?;
         let res = (|| -> Result<(PgPtr, PgPtr), SiftError> {
             let cq = ptr_u64(copy_object(u64_ptr(q))?);
-            let ca = ile_op(44, &[12, attrs])?;
+            let ca = leaf::copy_bitmap(attrs)?;
             Ok((cq, ca))
         })();
         let _ = mcxt_switch(old);
@@ -454,7 +455,7 @@ impl LateralMemoHost for IleMemoBridge {
         kq: PgPtr,
         aliasname: PgPtr,
     ) -> Result<(bool, LatKeyedPlanSnap), SiftError> {
-        let planned = ile_op(225, &[9, root, kq, aliasname])?;
+        let planned = leaf::plan_subquery(root, kq, aliasname)?;
         let fw = ile_op_raw(227, &[4, planned, 1])?;
         let fp = fw[2];
         let loop_p = if node_tag(u64_ptr(fp))? == TAG_PROJECTION_PATH {

@@ -4,6 +4,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op1};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -20,10 +21,7 @@ use sift_host::SiftError;
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
 
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
-use super::{
-    PB_TAG_SAOP as TAG_SAOP, list_len, list_nth, node_tag, pg_cat_oid, pg_cat_str, pg_lappend,
-    pg_pfree,
-};
+use super::{PB_TAG_SAOP as TAG_SAOP, list_len, list_nth, node_tag, pg_lappend, pg_pfree};
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR};
 
 use crate::plan::consts::{
@@ -248,12 +246,14 @@ fn op_pred(
     if list_len(oi.args) != 2 {
         return Ok(false);
     }
-    let opcode = pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?;
-    let ns = pg_cat_oid(10, opcode, 0, 0, 0)? as u32;
+    let opcode = pg_leaf::operator_info(oi.op_or_result_type)?.function;
+    let ns = pg_leaf::function_info(opcode)?.namespace as u32;
     if ns != PG_CATALOG_NAMESPACE {
         return Ok(false);
     }
-    let name_p = pg_cat_str(0, oi.op_or_result_type, 0, ptr::null())?; // get_opname
+    let name_p = pg_leaf::operator_info(oi.op_or_result_type)?
+        .name
+        .cast::<core::ffi::c_char>(); // get_opname
     if name_p.is_null() {
         return Ok(false);
     }
@@ -336,7 +336,9 @@ fn in_pred(
     if leaf < 0 {
         return Ok(false);
     }
-    let name_p = pg_cat_str(0, oi.op_or_result_type, 0, ptr::null())?;
+    let name_p = pg_leaf::operator_info(oi.op_or_result_type)?
+        .name
+        .cast::<core::ffi::c_char>();
     if name_p.is_null() {
         return Ok(false);
     }

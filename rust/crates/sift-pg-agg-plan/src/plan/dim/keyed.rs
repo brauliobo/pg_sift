@@ -532,7 +532,7 @@ pub fn drop_slot(slot: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub fn nestloop_params(loop_ps: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = crate::plan::node::ca_call(23, 0, 0, loop_ps, ptr::null_mut())?;
-    let p1 = crate::plan::node::ca_call(24, 1, 0, a.p[4], ptr::null_mut())?;
-    Ok(p1.p[3])
+    let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
+    let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
+    Ok(p1.secondary)
 }

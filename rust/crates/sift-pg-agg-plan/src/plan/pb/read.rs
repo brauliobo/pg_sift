@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::pb_op_run;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -27,8 +27,8 @@ use super::{
     PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_MEMOIZE_PATH as TAG_MEMOIZE_PATH,
     PB_TAG_MERGE_PATH as TAG_MERGE_PATH, PB_TAG_NEST_PATH as TAG_NEST_PATH,
     PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SAOP as TAG_SAOP, PB_TAG_SEQ_SCAN as TAG_SEQ_SCAN,
-    PB_TAG_SORT_PATH as TAG_SORT_PATH, SiftPbLeafArgs, TAG_GATHER_PATH, TAG_SUBQUERY_PATH,
-    TAG_UNIQUE_PATH, bms_is_empty, list_len, list_nth, node_tag, pg_lappend, pg_list_free,
+    PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_GATHER_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH,
+    bms_is_empty, list_len, list_nth, node_tag, pg_lappend, pg_list_free,
 };
 
 use crate::plan::consts::{
@@ -58,11 +58,8 @@ pub fn rel_read_cost_rs(rel: *const c_void) -> Result<f64, SiftError> {
     let restrict_startup = ri.startup_cost;
     let restrict_per_tuple = ri.tuple_cost;
 
-    let tc = pb_op_run(
-        backend::core_ops::tail::selectivity,
-        SiftPbLeafArgs::default().with_u(&[0, tblspc]),
-    )?;
-    let spc_seq = tc.d[1];
+    let tc = pg_leaf::page_costs(tblspc)?;
+    let spc_seq = tc.sequential;
     Ok(rel_read_cost(
         pages,
         spc_seq,
@@ -189,30 +186,22 @@ pub fn native_read_cost_rs(
             let mi = query::node_fields::restriction(ic);
             clauses = pg_lappend(clauses, mi)?;
         }
-        let mut sa = SiftPbLeafArgs::default();
-        sa.u[0] = 1; // clauselist_selectivity(root, clauses, relid, JOIN_INNER, NULL)
-        sa.p[0] = root.cast();
-        sa.p[1] = clauses;
-        sa.i[0] = relid as i64;
-        backend::core_ops::tail::selectivity(&mut sa)?;
-        let sel = sa.d[0];
+        let sa = pg_leaf::clauselist_selectivity(
+            root.cast(),
+            clauses,
+            relid as i64,
+            0,
+            core::ptr::null_mut(),
+        )?;
+        let sel = sa;
         pg_list_free(clauses)?;
         let rows = clamp_row_est(sel * tuples);
 
-        let mut ipf = SiftPbLeafArgs::default();
-        ipf.u[0] = 2; // index_pages_fetched(rows, rel_pages, ix_pages, root)
-        ipf.p[0] = root.cast();
-        ipf.d[0] = rows;
-        ipf.d[1] = rel_pages;
-        ipf.d[2] = ix_pages;
-        backend::core_ops::tail::selectivity(&mut ipf)?;
-        let pages = ipf.d[0];
+        let ipf = pg_leaf::pages_fetched(rows, rel_pages, ix_pages, root.cast())?;
+        let pages = ipf;
 
-        let mut tc = SiftPbLeafArgs::default();
-        tc.u[0] = 0;
-        tc.u[1] = tblspc;
-        backend::core_ops::tail::selectivity(&mut tc)?;
-        let spc_random = tc.d[0];
+        let tc = pg_leaf::page_costs(tblspc)?;
+        let spc_random = tc.random;
         let extra = scan_collate_ops(p)?;
         best = native_btree_read_cost(
             best, rows, rel_pages, pages, spc_random, extra, per_tuple, &params,
@@ -491,17 +480,14 @@ pub fn dim_price(
     } else {
         1.0
     };
-    let mut tc = SiftPbLeafArgs::default();
-    tc.u[0] = 0;
-    tc.u[1] = ri.tablespace;
-    backend::core_ops::tail::selectivity(&mut tc)?;
+    let tc = pg_leaf::page_costs(ri.tablespace)?;
     Ok(dim_seq_cost(
         child_total,
         child_startup,
         rel_tuples,
         ri.tuple_cost,
         rel_pages,
-        tc.d[1],
+        tc.sequential,
         div,
         &params,
     ))

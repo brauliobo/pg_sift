@@ -2,6 +2,7 @@
 //! `sift_agg_safety_*` C callbacks.
 
 use crate::abi::consts::RTE_SUBQUERY;
+use crate::ile::leaf;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -68,8 +69,8 @@ impl TreeHost for IleSafetyHost {
     fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError> {
         let fl = match walk {
             QueryWalk::All => 0,
-            QueryWalk::RtesBefore => ile_op(39, &[0, 1])? as i32,
-            QueryWalk::Expressions => ile_op(39, &[0, 2])? as i32,
+            QueryWalk::RtesBefore => leaf::examine_rtes()? as i32,
+            QueryWalk::Expressions => leaf::skip_subqueries()? as i32,
         };
         pg_children(query, 1, fl, false)
     }
@@ -77,7 +78,7 @@ impl TreeHost for IleSafetyHost {
         Ok((pg_op(19, param, 0, 0)? & 0xff) as u32)
     }
     fn levels_up(&self, node: u64) -> Result<u32, SiftError> {
-        Ok(ile_op(39, &[node, 5])? as u32)
+        Ok(leaf::levels_up(node)? as u32)
     }
     fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
         let w = fields::rte(rte);
@@ -148,7 +149,7 @@ impl RaiseHost for IleSafetyHost {
         node_raises_itself_impl(u64_ptr(node))
     }
     fn check_stack(&self) -> Result<(), SiftError> {
-        ile_op(38, &[0, 4]).map(drop)
+        leaf::check_stack().map(drop)
     }
     fn query_refused(&self, query: u64, check_permissions: bool) -> Result<bool, SiftError> {
         let qw = fields::query(query);
@@ -265,19 +266,12 @@ impl RaiseHost for IleSafetyHost {
         let n = list_len(opnos)?;
         let mut out = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
-            let opno = ile_op(38, &[ptr_u64(opnos), 10, i as u64])?;
-            let opf = ile_op(38, &[ptr_u64(opfs), 10, i as u64])?;
-            let ic = ile_op(38, &[ptr_u64(colls), 10, i as u64])? as u32;
+            let opno = crate::plan::host::client::list_oid(opnos, i as i64);
+            let opf = crate::plan::host::client::list_oid(opfs, i as i64);
+            let ic = crate::plan::host::client::list_oid(colls, i as i64) as u32;
             let tw = ile_op_raw(114, &[2, opno])?;
-            let fid = ile_op(114, &[4, opf, tw[0], tw[1], BTORDER_PROC])? as u32;
-            let pair = ile_op(
-                38,
-                &[
-                    ptr_u64(list_nth(largs, i)?),
-                    13,
-                    ptr_u64(list_nth(rargs, i)?),
-                ],
-            )?;
+            let fid = leaf::family_proc(opf, tw[0], tw[1], BTORDER_PROC)? as u32;
+            let pair = leaf::list_pair(list_nth(largs, i)?, list_nth(rargs, i)?)?;
             out.push(Call {
                 fid,
                 args: pair,
@@ -307,7 +301,7 @@ impl RaiseHost for IleSafetyHost {
                 let ic = pg_op(13, node, 0, 2)? as u32;
                 let res = pg_op(13, node, 0, 3)? as u32;
                 let variadic = ile_op_bool(38, &[node, 17])?;
-                let coll = ile_op(38, &[node, 18])? as u32;
+                let coll = leaf::function_collation(node)? as u32;
                 Ok(Some(Call {
                     fid,
                     args,
@@ -363,7 +357,7 @@ impl RaiseHost for IleSafetyHost {
         indexed_expr_impl(u64_ptr(node), &walk.queries, walk.flags.virtual_top)
     }
     fn foldable(&self, fid: u32, result: u32) -> Result<bool, SiftError> {
-        Ok(ile_op(115, &[4, u64::from(fid)])? == 0
+        Ok(leaf::volatility(fid)? == 0
             && !ile_op_bool(115, &[5, u64::from(fid)])?
             && result != 2249
             && ile_op(115, &[6, u64::from(fid)])? != 2249)
@@ -436,7 +430,7 @@ impl RaiseHost for IleSafetyHost {
         )
     }
     fn volatility(&self, fid: u32) -> Result<Volatility, SiftError> {
-        Ok(match ile_op(115, &[4, u64::from(fid)])? {
+        Ok(match leaf::volatility(fid)? {
             0 => Volatility::Immutable,
             1 => Volatility::Stable,
             _ => Volatility::Volatile,
@@ -565,7 +559,7 @@ impl RaiseHost for IleSafetyHost {
                 rtes.push(PlannedRte::Skipped);
                 continue;
             }
-            let security_quals = ile_op(38, &[ptr_u64(rte), 16])?;
+            let security_quals = leaf::security_quals(rte)?;
             let subroot = rel_w[2];
             let inh = (rte_w[2] & 4) != 0;
             rtes.push(if subroot != 0 {
@@ -620,7 +614,7 @@ impl RaiseHost for IleSafetyHost {
         Ok(out)
     }
     fn rtable_children(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let fl = ile_op(39, &[0, 1])? as i32;
+        let fl = leaf::examine_rtes()? as i32;
         pg_children(pg_op(21, query, 0, 0)?, 3, fl, false)
     }
     fn rte_children(&self, rte: u64) -> Result<Vec<u64>, SiftError> {

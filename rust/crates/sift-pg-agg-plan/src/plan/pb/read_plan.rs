@@ -4,7 +4,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op1;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -48,18 +47,12 @@ fn rel_class_info(relid: u32) -> Result<Option<(u32, f64, f64, u32)>, SiftError>
     if relid == 0 {
         return Ok(None);
     }
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0; // SearchSysCache1(RELOID, relid) -> relam, pages, tuples, tblspc
-    a.u[1] = relid as u64;
-    backend::core_ops::tail::syscache(&mut a)?;
-    if a.u[0] == 0 {
-        return Ok(None);
-    }
-    Ok(Some((
-        a.u[1] as u32,
-        a.d[0].max(1.0),
-        a.d[1],
-        a.u[2] as u32,
+    let class = pg_leaf::lookup_class(u64::from(relid))?;
+    Ok((class.found != 0).then_some((
+        class.am as u32,
+        class.pages.max(1.0),
+        class.tuples,
+        class.tablespace as u32,
     )))
 }
 
@@ -144,8 +137,8 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     let mut fetch_rows = scan_rows;
     let mut per_row_qual = 0.0;
     if !scan_qual.is_null() {
-        let qc = pb_op1(backend::core_ops::tail::selectivity, 3, scan_qual)?;
-        per_row_qual = qc.d[1];
+        let qc = pg_leaf::qual_cost(scan_qual, core::ptr::null_mut(), 0)?;
+        per_row_qual = qc.per_tuple;
     }
     if tag == TAG_BITMAP_HEAP_SCAN
         && !lefttree.is_null()
@@ -154,12 +147,15 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
         let lpi = query::tail::plan_info(lefttree);
         fetch_rows = fetch_rows.max(lpi.rows);
     } else if (tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN) && !scan_qual.is_null() {
-        let mut uq = SiftPbLeafArgs::default();
-        uq.u[0] = 1; // index_is_unique_full_eq(indexid, list_length(indexqual))
-        uq.u[1] = indexid as u64;
-        uq.i[0] = list_len(indexqual) as i64;
-        backend::core_ops::tail::syscache(&mut uq)?;
-        if uq.u[0] == 0 {
+        let count = list_len(indexqual) as i64;
+        let index = pg_leaf::lookup_index(indexid as u64, count)?;
+        let unique = index.found != 0
+            && index.flags & 1 != 0
+            && index.flags & 2 != 0
+            && index.keys > 0
+            && count == index.keys
+            && index.flags & 16 != 0;
+        if !unique {
             let mut pq = SiftPbLeafArgs::default();
             pq.p[0] = stmt.cast_mut();
             pq.p[1] = scan_qual;
@@ -175,17 +171,14 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
             fetch_rows = fetch_rows.max(clamp_row_est(est));
         }
     }
-    let mut tc = SiftPbLeafArgs::default();
-    tc.u[0] = 0;
-    tc.u[1] = tblspc as u64;
-    backend::core_ops::tail::selectivity(&mut tc)?;
+    let tc = pg_leaf::page_costs(tblspc as u64)?;
     Ok(plan_cached_probe_cost(
         pages,
         fetch_rows,
         scan_total,
         per_row_qual,
         reltuples,
-        tc.d[0],
+        tc.random,
         scan != inner,
         &params,
     ))

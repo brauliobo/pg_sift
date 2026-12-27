@@ -3,6 +3,7 @@
 //! migrated from `src/host_pg/agg_exec_inset_util.c`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, PARAM_EXTERN, RELKIND_INDEX};
+use crate::ile::leaf;
 use crate::plan::consts::F_DATE_PART_TEXT_TIMESTAMP;
 use crate::plan::consts::F_DATE_PART_TEXT_TIMESTAMPTZ;
 use crate::plan::consts::F_EXTRACT_TEXT_TIMESTAMP;
@@ -128,7 +129,7 @@ unsafe extern "C" fn per_wnext_cb(
 unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
     // SAFETY: `ctx` points to live `PeriodicStep`.
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
-    let _ = ile_op(405, &[2, ptr_u64(s.calls)]);
+    let _ = leaf::reset_context(s.calls);
 }
 
 #[unsafe(no_mangle)]
@@ -224,14 +225,14 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             12,
             &[u64::from(ttype), (-1i32) as i64 as u64, 0, 8, 0, 0, 1],
         )?;
-        ile_op(8, &[ptr_u64(fc_args), x as i64 as u64, ptr_u64(zero_ts)])?;
+        crate::plan::host::client::list_replace(fc_args, x as i64, zero_ts);
         let res_t = pg_op(13, ptr_u64(f_copy), 0, 3)? as u32;
         let opno = pg_op(12, ptr_u64(clause), 0, 0)? as u32;
         let icoll = pg_op(12, ptr_u64(clause), 0, 2)? as u32;
         if res_t == TEXTOID && pg_op(25, u64::from(icoll), 0, 8)? == 0 {
             return Ok(false);
         }
-        let opf = ile_op(101, &[u64::from(res_t)])?;
+        let opf = leaf::default_family(res_t)?;
         if pg_op(25, u64::from(opno), opf, 14)? != BT_EQUAL_STRATEGY {
             return Ok(false);
         }
@@ -244,7 +245,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 ile_op_raw(300, &[ptr_u64(r)])?[2]
             };
             // For non-byval Const (TEXT/NUMERIC), we need raw `constvalue` Datum.
-            let raw_val = ile_op(320, &[ptr_u64(r)])?;
+            let raw_val = leaf::constant_value(ptr_u64(r))?;
             let _ = val;
             (raw_val, nul)
         } else if node_tag(r)? == TAG_PARAM {
@@ -259,7 +260,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
         if expr_type(r)? != res_t || isnull {
             return Ok(false);
         }
-        let slot = ile_op(410, &[0, ptr_u64(inp), ptr_u64(var)])? as i64 as c_int;
+        let slot = leaf::add_var(inp.cast(), var)? as i64 as c_int;
         if slot < 0 {
             return Ok(false);
         }
@@ -369,7 +370,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             }
         });
         let _ = mcxt_switch(old);
-        let _ = ile_op(405, &[3, ptr_u64(calls_cx)]);
+        let _ = leaf::delete_context(calls_cx);
         run_res?;
         Ok(ok)
     })
@@ -441,7 +442,7 @@ pub unsafe extern "C" fn sift_agg_text_match(
             for i in 0..nix {
                 let ix = list_nth(ixs, i)?;
                 let ixw = ile_op_raw(203, &[ptr_u64(ix)])?;
-                if text_index_ok(ix)? && ile_op(103, &[ixw[1]])? == u64::from(RELKIND_INDEX) {
+                if text_index_ok(ix)? && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX) {
                     let mw = ile_op_raw(210, &[ptr_u64(branch), ptr_u64(ix)])?;
                     if mw[0] != 0 && text_query_given(u64_ptr(mw[1]))? {
                         found = ix;
@@ -722,7 +723,7 @@ unsafe extern "C" fn text_rank_verify(
         let _ = mcxt_switch(old);
         let w = res?;
         if w[0] == 0 {
-            ile_op(405, &[2, ptr_u64(t.tmp)])?;
+            leaf::reset_context(t.tmp)?;
             // SAFETY: `doc` is writable.
             unsafe { *doc = ptr::null_mut() };
             return Ok(false);
@@ -777,7 +778,7 @@ unsafe extern "C" fn text_scored_next(arg: *mut c_void, key: *mut u64, score: *m
         }
         let ok = ile_op_bool(415, &[11, ptr_u64(t.rank), ptr_u64(key), ptr_u64(score)])?;
         if !t.tmp.is_null() {
-            ile_op(405, &[2, ptr_u64(t.tmp)])?;
+            leaf::reset_context(t.tmp)?;
         }
         Ok(ok)
     })
@@ -822,9 +823,9 @@ pub unsafe extern "C" fn sift_agg_text_open(
             let sp = unsafe { &*spec };
             let index = ile_op_ptr(
                 411,
-                &[2, u64::from(sp.text_indexoid), (ACCESS_SHARE_LOCK as u64)],
+                &[2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64],
             )?;
-            ile_op(411, &[6, ptr_u64(index)])?;
+            leaf::count_scan(index)?;
             let ist = ile_op_ptr(415, &[0, ptr_u64(index), ptr_u64(cx)])?;
             let narms = list_len(sp.text_queries)?.max(0) as usize;
             let scored = ile_op_bool(415, &[1, ptr_u64(spec)])?;
@@ -945,7 +946,7 @@ pub unsafe extern "C" fn sift_agg_text_close(ptr: *mut c_void) {
         // SAFETY: `ptr` came from `sift_agg_text_open`.
         let t = unsafe { &*ptr.cast::<RsAggText>() };
         if !t.own.is_null() {
-            ile_op(404, &[ptr_u64(t.own), 0, 0, 1])?;
+            leaf::disown(t.own.cast())?;
         }
         if !t.rank.is_null() {
             ile_op(416, &[3, ptr_u64(t.rank), 0, 0, 0, 0, 0, 0])?;
@@ -972,8 +973,8 @@ pub unsafe extern "C" fn sift_agg_text_close(ptr: *mut c_void) {
         let cx = t.cx;
         // SAFETY: ownership was disarmed above; drop Rust `Box` before deleting PG context.
         unsafe { drop(Box::from_raw(ptr.cast::<RsAggText>())) };
-        ile_op(411, &[3, ptr_u64(index), (ACCESS_SHARE_LOCK as u64)])?;
-        ile_op(405, &[3, ptr_u64(cx)])?;
+        leaf::close_index(index.cast(), ACCESS_SHARE_LOCK as u64)?;
+        leaf::delete_context(cx)?;
         Ok(())
     })
 }

@@ -48,6 +48,19 @@ pub(crate) struct Bm25aSharedInfo {
 }
 
 #[repr(C)]
+#[derive(Debug, Default)]
+pub(crate) struct BuildStorage {
+    pub fs: *mut c_void,
+    pub arena: *mut c_void,
+    pub ref_p: *mut c_void,
+    pub cut_ptr: *mut c_void,
+    pub seg_ptr: *mut c_void,
+    pub budget: usize,
+    pub npart: c_int,
+    pub f21: bool,
+}
+
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aRangesInfo {
     pub seg_gen: c_int,
@@ -153,6 +166,7 @@ unsafe extern "C" {
         a: *mut Bm25aCall,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    pub(crate) fn bm25a_build_storage(shared: *const c_void, out: *mut BuildStorage);
     pub(crate) fn bm25a_leaf_ranges(
         op: c_int,
         a: *mut Bm25aCall,

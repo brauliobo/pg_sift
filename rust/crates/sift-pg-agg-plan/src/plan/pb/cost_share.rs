@@ -4,7 +4,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op2;
 use crate::plan::pb::range::range_join_strip_var;
 use core::ffi::c_int;
 use core::ffi::c_void;
@@ -22,7 +21,7 @@ use super::cost::{
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
     PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, bms_is_member, bms_next_member, list_len,
-    list_member_ptr, list_nth, node_tag, pg_cat_oid, pg_copy_object, pg_lappend,
+    list_member_ptr, list_nth, node_tag, pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
 
@@ -57,7 +56,7 @@ fn const_keys_clause(
     if tag == TAG_OPEXPR {
         let oi = query::tail::op_func_info(c);
         if list_len(oi.args) == 2
-            && pg_cat_oid(1, oi.op_or_result_type, 0, 0, 0)? == F_EQSEL
+            && pg_leaf::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
             && same_var(list_nth(oi.args, 0), vno, vatt)
             && node_tag(list_nth(oi.args, 1)) == TAG_CONST
         {
@@ -69,7 +68,7 @@ fn const_keys_clause(
     } else if tag == TAG_SAOP {
         let oi = query::tail::op_func_info(c);
         if oi.use_or != 0
-            && pg_cat_oid(1, oi.op_or_result_type, 0, 0, 0)? == F_EQSEL
+            && pg_leaf::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
             && same_var(list_nth(oi.args, 0), vno, vatt)
         {
             keys = const_array_len_rs(list_nth(oi.args, 1))? as f64;
@@ -208,13 +207,14 @@ fn join_key_share_rs(
     }
     let fri = query::rel_info(fact);
     if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
-        let mut sa = SiftPbLeafArgs::default();
-        sa.u[0] = 4; // clause_selectivity(root, cl, fact->relid, JOIN_INNER, NULL)
-        sa.p[0] = root.cast();
-        sa.p[1] = cl;
-        sa.i[0] = fri.relid as i64;
-        backend::core_ops::tail::selectivity(&mut sa)?;
-        return Ok((sa.d[0], keys));
+        let sa = pg_leaf::clause_selectivity(
+            root.cast(),
+            cl,
+            fri.relid as i64,
+            0,
+            core::ptr::null_mut(),
+        )?;
+        return Ok((sa, keys));
     }
     let dri = query::rel_info(dim);
     let mut keys = dri.rows.max(1.0) * lookup_keys_guess_rs(root, fact, fvi.attno as i16, dim)?;
@@ -222,13 +222,8 @@ fn join_key_share_rs(
     if lim >= 0.0 {
         keys = keys.min(lim.max(1.0));
     }
-    let sa = pb_op2(
-        backend::core_ops::tail::stats,
-        3,
-        root.cast(),
-        fvar.cast_mut(),
-    )?;
-    Ok(((keys / sa.d[0].max(1.0)).min(1.0), keys))
+    let sa = pg_leaf::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
+    Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
 
 fn off_key_quals(rel: *mut c_void, lead: i16) -> Result<*mut c_void, SiftError> {
@@ -284,13 +279,14 @@ pub(super) fn off_key_sel_rs(
             }
         }
     }
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 1;
-    sa.p[0] = root.cast();
-    sa.p[1] = rest;
-    sa.i[0] = ri.relid as i64;
-    backend::core_ops::tail::selectivity(&mut sa)?;
-    Ok(sa.d[0].min(cap))
+    let sa = pg_leaf::clauselist_selectivity(
+        root.cast(),
+        rest,
+        ri.relid as i64,
+        0,
+        core::ptr::null_mut(),
+    )?;
+    Ok(sa.min(cap))
 }
 
 pub fn off_key_prune_rs(
@@ -302,13 +298,14 @@ pub fn off_key_prune_rs(
     let lead = lead_heap_att_rs(ix)?;
     let rest = off_key_quals(rel, lead)?;
     let ri = query::rel_info(rel);
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 1;
-    sa.p[0] = root.cast();
-    sa.p[1] = rest;
-    sa.i[0] = ri.relid as i64;
-    backend::core_ops::tail::selectivity(&mut sa)?;
-    let sel = sa.d[0].min(cap);
+    let sa = pg_leaf::clauselist_selectivity(
+        root.cast(),
+        rest,
+        ri.relid as i64,
+        0,
+        core::ptr::null_mut(),
+    )?;
+    let sel = sa.min(cap);
     let prune = index_prune_rs(root, rel, ix, rest)?.min(cap);
     Ok((prune, sel))
 }
@@ -318,14 +315,14 @@ pub fn stat_int_span_rs(
     v: *const c_void,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 4; // stat_int_span over MCV + HISTOGRAM
-    sa.p[0] = root.cast();
-    sa.p[1] = v.cast_mut();
-    sa.u[1] = u64::from(require_unique);
-    backend::core_ops::tail::stats(&mut sa)?;
-    if sa.u[0] != 0 {
-        Ok(Some((sa.i[0], sa.i[1], sa.d[0], sa.u[1] != 0)))
+    let stats = pg_leaf::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
+    if stats.found != 0 {
+        Ok(Some((
+            stats.lo,
+            stats.hi,
+            stats.distinct_count,
+            stats.default_estimate != 0,
+        )))
     } else {
         Ok(None)
     }
@@ -352,7 +349,6 @@ pub(super) fn join_key_share(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
 }
 pub(super) fn stat_int_span(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let res = stat_int_span_rs(a.p[0].cast(), a.p[1], a.u[0] != 0)?;
-    let mut sa = SiftPbLeafArgs::default();
     // Even when lo > hi, write ndv_out / isdefault_out / lo_out / hi_out
     if let Some((lo, hi, ndv, isdef)) = res {
         a.u[0] = 1;
@@ -362,15 +358,12 @@ pub(super) fn stat_int_span(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         a.u[1] = u64::from(isdef);
     } else {
         // Retrieve ndv/isdefault even on empty span
-        sa.u[0] = 3;
-        sa.p[0] = a.p[0];
-        sa.p[1] = a.p[1];
-        backend::core_ops::tail::stats(&mut sa)?;
+        let stats = pg_leaf::variable_stats(a.p[0], a.p[1], 0, 0.0)?;
         a.u[0] = 0;
         a.i[0] = i64::MAX;
         a.i[1] = i64::MIN;
-        a.d[0] = sa.d[0];
-        a.u[1] = sa.u[0];
+        a.d[0] = stats.distinct_count;
+        a.u[1] = stats.default_estimate;
     }
     Ok(())
 }

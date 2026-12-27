@@ -2,6 +2,7 @@
 //! migrated from `src/host_pg/agg_exec_inset_sip.c`.
 
 use crate::abi::consts::NO_LOCK;
+use crate::ile::leaf;
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -125,7 +126,7 @@ fn sip_path(
         return Ok(false);
     }
 
-    let heap = ile_op_ptr(411, &[0, u64::from(heapoid), (NO_LOCK as u64)])?;
+    let heap = ile_op_ptr(411, &[0, u64::from(heapoid), NO_LOCK as u64])?;
     let hnatts = (ile_op_raw(411, &[4, ptr_u64(heap)])?[1] as i32).max(1) as usize;
     let mut atts = vec![0i16; hnatts];
     let mut cslots = vec![0i32; hnatts];
@@ -134,7 +135,7 @@ fn sip_path(
     let mut read_l = list_append(ptr::null_mut(), rt_exprs)?;
     read_l = list_append(read_l, actual_br)?;
     let nc = sip_read_attrs_impl(heap.cast(), read_l, rel_relid, atts.as_mut_ptr())?;
-    ile_op(411, &[1, ptr_u64(heap), (NO_LOCK as u64)])?;
+    leaf::close_table(heap, NO_LOCK as u64)?;
     let mut cover = sip_covered_impl(
         &mut cin,
         rel_relid,
@@ -205,8 +206,7 @@ fn sip_path(
                     let vatt = ((vv >> 16) & 0xffff) as i16;
                     if vno == rel_relid && vatt > 0 {
                         let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
-                        let w = ile_op(106, &[u64::from(heapoid), i64::from(vatt) as u64])? as i64
-                            as i32;
+                        let w = leaf::average_width(heapoid, i64::from(vatt) as u64)? as i64 as i32;
                         let typlen = pg_op(25, u64::from(vt), 0, 5)? as i64 as i32;
                         if vt == JSONBOID || (typlen == -1 && w > 128) {
                             nto += 1;
@@ -271,7 +271,7 @@ fn sip_path(
             410,
             &[
                 4,
-                ile_op(33, &[])?,
+                leaf::current_context()?,
                 ptr_u64(one),
                 u64::from(rel_relid),
                 0,
@@ -310,7 +310,7 @@ fn sip_path(
         && g.max_parallel_workers_per_gather > 0
         && rel_par_ok_impl(reloid, is_table)?
     {
-        let nw = ile_op(218, &[ptr_u64(rel), u64::from(rel_pages)])? as i64 as c_int;
+        let nw = leaf::parallel_workers(rel, u64::from(rel_pages))? as i64 as c_int;
         if nw > 0 {
             let div = sift_rs_sip_par_div(nw, g.parallel_leader_participation);
             let par_tot = open + dim_cost + (total - dim_cost - open) / div;

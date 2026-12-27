@@ -3,6 +3,7 @@
 //! `sift_ht::lateral_driver::LatPlanHost` directly in Rust.
 
 use crate::abi::consts::TIDOID;
+use crate::ile::leaf;
 use crate::ile::pg_leaf::{remap_var, set_join_quals};
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::{
@@ -347,7 +348,7 @@ pub fn ranked_query(
             cols = list_append(cols, ile_op_ptr(13, &[cn])?)?;
             if pg_op(18, ptr_u64(te), 0, 0)? != ptr_u64(rank) {
                 let v = ile_op_ptr(44, &[20, 1, ptr_u64(te)])?;
-                ile_op(227, &[17, ptr_u64(&mut tlist), ptr_u64(v), ptr_u64(rn), 0])?;
+                leaf::add_target((&raw mut tlist).cast(), v, ptr_u64(rn))?;
             }
         }
     }
@@ -373,23 +374,17 @@ pub fn ranked_query(
             0,
         ],
     )?;
-    let gt_op = ile_op(
-        123,
-        &[
-            INTEGER_BTREE_FAM_OID,
-            u64::from(INT8OID),
-            u64::from(INT8OID),
-            BTGREATER_STRATEGY_NUMBER as u64,
-        ],
+    let gt_op = leaf::family_member(
+        INTEGER_BTREE_FAM_OID,
+        u64::from(INT8OID),
+        u64::from(INT8OID),
+        BTGREATER_STRATEGY_NUMBER as u64,
     )?;
-    let le_op = ile_op(
-        123,
-        &[
-            INTEGER_BTREE_FAM_OID,
-            u64::from(INT8OID),
-            u64::from(INT8OID),
-            BTLESSEQUAL_STRATEGY_NUMBER as u64,
-        ],
+    let le_op = leaf::family_member(
+        INTEGER_BTREE_FAM_OID,
+        u64::from(INT8OID),
+        u64::from(INT8OID),
+        BTLESSEQUAL_STRATEGY_NUMBER as u64,
     )?;
     let c_from = ile_op_ptr(
         12,
@@ -475,16 +470,13 @@ pub fn keyed_query(
                 )?
             };
             let rn = fd_get(te, FD_TARGETENTRY_RESNAME);
-            ile_op(227, &[17, ptr_u64(&mut tl), ptr_u64(ex), rn, 0])?;
+            leaf::add_target((&raw mut tl).cast(), ex, rn)?;
         }
     }
     for i in 0..list_len(t.probes)? {
         let nm = format!("sift_key{}\0", i + 1);
         let p = key_cols_impl(list_nth(t.probes, i)?, cols)?;
-        ile_op(
-            227,
-            &[17, ptr_u64(&mut tl), ptr_u64(p), ptr_u64(nm.as_ptr()), 0],
-        )?;
+        leaf::add_target((&raw mut tl).cast(), p, ptr_u64(nm.as_ptr()))?;
     }
     fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
     Ok(q)
@@ -520,7 +512,7 @@ pub fn dimension_rel(
         }
         let col = copy_object(n)?;
         remap_var(col, Some(u64::from(relid)), None, None);
-        ile_op(227, &[5, 1, ptr_u64(target), ptr_u64(col)])?;
+        leaf::add_column(target, col)?;
     }
     out.nkeys = list_len(t.keys)?;
     for k in 0..(out.nkeys.clamp(0, 8) as usize) {
@@ -542,12 +534,12 @@ pub fn dimension_rel(
                 0,
             ],
         )?;
-        ile_op(227, &[5, 1, ptr_u64(target), ptr_u64(col)])?;
+        leaf::add_column(target, col)?;
         out.key[k] = col;
         out.probe[k] = list_nth(t.probes, k as i32)?;
-        out.coll[k] = ile_op(38, &[ptr_u64(t.colls), 10, k as u64])? as u32;
-        out.op[k] = ile_op(38, &[ptr_u64(t.ops), 10, k as u64])? as u32;
-        out.null_safe[k] = ile_op(6, &[ptr_u64(t.null_safe), k as u64])? != 0;
+        out.coll[k] = crate::plan::host::client::list_oid(t.colls, k as i64) as u32;
+        out.op[k] = crate::plan::host::client::list_oid(t.ops, k as i64) as u32;
+        out.null_safe[k] = crate::plan::host::client::list_int(t.null_safe, k as i64) != 0;
         let orig_kt = expr_type(list_nth(t.keys, k as i32)?)?;
         if ktype != orig_kt {
             let eq = ile_op_raw(112, &[u64::from(ktype)])?[5] as u32;
@@ -570,7 +562,7 @@ pub fn dimension_rel(
         } else {
             ri
         };
-        ile_op(45, &[8, 9, ptr_u64(dim), ptr_u64(c)])?;
+        leaf::append_restriction(dim, c)?;
     }
     Ok(if qok { dim } else { ptr::null_mut() })
 }
@@ -579,7 +571,7 @@ pub fn attach_dim_path(dim: *mut c_void, subpath: *mut c_void) -> Result<(), Sif
     let spw = ile_op_raw(225, &[2, ptr_u64(subpath)])?;
     let g = pg_globals()?;
     let tot = f64::from_bits(spw[4]) + g.cpu_tuple_cost * f64::from_bits(spw[5]);
-    ile_op(45, &[8, 7, ptr_u64(dim), ptr_u64(subpath), tot.to_bits()])?;
+    leaf::subquery_path(dim, subpath, tot)?;
     Ok(())
 }
 
@@ -722,7 +714,7 @@ pub unsafe extern "C" fn sift_agg_lateral_adopt(
             let p = list_nth(dim_paths, i)?;
             let parent = ile_op_raw(225, &[2, ptr_u64(p)])?[7];
             let plan = list_nth(dim_plans, i)?;
-            ile_op(227, &[7, ptr_u64(root), parent, ptr_u64(plan)])?;
+            leaf::register_lateral(root, parent, plan)?;
         }
         Ok(())
     })

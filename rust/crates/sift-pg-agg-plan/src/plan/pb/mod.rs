@@ -213,29 +213,6 @@ pub fn pg_check_interrupts() -> Result<(), SiftError> {
 }
 
 #[inline]
-pub fn pg_cat_oid(sub: u64, u1: u64, u2: u64, u3: u64, i0: i64) -> Result<u64, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.u[2] = u2;
-    a.u[3] = u3;
-    a.i[0] = i0;
-    backend::core_ops::tail::cat_oid(&mut a)?;
-    Ok(a.u[0])
-}
-
-#[inline]
-pub fn pg_cat_str(sub: u64, u1: u64, i0: i64, p0: *const c_void) -> Result<*mut c_char, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.i[0] = i0;
-    a.p[0] = p0.cast_mut();
-    backend::core_ops::cat_str(&mut a)?;
-    Ok(a.p[0].cast())
-}
-
-#[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         None
@@ -262,12 +239,11 @@ pub fn pg_expr_walk(
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerWalkContext { f };
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0;
-    a.p[0] = node;
-    a.p[1] = (&raw mut ctx).cast();
-    backend::core_ops::walk_mut(&mut a)?;
-    Ok(a.u[0] != 0)
+    Ok(pg_leaf::walk_expr(
+        node,
+        backend::core_ops::ap_pb_walk_tramp as *mut c_void,
+        (&raw mut ctx).cast(),
+    )? != 0)
 }
 
 pub fn pg_query_walk(
@@ -276,13 +252,12 @@ pub fn pg_query_walk(
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerWalkContext { f };
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 1;
-    a.p[0] = q;
-    a.p[1] = (&raw mut ctx).cast();
-    a.i[0] = flags as i64;
-    backend::core_ops::walk_mut(&mut a)?;
-    Ok(a.u[0] != 0)
+    Ok(pg_leaf::walk_query(
+        q,
+        backend::core_ops::ap_pb_walk_tramp as *mut c_void,
+        (&raw mut ctx).cast(),
+        flags,
+    )? != 0)
 }
 
 pub fn pg_expr_mut(
@@ -290,12 +265,11 @@ pub fn pg_expr_mut(
     f: &mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
 ) -> Result<*mut c_void, SiftError> {
     let mut ctx = MutCtx { f };
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 2;
-    a.p[0] = node;
-    a.p[1] = (&raw mut ctx).cast();
-    backend::core_ops::walk_mut(&mut a)?;
-    Ok(a.p[0])
+    pg_leaf::mutate_expr(
+        node,
+        backend::core_ops::ap_pb_mut_tramp as *mut c_void,
+        (&raw mut ctx).cast(),
+    )
 }
 
 /// Re-entrant walker step invoked by `pb_walk_cb` in `plan_bridge_pg.c`.

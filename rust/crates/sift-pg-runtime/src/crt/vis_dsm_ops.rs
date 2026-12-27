@@ -19,7 +19,7 @@ use crate::csys::shm_dsmreg::SiftDsmInitFn;
 use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
 use crate::pg::externs::MyBackendType;
 
-use sift_abi::ffi::CItemPointerData;
+use super::pg_rs_call;
 
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 
@@ -40,6 +40,100 @@ use crate::pg::externs::{
 };
 
 unsafe extern "C" {
+    pub(crate) fn sift_vis_host_relid(heap: *mut HostRel) -> u32;
+    pub(crate) fn sift_vis_host_nblocks(
+        heap: *mut HostRel,
+        out: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_vm_nblocks(
+        heap: *mut HostRel,
+        out: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_read_vm_buf(
+        heap: *mut HostRel,
+        mapblk: u32,
+        out_buf: *mut i32,
+        out_contents: *mut *const u8,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_buf_block_num(buf: i32) -> u32;
+    pub(crate) fn sift_vis_host_buf_contents(buf: i32) -> *const u8;
+    pub(crate) fn sift_vis_host_begin(
+        heap: *mut HostRel,
+        snapshot: *mut c_void,
+        out_use_vm: *mut bool,
+        out_mcxt: *mut *mut c_void,
+        out_fetch: *mut *mut c_void,
+        out_heap_nblocks: *mut u32,
+        out_vm_nblocks: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_dir_check(
+        index: *mut HostRel,
+        dirbuf_inout: *mut i32,
+        dir_version: u32,
+        out_moved: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_stream_begin(
+        v: *mut CSiftVis,
+        out_stream: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_stream_next_buf(
+        stream: *mut c_void,
+        out_buf: *mut i32,
+        out_seq: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_table_filter_page(
+        fetch: *mut c_void,
+        snapshot: *mut c_void,
+        blk: u32,
+        offmask: *mut u64,
+        out_left: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_heap_filter_page(
+        v: *mut CSiftVis,
+        blk: u32,
+        buf_in: i32,
+        full_scan: bool,
+        out_vis_words: *mut u64,
+        offmask: *mut u64,
+        out_left: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_tid_test(
+        blk: u32,
+        off: u16,
+        test: SiftTidTestFn,
+        arg: *mut c_void,
+        out_vis: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_fetch_tuple(
+        fetch: *mut c_void,
+        tid: *mut c_void,
+        snapshot: *mut c_void,
+        slot: *mut c_void,
+        out_ok: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_call_next(
+        next: SiftVisNextFn,
+        arg: *mut c_void,
+        out_blk: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_vis_host_fetch_reset(fetch: *mut c_void, err: *mut SiftErrBuf)
+    -> SiftStatus;
+    pub(crate) fn sift_vis_host_fetch_end(fetch: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+}
+
+unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_dsm_fail: *const c_char;
     #[cfg(feature = "testing")]
@@ -58,152 +152,16 @@ use crate::f1::root::am::sift_col_writing;
 
 /* ---- Visibility host helpers (replaces src/host_pg/core_vis_pg.c) ---- */
 
-pub(crate) unsafe fn vis_host_relid(heap: *mut HostRel) -> u32 {
-    let mut r = SiftCorePgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
-    r.i32s[0] = 0;
-    r.p[0] = heap.cast();
-    let _ = unsafe { core_op_err(50, &mut r, &mut eb) };
-    r.u32s[0]
-}
-
-pub(crate) unsafe fn vis_host_nblocks(
-    heap: *mut HostRel,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = heap.cast();
-    let st = unsafe { core_op_err(50, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.u32s[0] };
-    }
-    st
-}
-
-pub(crate) unsafe fn vis_host_vm_nblocks(
-    heap: *mut HostRel,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.i32s[0] = 2;
-    r.p[0] = heap.cast();
-    let st = unsafe { core_op_err(50, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.u32s[0] };
-    }
-    st
-}
-
-pub(crate) unsafe fn vis_host_read_vm_buf(
-    heap: *mut HostRel,
-    mapblk: u32,
-    out_buf: *mut i32,
-    out_contents: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out_buf = 0;
-        *out_contents = ptr::null();
-    }
-    let mut r = SiftCorePgReq::default();
-    r.b[0] = true;
-    r.p[0] = heap.cast();
-    r.u32s[0] = mapblk;
-    let st = unsafe { core_op_err(51, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_buf = r.i32s[0];
-            *out_contents = r.p[1].cast();
-        }
-    }
-    st
-}
-
 pub(crate) unsafe fn vis_host_release_buf(buf: i32) {
     unsafe { ReleaseBuffer(buf) };
 }
 
-pub(crate) unsafe fn vis_host_buf_block_num(buf: i32) -> u32 {
-    let mut r = SiftCorePgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
-    r.i32s[0] = 3;
-    r.i32s[1] = buf;
-    let _ = unsafe { core_op_err(50, &mut r, &mut eb) };
-    r.u32s[0]
-}
-
-pub(crate) unsafe fn vis_host_buf_contents(buf: i32) -> *const u8 {
-    let mut r = SiftCorePgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
-    r.b[0] = false;
-    r.i32s[0] = buf;
-    let _ = unsafe { core_op_err(51, &mut r, &mut eb) };
-    r.p[1].cast()
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn vis_host_begin(
-    heap: *mut HostRel,
-    snapshot: *mut c_void,
-    out_use_vm: *mut bool,
-    out_mcxt: *mut *mut c_void,
-    out_fetch: *mut *mut c_void,
-    out_heap_nblocks: *mut u32,
-    out_vm_nblocks: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = heap.cast();
-    r.p[1] = snapshot;
-    let st = unsafe { core_op_err(53, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_use_vm = r.b[0];
-            *out_mcxt = r.p[2];
-            *out_fetch = r.p[3];
-            *out_heap_nblocks = r.u32s[0];
-            *out_vm_nblocks = r.u32s[1];
-        }
-    }
-    st
-}
-
 pub(crate) unsafe fn vis_host_fetch_reset(fetch: *mut c_void) {
-    let mut r = SiftCorePgReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = fetch;
-    unsafe { core_op(61, &mut r) };
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_vis_host_fetch_reset(fetch, eb)) };
 }
 
 pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut c_void) {
-    let mut r = SiftCorePgReq::default();
-    r.i32s[0] = 2;
-    r.p[0] = fetch;
-    unsafe { core_op(61, &mut r) };
-}
-
-pub(crate) unsafe fn vis_host_dir_check(
-    index: *mut HostRel,
-    dirbuf_inout: *mut i32,
-    dir_version: u32,
-    out_moved: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = index.cast();
-    r.i32s[0] = unsafe { *dirbuf_inout };
-    r.u32s[0] = dir_version;
-    let st = unsafe { core_op_err(54, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *dirbuf_inout = r.i32s[0];
-            *out_moved = r.b[0];
-        }
-    }
-    st
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_vis_host_fetch_end(fetch, eb)) };
 }
 
 pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
@@ -239,150 +197,8 @@ pub(crate) unsafe fn vis_host_own_cache(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn vis_host_stream_begin(
-    v: *mut CSiftVis,
-    out_stream: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = v.cast();
-    let st = unsafe { core_op_err(56, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_stream = r.p[1] };
-    }
-    st
-}
-
-pub(crate) unsafe fn vis_host_stream_next_buf(
-    stream: *mut c_void,
-    out_buf: *mut i32,
-    out_seq: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out_buf = 0;
-        *out_seq = 0;
-    }
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = stream;
-    let st = unsafe { core_op_err(57, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_buf = r.i32s[0];
-            *out_seq = r.u64s[0];
-        }
-    }
-    st
-}
-
 pub(crate) unsafe fn vis_host_stream_end(stream: *mut c_void) {
     unsafe { read_stream_end(stream) };
-}
-
-pub(crate) unsafe fn vis_host_table_filter_page(
-    fetch: *mut c_void,
-    snapshot: *mut c_void,
-    blk: u32,
-    offmask: *mut u64,
-    out_left: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = fetch;
-    r.p[1] = snapshot;
-    r.p[2] = offmask.cast();
-    r.u32s[0] = blk;
-    let st = unsafe { core_op_err(58, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_left = r.i32s[0] };
-    }
-    st
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn vis_host_heap_filter_page(
-    v: *mut CSiftVis,
-    blk: u32,
-    buf_in: i32,
-    full_scan: bool,
-    out_vis_words: *mut u64,
-    offmask: *mut u64,
-    out_left: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out_left = 0 };
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = v.cast();
-    r.p[1] = out_vis_words.cast();
-    r.p[2] = offmask.cast();
-    r.u32s[0] = blk;
-    r.i32s[0] = buf_in;
-    r.b[0] = full_scan;
-    let st = unsafe { core_op_err(59, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_left = r.i32s[1] };
-    }
-    st
-}
-
-pub(crate) unsafe fn vis_host_tid_test(
-    blk: u32,
-    off: u16,
-    test: SiftTidTestFn,
-    arg: *mut c_void,
-    out_vis: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut tid = CItemPointerData {
-        bi_hi: (blk >> 16) as u16,
-        bi_lo: (blk & 0xffff) as u16,
-        ip_posid: off,
-    };
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = (test as *const ()).cast_mut().cast();
-    r.p[1] = arg;
-    r.p[2] = (&raw mut tid).cast();
-    let st = unsafe { core_op_err(60, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_vis = r.b[0] };
-    }
-    st
-}
-
-pub(crate) unsafe fn vis_host_fetch_tuple(
-    fetch: *mut c_void,
-    tid: *mut c_void,
-    snapshot: *mut c_void,
-    slot: *mut c_void,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = fetch;
-    r.p[1] = tid;
-    r.p[2] = snapshot;
-    r.p[3] = slot;
-    let st = unsafe { core_op_err(61, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_ok = r.b[0] };
-    }
-    st
-}
-
-pub(crate) unsafe fn vis_host_call_next(
-    next: SiftVisNextFn,
-    arg: *mut c_void,
-    out_blk: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = (next as *const ()).cast_mut().cast();
-    r.p[1] = arg;
-    let st = unsafe { core_op_err(62, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_blk = r.u32s[0] };
-    }
-    st
 }
 
 /* ---- DSM registry host helpers (replaces src/host_pg/shm_dsmreg_pg.c) ---- */

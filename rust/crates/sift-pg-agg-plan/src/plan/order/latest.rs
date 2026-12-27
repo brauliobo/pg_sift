@@ -81,11 +81,11 @@ fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
     if cnull || (ctype != INT4OID && ctype != INT8OID) {
         return Ok(None);
     }
-    let cv = crate::plan::node::ca_call(22, 5, 0, r as usize as *mut c_void, ptr::null_mut())?;
+    let cv = crate::plan::node::snapshot::expression(r as usize as *mut c_void)?;
     let n = if ctype == INT4OID {
-        i64::from(cv.u[0] as i32)
+        i64::from(cv.value as i32)
     } else {
-        cv.u[0] as i64
+        cv.value as i64
     };
     let b = order_row_bound(op_name, swapped, n);
     Ok((b > 0).then_some((varattno, b)))

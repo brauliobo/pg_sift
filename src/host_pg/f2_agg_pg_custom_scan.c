@@ -722,6 +722,48 @@ sift_f2agg_leaf_c(uint32 op, F2AggLeafArgs *a, SiftErrBuf *err)
 	SIFT_HOST_CATCH();
 	return st;
 }
+
+extern SiftStatus sift_f2agg_projection_qual(CustomScanState *, TupleTableSlot *, bool *, SiftErrBuf *);
+extern SiftStatus sift_f2agg_unnest_qual(UnRun *, uint64, bool *, bool *, SiftErrBuf *);
+
+SiftStatus
+sift_f2agg_projection_qual(CustomScanState *node, TupleTableSlot *vet, bool *kept, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		TupleTableSlot *slot = node->ss.ss_ScanTupleSlot;
+		ExprContext *ctx = node->ss.ps.ps_ExprContext;
+
+		ctx->ecxt_scantuple = slot->tts_ops == vet->tts_ops ? vet : ExecCopySlot(slot, vet);
+		*kept = ExecQual(node->ss.ps.qual, ctx);
+		ResetExprContext(ctx);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_f2agg_unnest_qual(UnRun *run, uint64 tid, bool *found, bool *kept, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		*found = sift_agg_vet_fetch(&run->vet, tid);
+		if (run->econtext)
+		{
+			run->hrow->tts_tid = run->vet.slot->tts_tid;
+			run->econtext->ecxt_scantuple = ExecCopySlot(run->hrow, run->vet.slot);
+			ResetExprContext(run->econtext);
+		}
+		*kept = !run->hqual || ExecQual(run->hqual, run->econtext);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
 /* ---- Irreducible external C trampolines (TwoPreagg / Unnest / UnnestTwo / ProjMerge) ---- */
 SiftVec two_preagg_scratch_vec(SiftVecType t) { return (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0), .valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)), .dense = true, .type = t}; }
 bool sift_agg_unnest_two_level(const SiftAggSpec *os, SiftAggGroup *og, const SiftTwoCellsPlan *pl, const SiftAggSpec *is, SiftAggGroup *ig, Relation h, Relation idx, ScanKey k, int nk, Snapshot sn, const struct SiftScopeRouter *rt, SiftAggScanStats *st, struct SiftAggStarRun *star, bool *uf) { F2C_BOOL_TRAMP(NULL, sift_rs_agg_unnest_two_level(os, og, pl, is, ig, h, idx, k, nk, sn, rt, st, star, uf, &_ok, &_sift_eb)); }

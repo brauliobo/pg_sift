@@ -2,6 +2,7 @@
 //! `src/host_pg/agg_exec_inset_keys.c`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, INDEX_MAX_KEYS};
+use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -13,7 +14,7 @@ use crate::hooks::pg_op;
 use crate::ile_pg_entry;
 
 use super::pg_leaf::{
-    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, ile_op, ile_op_bool, ile_op_ptr,
+    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, ile_op_bool, ile_op_ptr,
     ile_op_raw, index_opt_keys, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_free,
     ptr_u64, u64_ptr,
 };
@@ -119,18 +120,18 @@ pub fn unique_index_on(
     quals: *const c_void,
     max_keys: i32,
 ) -> Result<bool, SiftError> {
-    let rel = ile_op_ptr(411, &[0, u64::from(relid), (ACCESS_SHARE_LOCK as u64)])?;
+    let rel = ile_op_ptr(411, &[0, u64::from(relid), ACCESS_SHARE_LOCK as u64])?;
     let ixs = ile_op_ptr(125, &[2, ptr_u64(rel)])?;
     let mut found = false;
     for i in 0..list_len(ixs)? {
-        let ioid = ile_op(38, &[ptr_u64(ixs), 10, i as u64])?;
-        let idx = ile_op_ptr(411, &[2, ioid, (ACCESS_SHARE_LOCK as u64)])?;
+        let ioid = crate::plan::host::client::list_oid(ixs, i as i64);
+        let idx = ile_op_ptr(411, &[2, ioid, ACCESS_SHARE_LOCK as u64])?;
         let im = ile_op_raw(125, &[15, ptr_u64(idx)])?;
         let fl = im[0];
         let nkeyatts = im[1] as i32;
         let pred = ile_op_ptr(125, &[3, ptr_u64(idx)])?;
         if !pred.is_null() {
-            ile_op(40, &[ptr_u64(pred), 0, 1, u64::from(varno)])?;
+            leaf::change_vars(pred, 1, u64::from(varno))?;
         }
         let usable = (fl & 1) != 0
             && (fl & 2) != 0
@@ -143,7 +144,7 @@ pub fn unique_index_on(
         if usable {
             let exprs = ile_op_ptr(125, &[4, ptr_u64(idx)])?;
             if !exprs.is_null() {
-                ile_op(40, &[ptr_u64(exprs), 0, 1, u64::from(varno)])?;
+                leaf::change_vars(exprs, 1, u64::from(varno))?;
             }
             let nulls_not_dist = (fl & 16) != 0;
             let indrelid = im[7] as u32;
@@ -185,13 +186,13 @@ pub fn unique_index_on(
             }
             found = ok;
         }
-        ile_op(411, &[3, ptr_u64(idx), (ACCESS_SHARE_LOCK as u64)])?;
+        leaf::close_index(idx, ACCESS_SHARE_LOCK as u64)?;
         if found {
             break;
         }
     }
-    ile_op(38, &[ptr_u64(ixs), 11])?;
-    ile_op(411, &[1, ptr_u64(rel), (ACCESS_SHARE_LOCK as u64)])?;
+    crate::plan::host::pg_leaf::free_list(ixs)?;
+    leaf::close_table(rel, ACCESS_SHARE_LOCK as u64)?;
     Ok(found)
 }
 
@@ -548,9 +549,9 @@ pub unsafe extern "C" fn sift_agg_rel_unique_in_bound(
             }
             let c = list_nth(args, 1)?;
             let n = if (pg_op(11, ptr_u64(c), 0, 0)? >> 32) == 0 {
-                let raw = ile_op(320, &[ptr_u64(c)])?;
+                let raw = leaf::constant_value(ptr_u64(c))?;
                 let aw = ile_op_raw(307, &[raw])?;
-                let cnt = ile_op(225, &[14, aw[0]])? as u32;
+                let cnt = leaf::array_length(aw[0])? as u32;
                 if aw[1] != 0 {
                     pg_free(u64_ptr(aw[0]))?;
                 }

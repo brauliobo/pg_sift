@@ -2,6 +2,7 @@
 //! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::ile::leaf;
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::c_void;
 use core::ptr;
@@ -23,7 +24,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 
 use super::call_raises::node_raises_itself_impl;
 use super::pg_leaf::{
-    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR, copy_object, cstr_ref, ile_op,
+    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR, copy_object, cstr_ref,
     ile_op_bool, ile_op_f64, ile_op_ptr, ile_op_raw, list_append, list_len, list_nth, node_tag,
     nodes_equal, ptr_u64, u64_ptr,
 };
@@ -85,7 +86,7 @@ fn indpred_checked_before(
     }
     for j in 0..list_len(preds)? {
         let pred = copy_object(list_nth(preds, j)?)?;
-        ile_op(40, &[ptr_u64(pred), 0, 1, u64::from(fact_varno)])?;
+        leaf::change_vars(pred, 1, u64::from(fact_varno))?;
         let mut matched = false;
         for i in 0..list_len(qlist)? {
             let c = list_nth(qlist, i)?;
@@ -262,7 +263,7 @@ fn index_exact_and_bounded(
     if !arm_q.is_null() && !arm_quals.is_null() {
         cx.stack = list_append(ptr::null_mut(), arm_q.cast_mut())?;
         exact_expr_walk(arm_quals.cast_mut(), &mut cx)?;
-        ile_op(38, &[ptr_u64(cx.stack), 11])?;
+        crate::plan::host::pg_leaf::free_list(cx.stack)?;
         cx.stack = ptr::null_mut();
     }
     if !cx.bad && !top.is_null() {
@@ -283,27 +284,27 @@ pub fn rel_exact_bounded_impl(
     if relid == 0 || col_am == 0 || ile_op_bool(125, &[8, u64::from(relid)])? {
         return Ok(false);
     }
-    let heap = ile_op_ptr(411, &[0, u64::from(relid), (ACCESS_SHARE_LOCK as u64)])?;
+    let heap = ile_op_ptr(411, &[0, u64::from(relid), ACCESS_SHARE_LOCK as u64])?;
     let rm = ile_op_raw(125, &[14, ptr_u64(heap)])?;
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = ile_op_ptr(125, &[2, ptr_u64(heap)])?;
         for i in 0..list_len(ixs)? {
-            let ix = ile_op(38, &[ptr_u64(ixs), 10, i as u64])? as u32;
-            if ile_op(125, &[9, u64::from(ix)])? as u32 != col_am
+            let ix = crate::plan::host::client::list_oid(ixs, i as i64) as u32;
+            if leaf::access_method(u64::from(ix))? as u32 != col_am
                 || ile_op_bool(125, &[10, u64::from(ix)])?
             {
                 continue;
             }
-            let ir = ile_op_ptr(411, &[2, u64::from(ix), (ACCESS_SHARE_LOCK as u64)])?;
+            let ir = ile_op_ptr(411, &[2, u64::from(ix), ACCESS_SHARE_LOCK as u64])?;
             ok = index_exact_and_bounded(ir, ix, fact_varno, arm_q, arm_quals, relid, top)?;
-            ile_op(411, &[3, ptr_u64(ir), (NO_LOCK as u64)])?;
+            leaf::close_index(ir, NO_LOCK as u64)?;
             if ok {
                 break;
             }
         }
     }
-    ile_op(411, &[1, ptr_u64(heap), (NO_LOCK as u64)])?;
+    leaf::close_table(heap, NO_LOCK as u64)?;
     Ok(ok)
 }
 
@@ -340,7 +341,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
         let mut h = IleExactBridge(PgAstBridge);
         let res = check_cte_body_query(&mut h, n, ptr_u64(w.top), stk_l)?;
-        ile_op(38, &[stk_l, 11])?;
+        crate::plan::host::pg_leaf::free_list(stk_l as *mut c_void)?;
         w.saw_raising |= res.saw_raising;
         if !res.ok {
             w.ok = false;
@@ -356,7 +357,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
                 for i in 0..list_len(u64_ptr(cstk))? {
                     w.stack.push(ptr_u64(list_nth(u64_ptr(cstk), i)?));
                 }
-                ile_op(38, &[cstk, 11])?;
+                crate::plan::host::pg_leaf::free_list(cstk as *mut c_void)?;
                 body_raising_walk(cq, w)?;
                 w.stack = saved;
             } else {
@@ -414,7 +415,7 @@ fn open_exact_host(p: *const c_void) -> Result<*mut c_void, SiftError> {
         let actual = ile_op_ptr(27, &[rw[6]])?;
         let quals = u64_ptr::<c_void>(pg_op(7, ptr_u64(actual), 0, 1)?);
         if !indpred_checked_before(host, rw[0] as u32, u64_ptr(parse), quals)? {
-            ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
+            leaf::unlock_relation(host, NO_LOCK as u64)?;
             return Ok(ptr::null_mut());
         }
     }
@@ -504,7 +505,7 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> b
                 break;
             }
         }
-        ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
+        leaf::unlock_relation(host, NO_LOCK as u64)?;
         Ok(ok)
     })
 }
@@ -539,7 +540,7 @@ pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> 
                 }
             }
         }
-        ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
+        leaf::unlock_relation(host, NO_LOCK as u64)?;
         Ok(ok)
     })
 }
@@ -586,7 +587,7 @@ fn shallow_call_raises(n: *mut c_void) -> Result<bool, SiftError> {
             let a = list_nth(args, i)?;
             if node_tag(a)? != TAG_CONST {
                 let prm = quiet_param_impl(a)?;
-                ile_op(8, &[ptr_u64(args), i as u64, ptr_u64(prm)])?;
+                crate::plan::host::client::list_replace(args, i as i64, prm);
             }
         }
         return node_may_raise_impl(copy);
@@ -610,14 +611,14 @@ impl JsonbExactHost for IleExactBridge {
             match typid {
                 INT2OID | INT4OID | INT8OID => int_val = pg_op(11, n, 0, 1)? as i64,
                 FLOAT4OID => {
-                    let raw = ile_op(320, &[n])?;
+                    let raw = leaf::constant_value(n)?;
                     f64_val = ile_op_f64(125, &[17, raw])?;
                 }
-                FLOAT8OID => f64_val = f64::from_bits(ile_op(320, &[n])?),
+                FLOAT8OID => f64_val = f64::from_bits(leaf::constant_value(n)?),
                 TEXTARRAYOID => {
-                    let raw = ile_op(320, &[n])?;
+                    let raw = leaf::constant_value(n)?;
                     let aw = ile_op_raw(307, &[raw])?;
-                    is_empty_text_array = ile_op(225, &[14, aw[0]])? == 0;
+                    is_empty_text_array = leaf::array_length(aw[0])? == 0;
                     if aw[1] != 0 {
                         super::pg_leaf::pg_free(u64_ptr(aw[0]))?;
                     }
@@ -654,7 +655,7 @@ impl JsonbExactHost for IleExactBridge {
         pg_op(26, n, 0, 0)
     }
     fn nullif_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
-        ile_op(41, &[n, 7])
+        leaf::nullif_args(n)
     }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
         if node_tag(u64_ptr(const_node))? != TAG_CONST {
@@ -726,14 +727,14 @@ fn exact_expr_walk(n: *mut c_void, cx: &mut CExactQueryCx) -> Result<(), SiftErr
     if node_tag(n)? == TAG_QUERY {
         let saved = cx.stack;
         cx.stack = ile_op_ptr(42, &[ptr_u64(n), ptr_u64(cx.stack)])?;
-        let fl = (ile_op(39, &[0, 1])? | ile_op(39, &[0, 7])?) as i32;
+        let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;
         for ch in pg_children(ptr_u64(n), 1, fl, false)? {
             if cx.bad {
                 break;
             }
             exact_expr_walk(u64_ptr(ch), cx)?;
         }
-        ile_op(43, &[ptr_u64(cx.stack)])?;
+        leaf::delete_first(cx.stack)?;
         cx.stack = saved;
         return Ok(());
     }

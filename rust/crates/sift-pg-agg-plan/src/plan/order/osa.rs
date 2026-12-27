@@ -397,7 +397,7 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
                     own,
                 };
             }
-            let _ = crate::plan::node::ca_call(31, 8, 3, ga, h.cast())?;
+            crate::plan::node::snapshot::hold_pairs(ga, h.cast())?;
             if !info.p[1].is_null() {
                 mode_spill_res(ga)?;
             }

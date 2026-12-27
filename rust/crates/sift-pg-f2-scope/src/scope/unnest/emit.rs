@@ -99,7 +99,7 @@ unsafe fn heap_row_kept(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut found = false;
-    crate::try_status!(unsafe { u_pg_heap_fetch_qual(u, tid, &mut found, kept_out, err) });
+    crate::try_status!(unsafe { sift_f2agg_unnest_qual(u, tid, &mut found, kept_out, err) });
     // SAFETY: updates reread stats.
     unsafe {
         let gr = (*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>()).granules_read;

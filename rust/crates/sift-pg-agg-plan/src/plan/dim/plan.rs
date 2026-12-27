@@ -76,23 +76,19 @@ impl DimPlanHost for RsDimPlanHost<'_> {
 
     fn inspect_plan(&mut self, ps: usize) -> Result<PlanNodeSnap, SiftError> {
         let ps_ptr = ps as *mut c_void;
-        let mut a = CoreAArgs::default();
-        a.w[0] = 0;
-        a.p[0] = ps_ptr;
-        a.b[3] = true;
-        ca_op(23, &mut a)?;
+        let a = crate::plan::node::snapshot::plan_state(ps_ptr, true)?;
         let mut snap = PlanNodeSnap {
-            node_tag: a.s[0],
-            has_subplan: a.b[1],
+            node_tag: a.tag,
+            has_subplan: a.has_subplans,
             ..PlanNodeSnap::default()
         };
         if snap.has_subplan {
             return Ok(snap);
         }
-        let plan = a.p[4];
-        let p0 = crate::plan::node::ca_call(24, 0, 0, plan, ptr::null_mut())?;
-        let qual = p0.p[5];
-        let tlist = p0.p[4];
+        let plan = a.plan;
+        let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
+        let qual = p0.quals;
+        let tlist = p0.targets;
         snap.unstable_base = dimcache_unstable(qual)? || dimcache_unstable(tlist)?;
         if snap.unstable_base {
             return Ok(snap);
@@ -101,17 +97,17 @@ impl DimPlanHost for RsDimPlanHost<'_> {
         snap.qual_str = node_to_string(qual, None)?;
         snap.tlist_str = node_to_string(tlist, None)?;
 
-        let p1 = crate::plan::node::ca_call(24, 1, 0, plan, ptr::null_mut())?;
+        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
 
-        if a.b[4] {
-            let filters = a.p[6];
-            let heap = a.p[7];
+        if a.scan_ok {
+            let filters = a.quals;
+            let heap = a.relation;
             snap.kind = 1;
             snap.extra_unstable = dimcache_unstable(filters)?;
             snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(filters)?;
             let (relid, _, _, _, _) = rel_meta(heap.cast(), ptr::null_mut(), ptr::null_mut())?;
             snap.relid = relid;
-            snap.indexid = p1.w[1];
+            snap.indexid = p1.index_id;
             snap.extra_str = if snap.extra_unstable {
                 String::new()
             } else {
@@ -121,19 +117,19 @@ impl DimPlanHost for RsDimPlanHost<'_> {
             return Ok(snap);
         }
 
-        let b = crate::plan::node::ca_call(23, 1, 0, ps_ptr, ptr::null_mut())?;
-        match b.w[1] {
+        let b = crate::plan::node::snapshot::scan_state(ps_ptr, core::ptr::null_mut())?;
+        match b.kind {
             2 | 9 => {
                 snap.kind = 2;
-                snap.child0 = a.p[2] as usize;
+                snap.child0 = a.outer as usize;
             }
             3 => {
                 snap.kind = 3;
-                snap.child0 = b.p[1] as usize;
+                snap.child0 = b.child_or_index as usize;
             }
             4 => {
-                let bqual = p1.p[2];
-                let heap = b.p[2];
+                let bqual = p1.expressions;
+                let heap = b.relation;
                 snap.kind = 4;
                 snap.extra_unstable = dimcache_unstable(bqual)?;
                 snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(bqual)?;
@@ -145,24 +141,25 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                     node_to_string(bqual, None)?
                 };
                 snap.heap_ptr = heap as usize;
-                snap.child0 = a.p[2] as usize;
+                snap.child0 = a.outer as usize;
             }
             5 | 6 => {
-                snap.kind = b.w[1] as i32;
-                let n = b.s[0].max(0) as usize;
-                if n > 0 && !b.p[1].is_null() {
-                    // SAFETY: `b.p[1]` is `PlanState **` with `n` entries.
-                    snap.children =
-                        unsafe { core::slice::from_raw_parts(b.p[1].cast::<*mut c_void>(), n) }
-                            .iter()
-                            .map(|&p| p as usize)
-                            .collect();
+                snap.kind = b.kind as i32;
+                let n = b.children.max(0) as usize;
+                if n > 0 && !b.child_or_index.is_null() {
+                    // SAFETY: `b.child_or_index` is `PlanState **` with `n` entries.
+                    snap.children = unsafe {
+                        core::slice::from_raw_parts(b.child_or_index.cast::<*mut c_void>(), n)
+                    }
+                    .iter()
+                    .map(|&p| p as usize)
+                    .collect();
                 }
             }
             7 | 8 => {
-                let jq = p1.p[2];
+                let jq = p1.expressions;
                 snap.kind = 7;
-                snap.join_type = p1.s[1];
+                snap.join_type = p1.option;
                 snap.extra_unstable = dimcache_unstable(jq)?;
                 snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(jq)?;
                 snap.extra_str = if snap.extra_unstable {
@@ -170,8 +167,8 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                 } else {
                     node_to_string(jq, None)?
                 };
-                snap.child0 = a.p[2] as usize;
-                snap.child1 = a.p[3] as usize;
+                snap.child0 = a.outer as usize;
+                snap.child1 = a.inner as usize;
             }
             _ => {}
         }
@@ -180,20 +177,20 @@ impl DimPlanHost for RsDimPlanHost<'_> {
 
     fn inspect_bitmap(&mut self, ps: usize) -> Result<BitmapNodeSnap, SiftError> {
         let ps_ptr = ps as *mut c_void;
-        let a = crate::plan::node::ca_call(23, 0, 0, ps_ptr, ptr::null_mut())?;
+        let a = crate::plan::node::snapshot::plan_state(ps_ptr, false)?;
         let mut snap = BitmapNodeSnap {
-            has_subplan: a.b[1],
+            has_subplan: a.has_subplans,
             ..BitmapNodeSnap::default()
         };
         if snap.has_subplan {
             return Ok(snap);
         }
-        let b = crate::plan::node::ca_call(23, 1, 0, ps_ptr, ptr::null_mut())?;
-        if !b.p[4].is_null() {
-            let quals = b.p[4];
-            let p1 = crate::plan::node::ca_call(24, 1, 0, a.p[4], ptr::null_mut())?;
+        let b = crate::plan::node::snapshot::scan_state(ps_ptr, core::ptr::null_mut())?;
+        if !b.index_quals.is_null() {
+            let quals = b.index_quals;
+            let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
             snap.kind = 1;
-            snap.indexid = p1.w[1];
+            snap.indexid = p1.index_id;
             snap.unstable = dimcache_unstable(quals)?;
             snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(quals)?;
             snap.quals_str = if snap.unstable {
@@ -201,16 +198,17 @@ impl DimPlanHost for RsDimPlanHost<'_> {
             } else {
                 node_to_string(quals, None)?
             };
-        } else if b.w[2] == 2 || b.w[2] == 3 {
-            snap.kind = b.w[2] as i32;
-            let n = b.s[0].max(0) as usize;
-            if n > 0 && !b.p[1].is_null() {
-                // SAFETY: `b.p[1]` is `PlanState **` of length `n`.
-                snap.children =
-                    unsafe { core::slice::from_raw_parts(b.p[1].cast::<*mut c_void>(), n) }
-                        .iter()
-                        .map(|&p| p as usize)
-                        .collect();
+        } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
+            snap.kind = b.bitmap_kind as i32;
+            let n = b.children.max(0) as usize;
+            if n > 0 && !b.child_or_index.is_null() {
+                // SAFETY: `b.child_or_index` is `PlanState **` of length `n`.
+                snap.children = unsafe {
+                    core::slice::from_raw_parts(b.child_or_index.cast::<*mut c_void>(), n)
+                }
+                .iter()
+                .map(|&p| p as usize)
+                .collect();
             }
         }
         Ok(snap)
@@ -249,11 +247,11 @@ pub unsafe extern "C" fn sift_dimcache_try(
     rs_out(|| {
         // SAFETY: caller guarantees `xd_ptr` and `sh_ptr` are valid.
         let (xd, sh) = unsafe { (&*xd_ptr, &*sh_ptr) };
-        let a = crate::plan::node::ca_call(23, 0, 0, ps, ptr::null_mut())?;
-        if xd.prow_ref != 0 || !a.b[0] || (xd.nkeys == 0 && a.f[0] <= 16.0) {
+        let a = crate::plan::node::snapshot::plan_state(ps, false)?;
+        if xd.prow_ref != 0 || !a.cache_enabled || (xd.nkeys == 0 && a.rows <= 16.0) {
             return Ok(ptr::null_mut());
         }
-        let snap = a.p[1];
+        let snap = a.snapshot;
         let mut t = Box::new(SiftDimTry {
             mcx,
             rcx: ptr::null_mut(),
@@ -274,18 +272,18 @@ pub unsafe extern "C" fn sift_dimcache_try(
         let nk = sh.nkeys.max(0) as usize;
         let np = sh.npay.max(0) as usize;
         if let Some(s) = plain_scan(ps)? {
-            let p0 = crate::plan::node::ca_call(24, 0, 0, a.p[4], ptr::null_mut())?;
-            let sp0 = crate::plan::node::ca_call(23, 0, 0, s.scan, ptr::null_mut())?;
-            let sp_plan = crate::plan::node::ca_call(24, 0, 0, sp0.p[4], ptr::null_mut())?;
+            let p0 = crate::plan::node::snapshot::plan_tree(a.plan, ptr::null_mut())?;
+            let sp0 = crate::plan::node::snapshot::plan_state(s.scan, false)?;
+            let sp_plan = crate::plan::node::snapshot::plan_tree(sp0.plan, ptr::null_mut())?;
             if dimcache_unstable(s.filters)?
-                || dimcache_unstable(p0.p[4])?
-                || dimcache_unstable(sp_plan.p[4])?
+                || dimcache_unstable(p0.targets)?
+                || dimcache_unstable(sp_plan.targets)?
                 || !dimcache_journal_try(&mut t, s.heap, snap)?
             {
                 return Ok(ptr::null_mut());
             }
-            let sp1 = crate::plan::node::ca_call(24, 1, 0, sp0.p[4], ptr::null_mut())?;
-            let scanrelid = sp1.w[2];
+            let sp1 = crate::plan::node::snapshot::plan_details(sp0.plan)?;
+            let scanrelid = sp1.scan_rel;
             t.type_sensitive = dimcache_type_sensitive(s.filters)?;
             let mut kexprs = Vec::with_capacity(nk);
             for k in 0..nk {

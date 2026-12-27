@@ -1,6 +1,7 @@
 //! Rust implementation of `SiftAggSpec` / `SiftAggExt` packing, unpacking,
 //! partition attribute remapping, and dimension column resolution.
 
+use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -26,7 +27,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 
 use super::pg_leaf::{
-    MutAction, copy_object, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_copy,
+    MutAction, copy_object, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_copy,
     pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
 };
 use crate::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_BQ_RELID, SIFT_AGG_SCALE_DATUM};
@@ -539,7 +540,7 @@ pub(crate) fn spec_unpack_impl(
             p += 4;
         }
     } else {
-        ile_op(409, &[1, ptr_u64(sp), ptr_u64(ints), at as u64])?;
+        leaf::unpack_derive(sp.cast(), ints, at as u64)?;
     }
     s.text_queries = list_nth(l, 5);
     s.indexqual = list_nth(l, 1);
@@ -561,7 +562,7 @@ pub(crate) fn spec_unpack_impl(
     s.topk_count = list_nth(l, 13);
     let pr_l = list_nth(l, 14);
     if !pr_l.is_null() {
-        ile_op(409, &[3, ptr_u64(pr_l), ptr_u64(sp)])?;
+        leaf::unpack_prune(pr_l, sp.cast())?;
     }
     let unpack_sub = |idx: i32, sub_op: u64| -> Result<*mut c_void, SiftError> {
         let sub = list_nth(l, idx);
@@ -582,8 +583,8 @@ pub(crate) fn spec_unpack_impl(
     if !ex_l.is_null() {
         s.ext = ext_unpack(ex_l)?;
     }
-    if !params.is_null() && ile_op(409, &[9, ptr_u64(params)])? > 0 {
-        ile_op(409, &[8, ptr_u64(sp), ptr_u64(params)])?;
+    if !params.is_null() && leaf::parameter_count(params)? > 0 {
+        leaf::bind_params(sp.cast(), params)?;
     }
     Ok(sp)
 }
@@ -620,7 +621,7 @@ fn mutate_src_vars(
         let old_att = read::var_attno(ptr_u64(n)) as i16;
         let new_att = spec_source_attno(spec, source, old_att);
         let cp = copy_object(n)?;
-        ile_op(15, &[ptr_u64(cp), i64::from(new_att) as u64])?;
+        leaf::set_attribute(cp, i64::from(new_att) as u64)?;
         Ok(MutAction::Replace(cp))
     })
 }
@@ -707,7 +708,7 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
                 while at < ilen {
                     if int_at(ii, at + 3) as u32 == SAGG_SRC_ATTR {
                         let mapped = spec_source_attno(sp, source, int_at(ii, at) as i16);
-                        ile_op(7, &[ptr_u64(ii), at as u64, i64::from(mapped) as u64])?;
+                        leaf::replace_int(ii, at as u64, i64::from(mapped) as u64)?;
                     }
                     at += SIFT_AGG_PGX_INTS;
                 }

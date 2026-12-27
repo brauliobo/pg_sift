@@ -217,29 +217,29 @@ pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
 }
 
 pub fn distinct_on_res(p: *const c_void, d: *mut CSiftAggDistinctOn) -> Result<bool, SiftError> {
-    let p0 = crate::plan::node::ca_call(24, 0, 0, p.cast_mut(), ptr::null_mut())?;
-    let p2 = crate::plan::node::ca_call(24, 2, 0, p.cast_mut(), ptr::null_mut())?;
-    if !p2.p[3].is_null() {
-        // Unique (only Unique populates p2.p[3] = uniqCollations)
+    let p0 = crate::plan::node::snapshot::plan_tree(p.cast_mut(), ptr::null_mut())?;
+    let p2 = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+    if !p2.collations.is_null() {
+        // Unique (only Unique populates p2.collations = uniqCollations)
         // SAFETY: caller guarantees `d` is valid.
         unsafe {
             *d = CSiftAggDistinctOn {
-                input: p0.p[2],
-                nkey: p2.s[0],
-                key_att: p2.p[1].cast::<i16>(),
-                key_eqop: p2.p[2].cast::<u32>(),
-                key_coll: p2.p[3].cast::<u32>(),
+                input: p0.left,
+                nkey: p2.count,
+                key_att: p2.columns.cast::<i16>(),
+                key_eqop: p2.operators.cast::<u32>(),
+                key_coll: p2.collations.cast::<u32>(),
                 first: CSiftAggFirstKeys::default(),
             };
         }
         return Ok(true);
     }
-    let p1 = crate::plan::node::ca_call(24, 1, 0, p.cast_mut(), ptr::null_mut())?;
-    if !p1.b[4] {
+    let p1 = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
+    if !p1.first {
         return Ok(false);
     }
-    let first = keys_unpack(pg_list_nth(p1.p[3], 0)?)?;
-    let input = pg_list_nth(p1.p[6], 0)?;
+    let first = keys_unpack(pg_list_nth(p1.secondary, 0)?)?;
+    let input = pg_list_nth(p1.chain_or_operators, 0)?;
     // SAFETY: caller guarantees `d` is valid; point slices into `(*d).first`.
     unsafe {
         *d = CSiftAggDistinctOn::default();

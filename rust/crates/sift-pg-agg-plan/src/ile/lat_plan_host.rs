@@ -3,6 +3,7 @@
 //! `sift_ht::lateral_driver::LatPlanHost` directly in Rust.
 
 use crate::abi::consts::{RTE_SUBQUERY, SAGG_J_LEFT_EQUI};
+use crate::ile::leaf;
 use crate::ile::pg_leaf::set_join_quals;
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_int, c_void};
@@ -430,9 +431,9 @@ impl LatPlanHost for IleLatHost {
         for k in 0..nk_keys {
             ks.push(CSiftAggKey {
                 expr: list_nth(self.t.keys, k as i32)?,
-                opno: ile_op(38, &[ptr_u64(self.t.ops), 10, k as u64])? as u32,
-                collid: ile_op(38, &[ptr_u64(self.t.colls), 10, k as u64])? as u32,
-                null_safe: ile_op(6, &[ptr_u64(self.t.null_safe), k as u64])? != 0,
+                opno: crate::plan::host::client::list_oid(self.t.ops, k as i64) as u32,
+                collid: crate::plan::host::client::list_oid(self.t.colls, k as i64) as u32,
+                null_safe: crate::plan::host::client::list_int(self.t.null_safe, k as i64) != 0,
             });
         }
         let src_oid = pg_op(22, ptr_u64(self.source), 0, 2)? as u32;
@@ -607,7 +608,7 @@ impl LatPlanHost for IleLatHost {
                 let dqk = copy_object(dq)?;
                 #[cfg(feature = "testing")]
                 crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
-                let alias = ile_op(39, &[ptr_u64(self.lrte), 6])?;
+                let alias = leaf::alias_name(self.lrte)?;
                 plan.sub = ile_op_ptr(225, &[9, ptr_u64(self.root), ptr_u64(dq), alias])?;
                 let fw = ile_op_raw(227, &[4, ptr_u64(plan.sub), 1])?;
                 let fin = u64_ptr::<c_void>(fw[0]);
@@ -835,7 +836,7 @@ impl LatPlanHost for IleLatHost {
         let rel = self.used_dim(true).rel;
         let p = u64_ptr::<c_void>(ile_op_raw(225, &[0, ptr_u64(rel)])?[4]);
         let pw = ile_op_raw(225, &[2, ptr_u64(p)])?;
-        ile_op(225, &[12, ptr_u64(rel), rows.to_bits()])?;
+        leaf::set_rows(rel, rows)?;
         ile_op(
             48,
             &[ptr_u64(p), rows.to_bits(), pw[1], total_cost.to_bits()],
@@ -877,7 +878,7 @@ impl LatPlanHost for IleLatHost {
         let mut roles = vec![-2i32; n];
         if !self.map.is_null() {
             for (k, r) in roles.iter_mut().enumerate() {
-                *r = ile_op(227, &[9, ptr_u64(self.sh), ptr_u64(u.probe[k])])? as i64 as i32;
+                *r = leaf::expression_role(self.sh.cast(), u.probe[k])? as i64 as i32;
             }
         }
         Ok((true, !self.map.is_null(), u.null_safe[..n].to_vec(), roles))
@@ -903,7 +904,7 @@ impl LatPlanHost for IleLatHost {
             Vec::with_capacity(n),
         );
         for k in 0..n {
-            roles.push(ile_op(227, &[9, ptr_u64(self.sh), ptr_u64(u.probe[k])])? as i64 as i32);
+            roles.push(leaf::expression_role(self.sh.cast(), u.probe[k])? as i64 as i32);
             let is_v = node_tag(u.probe[k])? == TAG_VAR;
             iv.push(is_v);
             po.push(is_v || ile_op_bool(227, &[24, 0, ptr_u64(u.probe[k])])?);

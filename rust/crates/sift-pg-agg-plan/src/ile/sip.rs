@@ -2,6 +2,7 @@
 //! coordination, and EXPLAIN reporting migrated from `src/host_pg/agg_exec_inset_sip.c`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -301,7 +302,7 @@ fn sip_build(
     let dim_oid = list_nth_int(ints, 2)? as u32;
     let key_att = list_nth_int(ints, 5)? as i16;
     let est_rows = f64::from(list_nth_int(ints, 6)?);
-    let dim = ile_op_ptr(411, &[0, u64::from(dim_oid), (ACCESS_SHARE_LOCK as u64)])?;
+    let dim = ile_op_ptr(411, &[0, u64::from(dim_oid), ACCESS_SHARE_LOCK as u64])?;
     let csw = ile_op_raw(412, &[ptr_u64(css), 0])?;
     let ec = u64_ptr::<c_void>(csw[5]);
     let esw = ile_op_raw(412, &[ptr_u64(estate), 3])?;
@@ -317,7 +318,7 @@ fn sip_build(
 
     while ile_op_bool(413, &[2, ptr_u64(scan), ptr_u64(slot)])? {
         if !ile_op_bool(413, &[3, ptr_u64(ec), ptr_u64(slot), ptr_u64(st.dimqual)])? {
-            ile_op(413, &[5, ptr_u64(ec)])?;
+            leaf::reset_tuple(ec)?;
             continue;
         }
         let old = mcxt_switch(per_tuple)?;
@@ -351,10 +352,10 @@ fn sip_build(
         })();
         let _ = mcxt_switch(old);
         res?;
-        ile_op(413, &[5, ptr_u64(ec)])?;
+        leaf::reset_tuple(ec)?;
     }
-    ile_op(413, &[6, ptr_u64(slot), ptr_u64(scan)])?;
-    ile_op(411, &[1, ptr_u64(dim), (NO_LOCK as u64)])?;
+    leaf::end_scan(slot, scan)?;
+    leaf::close_table(dim, NO_LOCK as u64)?;
     // SAFETY: `sip` is valid.
     unsafe { sift_agg_sip_finish(sip) };
     Ok(sip)
@@ -412,19 +413,16 @@ fn sip_key_input(
             0,
             u64::from(src_oid),
             u64::from(is_table),
-            (ACCESS_SHARE_LOCK as u64),
+            ACCESS_SHARE_LOCK as u64,
             ptr_u64(inp),
         ],
     )?;
     if enter {
         let snap = ile_op_raw(412, &[ptr_u64(estate), 3])?[1];
-        ile_op(414, &[1, ptr_u64(source), u64::from(is_table), snap])?;
+        leaf::enter_source(source, u64::from(is_table), snap)?;
     }
-    ile_op(410, &[3, ptr_u64(inp), ptr_u64(estate)])?;
-    ile_op(
-        414,
-        &[2, ptr_u64(source), u64::from(is_table), (NO_LOCK as u64)],
-    )?;
+    leaf::bind_input(core::ptr::from_mut(inp).cast(), estate)?;
+    leaf::close_source(source, u64::from(is_table), NO_LOCK as u64)?;
     let cur_rel = u64_ptr::<c_void>(ile_op_raw(412, &[ptr_u64(css), 0])?[2]);
     let desc = ile_op_raw(411, &[4, ptr_u64(cur_rel)])?[2];
     let key_typid = ile_op_raw(411, &[5, desc, i64::from(fact_key) as u64])?[0];
@@ -492,7 +490,7 @@ fn sip_run(st: &mut RsSipState, css: *mut c_void, estate: *mut c_void) -> Result
         });
     }
     if st.dsm.is_null() {
-        let budget = ile_op(414, &[3])?;
+        let budget = leaf::sip_budget()?;
         st.sip = sip_build(
             st,
             css,
@@ -553,7 +551,7 @@ fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
         unsafe { ((*st.src).close)(st.src) };
     }
     if !st.cx.is_null() {
-        ile_op(405, &[3, ptr_u64(st.cx)])?;
+        leaf::delete_context(st.cx)?;
     }
     st.src = ptr::null_mut();
     if st.dsm.is_null() {
@@ -606,7 +604,7 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
         )?;
         // SAFETY: `raw` is live.
         unsafe { (*raw).own = own };
-        ile_op(412, &[ptr_u64(node), 1, ptr_u64(raw)])?;
+        leaf::set_scan(ptr_u64(node), ptr_u64(raw))?;
         Ok(())
     })
 }
@@ -671,13 +669,13 @@ pub unsafe extern "C" fn sift_ile_sip_end(node: *mut c_void) {
         st.sip = ptr::null_mut();
         st.par_state = empty_par_state();
         if !st.par_cx.is_null() {
-            ile_op(405, &[3, ptr_u64(st.par_cx)])?;
+            leaf::delete_context(st.par_cx)?;
             st.par_cx = ptr::null_mut();
         }
         if !st.own.is_null() {
-            ile_op(404, &[ptr_u64(st.own), 0, 0, 1])?;
+            leaf::disown(st.own.cast())?;
         }
-        ile_op(412, &[ptr_u64(node), 1, 0])?;
+        leaf::set_scan(ptr_u64(node), 0)?;
         // SAFETY: ownership disarmed and slot cleared; drop Box.
         unsafe { drop(Box::from_raw(rsp)) };
         Ok(())
@@ -694,7 +692,7 @@ pub unsafe extern "C" fn sift_ile_sip_rescan(node: *mut c_void) {
             st.stats_flushed = false;
             sip_release(st)?;
         }
-        ile_op(412, &[ptr_u64(node), 6])?;
+        leaf::rescan_custom(node)?;
         Ok(())
     })
 }
@@ -721,7 +719,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
                     msg: "parallel join filter key column missing".to_owned(),
                 });
             }
-            let budget = ile_op(414, &[3])?;
+            let budget = leaf::sip_budget()?;
             st.par_sip = sip_build(
                 st,
                 node,
@@ -805,7 +803,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
         }
         sip_bind_dsm(st, dsm);
         if !st.par_cx.is_null() {
-            ile_op(405, &[3, ptr_u64(st.par_cx)])?;
+            leaf::delete_context(st.par_cx)?;
             st.par_cx = ptr::null_mut();
         }
         Ok(())
@@ -843,7 +841,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
         )?;
         let nb = ile_op_raw(414, &[5, ptr_u64(sip)])?[0] as u32;
         if nb != sh_blocks {
-            let _ = ile_op(405, &[3, ptr_u64(cx)]);
+            let _ = leaf::delete_context(cx);
             return Err(SiftError::Invariant {
                 msg: format!(
                     "the join filter of a rescan has {nb} blocks, its segment {sh_blocks}"
@@ -853,7 +851,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
         let bytes = SIFT_SIP_HDR_BYTES + (nb as usize) * SIFT_SBBF_BLOCK_BYTES;
         // SAFETY: `sip` and `shared` both have `bytes` valid memory.
         unsafe { ptr::copy_nonoverlapping(sip.cast::<u8>(), shared.cast::<u8>(), bytes) };
-        ile_op(405, &[3, ptr_u64(cx)])?;
+        leaf::delete_context(cx)?;
         sip_bind_dsm(st, dsm);
         // SAFETY: `dsm` is writable in leader during reinit.
         unsafe {
@@ -929,11 +927,11 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
             414,
             &[6, ptr_u64(es), 0, u64::from(src_oid), u64::from(is_table)],
         )?;
-        ile_op(414, &[6, ptr_u64(es), 1, u64::from(dim_oid)])?;
+        leaf::explain_lookup(es, dim_oid)?;
         if st.ran || st.has_par_totals {
-            ile_op(414, &[6, ptr_u64(es), 2])?;
+            leaf::explain_keys(es)?;
             if ile_op_bool(414, &[6, ptr_u64(es), 5])? && !st.has_par_totals {
-                ile_op(414, &[6, ptr_u64(es), 3, st.fetches])?;
+                leaf::explain_fetches(es, st.fetches)?;
             }
             if ss.granules_pruned > 0 {
                 ile_op(

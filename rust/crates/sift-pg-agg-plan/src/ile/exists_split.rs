@@ -1,6 +1,7 @@
 //! Rust implementation of `agg_exec_exists_plan.c`, implementing
 //! `sift_ht::exists_driver::ExistsPlanHost` directly in Rust.
 
+use crate::ile::leaf;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -14,7 +15,7 @@ use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
 use super::pg_leaf::{
-    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_PARAM, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw,
+    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_PARAM, ile_op_bool, ile_op_ptr, ile_op_raw,
     list_append, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in, ptr_u64, tree_mutate,
     u64_ptr,
 };
@@ -597,7 +598,7 @@ pub unsafe extern "C" fn sift_agg_exists_join_clause(
     ile_pg_entry!(false, {
         // SAFETY: `sh` is valid.
         let s = unsafe { &*sh };
-        let ci = ile_op(227, &[10, ptr_u64(sh)])? as i64 as i32;
+        let ci = leaf::closing_dimension(sh.cast())? as i64 as i32;
         let d = (ci >= 0
             && s.dim[ci as usize].mode as i32 == sift_ht::exists_plan::EX_J_RIGHT_EQUI)
             .then(|| &s.dim[ci as usize]);

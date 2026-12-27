@@ -455,31 +455,20 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
     }
 }
 
+unsafe extern "C" {
+    fn sift_f2agg_projection_qual(
+        node: *mut c_void,
+        vet: *mut c_void,
+        kept: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
 unsafe fn ps_eval_qual(node: *mut c_void, b: *mut CProjSortBody, err: *mut SiftErrBuf) -> bool {
-    let mut ni = F2AggLeafArgs::ws(8, 0).ptrs((node,));
-    unsafe { call_c(200, &mut ni, err) };
-    let sc = ni.p[1];
-    let ec = ni.p[4];
-    let qual = ni.p[7];
-    let vet_slot = unsafe { (*b).vet_slot };
-    let mut eq = F2AggLeafArgs::ws(9, 18).ptrs((sc, vet_slot));
-    unsafe { call_c(200, &mut eq, err) };
-    let target = if eq.b[0] {
-        vet_slot
-    } else {
-        let mut cp = F2AggLeafArgs::ws(9, 17).ptrs((sc, vet_slot));
-        if unsafe { call_c(200, &mut cp, err) } != SiftStatus::Ok {
-            return false;
-        }
-        cp.p[0]
-    };
-    let mut se = F2AggLeafArgs::ws(9, 21).ptrs((ec, target));
-    unsafe { call_c(200, &mut se, err) };
-    let mut qv = F2AggLeafArgs::ws(9, 19).ptrs((qual, ec));
-    let ok = unsafe { call_c(200, &mut qv, err) == SiftStatus::Ok && qv.b[0] };
-    let mut rs = F2AggLeafArgs::ws(9, 20).ptrs((ec,));
-    unsafe { call_c(200, &mut rs, err) };
-    ok
+    let mut kept = false;
+    unsafe {
+        sift_f2agg_projection_qual(node, (*b).vet_slot, &mut kept, err) == SiftStatus::Ok && kept
+    }
 }
 
 pub(crate) unsafe fn sift_pg_ps_exec_op(

@@ -51,11 +51,11 @@ pub unsafe extern "C" fn sift_ca_first_begin(
     eflags: c_int,
 ) {
     rs_void(|| {
-        let n0 = crate::plan::node::ca_call(35, 0, 0, node, ptr::null_mut())?;
-        let plan = n0.p[1];
-        let p1 = crate::plan::node::ca_call(24, 1, 0, plan, ptr::null_mut())?;
-        let priv_list = p1.p[3];
-        let cplans = p1.p[6];
+        let n0 = crate::plan::node::snapshot::scan_node(node)?;
+        let plan = n0.plan;
+        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
+        let priv_list = p1.secondary;
+        let cplans = p1.chain_or_operators;
         let keys = keys_unpack(pg_list_nth(priv_list, 0)?)?;
         let mut iv = CoreAArgs::default();
         iv.w[0] = 3;
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         sa.p[1] = pg_lappend(ptr::null_mut(), child)?;
         sa.b[4] = true;
         ca_op(25, &mut sa)?;
-        let (qcx, _, _) = exec_slot_meta(node, estate, n0.p[3], n0.p[4])?;
+        let (qcx, _, _) = exec_slot_meta(node, estate, n0.slot, n0.context)?;
         let st = Box::new(FirstExecState {
             child,
             keys,
@@ -115,10 +115,10 @@ fn first_release(st: &mut FirstExecState) {
 }
 
 fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError> {
-    let n0 = crate::plan::node::ca_call(35, 0, 0, node, ptr::null_mut())?;
-    let estate = n0.p[2];
-    let scan_slot = n0.p[3];
-    let ec = n0.p[4];
+    let n0 = crate::plan::node::snapshot::scan_node(node)?;
+    let estate = n0.estate;
+    let scan_slot = n0.slot;
+    let ec = n0.context;
     let (qcx, desc, ptm) = exec_slot_meta(node, estate, scan_slot, ec)?;
 
     let gucs = pg_gucs()?;
@@ -217,8 +217,8 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_next(ss: *mut c_void) -> *mut c_void {
     rs_out(|| {
-        let n0 = crate::plan::node::ca_call(35, 0, 0, ss, ptr::null_mut())?;
-        let slot = n0.p[3];
+        let n0 = crate::plan::node::snapshot::scan_node(ss)?;
+        let slot = n0.slot;
         let mut st_opt = FIRST_STATES.with(|m| m.borrow_mut().remove(&(ss as usize)));
         let Some(mut st) = st_opt.take() else {
             return Ok(ptr::null_mut());

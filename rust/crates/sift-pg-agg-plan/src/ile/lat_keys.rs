@@ -1,3 +1,4 @@
+use crate::ile::leaf;
 use crate::ile::pg_leaf::{raise_cte_level, remap_var};
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{
@@ -450,16 +451,13 @@ pub fn filter_dim_keys_unique(
         let kt = expr_type(kexpr)?;
         let mut eq = 0u32;
         for j in 0..list_len(opfs)? {
-            let opf = ile_op(38, &[ptr_u64(opfs), 10, j as u64])? as u32;
+            let opf = crate::plan::host::client::list_oid(opfs, j as i64) as u32;
             if opf < FIRST_NORMAL_OID {
-                let m = ile_op(
-                    123,
-                    &[
-                        u64::from(opf),
-                        u64::from(pt),
-                        u64::from(kt),
-                        BTEQUAL_STRATEGY_NUMBER as u64,
-                    ],
+                let m = leaf::family_member(
+                    u64::from(opf),
+                    u64::from(pt),
+                    u64::from(kt),
+                    BTEQUAL_STRATEGY_NUMBER as u64,
                 )? as u32;
                 if m != 0 {
                     eq = m;
@@ -719,10 +717,8 @@ pub fn keys_order_apply(
         }
         let sortop = fields::sort_group(ptr_u64(sgc))[0] as u32;
         let pt = pg_op(10, ptr_u64(probe), 0, 1)?;
-        let lt_op = ile_op(
-            123,
-            &[u64::from(sopfs[c]), pt, pt, BTLESS_STRATEGY_NUMBER as u64],
-        )? as u32;
+        let lt_op =
+            leaf::family_member(u64::from(sopfs[c]), pt, pt, BTLESS_STRATEGY_NUMBER as u64)? as u32;
         if sortop >= FIRST_NORMAL_OID || sortop != lt_op {
             break;
         }

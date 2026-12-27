@@ -641,9 +641,7 @@ SiftStatus bm25a_leaf_ranges(int op, Bm25aCall *a, SiftErrBuf *err) {
 #endif
 		} else if (op == 11) {
 			int sub = (int) a->i[0], idx = (int) a->i[1];
-			if (sub == 0)
-				*a = (Bm25aCall) {.p = {sh, &sh->fileset.fs, sift_build_spool_arena(sh), &rg->ref, rg->cut, rg->seg}, .u = {sh->budget}, .i = {0, sh->nparticipants}, .b = {sh->f21}};
-			else if (sub == 1 || sub == 2 || sub == 6) {
+			if (sub == 1 || sub == 2 || sub == 6) {
 				SiftSpoolRef *slot = sub == 1 ? &rg->starts : sub == 2 ? &rg->fst : pk_slot(sh, idx, (int) a->i[2]);
 				if (a->b[0])
 					*slot = *(const SiftSpoolRef *) a->p[1];

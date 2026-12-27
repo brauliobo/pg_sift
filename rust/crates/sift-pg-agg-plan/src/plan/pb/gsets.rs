@@ -3,9 +3,10 @@
 //! constant-factor hoisting, and hybrid aggregate compilation & score/text quals.
 
 use super::backend;
+use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op_run, pb_op1, pb_op3};
+use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op1};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{
@@ -25,8 +26,8 @@ use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN,
-    SiftPbLeafArgs, list_len, list_nth, node_tag, pg_cat_oid, pg_cat_str, pg_check_interrupts,
-    pg_expr_mut, pg_expr_walk, pg_list_make2, pg_list_make3, pg_pstrdup,
+    SiftPbLeafArgs, list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk,
+    pg_list_make2, pg_list_make3, pg_pstrdup,
 };
 use crate::plan::consts::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
@@ -142,7 +143,7 @@ fn nullif_zero_arg(
     if list_len(oi.args) != 2 {
         return Ok(ptr::null());
     }
-    let f = pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?;
+    let f = pg_leaf::operator_info(oi.op_or_result_type)?.function;
     let fn_ok = if int_mode {
         matches!(
             f,
@@ -196,14 +197,7 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
                 return Ok(None);
             }
             let triple = pg_list_make3(ai.direct_args, ai.args, ai.filter)?;
-            let ra = pb_op3(
-                backend::cte_gsets::gsets::op_gsets,
-                0,
-                q,
-                n.cast_mut(),
-                triple,
-            )?;
-            if ra.u[0] != 0 {
+            if group::can_raise(q, n.cast_mut(), triple)? {
                 return Ok(None);
             }
         }
@@ -281,7 +275,7 @@ fn bounded_real_expr(
         let fn_oid = if oi.function != 0 {
             oi.function
         } else {
-            pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?
+            pg_leaf::operator_info(oi.op_or_result_type)?.function
         };
         let um = if is_f8 { F_FLOAT8UM } else { F_NUMERIC_UMINUS };
         if fn_oid == um && list_len(oi.args) == 1 {
@@ -364,11 +358,7 @@ pub(super) fn index_advice_rs(
     } else {
         base_oid
     };
-    let mut ga = SiftPbLeafArgs::default();
-    ga.u[0] = 1; // deparse_context_for(get_rel_name(heapoid), heapoid)
-    ga.u[1] = heapoid as u64;
-    backend::cte_gsets::gsets::op_gsets(&mut ga)?;
-    let ctx = ga.p[0];
+    let ctx = group::deparse_context(heapoid as u64)?;
     let nkeys = sp.nkeys;
     let naggs = sp.naggs;
     let fact_quals = sp.fact_quals;
@@ -387,15 +377,11 @@ pub(super) fn index_advice_rs(
         if col.derive > 0 || col.jleaf > 0 {
             return Ok(ptr::null_mut());
         }
-        let mut ka = SiftPbLeafArgs::default();
-        ka.u[0] = 2; // advice_column(base, att) -> (p[0]=name, u[1]=atttypid)
-        ka.p[0] = base;
-        ka.i[0] = col.attno as i64;
-        backend::cte_gsets::gsets::op_gsets(&mut ka)?;
-        if ka.p[0].is_null() {
+        let (name, ty) = group::advice_column(base, col.attno as i64)?;
+        if name.is_null() {
             return Ok(ptr::null_mut());
         }
-        let qname_p = pg_cat_str(6, 0, 0, ka.p[0])?;
+        let qname_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
         let mut src = unsafe { super::cstr_opt(qname_p) }
             .unwrap_or("")
             .to_string();
@@ -405,7 +391,7 @@ pub(super) fn index_advice_rs(
         if let Some(b) = bin {
             if b.date_source {
                 src.push_str("::timestamp");
-            } else if ka.u[1] as u32 == TIMESTAMPTZOID {
+            } else if ty as u32 == TIMESTAMPTZOID {
                 src.push_str(" AT TIME ZONE 'Etc/UTC'");
             }
             if b.origin == 0
@@ -439,31 +425,22 @@ pub(super) fn index_advice_rs(
         let col_str = if is_star {
             "*".to_string()
         } else {
-            let mut ka = SiftPbLeafArgs::default();
-            ka.u[0] = 2;
-            ka.p[0] = base;
-            ka.i[0] = agg.arg.attno as i64;
-            backend::cte_gsets::gsets::op_gsets(&mut ka)?;
-            if ka.p[0].is_null() {
+            let (name, _) = group::advice_column(base, agg.arg.attno as i64)?;
+            if name.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let qcol_p = pg_cat_str(6, 0, 0, ka.p[0])?;
+            let qcol_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
             unsafe { super::cstr_opt(qcol_p) }.unwrap_or("").to_string()
         };
         let dist_pref = if is_dist { "DISTINCT " } else { "" };
         push_item(&mut measures, &format!("{fn_name}({dist_pref}{col_str})"));
         if agg.fclause > 0 {
-            let mut da = SiftPbLeafArgs::default();
-            da.u[0] = 3; // deparse_quals(base, quals, ctx, remap=1)
-            da.p[0] = base;
-            da.p[1] = list_nth(sp.filter, agg.fclause - 1);
-            da.p[2] = ctx;
-            da.u[1] = 1;
-            backend::cte_gsets::gsets::op_gsets(&mut da)?;
-            if da.p[0].is_null() {
+            let (filter, _) =
+                group::deparse_quals(base, list_nth(sp.filter, agg.fclause - 1), ctx, 1, true)?;
+            if filter.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let flt = unsafe { super::cstr_opt(da.p[0].cast()) }.unwrap_or("");
+            let flt = unsafe { super::cstr_opt(filter.cast()) }.unwrap_or("");
             measures.push_str(&format!(" FILTER (WHERE {flt})"));
         }
         if keys.is_empty() && !is_star {
@@ -473,19 +450,15 @@ pub(super) fn index_advice_rs(
 
     let mut where_clause = String::new();
     if !fact_quals.is_null() {
-        let fa = pb_op_run(
-            backend::cte_gsets::gsets::op_gsets,
-            SiftPbLeafArgs::default()
-                .with_u(&[4, u64::from(heapoid)])
-                .ptrs((base, fact_quals, ctx)),
-        )?;
-        if fa.p[0].is_null() {
+        let (predicate, column) =
+            group::deparse_quals(base, fact_quals, ctx, u64::from(heapoid), false)?;
+        if predicate.is_null() {
             return Ok(ptr::null_mut());
         }
-        let pred = unsafe { super::cstr_opt(fa.p[0].cast()) }.unwrap_or("");
+        let pred = unsafe { super::cstr_opt(predicate.cast()) }.unwrap_or("");
         where_clause = format!(" WHERE {pred}");
-        if keys.is_empty() && !fa.p[1].is_null() {
-            let qn = pg_cat_str(6, 0, 0, fa.p[1])?;
+        if keys.is_empty() && !column.is_null() {
+            let qn = pg_leaf::quote_name(column)?.cast::<core::ffi::c_char>();
             push_item(&mut keys, unsafe { super::cstr_opt(qn) }.unwrap_or(""));
         }
     }
@@ -493,11 +466,8 @@ pub(super) fn index_advice_rs(
         return Ok(ptr::null_mut());
     }
     let qheap = {
-        let mut qr = SiftPbLeafArgs::default();
-        qr.u[0] = 5; // qualified_relation(oid)
-        qr.u[1] = heapoid as u64;
-        backend::cte_gsets::gsets::op_gsets(&mut qr)?;
-        unsafe { super::cstr_opt(qr.p[0].cast()) }
+        let qr = pg_leaf::qualified_name(heapoid as u64)?;
+        unsafe { super::cstr_opt(qr.cast()) }
             .unwrap_or("")
             .to_string()
     };
@@ -507,29 +477,18 @@ pub(super) fn index_advice_rs(
         measures.as_str()
     };
     let qmeas = {
-        let mut ql = SiftPbLeafArgs::default();
-        ql.u[0] = 6; // quote_literal_cstr
-        ql.p[0] = meas_s.as_ptr().cast_mut().cast();
-        ql.u[1] = meas_s.len() as u64;
-        backend::cte_gsets::gsets::op_gsets(&mut ql)?;
-        unsafe { super::cstr_opt(ql.p[0].cast()) }
+        let ql = pg_leaf::literal(meas_s.as_ptr().cast_mut().cast(), meas_s.len() as u64)?;
+        unsafe { super::cstr_opt(ql.cast()) }
             .unwrap_or("")
             .to_string()
     };
     let opts = if is_index {
-        let mut qr = SiftPbLeafArgs::default();
-        qr.u[0] = 5;
-        qr.u[1] = base_oid as u64;
-        backend::cte_gsets::gsets::op_gsets(&mut qr)?;
-        let qbase = unsafe { super::cstr_opt(qr.p[0].cast()) }.unwrap_or("");
-        let mut ql = SiftPbLeafArgs::default();
-        ql.u[0] = 6;
-        ql.p[0] = qbase.as_ptr().cast_mut().cast();
-        ql.u[1] = qbase.len() as u64;
-        backend::cte_gsets::gsets::op_gsets(&mut ql)?;
+        let qr = pg_leaf::qualified_name(base_oid as u64)?;
+        let qbase = unsafe { super::cstr_opt(qr.cast()) }.unwrap_or("");
+        let ql = pg_leaf::literal(qbase.as_ptr().cast_mut().cast(), qbase.len() as u64)?;
         format!(
             ", base = {}",
-            unsafe { super::cstr_opt(ql.p[0].cast()) }.unwrap_or("")
+            unsafe { super::cstr_opt(ql.cast()) }.unwrap_or("")
         )
     } else {
         String::new()
@@ -546,13 +505,7 @@ pub(super) fn scope_index_advice_rs(
     fact: i16,
     member: i16,
 ) -> Result<(), SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 7; // scope_index_advice (find key in dim quals/groupClause + emit sift_stats_index_advice)
-    a.p[0] = p.cast_mut();
-    a.p[1] = dim;
-    a.i[0] = fact as i64;
-    a.i[1] = member as i64;
-    backend::cte_gsets::gsets::op_gsets(&mut a)
+    group::scope_advice(p.cast_mut(), dim, fact as i64, member as i64)
 }
 
 // ============================================================================
@@ -572,8 +525,7 @@ fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
         if mi.kind != EXPR_SUBLINK {
             return Ok(true);
         }
-        let or = pb_op1(backend::cte_gsets::gsets::op_gsets, 8, mi.query)?;
-        if or.u[0] == 0 {
+        if !crate::ile::safety_pred::query_one_row_impl(mi.query)? {
             return Ok(true);
         }
         *asked += 1;
@@ -598,8 +550,7 @@ fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let mr = pb_op1(backend::cte_gsets::gsets::op_gsets, 9, n)?;
-    Ok(mr.u[0] == 0)
+    Ok(!crate::ile::safety_pred::node_may_raise_impl(n)?)
 }
 
 fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
@@ -675,15 +626,7 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
                         if !col.is_null() {
                             *changed = true;
                             let fac = if col == l { r } else { l };
-                            let mut fb = SiftPbLeafArgs::default();
-                            fb.u[0] = 10; // rewrite sum(col * fac) -> sum(col) * fac
-                            fb.p[0] = n;
-                            fb.p[1] = mul;
-                            fb.p[2] = col;
-                            fb.p[3] = fac;
-                            fb.u[1] = u64::from(col == l);
-                            backend::cte_gsets::gsets::op_gsets(&mut fb)?;
-                            return Ok(fb.p[0]);
+                            return group::factor_sum(n, mul, col, fac, col == l);
                         }
                     }
                 }
@@ -722,12 +665,7 @@ fn other_score_walk(
     if node_tag(n) == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(n);
         if fi.function == score_fn || fi.function == max_score_fn {
-            let mut is = SiftPbLeafArgs::default();
-            is.u[0] = 11; // sift_is_score_expr(n, relid, NULL)
-            is.p[0] = n;
-            is.u[1] = relid as u64;
-            backend::cte_gsets::gsets::op_gsets(&mut is)?;
-            return Ok(is.u[0] == 0);
+            return Ok(!group::is_score(n, relid as u64)?);
         }
     }
     pg_expr_walk(n, &mut |child| {
@@ -752,64 +690,51 @@ pub(super) fn source_group_path_rs(
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> Result<(), SiftError> {
-    let oa = pb_op1(backend::cte_gsets::gsets::op_gsets, 12, source.cast_mut())?;
-    let rel = oa.p[0];
+    let source = source.cast_mut();
+    let rel = group::open_source(source)?;
+    let group = group::GroupPlan {
+        root,
+        input: input_rel,
+        output: output_rel,
+        extra,
+        expressions: group_exprs,
+    };
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
 
     let res = (|| -> Result<(), SiftError> {
         for attempt in 0..2 {
-            let ca = pb_op_run(
-                backend::cte_gsets::gsets::op_gsets,
-                SiftPbLeafArgs::default()
-                    .with_u(&[13, u64::from(attempt == 0)])
-                    .ptrs((
-                        root,
-                        input_rel,
-                        output_rel,
-                        source.cast_mut(),
-                        rel,
-                        extra,
-                        group_exprs,
-                    )),
-            )?;
-            if (ca.u[0] & 1) == 0 {
+            let (plan, flags) = group::compile_path(&group, attempt == 0, source, rel)?;
+            if (flags & 1) == 0 {
                 break; // bind failed
             }
-            let ok = (ca.u[0] & 2) != 0;
+            let ok = (flags & 2) != 0;
             let again = agg_members_again(
                 attempt == 0,
-                (ca.u[0] & 4) != 0,
+                (flags & 4) != 0,
                 ok,
-                (ca.u[0] & 8) != 0,
-                (ca.u[0] & 16) != 0,
-                (ca.u[0] & 32) != 0,
-                (ca.u[0] & 64) != 0,
+                (flags & 8) != 0,
+                (flags & 16) != 0,
+                (flags & 32) != 0,
+                (flags & 64) != 0,
             );
             if again {
                 continue;
             }
             if ok {
-                let mut add = SiftPbLeafArgs::default();
-                add.u[0] = 14; // add_group_path + optional par_only retry
-                add.p[0] = ca.p[0]; // AggPlan *p
-                add.p[1] = output_rel.cast();
-                add.p[2] = group_exprs;
-                add.p[3] = extra;
-                add.p[4] = source.cast_mut();
-                add.p[5] = rel;
-                add.u[1] = u64::from(max_par > 0 && const_keys_as_written_rs(ca.p[0])?);
-                backend::cte_gsets::gsets::op_gsets(&mut add)?;
+                group::add_path(
+                    &group,
+                    plan,
+                    source,
+                    rel,
+                    max_par > 0 && const_keys_as_written_rs(plan)?,
+                )?;
             }
             break;
         }
         Ok(())
     })();
-    let mut cl = SiftPbLeafArgs::default();
-    cl.u[0] = 15; // sift_agg_source_close
-    cl.p[0] = rel;
-    cl.p[1] = source.cast_mut();
-    let _ = backend::cte_gsets::gsets::op_gsets(&mut cl);
+    let _ = group::close_source(rel, source);
     res
 }
 
@@ -820,40 +745,31 @@ fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
     // SAFETY: `ex[8]` is `List **group_exprs`.
     unsafe { *ex[8].cast::<*mut c_void>() = group_exprs };
     for attempt in 0..2 {
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 16; // compile_once + check members_again inputs
-        ca.p[0] = ex[0]; // root
-        ca.p[1] = ex[1]; // rel
-        ca.p[2] = ex[2]; // out
-        ca.p[3] = ex[3]; // ix
-        ca.p[4] = ex[4]; // irel
-        ca.p[5] = ex[5]; // table
-        ca.p[6] = ex[6]; // extra
-        ca.p[7] = group_exprs;
-        ca.u[1] = u64::from(attempt == 0);
-        backend::cte_gsets::gsets::op_gsets(&mut ca)?;
-        if (ca.u[0] & 1) == 0 {
+        let group = group::GroupPlan {
+            root: ex[0].cast(),
+            input: ex[1].cast(),
+            output: ex[2].cast(),
+            extra: ex[6],
+            expressions: group_exprs,
+        };
+        let (plan, flags) = group::compile_head(&group, attempt == 0, ex[3], ex[4], ex[5])?;
+        if (flags & 1) == 0 {
             return Ok(false);
         }
         if attempt == 0
             && agg_members_again(
                 true,
-                (ca.u[0] & 4) != 0,
+                (flags & 4) != 0,
                 true,
-                (ca.u[0] & 8) != 0,
-                (ca.u[0] & 16) != 0,
-                (ca.u[0] & 32) != 0,
-                (ca.u[0] & 64) != 0,
+                (flags & 8) != 0,
+                (flags & 16) != 0,
+                (flags & 32) != 0,
+                (flags & 64) != 0,
             )
         {
             continue;
         }
-        let mut wr = SiftPbLeafArgs::default();
-        wr.u[0] = 17; // write *spec = p.spec, *scan_tlist = p.scan_tlist
-        wr.p[0] = ca.p[0];
-        wr.p[1] = ex[7]; // spec_out
-        wr.p[2] = a.p[0]; // scan_tlist_out
-        backend::cte_gsets::gsets::op_gsets(&mut wr)?;
+        group::write_spec(plan, ex[7], a.p[0])?;
         return Ok(true);
     }
     Ok(false)
@@ -861,18 +777,11 @@ fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
 
 pub(super) fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
     let lim = query::text_arms() as i32;
-    let mut ta = SiftPbLeafArgs::default();
-    ta.u[0] = 18; // text_qual(p, ri, lim)
-    ta.p[0] = p;
-    ta.p[1] = ri;
-    ta.i[0] = lim as i64;
-    backend::cte_gsets::gsets::op_gsets(&mut ta)?;
-    Ok(ta.u[0] != 0)
+    group::text_qual(p, ri, lim as i64)
 }
 
 pub(super) fn compile_text_rs(p: *mut c_void) -> Result<bool, SiftError> {
-    let ta = pb_op1(backend::cte_gsets::gsets::op_gsets, 19, p)?;
-    Ok(ta.u[0] != 0)
+    group::compile_text(p)
 }
 
 pub(super) fn compile_aggregate(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
@@ -886,6 +795,5 @@ pub(super) fn export_score_col(
     e: *mut c_void,
     o: *mut c_void,
 ) -> Result<u64, SiftError> {
-    let sc = pb_op3(backend::cte_gsets::gsets::op_gsets, 20, p, e, o)?;
-    Ok(sc.u[0])
+    group::score_column(p, e, o)
 }

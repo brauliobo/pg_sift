@@ -280,21 +280,6 @@ pub fn expr_build(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     };
     Ok(())
 }
-pub fn walk_mut(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match a.u[0] {
-        0 => a.u[0] = pg_leaf::walk_expr(a.p[0], ap_pb_walk_tramp as *mut c_void, a.p[1])?,
-        1 => {
-            a.u[0] = pg_leaf::walk_query(
-                a.p[0],
-                ap_pb_walk_tramp as *mut c_void,
-                a.p[1],
-                a.i[0] as i32,
-            )?
-        }
-        _ => a.p[0] = pg_leaf::mutate_expr(a.p[0], ap_pb_mut_tramp as *mut c_void, a.p[1])?,
-    }
-    Ok(())
-}
 pub fn str(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     if a.u[0] == 0 {
         a.p[0] = pg_leaf::duplicate_n(a.p[0], a.u[1])?;
@@ -313,20 +298,5 @@ pub fn ereport(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     pack!(ap, p = [a.p[0], a.p[1]]);
     let _ = op_d(1, 9, ap)?;
-    Ok(())
-}
-pub fn cat_str(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let p = match a.u[0] {
-        0 => pg_leaf::operator_info(a.u[1])?.name,
-        1 => {
-            let ap = pg_leaf::attribute_name(a.u[1], a.i[0], 1)?;
-            ap
-        }
-        2 => pg_leaf::relation_name(a.u[1])?,
-        4 => pg_leaf::function_info(a.u[1])?.name,
-        6 => pg_leaf::quote_name(a.p[0])?,
-        _ => ptr::null_mut(),
-    };
-    *a = SiftPbLeafArgs::default().ptrs((p,));
     Ok(())
 }

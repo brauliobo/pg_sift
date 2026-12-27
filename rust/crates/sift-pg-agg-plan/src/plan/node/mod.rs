@@ -32,6 +32,7 @@ pub mod scan;
 #[cfg(feature = "host-pg")]
 pub mod stream;
 
+pub(crate) mod snapshot;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use std::ffi::CString;

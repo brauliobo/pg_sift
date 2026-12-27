@@ -23,7 +23,7 @@ use super::refuse::{arm_cost_note_rs, arms_noted};
 use super::{
     PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, PB_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH,
     PB_TAG_PROJ_PATH as TAG_PROJ_PATH, TAG_GATHER_PATH, bms_membership, list_len, list_nth,
-    list_nth_oid, node_tag, pg_cat_oid, pg_cat_str, pg_lappend,
+    list_nth_oid, node_tag, pg_lappend,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -183,7 +183,7 @@ pub fn arm_plan_note_rs(
 
     let mut note = String::new();
     if has_scan {
-        let rname_p = pg_cat_str(2, idx_oid, 0, ptr::null())?;
+        let rname_p = pg_leaf::relation_name(idx_oid)?.cast::<core::ffi::c_char>();
         // SAFETY: `get_rel_name` returns null or NUL-terminated string.
         let rname = unsafe { super::cstr_opt(rname_p) }.unwrap_or("");
         let gran = (rows_in_units / granule_rows.max(1.0)).ceil();
@@ -352,7 +352,7 @@ pub fn float_factor_sum_rs(a: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let oi = query::tail::op_func_info(op);
-    let func = pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?; // get_opcode
+    let func = pg_leaf::operator_info(oi.op_or_result_type)?.function; // get_opcode
     if !matches!(
         func,
         F_FLOAT4MUL | F_FLOAT8MUL | F_FLOAT48MUL | F_FLOAT84MUL
@@ -394,10 +394,10 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     {
         return Ok(None);
     }
-    if pg_cat_oid(0, si.eq_op, 0, 0, 0)? != eq {
+    if pg_leaf::operator_info(si.eq_op)?.function != eq {
         return Ok(None);
     }
-    if si.sort_op != 0 && pg_cat_oid(0, si.sort_op, 0, 0, 0)? != lt {
+    if si.sort_op != 0 && pg_leaf::operator_info(si.sort_op)?.function != lt {
         return Ok(None);
     }
     Ok(Some(k))
@@ -414,8 +414,10 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
     let aggfilter = ai.filter;
     let aggargtypes = ai.arg_types;
 
-    let name_p = pg_cat_str(4, aggfnoid, 0, ptr::null())?; // get_func_name
-    let ns = pg_cat_oid(10, aggfnoid, 0, 0, 0)? as u32; // get_func_namespace
+    let name_p = pg_leaf::function_info(aggfnoid)?
+        .name
+        .cast::<core::ffi::c_char>(); // get_func_name
+    let ns = pg_leaf::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
     let ad = backend::sift_range::aggregate_direction(a.cast_mut())?;
     let argdir = ad as i32;
     if argdir >= 0 {

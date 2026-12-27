@@ -13,8 +13,8 @@ use sift_host::SiftError;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, bms_is_member, list_len, list_nth, node_tag,
-    pg_cat_oid, pg_equal, pg_lappend, pg_mcxt_delete, pg_mcxt_switch,
+    PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, bms_is_member, list_len, list_nth, node_tag, pg_equal,
+    pg_lappend, pg_mcxt_delete, pg_mcxt_switch,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -76,7 +76,7 @@ fn bounded_keys_rs(
             if tp == 0 {
                 return Ok(None);
             }
-            let strat = pg_cat_oid(2, oi.op_or_result_type, family as u64, 0, 0)? as i32;
+            let strat = pg_leaf::operator_strategy(oi.op_or_result_type, family as u64)? as i32;
             if !fuse_narrow_bound(strat, v, &mut lo, &mut hi) {
                 return Ok(None);
             }
@@ -84,7 +84,8 @@ fn bounded_keys_rs(
             let oi = query::tail::op_func_info(q);
             if oi.use_or == 0
                 || !lead_var(list_nth(oi.args, 0), att)
-                || pg_cat_oid(2, oi.op_or_result_type, family as u64, 0, 0)? != BT_EQUAL_STRAT
+                || pg_leaf::operator_strategy(oi.op_or_result_type, family as u64)?
+                    != BT_EQUAL_STRAT
             {
                 return Ok(None);
             }

@@ -230,10 +230,10 @@ fn deparse_expr(
 }
 
 fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, SiftError> {
-    let a = super::ca_call(21, 5, 0, e, ptr::null_mut())?;
-    let first_var = a.p[1];
-    let step_txt = if a.i[0] > 0 && !a.p[2].is_null() {
-        cstr_owned(a.p[2].cast::<c_char>())
+    let a = crate::plan::node::snapshot::calendar(e)?;
+    let first_var = a.var;
+    let step_txt = if a.step > 0 && !a.label.is_null() {
+        cstr_owned(a.label.cast::<c_char>())
     } else {
         String::new()
     };
@@ -374,12 +374,8 @@ fn dimension_names(
     es: *mut c_void,
     mut names: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut wa = CoreAArgs::default();
-    wa.w[0] = 6;
-    wa.w[1] = 0;
-    wa.p[0] = ps;
-    ca_op(21, &mut wa)?;
-    let rels = wa.p[2];
+    let wa = crate::plan::node::snapshot::walk_state(ps, 0)?;
+    let rels = wa.states;
     let tag = explain_join_tag(mode);
     let mut rti = -1i32;
     loop {
@@ -437,8 +433,8 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
     rs_void(|| {
         // SAFETY: caller guarantees `ext_ptr` is valid.
         let ext = unsafe { &*ext_ptr };
-        let ca = super::ca_call(25, 4, 0, css, ptr::null_mut())?;
-        let custom_ps = ca.p[3];
+        let ca = crate::plan::node::snapshot::custom_scan(css)?;
+        let custom_ps = ca.children;
         let ndims = ext.ndims.max(0) as usize;
         let mut names = ptr::null_mut();
         let mut first_rows = 0i64;
@@ -460,18 +456,14 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
             let mut probes = 0u64;
             for d in 0..ndims {
                 let child = pg_list_nth(custom_ps, d)?;
-                let ra = super::ca_call(21, 8, 0, child, ptr::null_mut())?;
-                read += ra.u[0];
-                loaded += ra.u[1];
-                index_scans += ra.u[2];
-                probes += ra.u[3];
+                let ra = crate::plan::node::snapshot::lookup_reads(child)?;
+                read += ra.read;
+                loaded += ra.loaded;
+                index_scans += ra.index_scans;
+                probes += ra.probes;
                 if ext.dim[d].probed {
-                    let mut wa = CoreAArgs::default();
-                    wa.w[0] = 6;
-                    wa.w[1] = 1;
-                    wa.p[0] = child;
-                    ca_op(21, &mut wa)?;
-                    probes += wa.u[0];
+                    let wa = crate::plan::node::snapshot::walk_state(child, 1)?;
+                    probes += wa.result;
                 }
             }
             let ops = build_lookup_reads_ops(
@@ -564,8 +556,8 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
         let spec = unsafe { &*spec_ptr };
-        let ca = super::ca_call(25, 4, 0, css, ptr::null_mut())?;
-        let tlist = ca.p[2];
+        let ca = crate::plan::node::snapshot::custom_scan(css)?;
+        let tlist = ca.targets;
         let dpctx = super::ca_call3_b(21, 1, 0, 0, true, es, css, ancestors)?.p[2];
         explain_text(
             es,
@@ -592,8 +584,8 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             }
             let is_var = pg_op(9, e as usize as u64, 0, 0)? == 1;
             let has_vars = if comp && spec.ext.is_null() && !is_var {
-                let va = super::ca_call(21, 5, 0, e, ptr::null_mut())?;
-                !va.p[1].is_null()
+                let va = crate::plan::node::snapshot::calendar(e)?;
+                !va.var.is_null()
             } else {
                 false
             };
@@ -731,8 +723,8 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
         dp.p[2] = ancestors;
         ca_op(21, &mut dp)?;
         let dpctx = dp.p[2];
-        let ca = super::ca_call(25, 4, 0, css, ptr::null_mut())?;
-        let rewritten = ca.p[1];
+        let ca = crate::plan::node::snapshot::custom_scan(css)?;
+        let rewritten = ca.rewritten;
         let mut aggs = Vec::new();
         collect_aggs_preorder(rewritten, &mut aggs)?;
         let mut labels = ptr::null_mut();

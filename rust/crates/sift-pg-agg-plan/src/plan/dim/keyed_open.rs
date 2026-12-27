@@ -41,9 +41,8 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
         }
         let tag = pg_op(9, cur, 0, 0)? as u32;
         let is_extra = if tag == 99 {
-            let ea =
-                crate::plan::node::ca_call(22, 5, 0, cur as usize as *mut c_void, ptr::null_mut())?;
-            (ea.b[1], ea.b[2])
+            let ea = crate::plan::node::snapshot::expression(cur as usize as *mut c_void)?;
+            (ea.case_or_array, ea.case_when)
         } else {
             (false, false)
         };
@@ -81,10 +80,10 @@ fn keyed_is_type_sensitive(
     heap: *mut HostRel,
     btree: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let ia = crate::plan::node::ca_call(23, 0, 0, inner, ptr::null_mut())?;
-    let scan_ps = ia.p[2];
-    let sa = crate::plan::node::ca_call(23, 0, 0, scan_ps, ptr::null_mut())?;
-    let scan_plan = sa.p[4];
+    let ia = crate::plan::node::snapshot::plan_state(inner, false)?;
+    let scan_ps = ia.outer;
+    let sa = crate::plan::node::snapshot::plan_state(scan_ps, false)?;
+    let scan_plan = sa.plan;
 
     let ha = heap_btree_meta(heap, btree)?;
     let natts = ha.s[0];
@@ -96,20 +95,20 @@ fn keyed_is_type_sensitive(
             return Ok(true);
         }
     }
-    let p0 = crate::plan::node::ca_call(24, 0, 0, scan_plan, ptr::null_mut())?;
-    if custom_type_walk(p0.p[4])? || custom_type_walk(p0.p[5])? || custom_type_walk(pred)? {
+    let p0 = crate::plan::node::snapshot::plan_tree(scan_plan, ptr::null_mut())?;
+    if custom_type_walk(p0.targets)? || custom_type_walk(p0.quals)? || custom_type_walk(pred)? {
         return Ok(true);
     }
-    let p1 = crate::plan::node::ca_call(24, 1, 0, scan_plan, ptr::null_mut())?;
-    // IndexScan: p1.p[2]=indexqual, p1.p[4]=indexorderby
-    // IndexOnlyScan: p1.p[2]=indexqual, p1.p[3]=recheckqual, p1.p[4]=indexorderby, p1.p[5]=indextlist
-    if !p1.p[5].is_null() {
-        Ok(custom_type_walk(p1.p[2])?
-            || custom_type_walk(p1.p[3])?
-            || custom_type_walk(p1.p[4])?
-            || custom_type_walk(p1.p[5])?)
-    } else if p1.w[1] != 0 {
-        Ok(custom_type_walk(p1.p[2])? || custom_type_walk(p1.p[4])?)
+    let p1 = crate::plan::node::snapshot::plan_details(scan_plan)?;
+    // IndexScan: p1.expressions=indexqual, p1.keys=indexorderby
+    // IndexOnlyScan: p1.expressions=indexqual, p1.secondary=recheckqual, p1.keys=indexorderby, p1.ordering=indextlist
+    if !p1.ordering.is_null() {
+        Ok(custom_type_walk(p1.expressions)?
+            || custom_type_walk(p1.secondary)?
+            || custom_type_walk(p1.keys)?
+            || custom_type_walk(p1.ordering)?)
+    } else if p1.index_id != 0 {
+        Ok(custom_type_walk(p1.expressions)? || custom_type_walk(p1.keys)?)
     } else {
         Ok(true)
     }
@@ -120,55 +119,55 @@ fn keyed_shape(
     k: &mut RsKeyedDim,
 ) -> Result<Option<(*mut c_void, *mut c_void)>, SiftError> {
     loop {
-        let b = crate::plan::node::ca_call(23, 1, 0, ps, ptr::null_mut())?;
-        if b.w[1] == 3 && b.b[0] {
-            if b.b[1] {
+        let b = crate::plan::node::snapshot::scan_state(ps, core::ptr::null_mut())?;
+        if b.kind == 3 && b.simple {
+            if b.returns_set {
                 return Ok(None);
             }
             k.wrappers.insert(0, ps);
-            ps = b.p[1];
+            ps = b.child_or_index;
         } else {
             break;
         }
     }
-    let a = crate::plan::node::ca_call(23, 0, 0, ps, ptr::null_mut())?;
-    let b = crate::plan::node::ca_call(23, 1, 0, ps, ptr::null_mut())?;
-    if b.w[1] != 8 || !b.b[0] {
+    let a = crate::plan::node::snapshot::plan_state(ps, false)?;
+    let b = crate::plan::node::snapshot::scan_state(ps, core::ptr::null_mut())?;
+    if b.kind != 8 || !b.simple {
         // w[1] == 8 denotes NestLoopState
         return Ok(None);
     }
     k.loop_ps = ps;
-    k.inner = a.p[3];
-    let nl_plan = a.p[4];
-    let oa = crate::plan::node::ca_call(23, 0, 0, a.p[2], ptr::null_mut())?;
-    let mut outer_plan = oa.p[4];
+    k.inner = a.inner;
+    let nl_plan = a.plan;
+    let oa = crate::plan::node::snapshot::plan_state(a.outer, false)?;
+    let mut outer_plan = oa.plan;
     loop {
-        let op0 = crate::plan::node::ca_call(24, 0, 0, outer_plan, ptr::null_mut())?;
-        if op0.b[3] {
+        let op0 = crate::plan::node::snapshot::plan_tree(outer_plan, ptr::null_mut())?;
+        if op0.sort_or_gather {
             // Sort / IncrementalSort / Gather / GatherMerge
-            outer_plan = op0.p[2];
+            outer_plan = op0.left;
         } else {
             break;
         }
     }
-    let nlp = crate::plan::node::ca_call(24, 1, 0, nl_plan, ptr::null_mut())?;
-    let op1 = crate::plan::node::ca_call(24, 1, 0, outer_plan, ptr::null_mut())?;
-    let ib = crate::plan::node::ca_call(23, 1, 0, k.inner, ptr::null_mut())?;
+    let nlp = crate::plan::node::snapshot::plan_details(nl_plan)?;
+    let op1 = crate::plan::node::snapshot::plan_details(outer_plan)?;
+    let ib = crate::plan::node::snapshot::scan_state(k.inner, core::ptr::null_mut())?;
     // JOIN_INNER=0, JOIN_LEFT=1; joinqual==NIL; nestParams!=NIL; outer is sift_agg_plan_methods; inner is plain LimitState.
-    if (nlp.s[1] != 0 && nlp.s[1] != 1)
-        || !nlp.p[2].is_null()
-        || nlp.p[3].is_null()
-        || !op1.b[2]
-        || ib.w[1] != 9
-        || !ib.b[0]
+    if (nlp.option != 0 && nlp.option != 1)
+        || !nlp.expressions.is_null()
+        || nlp.secondary.is_null()
+        || !op1.aggregate
+        || ib.kind != 9
+        || !ib.simple
     {
         return Ok(None);
     }
-    let ia = crate::plan::node::ca_call(23, 0, 0, k.inner, ptr::null_mut())?;
-    let lim1 = crate::plan::node::ca_call(24, 1, 0, ia.p[4], ptr::null_mut())?;
-    let lim_count = lim1.p[2];
-    let lim_offset = lim1.p[3];
-    if lim1.s[1] != 0 || !lim_offset.is_null() || lim_count.is_null() {
+    let ia = crate::plan::node::snapshot::plan_state(k.inner, false)?;
+    let lim1 = crate::plan::node::snapshot::plan_details(ia.plan)?;
+    let lim_count = lim1.expressions;
+    let lim_offset = lim1.secondary;
+    if lim1.option != 0 || !lim_offset.is_null() || lim_count.is_null() {
         return Ok(None);
     }
     if pg_op(9, lim_count as usize as u64, 0, 0)? != 2 {
@@ -177,21 +176,21 @@ fn keyed_shape(
     let cpack = pg_op(11, lim_count as usize as u64, 0, 0)?;
     let ctype = (cpack & 0xffff_ffff) as u32;
     let cnull = (cpack >> 32) != 0;
-    let cv = crate::plan::node::ca_call(22, 5, 0, lim_count, ptr::null_mut())?;
-    if cnull || ctype != INT8OID || cv.u[0] != 1 {
+    let cv = crate::plan::node::snapshot::expression(lim_count)?;
+    if cnull || ctype != INT8OID || cv.value != 1 {
         return Ok(None);
     }
-    let scan_ps = ia.p[2];
-    let sa = crate::plan::node::ca_call(23, 0, 0, scan_ps, ptr::null_mut())?;
-    let sb = crate::plan::node::ca_call(23, 1, 0, scan_ps, ptr::null_mut())?;
-    if sa.b[1] || sb.b[3] || sb.w[1] != 10 {
-        // w[1] == 10 denotes IndexScanState or IndexOnlyScanState; sb.b[3] = parallel_aware
+    let scan_ps = ia.outer;
+    let sa = crate::plan::node::snapshot::plan_state(scan_ps, false)?;
+    let sb = crate::plan::node::snapshot::scan_state(scan_ps, core::ptr::null_mut())?;
+    if sa.has_subplans || sb.parallel || sb.kind != 10 {
+        // w[1] == 10 denotes IndexScanState or IndexOnlyScanState; sb.parallel = parallel_aware
         return Ok(None);
     }
     let mut params_bms = ptr::null_mut();
-    let np = pg_list_len(nlp.p[3])?;
+    let np = pg_list_len(nlp.secondary)?;
     for i in 0..np {
-        let p = pg_list_nth(nlp.p[3], i)?;
+        let p = pg_list_nth(nlp.secondary, i)?;
         let (paramno, var) = crate::plan::node::nlp_param(p)?;
         let vpacked = pg_op(10, var as usize as u64, 0, 0)?;
         let varno = (vpacked & 0xffff) as i32;
@@ -202,14 +201,14 @@ fn keyed_shape(
         }
         params_bms = pg_bms_add(params_bms, paramno)?;
     }
-    let ip0 = crate::plan::node::ca_call(24, 0, 0, ia.p[4], ptr::null_mut())?;
-    let subset = pg_bms_subset(ip0.p[7], params_bms)?;
+    let ip0 = crate::plan::node::snapshot::plan_tree(ia.plan, ptr::null_mut())?;
+    let subset = pg_bms_subset(ip0.pruning_or_params, params_bms)?;
     pg_bms_free(params_bms)?;
     if !subset {
         return Ok(None);
     }
-    let heap = sb.p[2];
-    let btree = sb.p[1];
+    let heap = sb.relation;
+    let btree = sb.child_or_index;
     let ha = heap_btree_meta(heap.cast(), btree)?;
     if !ha.b[0] || dimcache_unstable(ha.p[2])? {
         return Ok(None);
@@ -218,8 +217,8 @@ fn keyed_shape(
 }
 
 fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
-    let psa = crate::plan::node::ca_call(23, 0, 0, ps, ptr::null_mut())?;
-    let snap = psa.p[1];
+    let psa = crate::plan::node::snapshot::plan_state(ps, false)?;
+    let snap = psa.snapshot;
     let Some((heap, btree)) = keyed_shape(ps, k)? else {
         return Ok(false);
     };
@@ -227,18 +226,14 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         return Ok(false);
     }
     let params = nestloop_params(k.loop_ps)?;
-    let ia = crate::plan::node::ca_call(23, 0, 0, k.inner, ptr::null_mut())?;
-    let scan_ps = ia.p[2];
-    let mut id_a = CoreAArgs::default();
-    id_a.w[0] = 1;
-    id_a.p[0] = scan_ps;
-    id_a.p[6] = params;
-    ca_op(23, &mut id_a)?;
-    if id_a.p[5].is_null() {
+    let ia = crate::plan::node::snapshot::plan_state(k.inner, false)?;
+    let scan_ps = ia.outer;
+    let id_a = crate::plan::node::snapshot::scan_state(scan_ps, params)?;
+    if id_a.identity.is_null() {
         return Ok(false);
     }
     // SAFETY: `sift_dimcache_keyed_identity` returns a valid C string.
-    let sig = unsafe { CStr::from_ptr(id_a.p[5].cast::<c_char>()) }
+    let sig = unsafe { CStr::from_ptr(id_a.identity.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned();
     let mut loc_h = CRelFileLocator::default();
@@ -353,8 +348,8 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
         if !gucs.b[1] || unsafe { sift_cache_limit_bytes() } == 0 {
             return Ok(ptr::null_mut());
         }
-        let b = crate::plan::node::ca_call(23, 1, 0, ps, ptr::null_mut())?;
-        if (b.w[1] != 3 && b.w[1] != 8) || b.b[2] {
+        let b = crate::plan::node::snapshot::scan_state(ps, core::ptr::null_mut())?;
+        if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
             return Ok(ptr::null_mut());
         }
         let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;

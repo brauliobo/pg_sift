@@ -14,8 +14,8 @@ pub(crate) use crate::f2::scope::leaf::unnest_plan::{
     u_pg_vet_begin, u_pg_zone_tests,
 };
 pub(crate) use crate::f2::scope::leaf::unnest_scan::{
-    u_pg_att_map, u_pg_elem_leaf_pred, u_pg_elem_pushes, u_pg_emit_late, u_pg_err_rethrow,
-    u_pg_eval_param, u_pg_get_opcode, u_pg_gsink_finish, u_pg_heap_fetch_qual, u_pg_heap_late_keep,
+    sift_f2agg_unnest_qual, u_pg_att_map, u_pg_elem_leaf_pred, u_pg_elem_pushes, u_pg_emit_late,
+    u_pg_err_rethrow, u_pg_eval_param, u_pg_get_opcode, u_pg_gsink_finish, u_pg_heap_late_keep,
     u_pg_heap_next, u_pg_heap_open, u_pg_heap_val, u_pg_key_value_text, u_pg_op_strategy,
     u_pg_par_plan_scan, u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_meta,
     u_pg_row_test_one, u_pg_try_col_read, u_pg_where_array_ops, u_pg_where_estate,

@@ -4,6 +4,7 @@
 //! handling (`b632eeadb3`).
 
 use crate::abi::consts::{BTREE_AM_OID, RELKIND_INDEX};
+use crate::ile::leaf;
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::client::{bitmap, fd_set};
@@ -133,7 +134,7 @@ fn cheapest_index_path(
         }
         sc += extra;
         tc += extra;
-        ile_op(201, &[ptr_u64(found), sc.to_bits(), tc.to_bits()])?;
+        leaf::path_cost(found, sc, tc)?;
     }
     Ok(found)
 }
@@ -188,7 +189,7 @@ pub unsafe extern "C" fn sift_agg_dim_path(
             )
         {
             let seq = ile_op_ptr(225, &[4, ptr_u64(root), ptr_u64(dim)])?;
-            if (ile_op(225, &[5, ptr_u64(seq), ptr_u64(best)])? as i64) < 0 {
+            if (leaf::compare_costs(seq, best)? as i64) < 0 {
                 best = seq;
             }
         }
@@ -228,9 +229,9 @@ pub unsafe extern "C" fn sift_agg_dim_path(
                 conds = list_append(conds, cond)?;
                 continue;
             }
-            let arr_d = ile_op(320, &[ptr_u64(arr_node)])?;
+            let arr_d = leaf::constant_value(ptr_u64(arr_node))?;
             let aw = ile_op_raw(307, &[arr_d])?;
-            let count = ile_op(225, &[14, aw[0]])? as i32;
+            let count = leaf::array_length(aw[0])? as i32;
             if aw[1] != 0 {
                 super::pg_leaf::pg_free(u64_ptr(aw[0]))?;
             }
@@ -313,7 +314,7 @@ pub unsafe extern "C" fn sift_agg_dim_path(
                             per_tup,
                             cold,
                         );
-                        ile_op(201, &[ptr_u64(ip), pinfo[1], new_tot.to_bits()])?;
+                        leaf::path_cost(ip, f64::from_bits(pinfo[1]), new_tot)?;
                         if new_tot < ile_op_f64(224, &[5, 5, ptr_u64(root), ptr_u64(best)])? {
                             best = ip;
                         }
@@ -504,7 +505,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
                     ok = false;
                     break;
                 }
-                ile_op(40, &[ptr_u64(c), 0, fw[0], 1])?;
+                leaf::change_vars(c, fw[0], 1)?;
                 quals = list_append(quals, c)?;
             }
             if !ok {
@@ -530,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
                 pg_op(7, ptr_u64(quals), 0, 1)?
             };
             let tl = list_append(ptr::null_mut(), te)?;
-            let perms = ile_op(225, &[8, ptr_u64(root), ptr_u64(rte)])?;
+            let perms = leaf::copy_permissions(root, rte)?;
             if perms != 0 {
                 fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
             }
@@ -559,10 +560,10 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
             let rr = ile_op_ptr(40, &[ptr_u64(jd.rel), 9, 3, ptr_u64(cond), ptr_u64(root)])?;
             let jd_rows = f64::from_bits(ile_op_raw(204, &[ptr_u64(jd.rel)])?[5]);
             let est = ile_op_f64(213, &[0, jd_rows.min(kp_rows * jd_rows / ndist).to_bits()])?;
-            ile_op(225, &[12, ptr_u64(rr), est.to_bits()])?;
+            leaf::set_rows(rr, est)?;
             let p = cheapest_index_path(root, rr, jd.path, kp_tot)?;
             if p != jd.path {
-                ile_op(225, &[13, ptr_u64(rr), ptr_u64(sub)])?;
+                leaf::set_subroot(rr, sub)?;
                 s.dim[d].path = p;
             }
         }
@@ -587,7 +588,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_plan(
             let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(last_ri)])?[0]);
             let sa_args = u64_ptr::<c_void>(pg_op(27, ptr_u64(cl), 0, 1)?);
             let prm = list_nth(sa_args, 1)?;
-            ile_op(225, &[11, ptr_u64(root), rw[2], ptr_u64(prm)])?;
+            leaf::init_plan(root, rw[2], prm)?;
         }
         Ok(())
     })
@@ -733,7 +734,7 @@ fn push_key_to_leaves(
             if ex.is_null() {
                 return Ok(false);
             }
-            ile_op(41, &[ptr_u64(plan), 5, ptr_u64(ex)])?;
+            leaf::append_qual(plan, ex)?;
             Ok(true)
         }
         _ => {
@@ -757,7 +758,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
 ) {
     ile_pg_entry!((), {
         let mut toid = if fact_oid != 0 {
-            ile_op(125, &[7, u64::from(fact_oid)])? as u32
+            leaf::index_relation(fact_oid)? as u32
         } else {
             0
         };
@@ -808,7 +809,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
                     continue;
                 }
                 let mut fatt = xd.fatt[k] as i16;
-                if ile_op(103, &[u64::from(fact_oid)])? == u64::from(RELKIND_INDEX) {
+                if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
                     let idx = ile_op_ptr(411, &[2, u64::from(fact_oid), 0])?;
                     let im = ile_op_raw(125, &[15, ptr_u64(idx)])?;
                     let natts = im[2] as i32;
@@ -818,7 +819,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
                     } else {
                         0
                     };
-                    ile_op(411, &[3, ptr_u64(idx), 0])?;
+                    leaf::close_index(idx, 0)?;
                 }
                 if fatt > 0 {
                     let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;

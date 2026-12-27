@@ -4,7 +4,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 use core::slice;
@@ -23,8 +22,8 @@ use super::core_bridge::{card_estimate_rs, card_sample_kept_rs};
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, SiftPbLeafArgs, bms_membership, list_len, list_nth, node_tag,
-    pg_lappend, pg_list_free,
+    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, bms_membership, list_len, list_nth, node_tag, pg_lappend,
+    pg_list_free,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 
@@ -63,13 +62,7 @@ fn pg_counted(
         if !est.shared[i] || cq.eq[i].is_null() {
             continue;
         }
-        let mut sa = SiftPbLeafArgs::default();
-        sa.u[0] = 0; // check MCV match for eq[i]
-        sa.p[0] = root.cast();
-        sa.p[1] = cq.eq[i].cast_mut();
-        sa.u[1] = relid;
-        backend::core_ops::tail::stats(&mut sa)?;
-        if sa.u[0] != 0 {
+        if pg_leaf::mcv_hit(root.cast(), cq.eq[i].cast_mut(), relid as i64)? != 0 {
             return Ok(true);
         }
     }
@@ -96,13 +89,9 @@ fn card_rel_apply(
         return Ok(false);
     }
     let rest_sel = if !cq.rest.is_null() {
-        let mut sa = SiftPbLeafArgs::default();
-        sa.u[0] = 1; // clauselist_selectivity(root, cq.rest, 0, JOIN_INNER, NULL)
-        sa.p[0] = root.cast();
-        sa.p[1] = cq.rest;
-        sa.i[0] = 0;
-        backend::core_ops::tail::selectivity(&mut sa)?;
-        sa.d[0]
+        let sa =
+            pg_leaf::clauselist_selectivity(root.cast(), cq.rest, 0, 0, core::ptr::null_mut())?;
+        sa
     } else {
         1.0
     };
@@ -331,10 +320,10 @@ pub fn card_shape_prune_rs(
             }
         }
         if let Some(ov) = matched_ov {
-            let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root.cast(), ri)?;
+            let sa = pg_leaf::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
             // SAFETY: `view` was verified non-null when `matched_ov` was set.
             let tg = unsafe { (*view).total_granules } as f64;
-            share *= card_shape_prune_factor(sa.d[0], ov, tg);
+            share *= card_shape_prune_factor(sa, ov, tg);
         } else {
             others = pg_lappend(others, ri)?;
         }

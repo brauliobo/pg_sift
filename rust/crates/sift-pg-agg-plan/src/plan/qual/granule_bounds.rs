@@ -134,8 +134,8 @@ struct BoundCtx {
 }
 
 fn unwrap_rinfo(n: *const c_void) -> Result<*const c_void, SiftError> {
-    let a = crate::plan::node::ca_call(22, 5, 0, n.cast_mut(), ptr::null_mut())?;
-    Ok(a.p[1])
+    let a = crate::plan::node::snapshot::expression(n.cast_mut())?;
+    Ok(a.clause)
 }
 
 fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<i64>, SiftError> {
@@ -143,8 +143,12 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
     let (d, isnull, t) = if tag == 2 {
         // Const
         let pk = pg_op(11, e as usize as u64, 0, 0)?;
-        let ca = crate::plan::node::ca_call(22, 5, 0, e.cast_mut(), ptr::null_mut())?;
-        (ca.u[0] as usize, (pk >> 32) != 0, (pk & 0xffff_ffff) as u32)
+        let ca = crate::plan::node::snapshot::expression(e.cast_mut())?;
+        (
+            ca.value as usize,
+            (pk >> 32) != 0,
+            (pk & 0xffff_ffff) as u32,
+        )
     } else if tag == 3 {
         // Param
         let Some((val, null)) = param_value_res(c.params, e)? else {

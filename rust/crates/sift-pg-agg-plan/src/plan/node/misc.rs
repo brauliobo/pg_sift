@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
         if a.b[0] {
             return Ok(slot);
         }
-        let _ = super::ca_call(31, 1, 2, store, ptr::null_mut())?;
+        crate::plan::node::snapshot::clear_store(store)?;
         Ok(ptr::null_mut())
     })
 }
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
         // SAFETY: caller guarantees `f` is valid.
         let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
         if !store.is_null() {
-            let _ = super::ca_call(31, 1, 3, store, ptr::null_mut())?;
+            crate::plan::node::snapshot::end_store(store)?;
         }
         if !row_cx.is_null() {
             unsafe { sift_r3_mcxt_delete(row_cx.cast::<HostMemCtx>()) };
@@ -145,8 +145,8 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
         if !chk.b[2] {
             return Ok(());
         }
-        let p1 = super::ca_call(24, 1, 0, plan, ptr::null_mut())?;
-        let orig_tlist = p1.p[4];
+        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
+        let orig_tlist = p1.keys;
         let mut out_tlist = ptr::null_mut();
         for i in 0..pg_list_len(orig_tlist)? {
             let te = pg_list_nth(orig_tlist, i)?;
@@ -282,7 +282,7 @@ fn reset_pgexpr_arr(arr: *mut *mut c_void, list: *const c_void) -> Result<(), Si
         return Ok(());
     }
     for i in 0..pg_list_len(list)? {
-        let _ = super::ca_call(31, 4, 2, unsafe { *arr.add(i) }, ptr::null_mut())?;
+        crate::plan::node::snapshot::reset_expr_cache(unsafe { *arr.add(i) })?;
     }
     Ok(())
 }
@@ -298,14 +298,14 @@ pub fn exec_reset_res(spec_ptr: *const CSiftAggSpec) -> Result<(), SiftError> {
     }
     let x = unsafe { &*spec.exec.cast::<CSiftAggExec>() };
     for p in [x.qual, x.qual_uncast] {
-        let _ = super::ca_call(31, 4, 2, p, ptr::null_mut())?;
+        crate::plan::node::snapshot::reset_expr_cache(p)?;
     }
     reset_pgexpr_arr(x.item, spec.pgexpr)?;
     if !spec.ext.is_null() {
         let ext = unsafe { &*spec.ext };
         if !x.joined.is_null() {
             for j in 0..pg_list_len(ext.jexpr)? {
-                let _ = super::ca_call(31, 4, 3, unsafe { *x.joined.add(j) }, ptr::null_mut())?;
+                crate::plan::node::snapshot::reset_key(unsafe { *x.joined.add(j) })?;
             }
         }
         reset_pgexpr_arr(x.map_joined, ext.jexpr)?;
@@ -587,11 +587,11 @@ pub unsafe extern "C" fn sift_agg_agg_linear(
         if knull || !oid_is_int(ktype) || !oid_is_int(vtype) {
             return Ok(false);
         }
-        let cv = super::ca_call(22, 5, 0, k_node, ptr::null_mut())?;
+        let cv = crate::plan::node::snapshot::expression(k_node)?;
         let kv = match ktype {
-            INT2OID => i64::from(cv.u[0] as i16),
-            INT4OID => i64::from(cv.u[0] as i32),
-            _ => cv.u[0] as i64,
+            INT2OID => i64::from(cv.value as i16),
+            INT4OID => i64::from(cv.value as i32),
+            _ => cv.value as i64,
         };
         if o == b'-' && var_left && kv == i64::MIN {
             return Ok(false);

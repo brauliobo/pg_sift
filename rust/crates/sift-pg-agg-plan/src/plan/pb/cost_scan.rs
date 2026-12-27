@@ -4,7 +4,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
@@ -24,9 +23,8 @@ use super::{
     PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
     PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH,
-    PB_TAG_SORT_PATH as TAG_SORT_PATH, SiftPbLeafArgs, TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO,
-    TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, bms_membership, list_len, list_nth, node_tag, pg_cat_oid,
-    pg_expr_walk,
+    PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH,
+    TAG_UNIQUE_PATH, bms_membership, list_len, list_nth, node_tag, pg_expr_walk,
 };
 use crate::plan::consts::{TAG_FUNCEXPR, TAG_OPEXPR};
 
@@ -88,16 +86,21 @@ pub fn range_prune_rs(indexoid: u32, quals: *const c_void) -> Result<f64, SiftEr
 }
 
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
-    let mut sc = SiftPbLeafArgs::default();
-    sc.u[0] = 4; // lookup STATRELATTINH stadistinct for table/index attno
-    sc.u[1] = relid as u64;
-    sc.u[2] = u64::from(is_table);
-    sc.i[0] = attno as i64;
-    backend::core_ops::tail::syscache(&mut sc)?;
-    if sc.u[0] == 0 {
+    let (table, column) = if is_table {
+        (u64::from(relid), i64::from(attno))
+    } else {
+        let index = pg_leaf::lookup_index(u64::from(relid), i64::from(attno))?;
+        (index.relation, index.key)
+    };
+    if table == 0 || column <= 0 {
         return Ok(0.0);
     }
-    Ok(key_pg_ndv(sc.d[0], rows))
+    let stats = pg_leaf::lookup_column_stats(table, column, 0)?;
+    Ok(if stats.found != 0 {
+        key_pg_ndv(stats.distinct_count, rows)
+    } else {
+        0.0
+    })
 }
 
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
@@ -306,13 +309,14 @@ pub(super) fn quals_sel_rs(
     if unest > 0 {
         backend::sift_range::index_paths::note_qual_estimate(unest)?;
     }
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 1; // clauselist_selectivity(root, quals, var_relid, JOIN_INNER, NULL)
-    sa.p[0] = root.cast();
-    sa.p[1] = quals;
-    sa.i[0] = var_relid as i64;
-    backend::core_ops::tail::selectivity(&mut sa)?;
-    Ok(sa.d[0])
+    let sa = pg_leaf::clauselist_selectivity(
+        root.cast(),
+        quals,
+        var_relid as i64,
+        0,
+        core::ptr::null_mut(),
+    )?;
+    Ok(sa)
 }
 
 pub(super) fn aggs_row_cost_rs(
@@ -330,13 +334,9 @@ pub(super) fn aggs_row_cost_rs(
     let mut ops = 0.0f64;
     for i in 0..list_len(sp.genref) {
         let ai = query::tail::aggref_info(list_nth(sp.genref, i));
-        let mut ag = SiftPbLeafArgs::default();
-        ag.u[0] = 7; // AGGFNOID lookup + add_function_cost
-        ag.p[0] = root.cast();
-        ag.u[1] = ai.function;
-        backend::core_ops::tail::syscache(&mut ag)?;
-        per_tuple += ag.d[0];
-        if ag.u[0] != 0 {
+        let agg = pg_leaf::lookup_aggregate(ai.function, root.cast())?;
+        per_tuple += agg.cost;
+        if agg.internal != 0 {
             ops += SIFT_GEN_STATE_OPS;
         }
     }
@@ -365,8 +365,8 @@ pub(super) fn aggs_row_cost_rs(
             if has_dim {
                 continue;
             }
-            let qc = pb_op2(backend::core_ops::tail::selectivity, 3, je, root.cast())?;
-            per_tuple += qc.d[1] + (nv as f64) * cpu_op;
+            let qc = pg_leaf::qual_cost(je, root.cast(), 0)?;
+            per_tuple += qc.per_tuple + (nv as f64) * cpu_op;
         }
     }
     Ok(per_tuple + ops * cpu_op)
@@ -392,13 +392,8 @@ pub(super) fn distinct_sort_cost_rs(
             continue;
         }
         seen.push(transno);
-        let sa = pb_op2(
-            backend::core_ops::tail::selectivity,
-            4,
-            root.cast(),
-            gi.filter,
-        )?;
-        cost += distinct_sort_cost(group_rows, sa.d[0], &p);
+        let sa = pg_leaf::clause_selectivity(root.cast(), gi.filter, 0, 0, core::ptr::null_mut())?;
+        cost += distinct_sort_cost(group_rows, sa, &p);
     }
     Ok(cost)
 }
@@ -447,7 +442,7 @@ fn cheap_native_path(
             let icol = query::node_fields::index_column(ic);
             let opf = query::node_fields::opfamily(ix, icol as i64);
             if oi.op_or_result_type != 0
-                && pg_cat_oid(2, oi.op_or_result_type, opf, 0, 0)? == BT_EQUAL_STRAT
+                && pg_leaf::operator_strategy(oi.op_or_result_type, opf)? == BT_EQUAL_STRAT
             {
                 return Ok(true);
             }

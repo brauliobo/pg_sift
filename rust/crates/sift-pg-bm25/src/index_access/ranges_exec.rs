@@ -2,6 +2,7 @@
 //! thin `SIFT_HOST_TRY` PG leaves for `SiftBuildShared` sync/fields and `shm_mq`.
 
 use crate::index_access::guarded_call;
+use crate::index_access::host_build::BuildStorage;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -136,30 +137,10 @@ pub(crate) unsafe fn rng_field(
 }
 
 #[inline]
-pub(crate) unsafe fn sh_ptrs(
-    sh: *mut c_void,
-) -> (
-    *mut c_void,
-    *mut c_void,
-    *mut c_void,
-    *mut c_void,
-    *mut c_void,
-    bool,
-    usize,
-    c_int,
-) {
-    // SAFETY: `rng_field(sh, 0)` reads `SiftBuildShared` pointers/flags.
-    let a = unsafe { rng_field(sh, 0, |_| {}) };
-    (
-        a.p[1],
-        a.p[2],
-        a.p[3],
-        a.p[4],
-        a.p[5],
-        a.b[0],
-        a.u[0] as usize,
-        a.i[1] as c_int,
-    )
+pub(crate) unsafe fn build_storage(shared: *const c_void) -> BuildStorage {
+    let mut storage = BuildStorage::default();
+    unsafe { crate::index_access::host_build::bm25a_build_storage(shared, &mut storage) };
+    storage
 }
 
 #[inline]
@@ -283,7 +264,7 @@ unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
         pg_spool_close(ent);
         let last = rng_field(sh, 7, |a| a.i[1] = i64::from(i)).b[0];
         if last {
-            let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
+            let BuildStorage { fs, arena, .. } = build_storage(sh);
             let mut er = CSiftSpoolRef::default();
             let _ = rng_field(sh, 3, |a| {
                 a.i[1] = i64::from(i);
@@ -307,7 +288,13 @@ unsafe fn rwrite_terms(
     unsafe {
         let mut rinfo = Bm25aRangesInfo::default();
         bm25a_ranges_info(sh, &mut rinfo);
-        let (fs, arena, _, cut_ptr, seg_ptr, _, _, _) = sh_ptrs(sh);
+        let BuildStorage {
+            fs,
+            arena,
+            cut_ptr,
+            seg_ptr,
+            ..
+        } = build_storage(sh);
         let cuts = cut_ptr.cast::<CSiftTermCut>();
         let lo = if i > 0 {
             cuts.add((i - 1) as usize)
@@ -425,7 +412,13 @@ pub(crate) unsafe fn ranges_write_one_rs(
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let (cx, old) = mcxt_enter_small(c"sift range".as_ptr(), &mut eb);
-            let (fs, arena, ref_p, _, _, f21, _, _) = sh_ptrs(sh);
+            let BuildStorage {
+                fs,
+                arena,
+                ref_p,
+                f21,
+                ..
+            } = build_storage(sh);
             let post = open_range_spool(arena, fs, g, i, 'p', &mut eb);
             let ent = open_range_spool(arena, fs, g, i, 'e', &mut eb);
             let rw =
@@ -458,7 +451,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let (cx, old) = mcxt_enter_small(c"sift range fst".as_ptr(), &mut eb);
-            let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
+            let BuildStorage { fs, arena, .. } = build_storage(sh);
             let mut fnm = [0u8; 48];
             let mut out = ptr::null_mut();
             check_st(
@@ -549,7 +542,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
             let mut eb = SiftErrBuf::zeroed();
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
-            let (_, _, ref_p, _, _, f21, _, _) = sh_ptrs(sh);
+            let BuildStorage { ref_p, f21, .. } = build_storage(sh);
             let mq = mq_op(1, |a| {
                 a.p[0] = sh;
                 a.p[1] = seg;
@@ -592,7 +585,9 @@ pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
     unsafe {
         let mut rinfo = Bm25aRangesInfo::default();
         bm25a_ranges_info(sh, &mut rinfo);
-        let (_, _, _, _, seg_ptr, _, budget, _) = sh_ptrs(sh.cast_mut());
+        let BuildStorage {
+            seg_ptr, budget, ..
+        } = build_storage(sh.cast_mut());
         let mut plan = MaybeUninit::<CSegReadPlan>::zeroed().assume_init();
         let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
         let segs = seg_ptr.cast::<SiftSegEntry>();
@@ -615,7 +610,9 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
             let mut eb = SiftErrBuf::zeroed();
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
-            let (fs, arena, ref_p, _, _, _, _, _) = sh_ptrs(sh);
+            let BuildStorage {
+                fs, arena, ref_p, ..
+            } = build_storage(sh);
             let (mut pr, mut er) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
             let res = rng_field(sh, 3, |a| {
                 a.i[1] = i64::from(i);
@@ -673,7 +670,7 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
-            let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
+            let BuildStorage { fs, arena, .. } = build_storage(sh);
             let mut fref = CSiftSpoolRef::default();
             let mut fnm = [0u8; 48];
             if external_fst {
@@ -731,7 +728,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
             if spl && writers > 0 {
                 let mut rinfo = Bm25aRangesInfo::default();
                 bm25a_ranges_info(sh, &mut rinfo);
-                let (_, _, _, cut_ptr, _, _, _, npart) = sh_ptrs(sh);
+                let BuildStorage { cut_ptr, npart, .. } = build_storage(sh);
                 let knob = bm25a_testing_knob(KNOB_RANGE_BYTES);
                 let min_bytes = if knob > 0 { knob as u64 } else { RANGE_BYTES };
                 let target = (MAX_RANGES as c_int)
@@ -805,7 +802,13 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             if spool && !has_attrs {
                 ranges_publish_impl(sh, ncuts, writers, false);
             }
-            let (fs, arena, _, _, _, _, budget, npart) = sh_ptrs(sh);
+            let BuildStorage {
+                fs,
+                arena,
+                budget,
+                npart,
+                ..
+            } = build_storage(sh);
             let mut cx = ptr::null_mut();
             check_st(
                 bm25a_mcxt_create_try(

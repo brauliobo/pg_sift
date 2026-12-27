@@ -4,6 +4,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{
     pb_op_run, pb_op1, pb_op2, pb_op3, pb_slice_mut, pb_slice_ro, set_i,
 };
@@ -17,8 +18,8 @@ use sift_scope_plan::{bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
 
 use super::refuse::{arm_candidate_refused_rs, arms_noted};
 use super::{
-    PB_TAG_AGGREF as TAG_AGGREF, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_cat_str,
-    pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
+    PB_TAG_AGGREF as TAG_AGGREF, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_copy_object,
+    pg_expr_walk, pg_lappend, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 
@@ -221,7 +222,7 @@ pub(super) fn scope_index_usable_rs(p: *mut c_void, ix: *const c_void) -> Result
 
 fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, SiftError> {
     if arms_noted() {
-        let rname = pg_cat_str(2, ix_oid as u64, 0, ptr::null())?;
+        let rname = pg_leaf::relation_name(ix_oid as u64)?.cast::<core::ffi::c_char>();
         // SAFETY: `get_rel_name` returns null or NUL-terminated string.
         let det = unsafe { super::cstr_opt(rname) };
         arm_candidate_refused_rs(
@@ -309,13 +310,9 @@ fn scope_float_nan_walk(
                     if !rta.is_null() {
                         let rti = query::rte_info(rta);
                         if rti.kind == RTE_RELATION {
-                            let mut na = SiftPbLeafArgs::default();
-                            na.u[0] = 6; // check STATRELATTINH MCV+HISTOGRAM for NaN
-                            na.u[1] = rti.relid;
-                            na.u[2] = vi.typid;
-                            na.i[0] = vi.attno;
-                            backend::core_ops::tail::syscache(&mut na)?;
-                            if na.u[0] != 0 {
+                            let stats =
+                                pg_leaf::lookup_column_stats(rti.relid, vi.attno, vi.typid)?;
+                            if stats.found != 0 && stats.nan != 0 {
                                 *found = true;
                                 return Ok(true);
                             }

@@ -53,15 +53,10 @@ fn own_quals_sel(
         }
         let _ = pg_list_free(vars);
     }
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 1; // clauselist_selectivity(root, own, 0, JOIN_INNER, NULL)
-    sa.p[0] = root.cast();
-    sa.p[1] = own;
-    sa.i[0] = 0;
-    let res = backend::core_ops::tail::selectivity(&mut sa);
+    let res = pg_leaf::clauselist_selectivity(root.cast(), own, 0, 0, core::ptr::null_mut());
     let _ = pg_list_free(own);
-    res?;
-    Ok(sa.d[0])
+    let sa = res?;
+    Ok(sa)
 }
 
 fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
@@ -392,15 +387,10 @@ fn mstats_pg_fresh(
             return Ok(false);
         }
         let one = pg_list_make1(expr)?;
-        let mut eg = SiftPbLeafArgs::default();
-        eg.u[0] = 5; // estimate_num_groups(root, one, rows, NULL, NULL)
-        eg.p[0] = root.cast();
-        eg.p[1] = one;
-        eg.d[0] = rows;
-        let res = backend::core_ops::tail::selectivity(&mut eg);
+        let res = pg_leaf::estimate_groups(root.cast(), one, rows);
         let _ = pg_list_free(one);
-        res?;
-        pg_est.push(eg.d[0]);
+        let eg = res?;
+        pg_est.push(eg);
     }
     Ok(card_mstats_pg_fresh(
         ri.tuples,
@@ -482,13 +472,8 @@ pub fn card_groups_rs(
         return Ok(-1.0);
     }
     if nge > 1 && card_ndistinct_stats_rs(rel) {
-        let mut eg = SiftPbLeafArgs::default();
-        eg.u[0] = 5;
-        eg.p[0] = root.cast();
-        eg.p[1] = group_exprs.cast_mut();
-        eg.d[0] = rows;
-        backend::core_ops::tail::selectivity(&mut eg)?;
-        return Ok(card_ndv_multi(&d, rows, 0.0).min(eg.d[0]));
+        let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast_mut(), rows)?;
+        return Ok(card_ndv_multi(&d, rows, 0.0).min(eg));
     }
     Ok(if nge == 0 {
         1.0

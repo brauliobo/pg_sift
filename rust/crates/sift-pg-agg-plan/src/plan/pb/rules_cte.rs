@@ -23,8 +23,8 @@ use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
     PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY,
     PB_TAG_RTE as TAG_RTE, SiftPbLeafArgs, list_len, list_member_int, list_member_ptr, list_nth,
-    list_nth_int, list_nth_oid, node_tag, pg_cat_oid, pg_cat_str, pg_check_interrupts,
-    pg_copy_object, pg_equal, pg_expr_mut, pg_expr_walk, pg_lappend, pg_list_make1, pg_query_walk,
+    list_nth_int, list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal,
+    pg_expr_mut, pg_expr_walk, pg_lappend, pg_list_make1, pg_query_walk,
 };
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 
@@ -539,38 +539,27 @@ fn rel_att_notnull(rte: *const c_void, att: i16) -> Result<bool, SiftError> {
     let rti = query::rte_info(rte.cast_mut());
     let relid = rti.relid as u32;
     let inh = (rti.flags & 1) != 0;
-    let colname = pg_cat_str(1, relid as u64, att as i64, ptr::null())?; // get_attname(..., true)
+    let colname = pg_leaf::attribute_name(relid as u64, att as i64, 1)?.cast::<core::ffi::c_char>(); // get_attname(..., true)
     if colname.is_null() {
         return Ok(false);
     }
     let rels = if inh {
-        let fa = backend::sift_range::inheritors(relid as u64)?;
-        fa
+        backend::sift_range::inheritors(relid as u64)?
     } else {
         pg_leaf::oid_list(relid as u64)?
     };
     for i in 0..list_len(rels) {
         let oid = list_nth_oid(rels, i);
-        let relkind = pg_cat_oid(8, oid as u64, 0, 0, 0)? as c_char;
+        let relkind = pg_leaf::relation_kind(oid as u64)? as c_char;
         let catt = if oid == relid {
             att
         } else {
-            let mut na = SiftPbLeafArgs::default();
-            na.u[0] = 6; // get_attnum(oid, colname)
-            na.u[1] = oid as u64;
-            na.p[0] = colname.cast();
-            backend::core_ops::tail::cat_oid(&mut na)?;
-            na.i[0] as i16
+            pg_leaf::attribute_number(oid as u64, colname.cast())? as i16
         };
         if !sift_rs_pt_notnull_relkind_ok(relkind, catt) {
             return Ok(false);
         }
-        let mut sc = SiftPbLeafArgs::default();
-        sc.u[0] = 2; // ATTNUM syscache + attnotnull + sift_att_notnull_validated
-        sc.u[1] = oid as u64;
-        sc.i[0] = catt as i64;
-        backend::core_ops::tail::syscache(&mut sc)?;
-        if sc.u[0] == 0 {
+        if pg_leaf::lookup_not_null(u64::from(oid), i64::from(catt))? == 0 {
             return Ok(false);
         }
     }
@@ -608,13 +597,16 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
     if att_ok {
         for i in 0..list_len(indexes) {
             let idxoid = list_nth_oid(indexes, i);
-            let mut sc = SiftPbLeafArgs::default();
-            sc.u[0] = 3; // check single-col unique valid non-partial non-expr index on attno
-            sc.u[1] = idxoid as u64;
-            sc.i[0] = attno as i64;
-            match backend::core_ops::tail::syscache(&mut sc) {
-                Ok(()) => {
-                    if sc.u[0] != 0 {
+            match pg_leaf::lookup_index(u64::from(idxoid), i64::from(attno)) {
+                Ok(index) => {
+                    if index.found != 0
+                        && index.flags & 1 != 0
+                        && index.flags & 4 != 0
+                        && index.keys == 1
+                        && index.first == i64::from(attno)
+                        && index.flags & 16 != 0
+                        && index.flags & 32 != 0
+                    {
                         ok = true;
                         break;
                     }

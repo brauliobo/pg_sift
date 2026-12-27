@@ -2,7 +2,7 @@
  * host_pg/bm25_pg_maint.c - Thin PG leaf primitives, staging/maint/planner hooks,
  * and SQL trampolines for BM25 Slice B (Rust `bm25::pg_b`).
  */
-#include "host_pg/ffi_pg.h"
+#include "host_pg/bm25_pg_a.h"
 #include "access/nbtree.h"
 #include "access/xact.h"
 #include "catalog/pg_aggregate.h"
@@ -367,6 +367,16 @@ BM25_TRY(bm25_pg_worker_begin, (SiftParWorker *worker, shm_toc *toc, dsm_segment
 	result->shared = w->shared;
 	result->index = w->index;
 } BM25_END
+void
+bm25a_build_storage(const void *shared, BuildStorage *out)
+{
+	SiftBuildShared *sh = (SiftBuildShared *) shared;
+	SiftBuildRanges *rg = &sh->ranges;
+
+	*out = (BuildStorage) {&sh->fileset.fs, sift_build_spool_arena(sh), &rg->ref,
+						   rg->cut, rg->seg, sh->budget, sh->nparticipants, sh->f21};
+}
+
 BM25_LEAF(uint64, bm25_pg_shared_size, (void)) { return sizeof(SiftBuildShared); }
 BM25_TRY(bm25_pg_init_shared, (SiftParLeader *leader, Relation index, SiftWriteTarget *writer, void *entries, void *cuts, int64 nsegs, int64 ncuts, int64 workers, void **result, SiftErrBuf *err)) {
 	SiftParLeader *ldr = leader;

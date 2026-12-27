@@ -22,7 +22,7 @@ use sift_pg_agg_abi::group::CSiftAggGroup;
 
 use super::{CoreAArgs, SIFT_VEC_LEN, ca_op, rs_out, rs_void};
 use crate::plan::group::node::sift_agg_group_next;
-use crate::plan::node::scan::{agg_parallel, st_snap};
+use crate::plan::node::scan::agg_parallel;
 
 /* ---- Public & CustomExec callbacks ---- */
 
@@ -38,15 +38,15 @@ pub unsafe extern "C" fn sift_ca_agg_begin(node: *mut c_void, estate: *mut c_voi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut c_void) -> bool {
     rs_out(|| {
-        let snap = st_snap(arg)?;
-        if agg_parallel(arg, snap.p[3])? {
+        let snap = crate::plan::node::snapshot::aggregate(arg)?;
+        if agg_parallel(arg, snap.parallel)? {
             let pn = super::ca_call_b(35, 7, 5, arg, slot, false, true)?;
             return Ok(pn.b[0]);
         }
-        let sl = super::ca_call(35, 9, 17, arg, slot)?;
-        let vals = sl.p[2].cast::<usize>();
-        let nulls = sl.p[3].cast::<bool>();
-        let mut grp = sl.p[4].cast::<CSiftAggGroup>();
+        let sl = crate::plan::node::snapshot::result_slot(arg, slot)?;
+        let vals = sl.values.cast::<usize>();
+        let nulls = sl.nulls.cast::<bool>();
+        let mut grp = sl.group.cast::<CSiftAggGroup>();
         while !unsafe { sift_agg_group_next(grp, vals, nulls) } {
             let mut np = CoreAArgs::default();
             np.w[0] = 7;
@@ -57,8 +57,8 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut c_v
             if !np.b[0] {
                 return Ok(false);
             }
-            let sl2 = super::ca_call(35, 9, 17, arg, slot)?;
-            grp = sl2.p[4].cast::<CSiftAggGroup>();
+            let sl2 = crate::plan::node::snapshot::result_slot(arg, slot)?;
+            grp = sl2.group.cast::<CSiftAggGroup>();
         }
         Ok(true)
     })
@@ -67,37 +67,37 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut c_v
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
     rs_out(|| {
-        let n0 = super::ca_call(35, 0, 0, ss, ptr::null_mut())?;
-        let slot = n0.p[3];
-        let snap = st_snap(ss)?;
-        let spec = unsafe { &*snap.p[1].cast::<CSiftAggSpec>() };
-        if !snap.b[0] && (spec.rows || !agg_parallel(ss, snap.p[3])?) {
-            exec_run_run(ss, n0.p[2])?;
+        let n0 = crate::plan::node::snapshot::scan_node(ss)?;
+        let slot = n0.slot;
+        let snap = crate::plan::node::snapshot::aggregate(ss)?;
+        let spec = unsafe { &*snap.spec.cast::<CSiftAggSpec>() };
+        if !snap.ran && (spec.rows || !agg_parallel(ss, snap.parallel)?) {
+            exec_run_run(ss, n0.estate)?;
         }
-        let mut rm = super::ca_call(35, 9, 1, ss, ptr::null_mut())?;
-        if spec.nord > 0 && rm.p[4].is_null() {
+        let mut rm = crate::plan::node::snapshot::run_state(ss)?;
+        if spec.nord > 0 && rm.order.is_null() {
             let _ = super::ca_call_b(35, 7, 6, ss, slot, false, true)?;
-            rm = super::ca_call(35, 9, 1, ss, ptr::null_mut())?;
+            rm = super::snapshot::run_state(ss)?;
         }
         crate::plan::node::clear_slot(slot)?;
-        let (_, _, ptm) = super::exec_slot_meta(ss, n0.p[2], slot, n0.p[4])?;
+        let (_, _, ptm) = super::exec_slot_meta(ss, n0.estate, slot, n0.context)?;
         unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
-        let got = if !rm.p[3].is_null() {
-            if !rm.p[5].is_null() {
-                let bn = super::ca_call(35, 7, 5, ss, slot)?;
-                bn.b[0]
+        let got = if !rm.rows.is_null() {
+            if !rm.batch.is_null() {
+                let bn = crate::plan::node::snapshot::next_batch(ss, slot)?;
+                bn.found
             } else {
-                let rn = super::ca_call(35, 8, 9, ss, ptr::null_mut())?;
-                if rn.b[0] {
-                    let sl = super::ca_call(35, 9, 17, ss, slot)?;
+                let rn = crate::plan::node::snapshot::next_row(ss)?;
+                if rn.found {
+                    let sl = crate::plan::node::snapshot::result_slot(ss, slot)?;
                     unsafe {
                         exec_project_row_out(
-                            snap.p[1].cast(),
-                            rm.p[3],
-                            sl.p[5].cast(),
-                            sl.p[6].cast(),
-                            sl.p[2].cast(),
-                            sl.p[3].cast(),
+                            snap.spec.cast(),
+                            rm.rows,
+                            sl.totals.cast(),
+                            sl.totals_null.cast(),
+                            sl.values.cast(),
+                            sl.nulls.cast(),
                         );
                     }
                     true
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
                     false
                 }
             }
-        } else if !rm.p[2].is_null() {
+        } else if !rm.topk.is_null() {
             let mut tn = CoreAArgs::default();
             tn.w[0] = 7;
             tn.s[0] = 6;
@@ -114,9 +114,9 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
             tn.p[1] = slot;
             ca_op(35, &mut tn)?;
             tn.b[0]
-        } else if !rm.p[4].is_null() {
-            let on = super::ca_call(35, 7, 6, ss, slot)?;
-            on.b[0]
+        } else if !rm.order.is_null() {
+            let on = crate::plan::node::snapshot::next_ordered(ss, slot)?;
+            on.found
         } else {
             unsafe { sift_ca_agg_group_next(ss, slot) }
         };
@@ -133,19 +133,19 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut c_void) -> *mut c_void {
     rs_out(|| {
         let old = unsafe { sift_r3_mcxt_current() };
         let res: Result<*mut c_void, SiftError> = (|| {
-            let n0 = super::ca_call(35, 0, 0, node, ptr::null_mut())?;
-            let mut snap = st_snap(node)?;
-            if snap.b[1] {
+            let n0 = crate::plan::node::snapshot::scan_node(node)?;
+            let mut snap = crate::plan::node::snapshot::aggregate(node)?;
+            if snap.deferred {
                 // route_deferred
-                let _ = super::ca_call(35, 9, 18, node, ptr::null_mut())?;
+                crate::plan::node::snapshot::clear_deferred(node)?;
                 let mut rb = CoreAArgs::default();
                 rb.w[0] = 6;
                 rb.s[0] = 1;
                 rb.b[0] = true;
                 rb.p[0] = node;
-                rb.s[1] = snap.s[1];
+                rb.s[1] = snap.flags;
                 ca_op(35, &mut rb)?;
-                for k in 0..snap.s[0] {
+                for k in 0..snap.sources {
                     let mut sr = CoreAArgs::default();
                     sr.w[0] = 4;
                     sr.b[3] = true;
@@ -154,13 +154,13 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut c_void) -> *mut c_void {
                     ca_op(35, &mut sr)?;
                 }
             }
-            if snap.s[2] != 0 && !snap.b[0] && !agg_parallel(node, snap.p[3])? {
-                exec_run_run(node, n0.p[2])?;
-                snap = st_snap(node)?;
+            if snap.path_avgs != 0 && !snap.ran && !agg_parallel(node, snap.parallel)? {
+                exec_run_run(node, n0.estate)?;
+                snap = crate::plan::node::snapshot::aggregate(node)?;
             }
-            if !snap.p[2].is_null() {
-                let fb = super::ca_call(35, 7, 7, node, ptr::null_mut())?;
-                Ok(fb.p[2])
+            if !snap.fallback.is_null() {
+                let fb = crate::plan::node::snapshot::fallback_slot(node)?;
+                Ok(fb.slot)
             } else {
                 let es = super::ca_call(32, 8, 1, node, ptr::null_mut())?;
                 Ok(es.p[1])
@@ -202,8 +202,8 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_end(node: *mut c_void) {
     rs_void(|| {
-        let st = super::ca_call(35, 9, 19, node, ptr::null_mut())?;
-        unsafe { exec_end_run(node, st.p[1].cast::<CSiftAggScanStats>(), st.b[0]) }
+        let st = crate::plan::node::snapshot::run_stats(node)?;
+        unsafe { exec_end_run(node, st.stats.cast::<CSiftAggScanStats>(), st.ran) }
     });
 }
 

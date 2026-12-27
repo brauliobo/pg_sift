@@ -477,51 +477,47 @@ pub struct PlainScan {
 
 pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
     loop {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 0;
-        a.p[0] = ps;
-        a.b[3] = true;
-        ca_op(23, &mut a)?;
-        if a.b[1] {
+        let a = crate::plan::node::snapshot::plan_state(ps, true)?;
+        if a.has_subplans {
             return Ok(None);
         }
-        if a.b[2] {
+        if a.plain_gather {
             // Gather with qual == NIL: descend into outerPlanState.
-            ps = a.p[2];
+            ps = a.outer;
             continue;
         }
-        if !a.b[4] {
+        if !a.scan_ok {
             return Ok(None);
         }
-        let p1 = crate::plan::node::ca_call(24, 1, 0, a.p[4], ptr::null_mut())?;
+        let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
         return Ok(Some(PlainScan {
-            heap: a.p[7].cast(),
+            heap: a.relation.cast(),
             scan: ps,
-            indexid: p1.w[1],
-            filters: a.p[6],
+            indexid: p1.index_id,
+            filters: a.quals,
         }));
     }
 }
 
 pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
-    let a = crate::plan::node::ca_call(23, 0, 0, ps, ptr::null_mut())?;
-    let plan = a.p[4];
-    let outer = a.p[2];
-    let p0 = crate::plan::node::ca_call(24, 0, 0, plan, ptr::null_mut())?;
-    let tle = pg_list_nth(p0.p[4], (col - 1) as usize)?;
+    let a = crate::plan::node::snapshot::plan_state(ps, false)?;
+    let plan = a.plan;
+    let outer = a.outer;
+    let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
+    let tle = pg_list_nth(p0.targets, (col - 1) as usize)?;
     let expr = pg_op(18, tle as usize as u64, 0, 0)? as usize as *mut c_void;
     // Check Gather + OUTER_VAR (-2 / 65534 on PG17+, 65001 on PG16) or IndexOnlyScan + INDEX_VAR (-3 / 65533 on PG17+, 65002 on PG16).
     if node_tag_code(expr)? == 1 {
         let vpacked = pg_op(10, expr as usize as u64, 0, 0)?;
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
-        if a.b[2] && (varno == 65534 || varno == 65001) {
+        if a.plain_gather && (varno == 65534 || varno == 65001) {
             return scan_expr(outer, varattno);
         }
-        let p1 = crate::plan::node::ca_call(24, 1, 0, plan, ptr::null_mut())?;
-        if !p1.p[5].is_null() && (varno == 65533 || varno == 65002) {
+        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
+        if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
             // IndexOnlyScan indextlist
-            let itle = pg_list_nth(p1.p[5], (varattno - 1) as usize)?;
+            let itle = pg_list_nth(p1.ordering, (varattno - 1) as usize)?;
             return Ok(pg_op(18, itle as usize as u64, 0, 0)? as usize as *mut c_void);
         }
     }

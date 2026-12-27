@@ -5,7 +5,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -24,8 +23,8 @@ use super::cost::card_group_estimate_rs;
 
 use super::rules::tid_bounds_rs;
 use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, bms_next_member,
-    list_len, list_nth, node_tag, pg_cat_oid, pg_lappend, pg_list_free,
+    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, bms_next_member, list_len, list_nth,
+    node_tag, pg_lappend, pg_list_free,
 };
 use crate::plan::consts::{TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR};
 
@@ -64,12 +63,11 @@ fn var_correlation(
     if lead_att < 0 || (strict_lead && lead_att > 0) {
         return Ok(0.0);
     }
-    let sa = pb_op2(backend::core_ops::tail::stats, 5, root.cast(), var)?;
-    Ok(sa.d[0])
+    Ok(pg_leaf::variable_stats(root.cast(), var, 2, 0.0)?.value)
 }
 
 pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
-    let rest = pg_cat_oid(1, opno as u64, 0, 0, 0)?; // get_oprrest
+    let rest = pg_leaf::operator_info(opno as u64)?.restriction; // get_oprrest
     Ok(matches!(
         rest,
         F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL
@@ -147,8 +145,8 @@ fn clause_share(
             }
         }
     }
-    let sa = pb_op2(backend::core_ops::tail::selectivity, 4, root.cast(), ri)?;
-    Ok(clause_share_exact(sa.d[0], c, gran_rows))
+    let sa = pg_leaf::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
+    Ok(clause_share_exact(sa, c, gran_rows))
 }
 
 pub(super) fn key_skew_or_excess(
@@ -162,21 +160,17 @@ pub(super) fn key_skew_or_excess(
     {
         return Ok(0.0);
     }
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 6; // key_mcv(root, rel, att) -> (got, nd, null_frac, numbers_ptr, nnumbers, slot_handle)
-    sa.p[0] = root.cast();
-    sa.p[1] = rel;
-    sa.i[0] = att as i64;
-    backend::core_ops::tail::stats(&mut sa)?;
-    if sa.u[0] == 0 {
+    let var = pg_leaf::make_var(query::rel_info(rel).relid, att as i64, 0, 0, 0, 0)?;
+    let sa = pg_leaf::variable_stats(root.cast(), var, 3, 0.0)?;
+    if sa.found == 0 {
         return Ok(if excess_args.is_some() { 0.0 } else { 1.0 });
     }
-    let nd = sa.d[0];
-    let null_frac = sa.d[1];
-    let n = sa.i[0] as usize;
-    let freqs = if n > 0 && !sa.p[0].is_null() {
-        // SAFETY: `sa.p[0]` holds `n` readable `f32` frequencies until freed below.
-        unsafe { core::slice::from_raw_parts(sa.p[0].cast::<f32>(), n) }
+    let nd = sa.distinct_count;
+    let null_frac = sa.value;
+    let n = sa.count as usize;
+    let freqs = if n > 0 && !sa.numbers.is_null() {
+        // SAFETY: `sa.numbers` holds `n` readable `f32` frequencies until freed below.
+        unsafe { core::slice::from_raw_parts(sa.numbers.cast::<f32>(), n) }
     } else {
         &[]
     };
@@ -193,7 +187,9 @@ pub(super) fn key_skew_or_excess(
         },
         None => unsafe { sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32) },
     };
-    let _fr = pb_op1(backend::core_ops::tail::stats, 7, sa.p[1])?;
+    if !sa.slot.is_null() {
+        pg_leaf::free_stats_slot(sa.slot)?;
+    }
     Ok(res)
 }
 
@@ -220,13 +216,8 @@ pub fn sets_groups_rs(
         if use_card {
             card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
-            let mut eg = SiftPbLeafArgs::default();
-            eg.u[0] = 5;
-            eg.p[0] = root;
-            eg.p[1] = exprs;
-            eg.d[0] = rows;
-            backend::core_ops::tail::selectivity(&mut eg)?;
-            Ok(eg.d[0])
+            let eg = pg_leaf::estimate_groups(root, exprs, rows)?;
+            Ok(eg)
         }
     };
 

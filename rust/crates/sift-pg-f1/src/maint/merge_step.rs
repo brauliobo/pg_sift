@@ -12,15 +12,14 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use super::merge_dispatch as merge;
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch};
+use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::merge_driver::{
-    MERGE_GOAL_REWRITE, MRG_OP_AUTO_KEYS, MRG_OP_DIR_FREE, MRG_OP_REDECIDE,
-    MRG_OP_SCOPE_REFILL_DUE, MRG_OP_STEP_BEGIN, MRG_OP_TRY_PAR_MERGE, ROLL_PIECES,
-    SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free, dir_read, merge_switch_impl,
-    mrg_op, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl, read_env,
-    scope_merge_step_impl,
+    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free,
+    dir_read, merge_switch_impl, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl,
+    read_env, scope_merge_step_impl,
 };
 use crate::maint::merge_exec::{merge_segments_simple, roll_write_rs_cb};
 use crate::maint::merge_orch::sift_rs_maint_roll_merge;
@@ -68,10 +67,9 @@ pub unsafe fn sift_rs_maint_merge_next(
     out_res: *mut c_int,
 ) -> Result<(), SiftError> {
     loop {
-        let mut sc = CpgCall::default();
-        mrg_op(MRG_OP_STEP_BEGIN, &mut sc)?;
-        let step_cx = sc.p[0].cast::<HostMemCtx>();
-        let old_cx = sc.p[1].cast::<HostMemCtx>();
+        let sc = merge::begin_step()?;
+        let step_cx = sc.context.cast::<HostMemCtx>();
+        let old_cx = sc.previous.cast::<HostMemCtx>();
         let step_res = (|| -> Result<(bool, c_int), SiftError> {
             host_out(false, |output, err| unsafe {
                 sift_rs_col_adopt_partitions(index, output, err)
@@ -84,11 +82,7 @@ pub unsafe fn sift_rs_maint_merge_next(
             let mut paced = false;
             let mut rs: RollStepC = unsafe { MaybeUninit::zeroed().assume_init() };
             let nimm = unsafe { sift_rs_maint_merge_filter_snap(segs, &mut nsegs, force) };
-            let mut uc = CpgCall::default()
-                .p(0, snap)
-                .i(0, i64::from(nsegs))
-                .b(0, true);
-            mrg_op(MRG_OP_DIR_FREE, &mut uc)?;
+            unsafe { (*snap.cast::<crate::store::store_ops::CSiftDirSnapshot>()).nsegs = nsegs };
             let mut n = if goal == MERGE_GOAL_REWRITE {
                 pick_rewrite_impl(
                     index,
@@ -131,14 +125,13 @@ pub unsafe fn sift_rs_maint_merge_next(
                 && !maint_after_build.load(Ordering::Relaxed)
                 && !maint_redecided.load(Ordering::Relaxed)
             {
-                let mut rc = CpgCall::default().p(0, index).b(0, true);
-                mrg_op(MRG_OP_REDECIDE, &mut rc)?;
-                if rc.b[0] {
+                let rc = merge::redecide(index, true)?;
+                if rc {
                     skip_busy = true;
                 } else {
                     maint_redecided.store(true, Ordering::Relaxed);
-                    let mut rc2 = CpgCall::default().p(0, index).b(0, false);
-                    mrg_op(MRG_OP_REDECIDE, &mut rc2)?;
+
+                    merge::redecide(index, false)?;
                 }
             }
             dir_free(snap);
@@ -146,27 +139,17 @@ pub unsafe fn sift_rs_maint_merge_next(
             let mut res = SIFT_STEP_IDLE;
             if !skip_busy {
                 if n > 0 {
-                    let mut ak = CpgCall::default().p(0, index);
-                    if rs.on {
-                        if rs.first {
-                            ak.p[1] = all.as_mut_ptr().cast();
-                            ak.i[0] = all.len() as i64;
-                            ak.b[0] = false;
-                            mrg_op(MRG_OP_AUTO_KEYS, &mut ak)?;
-                        }
-                    } else if n == nimm {
-                        ak.p[1] = sel.as_mut_ptr().cast();
-                        ak.i[0] = i64::from(n);
-                        ak.b[0] = false;
-                        mrg_op(MRG_OP_AUTO_KEYS, &mut ak)?;
-                    }
-                    let keyed = ak.b[0];
+                    let keyed = if rs.on {
+                        rs.first
+                            && merge::auto_keys(index, all.as_mut_ptr().cast(), all.len() as i64)?
+                    } else {
+                        n == nimm && merge::auto_keys(index, sel.as_mut_ptr().cast(), i64::from(n))?
+                    };
                     if goal != MERGE_GOAL_REWRITE
                         && n == nimm
                         && !maint_after_build.load(Ordering::Relaxed)
                     {
-                        let mut rc = CpgCall::default().p(0, index).b(0, false);
-                        mrg_op(MRG_OP_REDECIDE, &mut rc)?;
+                        merge::redecide(index, false)?;
                     }
                     if rs.on {
                         let mut out = vec![
@@ -174,9 +157,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                             (rs.parts.max(0) as usize) + ROLL_PIECES + 2
                         ];
                         let (mut nout, mut nlow, mut nwin): (c_int, c_int, c_int) = (0, 0, 0);
-                        let mut tc = CpgCall::default().b(0, true);
-                        mrg_op(MRG_OP_STEP_BEGIN, &mut tc)?;
-                        let start = tc.i[0];
+                        let start = unsafe { crate::col::pg_prim::sift_cpg_now_ts() };
                         unsafe {
                             sift_rs_maint_roll_merge(
                                 index,
@@ -239,15 +220,16 @@ pub unsafe fn sift_rs_maint_merge_next(
                                     &mut ns,
                                 )
                             } {
-                                let mut pc = CpgCall::default()
-                                    .ptrs((index, sel.as_mut_ptr()))
-                                    .i(0, i64::from(n))
-                                    .i(1, i64::from(wk2))
-                                    .i(2, i64::from(ns))
-                                    .b(0, cut && n == nimm);
-                                mrg_op(MRG_OP_TRY_PAR_MERGE, &mut pc)?;
-                                did_par = pc.b[0];
-                                if pc.b[1] {
+                                let pc = merge::parallel_merge(
+                                    index,
+                                    sel.as_mut_ptr().cast(),
+                                    i64::from(n),
+                                    i64::from(wk2),
+                                    i64::from(ns),
+                                    cut && n == nimm,
+                                )?;
+                                did_par = pc.merged;
+                                if pc.recorded {
                                     maint_merge_workers.store(0, Ordering::Relaxed);
                                     #[cfg(feature = "testing")]
                                     crate::build::sift_test_col_merge_slices
@@ -266,8 +248,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                         }
                     }
                     if keyed {
-                        let mut rk = CpgCall::default().p(0, index).b(0, true);
-                        mrg_op(MRG_OP_AUTO_KEYS, &mut rk)?;
+                        merge::report_keys(index)?;
                     }
                 }
                 if n > 0 && bounded {
@@ -287,9 +268,8 @@ pub unsafe fn sift_rs_maint_merge_next(
                 } else {
                     let mut did_refill = false;
                     if goal == MERGE_GOAL_REWRITE {
-                        let mut srd = CpgCall::default().p(0, index);
-                        mrg_op(MRG_OP_SCOPE_REFILL_DUE, &mut srd)?;
-                        if srd.b[0] {
+                        let srd = merge::refill_due(index)?;
+                        if srd {
                             did_refill = scope_refill_rs(index, false)?;
                         }
                     }

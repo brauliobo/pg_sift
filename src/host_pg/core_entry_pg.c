@@ -157,6 +157,23 @@ extern SiftStatus sift_register_relopt_real(uint32 kind, const char *name, const
 extern SiftStatus sift_register_relopt_str(uint32 kind, const char *name, const char *description, void *validator, int lock, SiftErrBuf *err);
 extern SiftStatus sift_register_relopt_kind(uint32 *kind, SiftErrBuf *err);
 extern SiftStatus sift_register_relopt_enum(uint32 kind, const char *name, const char *description, relopt_enum_elt_def *members, const char *hint, int lock, SiftErrBuf *err);
+extern uint32 sift_vis_host_relid(void *heap);
+extern SiftStatus sift_vis_host_nblocks(void *heap, uint32 *out, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_vm_nblocks(void *heap, uint32 *out, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_read_vm_buf(void *heap, uint32 mapblk, int32 *out_buf, const uint8 **out_contents, SiftErrBuf *err);
+extern uint32 sift_vis_host_buf_block_num(int32 buf);
+extern const uint8 *sift_vis_host_buf_contents(int32 buf);
+extern SiftStatus sift_vis_host_begin(void *heap, void *snapshot, bool *out_use_vm, void **out_mcxt, void **out_fetch, uint32 *out_heap_nblocks, uint32 *out_vm_nblocks, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_dir_check(void *index, int32 *dirbuf_inout, uint32 dir_version, bool *out_moved, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_stream_begin(SiftVis *v, void **out_stream, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_stream_next_buf(void *stream, int32 *out_buf, uint64 *out_seq, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_table_filter_page(void *fetch, void *snapshot, uint32 blk, uint64 *offmask, int *out_left, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_heap_filter_page(SiftVis *v, uint32 blk, int32 buf_in, bool full_scan, uint64 *out_vis_words, uint64 *offmask, int *out_left, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_tid_test(uint32 blk, uint16 off, SiftTidTest test, void *arg, bool *out_vis, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_fetch_tuple(void *fetch, void *tid, void *snapshot, void *slot, bool *out_ok, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_call_next(SiftVisNext next, void *arg, uint32 *out_blk, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_fetch_reset(void *fetch, SiftErrBuf *err);
+extern SiftStatus sift_vis_host_fetch_end(void *fetch, SiftErrBuf *err);
 extern SiftStatus sift_pg_core_op(uint32 op, SiftCorePgReq *r, SiftErrBuf *err);
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
 extern bytea *sift_rs_amoptions(Datum reloptions, bool validate);
@@ -245,147 +262,257 @@ vis_row_ok(SiftVis *v, Buffer buf, Page page, OffsetNumber maxoff, bool quick, B
 	return heap_hot_search_buffer(&tid, v->heap, buf, v->snapshot, &tup, &all_dead, true);
 }
 
+#define CORE_TRY(err, ...) \
+	do { \
+		SiftStatus status; \
+		SIFT_HOST_TRY((err), status) { __VA_ARGS__; } \
+		SIFT_HOST_CATCH(); \
+		return status; \
+	} while (0)
+
 SiftStatus
 sift_register_guc_bool(const char *name, const char *brief, const char *detail, bool *var, bool boot, int ctx, void *check, void *assign, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		DefineCustomBoolVariable(name, brief, detail, var, boot, ctx, 0, check, assign, NULL);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, DefineCustomBoolVariable(name, brief, detail, var, boot, ctx, 0, check, assign, NULL));
 }
 
 SiftStatus
 sift_register_guc_int(const char *name, const char *brief, const char *detail, int *var, int boot, int min, int max, int ctx, int flags, void *check, void *assign, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		DefineCustomIntVariable(name, brief, detail, var, boot, min, max, ctx, flags, check, assign, NULL);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, DefineCustomIntVariable(name, brief, detail, var, boot, min, max, ctx, flags, check, assign, NULL));
 }
 
 SiftStatus
 sift_register_guc_enum(const char *name, const char *brief, const char *detail, int *var, int boot, const struct config_enum_entry *opts, int ctx, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		DefineCustomEnumVariable(name, brief, detail, var, boot, opts, ctx, 0, NULL, NULL, NULL);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, DefineCustomEnumVariable(name, brief, detail, var, boot, opts, ctx, 0, NULL, NULL, NULL));
 }
 
 SiftStatus
 sift_register_refresh_scale(double *var, int ctx, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		DefineCustomRealVariable("sift.derived_refresh_scale_factor", "Live row fraction added to the refresh threshold.", NULL, var, 0.01, 0.0, 1.0, ctx, 0, NULL, NULL, NULL);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, DefineCustomRealVariable("sift.derived_refresh_scale_factor", "Live row fraction added to the refresh threshold.", NULL, var, 0.01, 0.0, 1.0, ctx, 0, NULL, NULL, NULL));
 }
 
 SiftStatus
 sift_register_prefix(const char *prefix, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		MarkGUCPrefixReserved(prefix);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, MarkGUCPrefixReserved(prefix));
 }
 
 SiftStatus
 sift_register_relopt_bool(uint32 kind, const char *name, const char *description, bool def, int lock, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		add_bool_reloption((relopt_kind) kind, name, description, def, lock);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, add_bool_reloption((relopt_kind) kind, name, description, def, lock));
 }
 
 SiftStatus
 sift_register_relopt_int(uint32 kind, const char *name, const char *description, int def, int min, int max, int lock, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		add_int_reloption((relopt_kind) kind, name, description, def, min, max, lock);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, add_int_reloption((relopt_kind) kind, name, description, def, min, max, lock));
 }
 
 SiftStatus
 sift_register_relopt_real(uint32 kind, const char *name, const char *description, double def, double min, double max, int lock, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		add_real_reloption((relopt_kind) kind, name, description, def, min, max, lock);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, add_real_reloption((relopt_kind) kind, name, description, def, min, max, lock));
 }
 
 SiftStatus
 sift_register_relopt_str(uint32 kind, const char *name, const char *description, void *validator, int lock, SiftErrBuf *err)
 {
-	SiftStatus st;
-
-	SIFT_HOST_TRY(err, st)
-	{
-		add_string_reloption((relopt_kind) kind, name, description, "", validator, lock);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	CORE_TRY(err, add_string_reloption((relopt_kind) kind, name, description, "", validator, lock));
 }
 
 SiftStatus
 sift_register_relopt_kind(uint32 *kind, SiftErrBuf *err)
 {
+	CORE_TRY(err, *kind = (uint32) (sift_relopt_kind = add_reloption_kind()));
+}
+
+SiftStatus
+sift_register_relopt_enum(uint32 kind, const char *name, const char *description, relopt_enum_elt_def *members, const char *hint, int lock, SiftErrBuf *err)
+{
+	CORE_TRY(err, add_enum_reloption((relopt_kind) kind, name, description, members, 0, hint, lock));
+}
+
+static uint32
+vis_vm_blocks(Relation heap)
+{
+	return smgrexists(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) : 0;
+}
+
+uint32
+sift_vis_host_relid(void *heap)
+{
+	return RelationGetRelid((Relation) heap);
+}
+
+SiftStatus
+sift_vis_host_nblocks(void *heap, uint32 *out, SiftErrBuf *err)
+{
+	CORE_TRY(err, *out = sift_vis_nblocks(heap));
+}
+
+SiftStatus
+sift_vis_host_vm_nblocks(void *heap, uint32 *out, SiftErrBuf *err)
+{
+	CORE_TRY(err, *out = vis_vm_blocks(heap));
+}
+
+SiftStatus
+sift_vis_host_read_vm_buf(void *heap, uint32 mapblk, int32 *out_buf, const uint8 **out_contents, SiftErrBuf *err)
+{
+	*out_buf = 0;
+	*out_contents = NULL;
+	CORE_TRY(err, {
+		Buffer buf = ReadBufferExtended(heap, VISIBILITYMAP_FORKNUM, mapblk, RBM_ZERO_ON_ERROR, NULL);
+		*out_contents = (const uint8 *) PageGetContents(BufferGetPage(buf));
+		*out_buf = buf;
+	});
+}
+
+uint32
+sift_vis_host_buf_block_num(int32 buf)
+{
+	return BufferGetBlockNumber(buf);
+}
+
+const uint8 *
+sift_vis_host_buf_contents(int32 buf)
+{
+	return (const uint8 *) PageGetContents(BufferGetPage(buf));
+}
+
+SiftStatus
+sift_vis_host_begin(void *heap, void *snapshot, bool *out_use_vm, void **out_mcxt, void **out_fetch, uint32 *out_heap_nblocks, uint32 *out_vm_nblocks, SiftErrBuf *err)
+{
 	SiftStatus st;
 
 	SIFT_HOST_TRY(err, st)
 	{
-		*kind = (uint32) (sift_relopt_kind = add_reloption_kind());
+		#ifdef SIFT_TESTING
+		test_masks = 0;
+		#endif
+		*out_use_vm = IsMVCCSnapshot((Snapshot) snapshot);
+		*out_mcxt = CurrentMemoryContext;
+		*out_fetch = sift_table_index_fetch_begin(heap);
+		*out_heap_nblocks = sift_vis_nblocks(heap);
+		*out_vm_nblocks = vis_vm_blocks(heap);
 	}
 	SIFT_HOST_CATCH();
 	return st;
 }
 
 SiftStatus
-sift_register_relopt_enum(uint32 kind, const char *name, const char *description, relopt_enum_elt_def *members, const char *hint, int lock, SiftErrBuf *err)
+sift_vis_host_dir_check(void *index, int32 *dirbuf_inout, uint32 dir_version, bool *out_moved, SiftErrBuf *err)
+{
+	CORE_TRY(err, {
+		Buffer buf = BufferIsValid(*dirbuf_inout) ? *dirbuf_inout : sift_dir_pin(index);
+		*out_moved = sift_dir_version_peek(buf) != dir_version;
+		*dirbuf_inout = buf;
+	});
+}
+
+SiftStatus
+sift_vis_host_stream_begin(SiftVis *v, void **out_stream, SiftErrBuf *err)
+{
+	CORE_TRY(err, *out_stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, v->heap, MAIN_FORKNUM, stream_next_cb, v, sizeof(uint64)));
+}
+
+SiftStatus
+sift_vis_host_stream_next_buf(void *stream, int32 *out_buf, uint64 *out_seq, SiftErrBuf *err)
+{
+	*out_buf = 0;
+	*out_seq = 0;
+	CORE_TRY(err, {
+		void *seqp = NULL;
+		Buffer buf = read_stream_next_buffer(stream, &seqp);
+		*out_buf = buf;
+		*out_seq = BufferIsValid(buf) && seqp != NULL ? *(uint64 *) seqp : 0;
+	});
+}
+
+SiftStatus
+sift_vis_host_table_filter_page(void *fetch, void *snapshot, uint32 blk, uint64 *offmask, int *out_left, SiftErrBuf *err)
+{
+	CORE_TRY(err, *out_left = ((SiftTblFetchHeader *) fetch)->ops->filter_page(fetch, snapshot, blk, offmask));
+}
+
+SiftStatus
+sift_vis_host_heap_filter_page(SiftVis *v, uint32 blk, int32 buf_in, bool full_scan, uint64 *out_vis_words, uint64 *offmask, int *out_left, SiftErrBuf *err)
 {
 	SiftStatus st;
+	*out_left = 0;
 
 	SIFT_HOST_TRY(err, st)
 	{
-		add_enum_reloption((relopt_kind) kind, name, description, members, 0, hint, lock);
+		Buffer		buf = BufferIsValid(buf_in) ? buf_in : ReadBuffer(v->heap, blk);
+		Page		page;
+		OffsetNumber maxoff;
+		bool		quick = IsMVCCSnapshot(v->snapshot) && !IsolationIsSerializable();
+		int			left = 0;
+		SIFT_INVARIANT(BufferGetBlockNumber(buf) == blk, "sift: the heap page stream is out of step (block %u, expected %u)", BufferGetBlockNumber(buf), blk);
+		LockBuffer(buf, BUFFER_LOCK_SHARE);
+		page = BufferGetPage(buf);
+		maxoff = PageGetMaxOffsetNumber(page);
+		v->heap_pages++;
+		if (full_scan)
+		{
+			memset(out_vis_words, 0, SIFT_OFFMASK_WORDS * sizeof(uint64));
+			for (OffsetNumber off = FirstOffsetNumber; off <= maxoff && off <= SIFT_OFFMASK_WORDS * 64; off++)
+				if (vis_row_ok(v, buf, page, maxoff, quick, blk, off))
+					out_vis_words[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
+		}
+		else
+			for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
+				for (uint64 m = offmask[wd]; m; m &= m - 1)
+					if (vis_row_ok(v, buf, page, maxoff, quick, blk, wd * 64 + __builtin_ctzll(m) + 1))
+						left++;
+					else
+						offmask[wd] &= ~(m & -m);
+		UnlockReleaseBuffer(buf);
+		*out_left = left;
 	}
 	SIFT_HOST_CATCH();
 	return st;
+}
+
+SiftStatus
+sift_vis_host_tid_test(uint32 blk, uint16 off, SiftTidTest test, void *arg, bool *out_vis, SiftErrBuf *err)
+{
+	CORE_TRY(err, {
+		ItemPointerData tid;
+		ItemPointerSet(&tid, blk, off);
+		*out_vis = test(arg, &tid);
+	});
+}
+
+SiftStatus
+sift_vis_host_fetch_tuple(void *fetch, void *tid, void *snapshot, void *slot, bool *out_ok, SiftErrBuf *err)
+{
+	CORE_TRY(err, {
+		bool again = false, dead;
+		*out_ok = table_index_fetch_tuple(fetch, tid, snapshot, slot, &again, &dead);
+	});
+}
+
+SiftStatus
+sift_vis_host_call_next(SiftVisNext next, void *arg, uint32 *out_blk, SiftErrBuf *err)
+{
+	CORE_TRY(err, *out_blk = next(arg));
+}
+
+SiftStatus
+sift_vis_host_fetch_reset(void *fetch, SiftErrBuf *err)
+{
+	CORE_TRY(err, table_index_fetch_reset(fetch));
+}
+
+SiftStatus
+sift_vis_host_fetch_end(void *fetch, SiftErrBuf *err)
+{
+	CORE_TRY(err, table_index_fetch_end(fetch));
 }
 
 SiftStatus
@@ -525,30 +652,6 @@ sift_pg_core_op(uint32 op, SiftCorePgReq *r, SiftErrBuf *err)
 			ATExecChangeOwner(r->u32[0], r->u32[1], false, AccessExclusiveLock);
 		else if (op == 42)
 			SIFT_INVARIANT(false, "%s writes a catalog row in a VACUUM or a parallel operation", (const char *) r->p[0]);
-		else if (op == 50)
-			r->u32[0] = r->i32[0] == 0 ? RelationGetRelid((Relation) r->p[0]) : r->i32[0] == 1 ? sift_vis_nblocks(r->p[0]) : r->i32[0] == 2 ? (smgrexists(RelationGetSmgr((Relation) r->p[0]), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr((Relation) r->p[0]), VISIBILITYMAP_FORKNUM) : 0) : BufferGetBlockNumber(r->i32[1]);
-		else if (op == 51)
-		{
-			r->i32[0] = r->b[0] ? ReadBufferExtended(r->p[0], VISIBILITYMAP_FORKNUM, r->u32[0], RBM_ZERO_ON_ERROR, NULL) : r->i32[0];
-			r->p[1] = PageGetContents(BufferGetPage(r->i32[0]));
-		}
-		else if (op == 53)
-		{
-#ifdef SIFT_TESTING
-			test_masks = 0;
-#endif
-			r->b[0] = IsMVCCSnapshot((Snapshot) r->p[1]);
-			r->p[2] = CurrentMemoryContext;
-			r->p[3] = sift_table_index_fetch_begin(r->p[0]);
-			r->u32[0] = sift_vis_nblocks(r->p[0]);
-			r->u32[1] = smgrexists(RelationGetSmgr((Relation) r->p[0]), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr((Relation) r->p[0]), VISIBILITYMAP_FORKNUM) : 0;
-		}
-		else if (op == 54)
-		{
-			if (!BufferIsValid(r->i32[0]))
-				r->i32[0] = sift_dir_pin(r->p[0]);
-			r->b[0] = sift_dir_version_peek(r->i32[0]) != r->u32[0];
-		}
 		else if (op == 55)
 		{
 #ifdef SIFT_TESTING
@@ -558,63 +661,6 @@ sift_pg_core_op(uint32 op, SiftCorePgReq *r, SiftErrBuf *err)
 				pg_usleep(pg_prng_uint64_range(&pg_global_prng_state, 0, sift_test_vis_jitter_us));
 #endif
 		}
-		else if (op == 56)
-			r->p[1] = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, ((SiftVis *) r->p[0])->heap, MAIN_FORKNUM, stream_next_cb, r->p[0], sizeof(uint64));
-		else if (op == 57)
-		{
-			void	   *seqp = NULL;
-			r->i32[0] = read_stream_next_buffer(r->p[0], &seqp);
-			r->u64[0] = BufferIsValid(r->i32[0]) && seqp != NULL ? *(uint64 *) seqp : 0;
-		}
-		else if (op == 58)
-			r->i32[0] = ((SiftTblFetchHeader *) r->p[0])->ops->filter_page(r->p[0], r->p[1], r->u32[0], r->p[2]);
-		else if (op == 59)
-		{
-			SiftVis    *v = r->p[0];
-			BlockNumber blk = r->u32[0];
-			Buffer		buf = BufferIsValid(r->i32[0]) ? r->i32[0] : ReadBuffer(v->heap, blk);
-			Page		page;
-			OffsetNumber maxoff;
-			bool		quick = IsMVCCSnapshot(v->snapshot) && !IsolationIsSerializable();
-			int			left = 0;
-			SIFT_INVARIANT(BufferGetBlockNumber(buf) == blk, "sift: the heap page stream is out of step (block %u, expected %u)", BufferGetBlockNumber(buf), blk);
-			LockBuffer(buf, BUFFER_LOCK_SHARE);
-			page = BufferGetPage(buf);
-			maxoff = PageGetMaxOffsetNumber(page);
-			v->heap_pages++;
-			if (r->b[0])
-			{
-				memset(r->p[1], 0, SIFT_OFFMASK_WORDS * sizeof(uint64));
-				for (OffsetNumber off = FirstOffsetNumber; off <= maxoff && off <= SIFT_OFFMASK_WORDS * 64; off++)
-					if (vis_row_ok(v, buf, page, maxoff, quick, blk, off))
-						((uint64 *) r->p[1])[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
-			}
-			else
-				for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
-					for (uint64 m = ((uint64 *) r->p[2])[wd]; m; m &= m - 1)
-						if (vis_row_ok(v, buf, page, maxoff, quick, blk, wd * 64 + __builtin_ctzll(m) + 1))
-							left++;
-						else
-							((uint64 *) r->p[2])[wd] &= ~(m & -m);
-			UnlockReleaseBuffer(buf);
-			r->i32[1] = left;
-		}
-		else if (op == 60)
-			r->b[0] = ((SiftTidTest) r->p[0])(r->p[1], r->p[2]);
-		else if (op == 61)
-		{
-			if (r->i32[0] == 1)
-				table_index_fetch_reset(r->p[0]);
-			else if (r->i32[0] == 2)
-				table_index_fetch_end(r->p[0]);
-			else
-			{
-				bool		ca = false, ad;
-				r->b[0] = table_index_fetch_tuple(r->p[0], r->p[1], r->p[2], r->p[3], &ca, &ad);
-			}
-		}
-		else if (op == 62)
-			r->u32[0] = ((SiftVisNext) r->p[0])(r->p[1]);
 		else if (op == 70)
 			r->p[0] = r->b[0] ? sift_dsm_join("sift_quarantine_set_2", (Size) r->u64[0], qset_init_cb) : sift_dsm_try("sift_quarantine_2", sizeof(QuarShm), quar_init_cb);
 		else if (op == 71)

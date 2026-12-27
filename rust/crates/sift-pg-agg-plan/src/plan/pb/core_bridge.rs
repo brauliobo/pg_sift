@@ -29,8 +29,8 @@ use sift_pg_col::scope_options::{
 
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, SiftPbLeafArgs,
-    bms_next_member, list_len, list_nth, node_tag, pg_cat_str, pg_expr_walk, pg_lappend,
-    pg_list_make3, pg_mcxt_switch, pg_pstrdup, pg_pstrdup_c,
+    bms_next_member, list_len, list_nth, node_tag, pg_expr_walk, pg_lappend, pg_list_make3,
+    pg_mcxt_switch, pg_pstrdup, pg_pstrdup_c,
 };
 use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
 
@@ -594,8 +594,9 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());
         }
-        let attname = pg_cat_str(1, indrelid as u64, member_att as i64, ptr::null())?;
-        let qid = pg_cat_str(6, 0, 0, attname.cast())?;
+        let attname = pg_leaf::attribute_name(indrelid as u64, member_att as i64, 1)?
+            .cast::<core::ffi::c_char>();
+        let qid = pg_leaf::quote_name(attname.cast())?.cast::<core::ffi::c_char>();
         let fa = pb_op2(
             backend::core_ops::path_properties::scope_memo_pg,
             3,

@@ -70,23 +70,18 @@ pub use sift_pg_base::abi::engine::CSiftVis;
 
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::crt::vis_dsm_ops::{
-    vis_host_begin as sift_vis_host_begin, vis_host_buf_block_num as sift_vis_host_buf_block_num,
-    vis_host_buf_contents as sift_vis_host_buf_contents,
-    vis_host_call_next as sift_vis_host_call_next, vis_host_dir_check as sift_vis_host_dir_check,
+    sift_vis_host_begin, sift_vis_host_buf_block_num, sift_vis_host_buf_contents,
+    sift_vis_host_call_next, sift_vis_host_dir_check, sift_vis_host_fetch_tuple,
+    sift_vis_host_heap_filter_page, sift_vis_host_nblocks, sift_vis_host_read_vm_buf,
+    sift_vis_host_relid, sift_vis_host_stream_begin, sift_vis_host_stream_next_buf,
+    sift_vis_host_table_filter_page, sift_vis_host_tid_test, sift_vis_host_vm_nblocks,
     vis_host_fetch_end as sift_vis_host_fetch_end,
     vis_host_fetch_reset as sift_vis_host_fetch_reset,
-    vis_host_fetch_tuple as sift_vis_host_fetch_tuple,
-    vis_host_heap_filter_page as sift_vis_host_heap_filter_page,
-    vis_host_nblocks as sift_vis_host_nblocks, vis_host_own_cache as sift_vis_host_own_cache,
+    vis_host_own_cache as sift_vis_host_own_cache,
     vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled,
-    vis_host_read_vm_buf as sift_vis_host_read_vm_buf,
-    vis_host_release_buf as sift_vis_host_release_buf, vis_host_relid as sift_vis_host_relid,
-    vis_host_stream_begin as sift_vis_host_stream_begin,
+    vis_host_release_buf as sift_vis_host_release_buf,
     vis_host_stream_end as sift_vis_host_stream_end,
-    vis_host_stream_next_buf as sift_vis_host_stream_next_buf,
-    vis_host_table_filter_page as sift_vis_host_table_filter_page,
-    vis_host_test_pause as sift_vis_host_test_pause, vis_host_tid_test as sift_vis_host_tid_test,
-    vis_host_vm_nblocks as sift_vis_host_vm_nblocks,
+    vis_host_test_pause as sift_vis_host_test_pause,
 };
 
 use crate::crt::host::pg_syms::sift_tbl_is_table;

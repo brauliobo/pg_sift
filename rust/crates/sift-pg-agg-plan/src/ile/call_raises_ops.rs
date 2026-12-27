@@ -2,6 +2,7 @@
 //! raise safety, user-compared types, regex/jsonb/calendar safety, hashed-test
 //! and op-support checks, and `agg_inner_quals`).
 
+use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -117,7 +118,7 @@ pub fn hashed_test_raises_with(
         let l1 = ile_op_ptr(38, &[ptr_u64(a0), 12])?;
         let r1 = ile_op_ptr(38, &[ptr_u64(a1), 12])?;
         let r2 = ile_op_ptr(38, &[ptr_u64(a1), 13, ptr_u64(a1)])?;
-        let rhs_op = ile_op(122, &[cw[1]])? as u32;
+        let rhs_op = leaf::operator_function(cw[1])? as u32;
         r = r
             || raises(hw[1] as u32, l1, INT4OID, icoll)?
             || raises(hw[2] as u32, r1, INT4OID, icoll)?
@@ -180,13 +181,13 @@ pub fn op_support_raises_with(
     let (lt, rt) = (tw[0], tw[1]);
     let fams = ile_op_ptr(114, &[3, u64::from(opno)])?;
     for i in 0..list_len(fams)? {
-        let opf = ile_op(38, &[ptr_u64(fams), 10, i as u64])?;
+        let opf = crate::plan::host::client::list_oid(fams, i as i64);
         if !ile_op_bool(115, &[1, opf])? {
             continue;
         }
-        let p_lr = ile_op(114, &[4, opf, lt, rt, BTORDER_PROC])? as u32;
-        let p_ll = ile_op(114, &[4, opf, lt, lt, BTORDER_PROC])? as u32;
-        let p_rr = ile_op(114, &[4, opf, rt, rt, BTORDER_PROC])? as u32;
+        let p_lr = leaf::family_proc(opf, lt, rt, BTORDER_PROC)? as u32;
+        let p_ll = leaf::family_proc(opf, lt, lt, BTORDER_PROC)? as u32;
+        let p_rr = leaf::family_proc(opf, rt, rt, BTORDER_PROC)? as u32;
         let a_lr = ile_op_ptr(38, &[ptr_u64(l), 13, ptr_u64(r)])?;
         let a_ll = ile_op_ptr(38, &[ptr_u64(l), 13, ptr_u64(l)])?;
         let a_rr = ile_op_ptr(38, &[ptr_u64(r), 13, ptr_u64(r)])?;
@@ -271,7 +272,7 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
         let rt = expr_type(list_nth(args, 1)?)?;
         let fams = ile_op_ptr(114, &[3, u64::from(opno)])?;
         for i in 0..list_len(fams)? {
-            let opf = ile_op(38, &[ptr_u64(fams), 10, i as u64])?;
+            let opf = crate::plan::host::client::list_oid(fams, i as i64);
             if ile_op_bool(115, &[3, opf])? || user_compared(lt, 0)? || user_compared(rt, 0)? {
                 user += 1;
                 break;
@@ -503,7 +504,7 @@ pub unsafe extern "C" fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) ->
             }
         }
         let eq_code = if eq != 0 {
-            ile_op(122, &[u64::from(eq)])? as u32
+            leaf::operator_function(u64::from(eq))? as u32
         } else {
             0
         };

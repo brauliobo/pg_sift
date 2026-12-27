@@ -313,14 +313,14 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     let no = list_len(outer.names)?;
     for i in 0..ni {
         let iname = cstr_ref(ile_op_ptr(14, &[ptr_u64(list_nth(inner.names, i)?)])?.cast());
-        let itype = ile_op(38, &[ptr_u64(inner.types), 10, i as u64])? as u32;
+        let itype = crate::plan::host::client::list_oid(inner.types, i as i64) as u32;
         if itype == TEXTOID || itype == JSONBOID {
             continue;
         }
         let mut found = false;
         for j in 0..no {
             let oname = cstr_ref(ile_op_ptr(14, &[ptr_u64(list_nth(outer.names, j)?)])?.cast());
-            let otype = ile_op(38, &[ptr_u64(outer.types), 10, j as u64])? as u32;
+            let otype = crate::plan::host::client::list_oid(outer.types, j as i64) as u32;
             if oname == iname && otype == itype {
                 found = true;
                 break;

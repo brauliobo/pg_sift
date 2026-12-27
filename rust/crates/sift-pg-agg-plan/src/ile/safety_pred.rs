@@ -4,6 +4,7 @@
 //! `sift_agg_safety_*` C callbacks).
 
 use crate::abi::consts::RTE_RELATION;
+use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -22,7 +23,7 @@ use super::call_raises::{
 };
 use super::pg_leaf::{
     MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_PARAM,
-    TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR, children_of, copy_object, ile_op, ile_op_bool,
+    TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR, children_of, copy_object, ile_op_bool,
     ile_op_raw, list_len, list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::pg_leaf::{TAG_AGGREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_WINFUNC};
@@ -64,7 +65,7 @@ pub(crate) fn type_equal_image_impl(typid: u32, coll: u32) -> Result<bool, SiftE
     if w[0] == 0 {
         return Ok(false);
     }
-    let proc = ile_op(114, &[4, w[0], w[1], w[1], BTEQUALIMAGE_PROC])?;
+    let proc = leaf::family_proc(w[0], w[1], w[1], BTEQUALIMAGE_PROC)?;
     Ok(proc != 0 && ile_op_bool(120, &[0, proc, u64::from(coll), w[1]])?)
 }
 
@@ -371,7 +372,7 @@ pub fn indexed_expr_impl(
     let e = tree_mutate(n, false, 0, |cur| {
         if node_tag(cur)? == TAG_VAR {
             let cp = copy_object(cur)?;
-            ile_op(39, &[ptr_u64(cp), 4])?;
+            leaf::localize_var(cp)?;
             return Ok(MutAction::Replace(cp));
         }
         Ok(MutAction::Recurse)

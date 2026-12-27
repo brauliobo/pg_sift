@@ -4,6 +4,7 @@
 //! `sift_agg_safety_*` C callbacks).
 
 use crate::abi::consts::RTE_RELATION;
+use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -23,8 +24,8 @@ use crate::ile_pg_entry;
 use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::pg_leaf::TAG_RANGETBLREF;
 use super::pg_leaf::{
-    TAG_FUNCEXPR, TAG_VAR, expr_type, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_append,
-    list_len, list_nth, node_tag, ptr_u64, u64_ptr,
+    TAG_FUNCEXPR, TAG_VAR, expr_type, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_len,
+    list_nth, node_tag, ptr_u64, u64_ptr,
 };
 use super::safety_host::IleSafetyHost;
 
@@ -70,11 +71,11 @@ pub unsafe extern "C" fn agg_window_frame_raises(
 
 fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
     let mut t = pg_op(6, u64::from(typid), 0, 3)? as u32;
-    if t < FIRST_NORMAL_OID && ile_op(111, &[0, u64::from(t)])? == TYPTYPE_RANGE {
-        t = ile_op(111, &[1, u64::from(t)])? as u32;
+    if t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_RANGE {
+        t = leaf::range_subtype(t)? as u32;
     }
     Ok(t < FIRST_NORMAL_OID
-        && ile_op(111, &[0, u64::from(t)])? == TYPTYPE_BASE
+        && leaf::type_kind(t)? == TYPTYPE_BASE
         && (pg_op(25, u64::from(t), 0, 7)? & 1) == 0)
 }
 
@@ -123,7 +124,7 @@ fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     let gc = u64_ptr::<c_void>(w[1]);
     let nitems = list_len(ct)?.min(list_len(gc)?);
     for i in 0..nitems {
-        let oid = ile_op(38, &[ptr_u64(ct), 10, i as u64])? as u32;
+        let oid = crate::plan::host::client::list_oid(ct, i as i64) as u32;
         if cmp_raises(oid, list_nth(gc, i)?)? {
             return Ok(true);
         }
@@ -268,14 +269,14 @@ pub fn rte_has_rls_impl(
     let perm_idx = rw[3] as i32;
     let perms = u64_ptr::<c_void>(fields::query(ptr_u64(q))[2]);
     let owner = if perm_idx > 0 && perm_idx <= list_len(perms)? {
-        ile_op(117, &[1, ptr_u64(perms), ptr_u64(rte)])?
+        leaf::check_user(perms, rte)?
     } else {
         0
     };
-    if ile_op(117, &[0, rw[1], owner])? == RLS_ENABLED as u64 {
+    if leaf::row_security(rw[1], owner)? == RLS_ENABLED as u64 {
         return Ok(true);
     }
-    Ok(invoker_too && owner != 0 && ile_op(117, &[0, rw[1], 0])? == RLS_ENABLED as u64)
+    Ok(invoker_too && owner != 0 && leaf::row_security(rw[1], 0)? == RLS_ENABLED as u64)
 }
 
 pub unsafe extern "C" fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
@@ -345,10 +346,7 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
         return Ok(has);
     }
     has = query_has_rls(&IleSafetyHost, ptr_u64(parse))?;
-    ile_op(
-        223,
-        &[ptr_u64(root), rls_memo_cb as *const () as usize as u64],
-    )?;
+    leaf::memoize_rls(root, rls_memo_cb as *const () as usize as u64)?;
     sift_rs_rls_memo_put(root.cast(), parse, has);
     Ok(has)
 }
@@ -368,7 +366,7 @@ pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
 }
 
 pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
-    Ok(ile_op(117, &[0, u64::from(relid), 0])? != RLS_NONE)
+    Ok(leaf::row_security(u64::from(relid), 0)? != RLS_NONE)
 }
 
 /* ---- 3. safety_expr & safety primitives ---- */

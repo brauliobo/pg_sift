@@ -227,8 +227,7 @@ pub fn scope_shape_why_rs(
             if pg_leaf::ast_subplans(rii.clause)? != 0 {
                 return Ok(sift_rs_f6_scope_shape_reason(5));
             }
-            let mr = pb_op1(backend::cte_gsets::gsets::op_gsets, 9, rii.clause)?;
-            if mr.u[0] != 0 {
+            if crate::ile::safety_pred::node_may_raise_impl(rii.clause)? {
                 return Ok(sift_rs_f6_scope_shape_reason(5));
             }
         }

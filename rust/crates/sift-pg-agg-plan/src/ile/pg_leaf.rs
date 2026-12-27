@@ -1,3 +1,4 @@
+use crate::ile::leaf;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -243,7 +244,7 @@ pub fn pg_alloc_in(cx: *mut c_void, sz: usize, zero: bool) -> Result<*mut c_void
 #[inline]
 pub fn pg_free(p: *mut c_void) -> Result<(), SiftError> {
     if !p.is_null() {
-        ile_op(403, &[ptr_u64(p)])?;
+        leaf::free(p)?;
     }
     Ok(())
 }
@@ -356,7 +357,7 @@ pub fn make_subquery_dim_rel(
     target: *mut c_void,
     sub: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    ile_op(227, &[5, 3, ptr_u64(root), ptr_u64(target)])?;
+    leaf::cost_target(root, target)?;
     ile_op_ptr(
         45,
         &[

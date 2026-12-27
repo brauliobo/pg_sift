@@ -3,6 +3,7 @@
 //! and `sift_planner::exists_rel_plan`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION};
+use crate::ile::leaf;
 use crate::ile::pg_leaf::{remap_var, reset_subquery};
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERMINFOINDEX};
@@ -25,7 +26,7 @@ use crate::ile_pg_entry;
 use crate::plan::abi::join::CSiftAggJoinShape;
 
 use super::pg_leaf::{
-    MutAction, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, expr_type, ile_op,
+    MutAction, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, expr_type,
     ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_len, list_nth, node_tag, pg_globals,
     ptr_u64, tree_mutate, u64_ptr,
 };
@@ -81,7 +82,7 @@ fn rel_key_side(
     relid: u32,
 ) -> Result<Option<(*const c_void, *const c_void)>, SiftError> {
     if bitmap(srels).membership() != BMS_SINGLETON
-        || ile_op(40, &[ptr_u64(srels), 4])? as u32 != relid
+        || leaf::singleton_member(ptr_u64(srels))? as u32 != relid
     {
         return Ok(None);
     }
@@ -129,7 +130,7 @@ fn clause_has_later_dim(
         let r = if vno == relid {
             at
         } else {
-            ile_op(227, &[8, ptr_u64(sh), ptr_u64(v)])? as i64 as i32
+            leaf::join_role(ptr_u64(sh), ptr_u64(v))? as i64 as i32
         };
         roles.push(r);
     }
@@ -156,7 +157,7 @@ fn add_rel_equi_keys(
         let is_vol = pg_op(8, ptr_u64(cl), 0, 0)? != 0;
         let c_rels = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(cl)])?;
         let singleton = bitmap(c_rels).membership() == BMS_SINGLETON
-            && ile_op(40, &[ptr_u64(c_rels), 4])? as u32 == relid;
+            && leaf::singleton_member(ptr_u64(c_rels))? as u32 == relid;
         bms_free(c_rels)?;
         let (nargs, opno, icoll, coll_det, op_ok, a, b) = if is_op {
             let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(cl), 0, 1)?);
@@ -223,7 +224,7 @@ fn add_rel_equi_keys(
                     pg_op(25, u64::from(opno), 0, 12)? as u32
                 };
                 let probe = if is_a { b } else { a };
-                let role = ile_op(227, &[9, ptr_u64(sh), ptr_u64(probe)])? as i64 as i32;
+                let role = leaf::expression_role(sh.cast(), probe)? as i64 as i32;
                 let p_var = node_tag(probe)? == TAG_VAR;
                 let p_ok = p_var || ile_op_bool(227, &[24, ptr_u64(root), ptr_u64(probe)])?;
                 if exists_rel_probe_ok(eff_op, role, at, p_var, p_ok)
@@ -316,7 +317,7 @@ pub fn exists_plain_rel_dim_impl(
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(qlist), 0, 1)?)
     };
-    let tbl = ile_op_ptr(411, &[0, rw[1], (ACCESS_SHARE_LOCK as u64)])?;
+    let tbl = ile_op_ptr(411, &[0, rw[1], ACCESS_SHARE_LOCK as u64])?;
     let tw = ile_op_raw(411, &[4, ptr_u64(tbl)])?;
     let natts = tw[1] as i32;
     let desc = tw[2];
@@ -332,12 +333,12 @@ pub fn exists_plain_rel_dim_impl(
         let aname = if aw[1] != 0 {
             0
         } else {
-            ile_op(47, &[desc, att as u64])?
+            leaf::attribute_name(desc, att as u64)?
         };
         let te = ile_op_ptr(41, &[ptr_u64(ex), 8, att as u64, aname, 0])?;
         tlist = list_append(tlist, te)?;
     }
-    ile_op(411, &[1, ptr_u64(tbl), (NO_LOCK as u64)])?;
+    leaf::close_table(tbl, NO_LOCK as u64)?;
     let qrte = copy_object(rte)?;
     fd_set(qrte, FD_RANGETBLENTRY_INFROMCL, 1);
     let perms = if rw[3] > 0 {
@@ -362,43 +363,31 @@ pub fn exists_plain_rel_dim_impl(
             ptr_u64(tlist),
         ],
     )?;
-    let alias = ile_op(39, &[ptr_u64(rte), 6])?;
+    let alias = leaf::alias_name(rte)?;
     let sub = ile_op_ptr(225, &[9, ptr_u64(root), ptr_u64(dq), alias])?;
     if sub.is_null() {
-        ile_op(
-            227,
-            &[
-                6,
-                0,
-                2,
-                c"plain relation lookup child has no plan".as_ptr() as usize as u64,
-            ],
+        leaf::report(
+            0,
+            2,
+            c"plain relation lookup child has no plan".as_ptr() as usize as u64,
         )?;
         return Ok(false);
     }
     if planned_query_may_raise_impl(sub.cast())? {
-        ile_op(
-            227,
-            &[
-                6,
-                1,
-                1,
-                c"plain relation lookup subquery may raise".as_ptr() as usize as u64,
-            ],
+        leaf::report(
+            1,
+            1,
+            c"plain relation lookup subquery may raise".as_ptr() as usize as u64,
         )?;
         return Ok(false);
     }
     let fw = ile_op_raw(227, &[4, ptr_u64(sub), 1])?;
     let subpath = u64_ptr::<c_void>(fw[2]);
     if subpath.is_null() {
-        ile_op(
-            227,
-            &[
-                6,
-                0,
-                2,
-                c"plain relation lookup child has no path".as_ptr() as usize as u64,
-            ],
+        leaf::report(
+            0,
+            2,
+            c"plain relation lookup child has no path".as_ptr() as usize as u64,
         )?;
         return Ok(false);
     }
@@ -411,23 +400,20 @@ pub fn exists_plain_rel_dim_impl(
         }
         let col = copy_object(n)?;
         remap_var(col, Some(u64::from(relid)), None, None);
-        ile_op(227, &[5, 2, ptr_u64(target), ptr_u64(col)])?;
+        leaf::add_new_column(target, col)?;
     }
     // SAFETY: `sh` is valid and `at < 16`.
     let jd = unsafe { &mut (*sh).dim[at as usize] };
     for k in 0..(jd.nkeys.max(0) as usize) {
         if jd.kexpr[k].is_null() {
-            ile_op(
-                227,
-                &[5, 2, ptr_u64(target), ptr_u64(copy_object(jd.key[k])?)],
-            )?;
+            leaf::add_new_column(target, copy_object(jd.key[k])?)?;
         } else {
             let vars = ile_op_ptr(25, &[ptr_u64(jd.kexpr[k])])?;
             for j in 0..list_len(vars)? {
                 let v = list_nth(vars, j)?;
                 let vv = pg_op(10, ptr_u64(v), 0, 0)?;
                 if (vv & 0xffff) as u32 == relid && ((vv >> 16) & 0xffff) as i16 > 0 {
-                    ile_op(227, &[5, 2, ptr_u64(target), ptr_u64(copy_object(v)?)])?;
+                    leaf::add_new_column(target, copy_object(v)?)?;
                 }
             }
         }
@@ -439,7 +425,7 @@ pub fn exists_plain_rel_dim_impl(
             let v = list_nth(vars, j)?;
             let vv = pg_op(10, ptr_u64(v), 0, 0)?;
             if (vv & 0xffff) as u32 == relid && ((vv >> 16) & 0xffff) as i16 > 0 {
-                ile_op(227, &[5, 2, ptr_u64(target), ptr_u64(copy_object(v)?)])?;
+                leaf::add_new_column(target, copy_object(v)?)?;
             }
         }
     }
@@ -449,7 +435,7 @@ pub fn exists_plain_rel_dim_impl(
         let sjw = ile_op_raw(45, &[9, ptr_u64(list_nth(jil, i)?)])?;
         if sjw[0] == JOIN_ANTI
             && bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON
-            && ile_op(40, &[sjw[2], 4])? as u32 == r_id
+            && leaf::singleton_member(sjw[2])? as u32 == r_id
         {
             is_anti = true;
             break;
@@ -457,7 +443,7 @@ pub fn exists_plain_rel_dim_impl(
     }
     if is_anti {
         let mut anti_var: *mut c_void = ptr::null_mut();
-        let t2 = ile_op_ptr(411, &[0, rw[1], (ACCESS_SHARE_LOCK as u64)])?;
+        let t2 = ile_op_ptr(411, &[0, rw[1], ACCESS_SHARE_LOCK as u64])?;
         let t2w = ile_op_raw(411, &[4, ptr_u64(t2)])?;
         for att in 1..=(t2w[1] as i32) {
             let aw = ile_op_raw(411, &[5, t2w[2], att as u64])?;
@@ -470,7 +456,7 @@ pub fn exists_plain_rel_dim_impl(
                 break;
             }
         }
-        ile_op(411, &[1, ptr_u64(t2), (NO_LOCK as u64)])?;
+        leaf::close_table(t2, NO_LOCK as u64)?;
         if anti_var.is_null()
             && jd.nkeys > 0
             && !jd.null_safe[0]
@@ -483,10 +469,7 @@ pub fn exists_plain_rel_dim_impl(
         if anti_var.is_null() {
             return Ok(false);
         }
-        ile_op(
-            227,
-            &[5, 2, ptr_u64(target), ptr_u64(copy_object(anti_var)?)],
-        )?;
+        leaf::add_new_column(target, copy_object(anti_var)?)?;
         let nt = ile_op_ptr(45, &[8, 1, ptr_u64(anti_var)])?;
         let ri = ile_op_ptr(40, &[ptr_u64(root), 8, ptr_u64(nt)])?;
         // SAFETY: `resid_out` is writable.
@@ -500,20 +483,16 @@ pub fn exists_plain_rel_dim_impl(
         f64::from_bits(spw[5]),
         g.cpu_tuple_cost,
     );
-    ile_op(45, &[8, 7, ptr_u64(dim), ptr_u64(subpath), tot.to_bits()])?;
+    leaf::subquery_path(dim, subpath, tot)?;
     let rrte = ile_op_ptr(207, &[ptr_u64(root), u64::from(relid)])?;
     reset_subquery(rrte);
     jd.rel = dim;
     jd.lateral = false;
     if !ile_op_bool(227, &[20, ptr_u64(root), ptr_u64(dim), ndims as u64])? {
-        ile_op(
-            227,
-            &[
-                6,
-                0,
-                0,
-                c"plain relation lookup dimension exceeds memory budget".as_ptr() as usize as u64,
-            ],
+        leaf::report(
+            0,
+            0,
+            c"plain relation lookup dimension exceeds memory budget".as_ptr() as usize as u64,
         )?;
         return Ok(false);
     }

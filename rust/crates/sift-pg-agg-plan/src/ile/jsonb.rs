@@ -2,6 +2,7 @@
 //! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::ile::leaf;
 use crate::plan::host::client::bitmap;
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_int, c_void};
@@ -26,9 +27,9 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
 use super::pg_leaf::{
-    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, ile_op,
-    ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_append_int, list_len, list_nth,
-    node_tag, nodes_equal, ptr_u64, tree_mutate, u64_ptr,
+    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, ile_op_bool,
+    ile_op_ptr, ile_op_raw, list_append, list_append_int, list_len, list_nth, node_tag,
+    nodes_equal, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::RTE_RELATION;
@@ -87,21 +88,17 @@ fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
         | JPI_STRING | JPI_NUMERIC | JPI_BOOL => {}
         JPI_AND | JPI_OR | JPI_EQUAL | JPI_NOT_EQUAL | JPI_LESS | JPI_GREATER | JPI_LE | JPI_GE
         | JPI_STARTS_WITH => {
-            ile_op(
-                324,
-                &[
-                    3,
-                    ptr_u64(v.as_ptr()),
-                    ptr_u64(a.as_mut_ptr()),
-                    ptr_u64(b.as_mut_ptr()),
-                ],
+            leaf::json_args(
+                v.as_ptr().cast(),
+                a.as_mut_ptr().cast(),
+                b.as_mut_ptr().cast(),
             )?;
             if jpi_raises(&mut a)? || jpi_raises(&mut b)? {
                 return Ok(true);
             }
         }
         JPI_NOT | JPI_IS_UNKNOWN | JPI_EXISTS | JPI_FILTER => {
-            ile_op(324, &[2, ptr_u64(v.as_ptr()), ptr_u64(a.as_mut_ptr())])?;
+            leaf::json_arg(v.as_ptr().cast(), a.as_mut_ptr().cast())?;
             if jpi_raises(&mut a)? {
                 return Ok(true);
             }
@@ -152,14 +149,10 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
     }
     let mut l = [0u64; 8];
     let mut r = [0u64; 8];
-    ile_op(
-        324,
-        &[
-            3,
-            ptr_u64(cmp.as_ptr()),
-            ptr_u64(l.as_mut_ptr()),
-            ptr_u64(r.as_mut_ptr()),
-        ],
+    leaf::json_args(
+        cmp.as_ptr().cast(),
+        l.as_mut_ptr().cast(),
+        r.as_mut_ptr().cast(),
     )?;
     let lw = ile_op_raw(324, &[4, ptr_u64(l.as_ptr())])?;
     let rw = ile_op_raw(324, &[4, ptr_u64(r.as_ptr())])?;
@@ -222,16 +215,13 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const c_void) -> Result<bo
         return Ok(false);
     }
     let mut flt = [0u64; 8];
-    ile_op(324, &[2, ptr_u64(next.as_ptr()), ptr_u64(flt.as_mut_ptr())])?;
+    leaf::json_arg(next.as_ptr().cast(), flt.as_mut_ptr().cast())?;
     let fty = ile_op_raw(324, &[4, ptr_u64(flt.as_ptr())])?[0];
     let (op, node) = if fty == JPI_AND {
         (JPI_NOT_EQUAL, flt)
     } else if fty == JPI_NOT {
         let mut or_nd = [0u64; 8];
-        ile_op(
-            324,
-            &[2, ptr_u64(flt.as_ptr()), ptr_u64(or_nd.as_mut_ptr())],
-        )?;
+        leaf::json_arg(flt.as_ptr().cast(), or_nd.as_mut_ptr().cast())?;
         if ile_op_raw(324, &[4, ptr_u64(or_nd.as_ptr())])?[0] != JPI_OR {
             return Ok(false);
         }
@@ -241,14 +231,10 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const c_void) -> Result<bo
     };
     let mut a = [0u64; 8];
     let mut b = [0u64; 8];
-    ile_op(
-        324,
-        &[
-            3,
-            ptr_u64(node.as_ptr()),
-            ptr_u64(a.as_mut_ptr()),
-            ptr_u64(b.as_mut_ptr()),
-        ],
+    leaf::json_args(
+        node.as_ptr().cast(),
+        a.as_mut_ptr().cast(),
+        b.as_mut_ptr().cast(),
     )?;
     Ok(
         (jpi_type_cmp(&a, op, b"number")? && jpi_type_cmp(&b, op, b"null")?)
@@ -334,7 +320,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                 }
                 for j in 0..list_len(indpred)? {
                     let pred = copy_object(list_nth(indpred, j)?)?;
-                    ile_op(40, &[ptr_u64(pred), 0, 1, rw[0]])?;
+                    leaf::change_vars(pred, 1, rw[0])?;
                     let mut matched = false;
                     for i in 0..list_len(br)? {
                         let riw = ile_op_raw(19, &[ptr_u64(list_nth(br, i)?)])?;
@@ -362,7 +348,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                 }
             }
         }
-        let host = ile_op_ptr(125, &[12, u64::from(relid), (ACCESS_SHARE_LOCK as u64)])?;
+        let host = ile_op_ptr(125, &[12, u64::from(relid), ACCESS_SHARE_LOCK as u64])?;
         let mut out_l: *mut c_void = ptr::null_mut();
         if ile_op_bool(
             226,
@@ -381,7 +367,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                 leaf = bitmap(leaves_bms).next(leaf);
             }
         }
-        ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
+        leaf::unlock_relation(host, NO_LOCK as u64)?;
         bms_free(leaves_bms)?;
         Ok(out_l)
     })
@@ -470,7 +456,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
     if !rte_numeric_path_checked(&mut h, ptr_u64(rte), heap_att, ptr_u64(path))? {
         return Ok(false);
     }
-    let host = ile_op_ptr(125, &[12, pw[3], (ACCESS_SHARE_LOCK as u64)])?;
+    let host = ile_op_ptr(125, &[12, pw[3], ACCESS_SHARE_LOCK as u64])?;
     let paths_bms = ile_op_ptr(40, &[i64::from(leaf) as u64, 1])?;
     let exact = ile_op_bool(
         226,
@@ -484,7 +470,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         ],
     )?;
     bms_free(paths_bms)?;
-    ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
+    leaf::unlock_relation(host, NO_LOCK as u64)?;
     Ok(exact)
 }
 
@@ -501,7 +487,7 @@ fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftE
     let mut c: CSiftAggCol = unsafe { core::mem::zeroed() };
     let p1 = ile_op_raw(226, &[1, ptr_u64(p)])?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
-        ile_op(226, &[5, p1[0], i64::from(attno) as u64, ptr_u64(&mut c)])?;
+        leaf::member_column(p1[0], i64::from(attno) as u64, (&raw mut c).cast())?;
     } else if (SIFT_AGG_JF8_VATT..SIFT_AGG_JB_VATT).contains(&attno) {
         let leaf = (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
         let schema = ile_op_raw(226, &[0, ptr_u64(p)])?[7];
@@ -512,16 +498,12 @@ fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftE
         if leaf >= dw[0] as i32 {
             return Ok(false);
         }
-        ile_op(
-            226,
-            &[
-                6,
-                i64::from(attno) as u64,
-                dw[1],
-                u64::from(FLOAT8OID),
-                0,
-                ptr_u64(&mut c),
-            ],
+        leaf::virtual_column(
+            i64::from(attno) as u64,
+            dw[1],
+            FLOAT8OID,
+            0,
+            (&raw mut c).cast(),
         )?;
     } else {
         return Ok(false);

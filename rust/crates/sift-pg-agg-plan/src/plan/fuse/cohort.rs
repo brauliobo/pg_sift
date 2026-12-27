@@ -9,7 +9,7 @@ use crate::plan::node::driver::CExecArgs;
 use sift_pg_agg_abi::CSiftAggScanArm;
 
 use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_new_within};
-use crate::plan::node::scan::st_snap;
+
 use crate::plan::node::{
     CoreAArgs, SSO_SCAN, ca_call, ca_call_b, ca_call3, ca_op, exec_slot_meta, pg_bms_add,
     pg_bms_free, pg_gucs, pg_mcxt_create,
@@ -48,7 +48,7 @@ fn cohort_keep(
 }
 
 fn star_abort_owner(owner: *mut c_void) -> Result<(), SiftError> {
-    let _ = ca_call(35, 7, 1, owner, ptr::null_mut())?;
+    crate::plan::node::snapshot::clear_star(owner)?;
     let _ = ca_call_b(35, 8, 4, owner, ptr::null_mut(), true, false)?;
     Ok(())
 }
@@ -58,28 +58,28 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
     match op {
         14 => {
             if !a.flag_a {
-                let ca = ca_call(35, 10, 0, st, a.ptr_a)?;
-                a.i32_a = ca.s[1];
+                let ca = crate::plan::node::snapshot::cohort_state(st, a.ptr_a)?;
+                a.i32_a = ca.arms;
                 a.u64_a = pg_gucs()?.u[0];
-                a.flag_a = ca.b[0];
+                a.flag_a = ca.unnest;
             } else {
                 let owner = cohort_owner(st, a.ptr_a, a.i32_a)?;
-                let os = st_snap(owner)?;
-                a.ptr_b = os.p[1];
-                a.flag_b = os.b[2];
-                a.flag_c = !os.p[5].is_null();
+                let os = crate::plan::node::snapshot::aggregate(owner)?;
+                a.ptr_b = os.spec;
+                a.flag_b = os.detached;
+                a.flag_c = !os.star.is_null();
             }
             Ok(())
         }
         15 => {
             let owner = cohort_owner(st, a.ptr_a, a.i32_a)?;
-            let _ = ca_call(35, 6, 0, owner, a.ptr_b)?;
-            let os = st_snap(owner)?;
+            crate::plan::node::snapshot::enter_sources(owner, a.ptr_b)?;
+            let os = crate::plan::node::snapshot::aggregate(owner)?;
             let mut star_ok = true;
-            if !os.p[5].is_null() {
+            if !os.star.is_null() {
                 let so = ca_call(35, 7, 0, owner, ptr::null_mut())?;
-                let op1 = ca_call(35, 8, 3, owner, os.p[4])?;
-                if so.s[1] == SSO_SCAN && op1.b[0] {
+                let op1 = crate::plan::node::snapshot::star_budget(owner, os.budget)?;
+                if so.s[1] == SSO_SCAN && op1.one_pass {
                     let _ = ca_call_b(35, 7, 1, owner, a.ptr_b, true, false)?;
                 } else {
                     star_abort_owner(owner)?;
@@ -108,7 +108,7 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 if a.ptr_c.is_null() {
                     a.ptr_c = owner;
                 }
-            } else if !os.p[5].is_null() && star_ok {
+            } else if !os.star.is_null() && star_ok {
                 star_abort_owner(owner)?;
             }
             Ok(())
@@ -122,21 +122,21 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
         }
         17 => {
             let owner = a.ptr_a;
-            let m = ca_call(35, 9, 3, owner, ptr::null_mut())?;
-            let rm = ca_call(35, 9, 14, owner, ptr::null_mut())?;
-            let gcx = if rm.p[3].is_null() {
-                pg_mcxt_create(0, m.p[3], c"sift agg groups")?
+            let m = crate::plan::node::snapshot::runtime_keys(owner)?;
+            let rm = crate::plan::node::snapshot::fetch_state(owner)?;
+            let gcx = if rm.context.is_null() {
+                pg_mcxt_create(0, m.query_context, c"sift agg groups")?
             } else {
                 ptr::null_mut()
             };
             let _ = ca_call3(35, 10, 2, 0, owner, ptr::null_mut(), gcx)?;
-            let _ = ca_call(35, 7, 2, owner, a.ptr_b)?;
+            crate::plan::node::snapshot::scan(owner, a.ptr_b)?;
             Ok(())
         }
         18 | 19 => {
-            let cm = ca_call(35, 10, 0, st, a.ptr_a)?;
-            let narms = cm.s[1].max(0) as usize;
-            let shared_budget = cm.p[2];
+            let cm = crate::plan::node::snapshot::cohort_state(st, a.ptr_a)?;
+            let narms = cm.arms.max(0) as usize;
+            let shared_budget = cm.budget;
             let mut bi = CoreAArgs::default();
             bi.w[0] = 15;
             bi.s[0] = 4;
@@ -148,21 +148,21 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
             for i in 0..narms {
                 let owner = cohort_owner(st, a.ptr_a, i as i32)?;
                 owners.push(owner);
-                let _ = ca_call(35, 6, 0, owner, a.ptr_b)?;
-                let m = ca_call(35, 9, 3, owner, ptr::null_mut())?;
-                let rm = ca_call(35, 9, 14, owner, ptr::null_mut())?;
-                let gcx = if rm.p[3].is_null() {
-                    pg_mcxt_create(0, m.p[3], c"sift agg groups")?
+                crate::plan::node::snapshot::enter_sources(owner, a.ptr_b)?;
+                let m = crate::plan::node::snapshot::runtime_keys(owner)?;
+                let rm = crate::plan::node::snapshot::fetch_state(owner)?;
+                let gcx = if rm.context.is_null() {
+                    pg_mcxt_create(0, m.query_context, c"sift agg groups")?
                 } else {
-                    rm.p[3]
+                    rm.context
                 };
-                let os = st_snap(owner)?;
-                if !os.p[5].is_null() {
-                    let _ = ca_call(35, 8, 3, owner, shared_budget)?;
+                let os = crate::plan::node::snapshot::aggregate(owner)?;
+                if !os.star.is_null() {
+                    crate::plan::node::snapshot::star_budget(owner, shared_budget)?;
                 }
-                let n0 = ca_call(35, 0, 0, owner, ptr::null_mut())?;
-                let (_, desc, _) = exec_slot_meta(owner, a.ptr_b, n0.p[3], n0.p[4])?;
-                let grp = unsafe { sift_agg_group_new_within(os.p[1].cast(), gcx, desc, a.u64_b) };
+                let n0 = crate::plan::node::snapshot::scan_node(owner)?;
+                let (_, desc, _) = exec_slot_meta(owner, a.ptr_b, n0.slot, n0.context)?;
+                let grp = unsafe { sift_agg_group_new_within(os.spec.cast(), gcx, desc, a.u64_b) };
                 unsafe {
                     crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
                 }
@@ -174,13 +174,13 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 su.p[3] = shared_budget;
                 su.p[4] = grp.cast();
                 ca_op(35, &mut su)?;
-                let sp = ca_call(35, 9, 19, owner, ptr::null_mut())?;
+                let sp = crate::plan::node::snapshot::run_stats(owner)?;
                 arms.push(CSiftAggScanArm {
-                    spec: os.p[1].cast(),
+                    spec: os.spec.cast(),
                     group: grp.cast(),
-                    stats: sp.p[1].cast(),
+                    stats: sp.stats.cast(),
                     gate: ptr::null(),
-                    star: os.p[5],
+                    star: os.star,
                 });
             }
             if op == 18 {
@@ -202,11 +202,11 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                     unsafe { sift_agg_group_finish(arms[i].group.cast()) };
                 }
                 if cohort_keep(st, a.ptr_a, &alone, true)? {
-                    let _ = ca_call(35, 10, 3, st, a.ptr_a)?;
+                    crate::plan::node::snapshot::mark_cohort_run(st, a.ptr_a)?;
                 }
             } else {
-                let snap = st_snap(st)?;
-                for k in 0..snap.s[0] {
+                let snap = crate::plan::node::snapshot::aggregate(st)?;
+                for k in 0..snap.sources {
                     for i in 0..narms {
                         let ss =
                             ca_call3(35, 9, 4, k, owners[i], ptr::null_mut(), ptr::null_mut())?;
@@ -228,7 +228,7 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                     }
                     unsafe { sift_agg_group_finish(arms[i].group.cast()) };
                 }
-                let _ = ca_call(35, 10, 3, st, a.ptr_a)?;
+                crate::plan::node::snapshot::mark_cohort_run(st, a.ptr_a)?;
             }
             Ok(())
         }

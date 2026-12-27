@@ -97,6 +97,16 @@ typedef struct Bm25aSharedInfo
 	int peak_kb;
 } Bm25aSharedInfo;
 
+typedef struct BuildStorage
+{
+	void *fs, *arena, *ref_p, *cut_ptr, *seg_ptr;
+	Size budget;
+	int npart;
+	bool f21;
+} BuildStorage;
+
+extern void bm25a_build_storage(const void *shared, BuildStorage *out);
+
 typedef struct Bm25aRangesInfo
 {
 	int seg_gen;

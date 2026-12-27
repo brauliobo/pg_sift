@@ -4,6 +4,7 @@
 use crate::abi::consts::{
     RTE_RELATION, RTE_RESULT, RTE_SUBQUERY, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
 };
+use crate::ile::leaf;
 use crate::ile::pg_leaf::{remap_var, reset_subquery};
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
@@ -28,9 +29,9 @@ use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_memo::exists_plain_rel_dim_impl;
 use super::lat_plan::lateral_join_dim_impl;
 use super::pg_leaf::{
-    MutAction, TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, ile_op,
-    ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_copy, list_len, list_nth, node_tag,
-    pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
+    MutAction, TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, ile_op_bool,
+    ile_op_ptr, ile_op_raw, list_append, list_copy, list_len, list_nth, node_tag, pg_alloc_in,
+    ptr_u64, tree_mutate, u64_ptr,
 };
 use super::pg_leaf::{TAG_ALT_SUBPLAN, TAG_SUBPLAN};
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
@@ -90,7 +91,8 @@ pub fn subst_subplan(
             }
             if kind == PARAM_EXEC {
                 for k in 0..list_len(par_param)? {
-                    if ile_op(6, &[ptr_u64(par_param), k as u64])? as i64 as i32 == pid {
+                    if crate::plan::host::client::list_int(par_param, k as i64) as i64 as i32 == pid
+                    {
                         return Ok(MutAction::Replace(copy_object(list_nth(sp_args, k)?)?));
                     }
                 }
@@ -182,7 +184,7 @@ impl IleExHost {
         if rte_kind != RTE_FUNCTION {
             rte = ile_op_ptr(45, &[8, 5, ptr_u64(sub_rte), 0, 1])?;
         }
-        let rti = ile_op(45, &[8, 4, ptr_u64(self.root), ptr_u64(rte)])? as u32;
+        let rti = leaf::append_rte(self.root, rte)? as u32;
         let empty_pt = ile_op_ptr(227, &[5, 0])?;
         ile_op_ptr(
             45,
@@ -213,7 +215,7 @@ impl IleExHost {
             return Ok(ptr::null_mut());
         }
         let c = ile_op_ptr(40, &[ptr_u64(self.root), 8, ptr_u64(cl)])?;
-        ile_op(45, &[8, 10, ptr_u64(c), (riw[3] >> 2) & 1, riw[2]])?;
+        leaf::restriction_flags(c, (riw[3] >> 2) & 1, riw[2])?;
         Ok(c)
     }
 }
@@ -360,7 +362,7 @@ impl ExistsPlanHost for IleExHost {
             let sjw = ile_op_raw(45, &[9, ptr_u64(list_nth(jil, i)?)])?;
             let rhs_sing = bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON;
             let rhs_rti = if rhs_sing {
-                ile_op(40, &[sjw[2], 4])? as u32
+                leaf::singleton_member(sjw[2])? as u32
             } else {
                 0
             };
@@ -463,7 +465,7 @@ impl ExistsPlanHost for IleExHost {
             let orig = ile_op_ptr(207, &[ptr_u64(self.sub), u64::from(lid)])?;
             let cp = ile_op_ptr(45, &[8, 5, ptr_u64(orig), 0, 0])?;
             reset_subquery(cp);
-            self.map[lid as usize] = ile_op(45, &[8, 4, ptr_u64(self.root), ptr_u64(cp)])? as u32;
+            self.map[lid as usize] = leaf::append_rte(self.root, cp)? as u32;
         }
         self.outer_resid_len = list_len(s.resid)?;
         Ok(true)
@@ -488,7 +490,7 @@ impl ExistsPlanHost for IleExHost {
             let cl = ile_op_raw(19, &[ptr_u64(c)])?[0];
             let vnos = ile_op_ptr(26, &[ptr_u64(self.root), cl])?;
             if ile_op_bool(38, &[ptr_u64(vnos), 7, eout_relids])? {
-                ile_op(45, &[8, 9, ptr_u64(eout), ptr_u64(c)])?;
+                leaf::append_restriction(eout, c)?;
             } else if is_td {
                 // SAFETY: `self.td` is valid when `is_td`.
                 unsafe { (*self.td).resid = list_append((*self.td).resid, c)? };
@@ -758,7 +760,7 @@ impl ExistsPlanHost for IleExHost {
                 for vi in 0..nv {
                     let v = list_nth(vlist, vi)?;
                     let vv = pg_op(10, ptr_u64(v), 0, 0)?;
-                    let role = ile_op(227, &[8, ptr_u64(self.sh), ptr_u64(v)])? as i64 as i32;
+                    let role = leaf::join_role(ptr_u64(self.sh), ptr_u64(v))? as i64 as i32;
                     vars.push(ExProbeVarIr {
                         varno: (vv & 0xffff) as u32,
                         varattno: ((vv >> 16) & 0xffff) as i16,
@@ -821,7 +823,7 @@ impl ExistsPlanHost for IleExHost {
             ),
             _ => return Ok(()),
         };
-        ile_op(227, &[6, kind, cat, ptr_u64(msg)])?;
+        leaf::report(kind, cat, ptr_u64(msg))?;
         Ok(())
     }
 
@@ -837,7 +839,7 @@ impl ExistsPlanHost for IleExHost {
             let mode = jd.mode as i32;
             let sing = bitmap(jd.rels).membership() == BMS_SINGLETON;
             let rti = if sing {
-                ile_op(40, &[ptr_u64(jd.rels), 4])? as u32
+                leaf::singleton_member(ptr_u64(jd.rels))? as u32
             } else {
                 0
             };

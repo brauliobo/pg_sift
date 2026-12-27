@@ -2,6 +2,7 @@
 
 use crate::index_access::build_progress::extract_buffile_read_at_rs;
 use crate::index_access::guarded_call;
+use crate::index_access::host_build::BuildStorage;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -20,7 +21,7 @@ use crate::host_ops::io_ops::{
 use crate::index_access::guarded_status;
 use crate::index_access::host_build::{Bm25aRunMeta, bm25a_leaf_build};
 use crate::index_access::host_system::Bm25aCall;
-use crate::index_access::ranges_exec::{check_st, rng_field, sh_ptrs};
+use crate::index_access::ranges_exec::{build_storage, check_st, rng_field};
 use crate::runs::runs_api::{
     CRunHome as ApiRunHome, run_new_home, runs_run_note_term, sift_run_file,
 };
@@ -161,7 +162,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
     // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
         guarded_call(|| {
-            let (fs, arena, _, _, _, _, _, _) = sh_ptrs(shared);
+            let BuildStorage { fs, arena, .. } = build_storage(shared);
             let mut mf = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             check_st(
@@ -214,7 +215,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
             let sh = a.p[1];
             let parts = a.p[2].cast::<CBuildPart>();
             let nw = a.i[0] as c_int;
-            let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
+            let BuildStorage { fs, arena, .. } = build_storage(sh);
             for w in 0..nw {
                 let pt = *parts.add(w as usize);
                 let mut mf = ptr::null_mut();
@@ -288,7 +289,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             if (*spool_slot).is_null() {
-                let (fs, arena, _, _, _, _, _, _) = sh_ptrs(shared);
+                let BuildStorage { fs, arena, .. } = build_storage(shared);
                 let mut name = [0u8; 40];
                 let old = pg_mcxt_switch(cxt);
                 let st = pg_spool_shared_named(
@@ -354,7 +355,7 @@ pub(crate) unsafe fn build_unique_part_read_rs(
     unsafe {
         guarded_status(err, || {
             let mut eb = SiftErrBuf::zeroed();
-            let (fs, arena, _, _, _, _, _, _) = sh_ptrs(shared);
+            let BuildStorage { fs, arena, .. } = build_storage(shared);
             let mut href = CSiftSpoolRef::default();
             let _ = rng_field(shared, 6, |a| {
                 a.i[1] = i64::from(source);

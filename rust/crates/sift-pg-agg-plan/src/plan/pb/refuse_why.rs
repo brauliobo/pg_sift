@@ -3,6 +3,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -23,8 +24,8 @@ use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN,
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, SiftPbLeafArgs, TAG_BITMAP_INDEX_SCAN,
-    TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid, node_tag, pg_cat_oid,
-    pg_cat_str, pg_copy_object, pg_lappend, pg_mcxt_switch,
+    TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid, node_tag,
+    pg_copy_object, pg_lappend, pg_mcxt_switch,
 };
 
 use crate::plan::consts::{
@@ -124,12 +125,9 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
                 a.used = if a.candidate_oid != 0 {
                     used_oids.contains(&a.candidate_oid)
                 } else {
-                    let mut ga = SiftPbLeafArgs::default();
-                    ga.u[0] = 17; // get_index_am_oid(name, true)
-                    ga.p[0] = a.name.as_ptr().cast_mut().cast();
-                    ga.u[1] = a.name.len() as u64;
-                    backend::core_ops::tail::cat_oid(&mut ga)?;
-                    used_ams.contains(&(ga.u[0] as u32))
+                    let am =
+                        pg_leaf::index_am(a.name.as_ptr().cast_mut().cast(), a.name.len() as u64)?;
+                    used_ams.contains(&(am as u32))
                 };
                 if a.used && a.candidate_oid != 0 && !winners.iter().any(|w| w.name == a.name) {
                     winners.push(a.clone());
@@ -196,7 +194,7 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
         let mut close_err = Ok(());
         for j in 0..list_len(idx_list) {
             let ix = list_nth_oid(idx_list, j);
-            match pg_cat_oid(7, ix as u64, 0, 0, 0) {
+            match pg_leaf::relation_am(ix as u64) {
                 Ok(am) => {
                     if am as u32 == amoid {
                         found = true;
@@ -225,7 +223,7 @@ fn reads_index(p: *const c_void, amoid: u32) -> Result<bool, SiftError> {
     if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN || tag == TAG_BITMAP_INDEX_SCAN {
         let pe = query::tail::plan_extra(p.cast_mut());
         let ix = pe.index_or_join;
-        let am = pg_cat_oid(7, ix, 0, 0, 0)? as u32;
+        let am = pg_leaf::relation_am(ix)? as u32;
         return Ok(am == amoid);
     }
     Ok(false)
@@ -617,7 +615,8 @@ fn emit_arm(
         if let Some(w) = winner
             && a.candidate_oid != 0
         {
-            let wname_p = pg_cat_str(2, w.candidate_oid as u64, 0, ptr::null())?;
+            let wname_p =
+                pg_leaf::relation_name(w.candidate_oid as u64)?.cast::<core::ffi::c_char>();
             // SAFETY: `get_rel_name` returns NULL or NUL-terminated string.
             let wname = unsafe { cstr_opt(wname_p) }.unwrap_or("summary");
             base_text = "another summary candidate was selected";
@@ -663,7 +662,7 @@ fn emit_arm(
             && let Some(a) = arm
             && a.candidate_oid != 0
         {
-            pg_cat_str(2, a.candidate_oid as u64, 0, ptr::null())?
+            pg_leaf::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>()
         } else {
             ptr::null_mut()
         };

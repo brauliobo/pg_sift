@@ -1,5 +1,6 @@
 //! Rust implementation of IN-set construction (`sift_agg_inset_*`, `sift_agg_array_*`).
 
+use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -16,8 +17,7 @@ use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 
 use super::pg_leaf::{
     TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type,
-    ile_op, ile_op_ptr, ile_op_raw, list_len, list_nth, node_tag, pg_alloc_in, pg_free, ptr_u64,
-    u64_ptr,
+    ile_op_ptr, ile_op_raw, list_len, list_nth, node_tag, pg_alloc_in, pg_free, ptr_u64, u64_ptr,
 };
 
 /* ---- 1. Inset & array helpers ---- */
@@ -62,7 +62,7 @@ fn array_datum_of(
         TAG_CONST => {
             let kv = pg_op(11, ptr_u64(e), 0, 0)?;
             let nul = (kv >> 32) != 0;
-            let raw = ile_op(320, &[ptr_u64(e)])?;
+            let raw = leaf::constant_value(ptr_u64(e))?;
             Ok((if nul { 2 } else { 3 }, raw))
         }
         TAG_PARAM => {
@@ -120,7 +120,7 @@ pub fn array_ints_impl(
     };
     for i in 0..el_s.len() {
         if !nl_s[i] {
-            let k = ile_op(308, &[u64::from(t), el_s[i]])? as i64;
+            let k = leaf::integer_key(t, el_s[i])? as i64;
             // SAFETY: `out < cnt`.
             unsafe { *v.add(out) = k };
             out += 1;
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
         )? {
             return Ok(false);
         }
-        let slot = ile_op(410, &[0, ptr_u64(inp), ptr_u64(var)])? as i64 as c_int;
+        let slot = leaf::add_var(inp.cast(), var)? as i64 as c_int;
         if slot < 0 {
             return Ok(false);
         }

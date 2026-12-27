@@ -2,6 +2,7 @@
 //! hooks, store_ops dispatch, node_hash/list_hash, jsonb/jsonpath literals,
 //! session-dependence and packed-volatility walkers).
 
+use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -107,7 +108,7 @@ pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
             (gb.own, gb.rs)
         };
         if !own.is_null() {
-            ile_op(404, &[ptr_u64(own), 0, 0, 1])?;
+            leaf::disown(own.cast())?;
         }
         // SAFETY: `rs` was created by `sift_rs_gj_bits_open` and ownership was disarmed above.
         unsafe { sift_rs_gj_bits_close(rs) };
@@ -134,7 +135,7 @@ pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
         } else {
             (sift_agg_forced(sc), sift_agg_forced(tc))
         };
-        ile_op(201, &[ptr_u64(p), ns.to_bits(), nt.to_bits()])?;
+        leaf::path_cost(p, ns, nt)?;
         Ok(())
     })
 }
@@ -428,7 +429,7 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
             ))
         }
         TAG_STRING => {
-            let sh = ile_op(301, &[ptr_u64(n)])?;
+            let sh = leaf::string_hash(n)?;
             Ok(sift_rs_hash_combine64(h, sh))
         }
         TAG_OPEXPR | TAG_FUNCEXPR | TAG_BOOLEXPR => {

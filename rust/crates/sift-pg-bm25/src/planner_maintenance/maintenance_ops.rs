@@ -36,9 +36,10 @@ use crate::index_access::doc::{
     sift_doc_next, sift_doctext_close, sift_doctext_exists, sift_doctext_open, sift_doctext_prime,
     sift_doctext_terms, sift_doctext_writers_busy,
 };
+use crate::index_access::host_build::BuildStorage;
 use crate::index_access::host_doc::bm25a_doctext_get_state;
 use crate::index_access::host_system::{Bm25aDocTextState, bm25a_ereport_try};
-use crate::index_access::ranges_exec::{check_st, sh_ptrs};
+use crate::index_access::ranges_exec::{build_storage, check_st};
 use crate::inv_api::{
     CSiftInvBuf, sift_inv_add, sift_inv_create, sift_inv_empty, sift_inv_f21, sift_inv_fields,
     sift_inv_fits, sift_inv_full, sift_inv_small_doc, sift_inv_spill, sift_inv_write,
@@ -352,7 +353,7 @@ pub(super) fn run_ranges(
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let segs = segments.cast::<*mut CSiftSegment>();
-        let (_, _, ref_p, _, _, _, budget, _) = sh_ptrs(shared);
+        let BuildStorage { ref_p, budget, .. } = build_storage(shared);
         if !fields {
             let mut rf = *score.cast::<CSiftScoreRef>();
             rf.avgdl = avgdl as f32;

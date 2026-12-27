@@ -3,6 +3,7 @@
 //! `sift_agg_vexpr::exists_raise_ops`.
 
 use crate::abi::consts::RTE_SUBQUERY;
+use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::fields;
@@ -110,8 +111,8 @@ fn same_date_var(n: u64, v: u64) -> Result<bool, SiftError> {
     if pg_op(10, n, 0, 1)? != pg_op(10, v, 0, 1)? {
         return Ok(false);
     }
-    let an = ile_op(39, &[n, 3])?;
-    let vn = ile_op(39, &[v, 3])?;
+    let an = leaf::nulling_rels(n)?;
+    let vn = leaf::nulling_rels(v)?;
     ile_op_bool(38, &[an, 7, vn])
 }
 
@@ -554,7 +555,7 @@ impl BoundsHost for IleBoundsHost {
             return Ok(None);
         }
         let opno = pg_op(27, sa, 0, 0)? as u32;
-        let raw_d = ile_op(320, &[ptr_u64(k)])?;
+        let raw_d = leaf::constant_value(ptr_u64(k))?;
         let aw = ile_op_raw(307, &[raw_d])?;
         let arr = u64_ptr::<c_void>(aw[0]);
         let arr_t = expr_type(k)?;

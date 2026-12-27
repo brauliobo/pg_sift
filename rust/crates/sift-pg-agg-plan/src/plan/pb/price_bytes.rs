@@ -6,7 +6,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
@@ -32,7 +31,7 @@ use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
 use super::{
     PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, TAG_RINFO, bms_is_member, bms_next_member, list_len,
-    list_nth, node_tag, pg_cat_oid, pg_copy_object, pg_expr_walk, pg_lappend,
+    list_nth, node_tag, pg_copy_object, pg_expr_walk, pg_lappend,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 
@@ -164,15 +163,12 @@ fn one_col_bytes(
         && (leaf as u32) < sv.ncols
         && !ix.is_null()
     {
-        let mut im = SiftPbLeafArgs::default();
-        im.u[0] = 5; // STATRELATTINH for array image_bytes -> (ok, stadistinct, stawidth)
-        im.p[0] = ix.cast_mut();
-        im.i[0] = icol as i64;
-        backend::core_ops::tail::syscache(&mut im)?;
-        if im.u[0] != 0 {
+        if let Some(stats) =
+            backend::core_ops::tail::array_column_stats(ix.cast_mut(), icol as i64)?
+        {
             bytes += image_bytes_exact(
-                im.d[0],
-                im.d[1],
+                stats.distinct_count,
+                stats.width,
                 sv.total_live_rows as f64,
                 sv.total_granules as f64,
             );
@@ -309,9 +305,9 @@ fn pg_qual_cost(
     let mut per_row = 0.0;
     for i in 0..list_len(pg_vquals) {
         let clause = list_nth(pg_vquals, i);
-        let qc = pb_op2(backend::core_ops::tail::selectivity, 3, clause, root.cast())?;
+        let qc = pg_leaf::qual_cost(clause, root.cast(), 0)?;
         let ex = backend::core_ops::array_column_count(clause)?;
-        per_row += qc.d[1] + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
+        per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
     }
     Ok(per_row)
 }
@@ -393,7 +389,7 @@ fn match_walk(node: *mut c_void, ops: &mut f64) -> Result<bool, SiftError> {
     }
     if node_tag(node) == TAG_OPEXPR {
         let oi = query::tail::op_func_info(node);
-        let rest = pg_cat_oid(1, oi.op_or_result_type, 0, 0, 0)?;
+        let rest = pg_leaf::operator_info(oi.op_or_result_type)?.restriction;
         if rest == F_ARRAYCONTSEL {
             *ops += SIFT_PG_ARRAY_MATCH_OPS;
         } else if matches!(
@@ -446,14 +442,10 @@ fn pg_qual_rows_cost(
         )?;
         ops += ja.weight;
     }
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 1; // clauselist_selectivity(root, pg, relid, JOIN_INNER, NULL)
-    sa.p[0] = root.cast();
-    sa.p[1] = pg;
-    sa.i[0] = relid as i64;
-    backend::core_ops::tail::selectivity(&mut sa)?;
+    let sa =
+        pg_leaf::clauselist_selectivity(root.cast(), pg, relid as i64, 0, core::ptr::null_mut())?;
     let gc = query::guc_costs();
-    Ok(pg_qual_rows_cost_exact(sel, sa.d[0], ops, gc.operator_cost))
+    Ok(pg_qual_rows_cost_exact(sel, sa, ops, gc.operator_cost))
 }
 
 struct ScanBytes {
@@ -655,13 +647,14 @@ pub fn agg_price_rs(
         let sel = if ri.tuples > 0.0 {
             ri.rows / ri.tuples
         } else {
-            let mut sa = SiftPbLeafArgs::default();
-            sa.u[0] = 1;
-            sa.p[0] = root.cast();
-            sa.p[1] = rli.restrictions;
-            sa.i[0] = ri.relid as i64;
-            backend::core_ops::tail::selectivity(&mut sa)?;
-            sa.d[0]
+            let sa = pg_leaf::clauselist_selectivity(
+                root.cast(),
+                rli.restrictions,
+                ri.relid as i64,
+                0,
+                core::ptr::null_mut(),
+            )?;
+            sa
         };
         b.surv = (sel * b.table_rows).max(1.0).min(b.table_rows);
     }
