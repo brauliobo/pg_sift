@@ -161,11 +161,7 @@ pub unsafe fn agg_hash_core_sse42(w0: u64, mut r: &[u8], total: u32) -> u64 {
     let x = ((c1 << 32) | (c0 & 0xFFFF_FFFF))
         ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ u64::from(total);
-    let mut h = x ^ (x >> 30);
-    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    h ^= h >> 27;
-    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
-    h ^ (h >> 31)
+    super::hash1(x)
 }
 
 /// Batched 3-lane CRC32C wide-key hashing using inline SSE4.2 `_mm_crc32_u64` instructions.
@@ -183,14 +179,6 @@ pub unsafe fn wide_batch_hash_sse42(
     hash: *mut u64,
     n: usize,
 ) {
-    #[inline(always)]
-    fn mix64(x: u64) -> u64 {
-        let mut h = x ^ (x >> 30);
-        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        h ^= h >> 27;
-        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
-        h ^ (h >> 31)
-    }
     // SAFETY: caller guarantees pointer bounds and SSE4.2 support.
     unsafe {
         for k in 0..n {
@@ -211,7 +199,7 @@ pub unsafe fn wide_batch_hash_sse42(
                 &[]
             };
             let h = agg_hash_core_sse42(w0, rest, total);
-            *hash.add(k) = mix64(h ^ *nulls.add(k));
+            *hash.add(k) = super::hash1(h ^ *nulls.add(k));
         }
     }
 }
