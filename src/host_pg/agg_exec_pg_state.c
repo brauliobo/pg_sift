@@ -48,7 +48,7 @@
 #include "core/ffi.h"
 #include "col/hll.h"
 #include "core/maint/pacer.h"
-#include "core/quarantine/ffi.h"
+#include "core/maint/maint.h"
 #include "core/shm/ffi.h"
 #include "host_pg/agg_exec_pg_group.h"
 

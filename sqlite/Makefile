@@ -112,7 +112,7 @@ col-smoke: $(B)/col-smoke
 	$(B)/col-smoke
 
 # the checked reader of the portable core: C library only, no host, no database
-$(B)/span_test: tests/span.c $(SRC)/core/span.h $(SRC)/core/varint.h | $(B)
+$(B)/span_test: tests/span.c $(SRC)/core/span.h | $(B)
 	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ tests/span.c
 
 span-test: $(B)/span_test
