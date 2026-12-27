@@ -42,12 +42,12 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
         let snapshot = if !lookup_view.is_null() {
             unsafe { (*lookup_view.cast::<crate::shared::CDerivedListBuildView>()).snapshot }
         } else {
-            let sn = call_b(2, &[], &[], &[2, 2])?;
-            sn.u[0] as *mut c_void
+            let sn = sift_pdl_pg_active_snapshot_set()?;
+            sn
         };
         unsafe { crate::host::sift_f2_journal_flush() };
-        let pe = call_c(7, &[], &[], &[5, 5])?;
-        let ldr = pe.u[0] as *mut c_void;
+        let pe = sift_pdl_pg_par_enter(0)?;
+        let ldr = pe;
         let mut entered = true;
         let mut live = false;
         let run_res = (|| -> Result<(), SiftError> {
@@ -144,11 +144,11 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     if st != SiftStatus::Ok {
                         return Err(crate::guard::err_from_buf(st, &eb));
                     }
-                    let _pw = call_c(7, &[ldr], &[], &[5, 8])?;
+                    sift_pdl_pg_par_wait(ldr)?;
                     #[cfg(feature = "testing")]
                     {
-                        let mut tp = SiftPdlArgs::new(&[], &[141], &[4, 3]); // SIFT_TEST_PHASE_DERIVED_COLLECT
-                        leaf_c(7, &mut tp)?;
+                        // SIFT_TEST_PHASE_DERIVED_COLLECT
+                        sift_pdl_pg_test_phase_wait(141)?;
                     }
                     let pid = derived_part_id_rs(index);
                     let st2 = unsafe {
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     }
                     #[cfg(feature = "testing")]
                     {
-                        qa(2, ldr, lf.as_mut_ptr().cast(), 15);
+                        sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
                         unsafe {
                             crate::host::sift_f2_build_set_derived_workers(lf[4] as i32);
                         }
@@ -192,24 +192,15 @@ pub(crate) unsafe fn sift_host_sched_phase_visit(which: c_int) {
 }
 
 pub(crate) unsafe fn sift_host_sched_barrier_lead(phase: *mut c_void) {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::new(&[phase], &[], &[5, 16]);
-        leaf_c(7, &mut a)
-    });
+    pg_call(|| sift_pdl_pg_par_barrier_lead(phase));
 }
 
 pub(crate) unsafe fn sift_host_sched_barrier_finish(phase: *mut c_void) {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::new(&[phase], &[], &[5, 17]);
-        leaf_c(7, &mut a)
-    });
+    pg_call(|| sift_pdl_pg_par_barrier_finish(phase));
 }
 
 pub(crate) unsafe fn sift_host_sched_build_gate(_completed: u64) {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::new(&[], &[], &[5, 28]);
-        leaf_c(7, &mut a)
-    });
+    pg_call(|| sift_pdl_pg_f2_gate());
 }
 
 pub(crate) unsafe fn sift_host_sched_claim_spool_create(
@@ -219,13 +210,8 @@ pub(crate) unsafe fn sift_host_sched_claim_spool_create(
 ) -> *mut c_void {
     pg_call_val(|| {
         let nm = CString::new(format!("claim-{claim_idx}")).unwrap_or_default();
-        let a = call_c(
-            7,
-            &[arena, files, ptr::null_mut(), nm.as_ptr().cast_mut().cast()],
-            &[],
-            &[5, 20],
-        )?;
-        Ok(a.u[0] as *mut c_void)
+        let a = sift_pdl_pg_spool_shared(arena, files, nm.as_ptr().cast_mut().cast())?;
+        Ok(a)
     })
 }
 
@@ -237,19 +223,22 @@ fn claim_spool_rf(
     rf: &[u8; 24],
 ) -> Result<*mut c_void, SiftError> {
     let nm = CString::new(format!("claim-{claim_idx}")).unwrap_or_default();
-    let a = call_c(
-        7,
-        &[
+    if sub == 22 {
+        let _ = sift_pdl_pg_spool_delete(
             arena,
             files,
-            ptr::null_mut(),
             nm.as_ptr().cast_mut().cast(),
             rf.as_ptr().cast_mut().cast(),
-        ],
-        &[],
-        &[5, sub],
+        )?;
+        return Ok(ptr::null_mut());
+    }
+    let a = sift_pdl_pg_spool_open(
+        arena,
+        files,
+        nm.as_ptr().cast_mut().cast(),
+        rf.as_ptr().cast_mut().cast(),
     )?;
-    Ok(a.u[0] as *mut c_void)
+    Ok(a)
 }
 
 pub(crate) unsafe fn sift_host_sched_claim_spool_open(
@@ -286,28 +275,25 @@ pub(crate) unsafe fn sift_bsort_begin_raw_ord(
 }
 
 pub(super) fn participant_begin(p: *mut CParticipant) -> Result<(), SiftError> {
-    let cur = qa(1, ptr::null(), ptr::null(), 12) as *mut c_void;
+    let cur = sift_pdl_current_context();
     let cx = mcxt_create(cur, c"sift derived source part", false)?;
     unsafe { (*p).cx = cx };
-    let _a = call_c(
-        7,
-        &[
-            unsafe { (&raw mut (*p).mem).cast() },
-            c"preagg_par_build".as_ptr().cast_mut().cast(),
-            cx,
-        ],
-        &[0, unsafe { (*(*p).window).budget } as u64],
-        &[5, 29],
+    sift_pdl_pg_mem_init_sub(
+        unsafe { (&raw mut (*p).mem).cast() },
+        c"preagg_par_build".as_ptr().cast_mut().cast(),
+        cx,
+        0,
+        unsafe { (*(*p).window).budget } as u64,
     )?;
     #[cfg(feature = "testing")]
     {
-        qc(0, ptr::null(), ptr::null(), 9);
+        sift_pdl_reset_loads();
     }
     Ok(())
 }
 
 pub(super) fn participant_end(p: *mut CParticipant) -> Result<(), SiftError> {
-    let _a = call_c(7, &[unsafe { (&raw mut (*p).mem).cast() }], &[], &[5, 30])?;
+    sift_pdl_pg_mem_end(unsafe { (&raw mut (*p).mem).cast() })?;
     mcxt_delete(unsafe { (*p).cx })
 }
 
@@ -315,13 +301,13 @@ pub(super) fn participant_end(p: *mut CParticipant) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *mut c_void) {
     pg_call(|| {
         f2c_phase_visit(149);
-        let w_sz = qa(2, ptr::null(), ptr::null(), 99) as usize;
+        let w_sz = sift_pdl_worker_size();
         let w_buf = palloc_pg(w_sz.max(128), true)?;
         let p = palloc_pg(size_of::<CParticipant>(), true)?.cast::<CParticipant>();
-        let old = qa(1, ptr::null(), ptr::null(), 12) as *mut c_void;
-        let _wb = call_c(7, &[w_buf, toc], &[], &[5, 10])?;
+        let old = sift_pdl_current_context();
+        sift_pdl_pg_par_worker_begin(w_buf, toc)?;
         let mut wf = [0u64; 6];
-        qa(2, w_buf, wf.as_mut_ptr().cast(), 16);
+        sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
         let w = wf[0] as *mut CClaimWindow;
         let arena = wf[1] as *mut c_void;
         let index = wf[3] as *mut c_void;
@@ -334,31 +320,23 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
             unsafe { (*w).refresh_heap },
             unsafe { (*w).base },
         )?;
-        let _sa = call_c(
-            7,
-            &[unsafe { (&raw mut (*w).files).cast() }, seg],
-            &[],
-            &[5, 4],
-        )?;
+        sift_pdl_pg_shared_file_set_attach(unsafe { (&raw mut (*w).files).cast() }, seg)?;
         unsafe {
             (*p).heap = heap;
             (*p).index = index;
             (*p).base = &base;
             (*p).window = w;
             (*p).arena = arena;
-            (*p).who = (qa(1, ptr::null(), ptr::null(), 11) as i32) + 1;
+            (*p).who = (sift_pdl_worker_number()) + 1;
         }
         if restored {
-            let _ps = call_a(6, &[snap], &[], &[15, 0])?;
+            sift_pdl_pg_push_active_snapshot(snap)?;
         }
         let body_res = (|| -> Result<(), SiftError> {
-            let _bj = call_c(
-                7,
-                &[unsafe { (&raw mut (*p).phase).cast() }, unsafe {
-                    (&raw mut (*w).barrier).cast()
-                }],
-                &[],
-                &[5, 13],
+            sift_pdl_pg_par_barrier_join(
+                unsafe { (&raw mut (*p).phase).cast() },
+                unsafe { (&raw mut (*w).barrier).cast() },
+                core::ptr::null_mut(),
             )?;
             let ops = derived_ops_rs(index)?;
             let spec = call_ops_prepare(ops, heap, index, &base, false)?;
@@ -372,12 +350,12 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
             }
             unsafe { (*p).spec = spec.cast() };
             loop {
-                let ba = call_c(7, &[unsafe { (&raw mut (*p).phase).cast() }], &[], &[5, 15])?;
-                if ba.u[0] == 0 {
+                let ba = sift_pdl_pg_par_barrier_arrive(unsafe { (&raw mut (*p).phase).cast() })?;
+                if ba == 0 {
                     break;
                 }
                 if unsafe { (*w).n } == 0 {
-                    let _bf = call_c(7, &[unsafe { (&raw mut (*p).phase).cast() }], &[], &[5, 17])?;
+                    sift_pdl_pg_par_barrier_finish(unsafe { (&raw mut (*p).phase).cast() })?;
                     break;
                 }
                 if unsafe { (*p).cx }.is_null() {
@@ -392,26 +370,26 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
                 if st != SiftStatus::Ok {
                     return Err(crate::guard::err_from_buf(st, &eb));
                 }
-                let ba2 = call_c(7, &[unsafe { (&raw mut (*p).phase).cast() }], &[], &[5, 15])?;
-                if ba2.u[0] == 0 {
+                let ba2 = sift_pdl_pg_par_barrier_arrive(unsafe { (&raw mut (*p).phase).cast() })?;
+                if ba2 == 0 {
                     break;
                 }
             }
             Ok(())
         })();
         let _ = mcxt_switch(old);
-        let _ = call_c(7, &[unsafe { (&raw mut (*p).phase).cast() }], &[], &[5, 18]);
+        let _ = sift_pdl_pg_par_barrier_leave(unsafe { (&raw mut (*p).phase).cast() });
         if restored {
-            let _ = call_a(6, &[], &[], &[15, 1]);
+            let _ = sift_pdl_pg_pop_active_snapshot();
         }
         if !unsafe { (*p).cx }.is_null() {
             let _ = participant_end(p);
         }
         body_res?;
         if rel != heap {
-            rel_close_op(3, rel, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
         }
-        let mut we = SiftPdlArgs::new(&[w_buf], &[], &[5, 11]);
-        leaf_c(7, &mut we)
+
+        sift_pdl_pg_par_worker_end(w_buf)
     });
 }

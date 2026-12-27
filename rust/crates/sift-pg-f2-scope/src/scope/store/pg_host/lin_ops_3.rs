@@ -23,7 +23,7 @@ use super::super::refresh_budget::CSiftF2PartDiff;
 use super::super::store_abi::CExtVec;
 use super::super::store_structs::{CGenMap, CSiftPart};
 use super::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
-use super::{F2ScopeArgs, host_try_copy, pg_b, pg_err_a, pg_q_p, sift_scope_am_pairs};
+use super::{host_try_copy, sift_scope_am_pairs};
 
 use super::lin_ops::*;
 
@@ -57,33 +57,42 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     });
     let d = unsafe { &*diff };
     crate::try_status!(unsafe {
-        super::pg_u64set_op(
-            4,
-            retired_set.as_mut_ptr().cast(),
-            u64::from(d.nretired.max(4)),
-            err,
-        )
+        {
+            super::pg_storage::sift_f2s_pg_u64set_init(
+                retired_set.as_mut_ptr().cast(),
+                u64::from(d.nretired.max(4)),
+                err,
+            )
+        }
     });
     crate::try_status!(unsafe {
-        super::pg_u64set_op(
-            4,
-            added_set.as_mut_ptr().cast(),
-            u64::from(d.nadded.max(4)),
-            err,
-        )
+        {
+            super::pg_storage::sift_f2s_pg_u64set_init(
+                added_set.as_mut_ptr().cast(),
+                u64::from(d.nadded.max(4)),
+                err,
+            )
+        }
     });
     for i in 0..d.nretired as usize {
         crate::try_status!(unsafe {
-            super::pg_u64set_op(5, retired_set.as_mut_ptr().cast(), *d.retired.add(i), err)
+            {
+                super::pg_storage::sift_f2s_pg_u64set_add(
+                    retired_set.as_mut_ptr().cast(),
+                    *d.retired.add(i),
+                    err,
+                )
+            }
         });
     }
     for i in 0..d.nadded as usize {
-        let mut aa = F2ScopeArgs::new(
-            &[added_set.as_mut_ptr().cast()],
-            &[5, unsafe { (*d.added.add(i)).part_gen }],
-            &[],
-        );
-        crate::try_status!(unsafe { pg_b(31, &mut aa, err) });
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_u64set_add(
+                added_set.as_mut_ptr().cast(),
+                (*d.added.add(i)).part_gen,
+                err,
+            )
+        });
     }
     let st3 = unsafe {
         host_try_copy(err, || {
@@ -110,10 +119,10 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         if !part_to_aff.val_arr.is_null() {
             sift_host_free(part_to_aff.val_arr.cast());
         }
-        let mut f1 = F2ScopeArgs::new(&[retired_set.as_mut_ptr().cast()], &[6], &[]);
-        let _ = pg_b(31, &mut f1, err);
-        let mut f2 = F2ScopeArgs::new(&[added_set.as_mut_ptr().cast()], &[6], &[]);
-        let _ = pg_b(31, &mut f2, err);
+
+        let _ = super::pg_storage::sift_f2s_pg_u64set_free(retired_set.as_mut_ptr().cast(), err);
+
+        let _ = super::pg_storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), err);
     }
     st3
 }
@@ -161,9 +170,11 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pa = F2ScopeArgs::new(&[derived], &[], &[]);
-    crate::try_status!(unsafe { pg_b(2, &mut pa, err) });
-    let pp = pa.p[1];
+    let mut pa_p1: *mut c_void = core::ptr::null_mut();
+    crate::try_status!(unsafe {
+        super::pg_storage::sift_f2s_pg_relation_get_index_predicate(derived, &raw mut pa_p1, err)
+    });
+    let pp = pa_p1;
     if scope_pred.is_null() {
         unsafe { *ok_out = pp.is_null() };
         return SiftStatus::Ok;
@@ -172,15 +183,29 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
         unsafe { *ok_out = false };
         return SiftStatus::Ok;
     }
-    let mut a1 = F2ScopeArgs::new(&[pp, scope_pred.cast_mut()], &[3], &[]);
-    let st1 = unsafe { pg_b(2, &mut a1, err) };
-    if st1 != SiftStatus::Ok || a1.u[1] == 0 {
+    let mut a1_u1: u64 = 0;
+    let st1 = unsafe {
+        super::pg_storage::sift_f2s_pg_predicate_implied_by(
+            pp,
+            scope_pred.cast_mut(),
+            &raw mut a1_u1,
+            err,
+        )
+    };
+    if st1 != SiftStatus::Ok || a1_u1 == 0 {
         unsafe { *ok_out = false };
         return st1;
     }
-    let mut a2 = F2ScopeArgs::new(&[scope_pred.cast_mut(), pp], &[3], &[]);
-    let st2 = unsafe { pg_b(2, &mut a2, err) };
-    unsafe { *ok_out = st2 == SiftStatus::Ok && a2.u[1] != 0 };
+    let mut a2_u1: u64 = 0;
+    let st2 = unsafe {
+        super::pg_storage::sift_f2s_pg_predicate_implied_by(
+            scope_pred.cast_mut(),
+            pp,
+            &raw mut a2_u1,
+            err,
+        )
+    };
+    unsafe { *ok_out = st2 == SiftStatus::Ok && a2_u1 != 0 };
     st2
 }
 
@@ -197,20 +222,36 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         *nattnos_out = 0;
         *ok_out = false;
     }
-    let specs = unsafe { pg_q_p(20, 23, index) as usize as *const ScopeSpecsPrefix };
-    let mut ea = F2ScopeArgs::new(&[index], &[1], &[]);
-    crate::try_status!(unsafe { pg_b(2, &mut ea, err) });
-    let exprs = ea.p[1];
-    let mut pa = F2ScopeArgs::new(&[index], &[], &[]);
-    crate::try_status!(unsafe { pg_b(2, &mut pa, err) });
-    let pred = pa.p[1];
-    let nkey = unsafe { pg_q_p(20, 19, index) as i32 };
+    let specs = unsafe {
+        ({
+            let mut result_p1: *mut c_void = core::ptr::null_mut();
+            super::pg_reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(
+                index,
+                &raw mut result_p1,
+            )
+        }) as usize as *const ScopeSpecsPrefix
+    };
+    let mut ea_p1: *mut c_void = core::ptr::null_mut();
+    crate::try_status!(unsafe {
+        super::pg_storage::sift_f2s_pg_relation_get_index_expressions(index, &raw mut ea_p1, err)
+    });
+    let exprs = ea_p1;
+    let mut pa_p1: *mut c_void = core::ptr::null_mut();
+    crate::try_status!(unsafe {
+        super::pg_storage::sift_f2s_pg_relation_get_index_predicate(index, &raw mut pa_p1, err)
+    });
+    let pred = pa_p1;
+    let nkey = unsafe {
+        super::pg_reads::sift_f2s_pg_index_relation_get_number_of_key_attributes(index) as i32
+    };
     let pairs = unsafe { sift_scope_am_pairs(index) };
     let mut pred_ok = true;
     if !pred.is_null() {
-        let mut pok = F2ScopeArgs::new(&[pred], &[4], &[]);
-        crate::try_status!(unsafe { pg_b(2, &mut pok, err) });
-        pred_ok = pok.u[1] != 0;
+        let mut pok_u1: u64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_derived_predicate_ok(pred, &raw mut pok_u1, err)
+        });
+        pred_ok = pok_u1 != 0;
     }
     let reason: Option<&core::ffi::CStr> = if !exprs.is_null() || nkey > 2 {
         Some(c"Specify a member column and optionally a time column.")
@@ -230,7 +271,12 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     };
     if let Some(msg) = reason {
         if creating {
-            return unsafe { pg_err_a(12, msg.as_ptr().cast(), ptr::null(), 0, 0, 0, err) };
+            return unsafe {
+                super::pg_access::sift_f2s_pg_error_w6a_validate_index_shape(
+                    msg.as_ptr().cast_mut().cast(),
+                    err,
+                )
+            };
         }
         return SiftStatus::Ok;
     }
@@ -298,7 +344,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     has_deps_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ok = unsafe { pg_q_p(20, 7, rel) != 0 };
+    let ok = unsafe { super::pg_reads::sift_f2s_pg_w6a_bridge_rel_flags(rel) != 0 };
     unsafe {
         *is_col_or_tbl_out = ok;
         *is_scoped_out = false;
@@ -307,7 +353,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     if !ok {
         return SiftStatus::Ok;
     }
-    let scoped = unsafe { pg_q_p(20, 22, rel) != 0 };
+    let scoped = unsafe { super::pg_reads::sift_f2s_pg_f2_scoped(rel) != 0 };
     unsafe { *is_scoped_out = scoped };
     if !scoped {
         let mut scopes: *mut c_void = ptr::null_mut();

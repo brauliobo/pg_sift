@@ -21,8 +21,8 @@ use super::super::scan_storage::CSiftScopeStorage;
 use super::super::store_abi::CScopeStorageFull;
 use super::super::store_structs::{CGenMap, CScopeGranSource};
 use super::super::structs::{CScopeHandle, CScopeParts, CScopeSlot};
+use super::host_try_copy;
 use super::phase_stats::{sift_pg_mcxt_create, sift_pg_mcxt_of};
-use super::{F2ScopeArgs, host_try_copy, pg_a};
 
 pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
     p: *mut CScopeParts,
@@ -96,8 +96,8 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
             err,
         )
     });
-    let mut a = F2ScopeArgs::new(&[cx], &[6], &[]);
-    let st2 = unsafe { pg_a(10, &mut a, err) };
+
+    let st2 = unsafe { super::pg_access::sift_f2s_pg_memory_context_reset(cx, err) };
     unsafe { *out = cx };
     st2
 }

@@ -26,25 +26,31 @@ pub(super) use crate::shared::CSchemaLeafMeta;
 const _: () = assert!(size_of::<CSchemaLeafMeta>() == 24);
 
 pub(crate) fn list_lookup_option_ptr(index: *const c_void) -> *const c_char {
-    if rel_am(index) == qa(1, ptr::null(), ptr::null(), 1) as u32 {
+    if rel_am(index) == sift_pdl_preagg_am() {
         let opts = rel_options(index).cast::<CPdlPreaggIndexOptions>();
         if opts.is_null() {
             return ptr::null();
         }
         return opt_str_at(opts.cast(), unsafe { (*opts).list_lookup });
     }
-    let mut isc = SiftPdlArgs::new(&[index.cast_mut()], &[], &[0, 17]);
-    if leaf_b(2, &mut isc).is_err() || isc.u[0] == 0 {
+
+    let Ok(isc) = sift_pdl_pg_col_is_index(index.cast_mut()) else {
+        return ptr::null();
+    };
+    if isc == 0 {
         return ptr::null();
     }
-    let mut co = SiftPdlArgs::new(&[index.cast_mut()], &[], &[0, 27]);
-    if leaf_b(2, &mut co).is_err() || co.u[0] == 0 {
+
+    let Ok(co) = sift_pdl_pg_col_options(index.cast_mut()) else {
+        return ptr::null();
+    };
+    if co == 0 {
         return ptr::null();
     }
-    let opts = co.u[0] as *const c_void;
+    let opts = co as *const c_void;
     // `SiftColOptions.list_lookup` offset: check via `sift_list_lookup_option` — wait: let's read offset safely via C if needed,
     // actually let's check `SiftColOptions` offset! We'll probe it or read via leaf_b_query.
-    let off = qb(1, opts, ptr::null(), 18) as c_int;
+    let off = sift_pdl_list_lookup(opts);
     opt_str_at(opts, off)
 }
 
@@ -99,12 +105,12 @@ pub(crate) fn list_lookup_parse_rs(
         syntax_error(unsafe { cstr_to_str(expected) })?;
     }
     if !where_tail.is_null() {
-        let rw = call_b(1, &[where_tail.cast()], &[], &[0])?;
-        unsafe { (*d).where_sql = rw.p[1].cast() };
-        if rw.u[0] == 0 {
+        let rw = sift_pdl_pg_parse_where(where_tail.cast())?;
+        unsafe { (*d).where_sql = rw.0.cast() };
+        if rw.2 == 0 {
             syntax_error("a WHERE expression")?;
         }
-        let mut wp: *const u8 = rw.p[2].cast();
+        let mut wp: *const u8 = rw.1.cast();
         let skip_ws = |mut q: *const u8| -> *const u8 {
             unsafe {
                 while matches!(*q, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b) {
@@ -126,18 +132,12 @@ pub(crate) fn list_lookup_parse_rs(
         };
         if is_bypass {
             wp = skip_ws(unsafe { wp.add(6) });
-            let id = call_b(
-                2,
-                &[
-                    wp.cast_mut().cast(),
-                    ptr::null_mut(),
-                    c" \t\n\r\x0c\x0b".as_ptr().cast_mut().cast(),
-                ],
-                &[],
-                &[0, 25],
+            let id = sift_pdl_pg_ident_take(
+                wp.cast_mut().cast(),
+                c" \t\n\r\x0c\x0b".as_ptr().cast_mut().cast(),
             )?;
-            wp = id.p[0].cast();
-            let byp = id.p[1].cast::<c_char>();
+            wp = id.0.cast();
+            let byp = id.1.cast::<c_char>();
             unsafe { (*d).bypass = byp };
             if byp.is_null() || unsafe { *byp == 0 } {
                 syntax_error("a name")?;
@@ -153,7 +153,7 @@ pub(crate) fn list_lookup_parse_rs(
 
 pub(crate) fn list_lookup_source_rs(index: *mut c_void) -> Result<CListLookupSource, SiftError> {
     let val = list_lookup_option_ptr(index);
-    let sc = call_b(2, &[index], &[], &[0, 26])?;
+    let sc = sift_pdl_pg_col_schema(index)?;
     let decl = if val.is_null() {
         ptr::null()
     } else {
@@ -162,7 +162,7 @@ pub(crate) fn list_lookup_source_rs(index: *mut c_void) -> Result<CListLookupSou
     Ok(CListLookupSource {
         index,
         base: index,
-        schema: sc.u[0] as *const CColSchema,
+        schema: sc as *const CColSchema,
         decl,
     })
 }
@@ -171,40 +171,42 @@ pub(crate) fn walk_unsafe_predicate(node: *mut c_void, _arg: *mut c_void) -> boo
     if node.is_null() {
         return false;
     }
-    let tag = qb(0, node, ptr::null(), 0);
+    let tag = sift_pdl_node_tag(node);
     if tag == 1 {
         let mut o = [0u64; 4];
-        qb(0, node, o.as_mut_ptr().cast(), 1);
+        sift_pdl_var(node, o.as_mut_ptr().cast());
         return o[0] != 1 || o[1] != 0 || (o[2] as i64) <= 0;
     }
     if tag == 3 || tag == 4 {
         return true;
     }
-    let mut a = SiftPdlArgs::new(&[node], &[], &[2, 0]);
-    leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(true)
+
+    sift_pdl_pg_expression_tree_walker(0, node, core::ptr::null_mut())
+        .map(|a| a != 0)
+        .unwrap_or(true)
 }
 
 pub(crate) fn walk_where_value_atts(node: *mut c_void, arg: *mut c_void) -> bool {
     if node.is_null() {
         return false;
     }
-    let tag = qb(0, node, ptr::null(), 0);
+    let tag = sift_pdl_node_tag(node);
     if tag == 6 {
         let mut o = [0u64; 3];
-        qb(0, node, o.as_mut_ptr().cast(), 4);
+        sift_pdl_null_test(node, o.as_mut_ptr().cast());
         let mut inner = o[0] as *mut c_void;
-        while !inner.is_null() && qb(0, inner, ptr::null(), 0) == 5 {
-            inner = qb(0, inner, ptr::null(), 3) as *mut c_void;
+        while !inner.is_null() && sift_pdl_node_tag(inner) == 5 {
+            inner = sift_pdl_relabel(inner);
         }
-        if o[1] == 0 && !inner.is_null() && qb(0, inner, ptr::null(), 0) == 1 {
+        if o[1] == 0 && !inner.is_null() && sift_pdl_node_tag(inner) == 1 {
             return false;
         }
     }
     if tag == 1 {
         let mut o = [0u64; 4];
-        qb(0, node, o.as_mut_ptr().cast(), 1);
-        let mut tl = SiftPdlArgs::new(&[], &[o[3]], &[5, 4]);
-        if leaf_b(1, &mut tl).is_ok() && (tl.u[0] as i64) == -1 {
+        sift_pdl_var(node, o.as_mut_ptr().cast());
+
+        if sift_pdl_pg_get_typlen(o[3]).is_ok_and(|len| len as i64 == -1) {
             let atts_p = arg.cast::<*mut c_void>();
             if let Ok(nb) = bms_add_pg(unsafe { *atts_p }, o[2] as i32) {
                 unsafe { *atts_p = nb };
@@ -212,21 +214,23 @@ pub(crate) fn walk_where_value_atts(node: *mut c_void, arg: *mut c_void) -> bool
         }
         return false;
     }
-    let mut a = SiftPdlArgs::new(&[node, arg], &[], &[2, 1]);
-    leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(false)
+
+    sift_pdl_pg_expression_tree_walker(1, node, arg)
+        .map(|a| a != 0)
+        .unwrap_or(false)
 }
 
 pub(crate) fn walk_unverified_const_call(node: *mut c_void, _arg: *mut c_void) -> bool {
     if node.is_null() {
         return false;
     }
-    let tag = qb(0, node, ptr::null(), 0);
+    let tag = sift_pdl_node_tag(node);
     if let Some((fid, args)) = extract_fid_args(node, tag)
         && fid >= 16384
     {
         let mut all_const = true;
         for i in 0..list_len(args) {
-            if qb(0, list_nth_ptr(args, i), ptr::null(), 0) != 2 {
+            if sift_pdl_node_tag(list_nth_ptr(args, i)) != 2 {
                 all_const = false;
                 break;
             }
@@ -235,8 +239,10 @@ pub(crate) fn walk_unverified_const_call(node: *mut c_void, _arg: *mut c_void) -
             return true;
         }
     }
-    let mut a = SiftPdlArgs::new(&[node], &[], &[2, 2]);
-    leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(false)
+
+    sift_pdl_pg_expression_tree_walker(2, node, core::ptr::null_mut())
+        .map(|a| a != 0)
+        .unwrap_or(false)
 }
 
 pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_void) -> *mut c_void {
@@ -244,9 +250,9 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
         return ptr::null_mut();
     }
     pg_call_val(|| {
-        if qb(0, node, ptr::null(), 0) == 9 {
+        if sift_pdl_node_tag(node) == 9 {
             let mut o = [0u64; 3];
-            qb(0, node, o.as_mut_ptr().cast(), 7);
+            sift_pdl_coalesce(node, o.as_mut_ptr().cast());
             let args = o[0] as *mut c_void;
             let ctype = o[1];
             let ccoll = o[2];
@@ -254,16 +260,16 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
             let mut newargs = ptr::null_mut();
             for i in 0..list_len(args) {
                 let e = mut_simplify_notnull_coalesce(list_nth_ptr(args, i), lookup);
-                let la = call_c(7, &[newargs, e], &[], &[6, 2])?;
-                newargs = la.u[0] as *mut c_void;
-                if qb(0, e, ptr::null(), 0) == 1 {
+                let la = sift_pdl_pg_lappend(newargs, e)?;
+                newargs = la;
+                if sift_pdl_node_tag(e) == 1 {
                     let mut vo = [0u64; 4];
-                    qb(0, e, vo.as_mut_ptr().cast(), 1);
+                    sift_pdl_var(e, vo.as_mut_ptr().cast());
                     let att = vo[2] as i32;
                     if vo[0] == 1
                         && att >= 1
                         && att <= natts
-                        && qa(0, lookup, (att - 1) as usize as *const c_void, 24) != 0
+                        && sift_pdl_not_null(lookup, (att - 1) as usize) != 0
                     {
                         break;
                     }
@@ -271,21 +277,21 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
             }
             if list_len(newargs) == 1 {
                 let only = list_nth_ptr(newargs, 0);
-                let et = call_b(1, &[only], &[], &[3, 2])?;
-                let ec = call_b(1, &[only], &[], &[3, 3])?;
-                let em1 = call_b(1, &[only], &[], &[3, 4])?;
-                let em2 = call_b(1, &[node], &[], &[3, 4])?;
-                if et.u[0] == ctype && ec.u[0] == ccoll && em1.u[0] == em2.u[0] {
+                let et = sift_pdl_pg_expr_type(only)?;
+                let ec = sift_pdl_pg_expr_collation(only)?;
+                let em1 = sift_pdl_pg_expr_typmod(only)?;
+                let em2 = sift_pdl_pg_expr_typmod(node)?;
+                if et == ctype && ec == ccoll && em1 == em2 {
                     return Ok(only);
                 }
-                let rl = call_b(1, &[only], &[ctype, ccoll], &[3, 5, em2.u[0] as i64])?;
-                return Ok(rl.u[0] as *mut c_void);
+                let rl = sift_pdl_pg_make_relabel_type(em2 as i64, only, ctype, ccoll)?;
+                return Ok(rl);
             }
-            let nc = call_b(1, &[node, newargs], &[], &[3, 6])?;
-            return Ok(nc.p[2]);
+            let nc = sift_pdl_pg_make_coalesce(node, newargs)?;
+            return Ok(nc);
         }
-        let a = call_b(1, &[node, lookup], &[1], &[2, 0])?;
-        Ok(a.p[2])
+        let a = sift_pdl_pg_expression_tree_mutator(0, node, lookup)?;
+        Ok(a)
     })
 }
 
@@ -301,8 +307,8 @@ pub(crate) struct OwnerPredSubCtx {
 pub(crate) fn subxact_owner_predicate(arg: *mut OwnerPredSubCtx) {
     pg_call(|| {
         let p = unsafe { &mut *arg };
-        let a = call_b(1, &[p.index, p.lookup, p.text.cast_mut().cast()], &[], &[1])?;
-        p.qual = a.p[3];
+        let a = sift_pdl_pg_prepare_where(p.index, p.lookup, p.text.cast_mut().cast(), 0)?;
+        p.qual = a.0;
         Ok(())
     });
 }
@@ -327,12 +333,12 @@ pub(crate) fn list_lookup_predicate_rs(
     if text.is_null() {
         return Ok(true);
     }
-    let in_par = qa(1, ptr::null(), ptr::null(), 9) != 0;
-    let in_tx = (qa(1, ptr::null(), ptr::null(), 21) & 128) != 0;
+    let in_par = sift_pdl_parallel_mode() != 0;
+    let in_tx = (sift_pdl_maintenance_flags() & 128) != 0;
     if in_par || !in_tx {
-        let a = call_b(1, &[index, lookup, text.cast_mut().cast()], &[], &[6])?;
-        *qual_out = a.p[3];
-        return Ok(a.u[0] != 0);
+        let a = sift_pdl_pg_try_prepare_where(index, lookup, text.cast_mut().cast())?;
+        *qual_out = a.0;
+        return Ok(a.1 != 0);
     }
     let mut ctx = OwnerPredSubCtx {
         kind: 5,
@@ -341,17 +347,16 @@ pub(crate) fn list_lookup_predicate_rs(
         text,
         qual: ptr::null_mut(),
     };
-    let sx = call_a(6, &[(&raw mut ctx).cast()], &[], &[11])?;
-    let e = sx.p[0];
+    let e = run_subxact(&mut ctx)?;
     if e.is_null() {
         *qual_out = ctx.qual;
         return Ok(true);
     }
-    let code = qa(2, e, ptr::null(), 13) as i32;
+    let code = sift_pdl_error_code(e);
     if !list_lookup_prepare_error_rs(code) {
-        let _ra = call_a(2, &[e], &[], &[9])?;
+        sift_pdl_pg_error_rethrow(e)?;
     }
-    let _fe = call_a(2, &[e], &[], &[12])?;
+    sift_pdl_pg_free_error_data(e)?;
     Ok(false)
 }
 
@@ -359,26 +364,33 @@ pub(super) fn journal_index_rs(idx: *mut c_void, heap: u32) -> Result<bool, Sift
     if rel_indrelid(idx) != heap || (rel_indflags(idx) & 1) == 0 {
         return Ok(false);
     }
-    for sub in [22i64, 17, 19] {
-        let a = call_b(2, &[idx], &[], &[0, sub])?;
-        if a.u[0] == 0 {
-            return Ok(false);
-        }
-    }
-    let mj = call_b(2, &[idx], &[], &[0, 23])?;
-    if mj.u[0] as u16 != PDL_FMT2_MAJOR {
+    let ok22 = sift_pdl_pg_index_ready(idx);
+    if ok22 == 0 {
         return Ok(false);
     }
-    let pr = call_a(5, &[idx], &[], &[8])?;
-    Ok(pr.u[0] == 0)
+    let ok17 = sift_pdl_pg_col_is_index(idx)?;
+    if ok17 == 0 {
+        return Ok(false);
+    }
+    let ok19 = sift_pdl_pg_col_track_on(idx)?;
+    if ok19 == 0 {
+        return Ok(false);
+    }
+
+    let mj = sift_pdl_pg_meta_resolve_major(idx)?;
+    if mj as u16 != PDL_FMT2_MAJOR {
+        return Ok(false);
+    }
+    let pr = sift_pdl_pg_relation_get_index_predicate(idx)?;
+    Ok(pr.is_null())
 }
 
 pub(crate) fn list_lookup_journal_rs(idx: *mut c_void, heap: u32) -> Result<bool, SiftError> {
     if !journal_index_rs(idx, heap)? {
         return Ok(false);
     }
-    let jo = call_b(2, &[idx], &[], &[0, 11])?;
-    Ok(jo.u[0] != 0)
+    let jo = sift_pdl_pg_jrnl_on(idx)?;
+    Ok(jo != 0)
 }
 
 pub(crate) fn list_lookup_open_index_rs(
@@ -386,16 +398,16 @@ pub(crate) fn list_lookup_open_index_rs(
     ddl: bool,
 ) -> Result<(bool, *mut c_void), SiftError> {
     let rel = if ddl {
-        rel_open_op(7, oid, PDL_ACCESS_SHARE_LOCK, false)?
+        sift_pdl_pg_try_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?
     } else {
-        let cl = call_a(3, &[], &[u64::from(oid), PDL_ACCESS_SHARE_LOCK], &[10])?;
-        if cl.u[0] == 0 {
+        let cl = sift_pdl_pg_conditional_lock_relation_oid(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
+        if cl == 0 {
             return Ok((false, ptr::null_mut()));
         }
-        rel_open_op(7, oid, PDL_NO_LOCK, false)?
+        sift_pdl_pg_try_index_open(u64::from(oid), PDL_NO_LOCK)?
     };
     if rel.is_null() && !ddl {
-        let _ul = call_a(3, &[], &[u64::from(oid), PDL_ACCESS_SHARE_LOCK], &[11])?;
+        sift_pdl_pg_unlock_relation_oid(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
     }
     Ok((true, rel))
 }

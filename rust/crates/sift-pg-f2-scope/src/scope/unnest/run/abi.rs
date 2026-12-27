@@ -709,23 +709,34 @@ pub fn f8_exact_int(f: f64) -> bool {
 pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     let mut sv = CSiftStrView::empty();
     sv.len = len;
-    if len <= 12 {
-        if len > 0 && !p.is_null() {
-            // SAFETY: inline 12-byte buffer in `CSiftStrView`.
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    p,
-                    core::ptr::addr_of_mut!(sv.prefix).cast::<u8>(),
-                    len as usize,
-                );
+    if len == 0 || (len <= 12 && p.is_null()) {
+        return sv;
+    }
+    // Derive the destination from the entire view so the 12 inline bytes span both fields.
+    unsafe {
+        let dst = (&raw mut sv)
+            .cast::<u8>()
+            .add(core::mem::offset_of!(CSiftStrView, prefix));
+        let n = len as usize;
+        match n {
+            1 => *dst = *p,
+            2..=3 => {
+                core::ptr::copy_nonoverlapping(p, dst, 2);
+                *dst.add(n - 1) = *p.add(n - 1);
+            }
+            4..=7 => {
+                core::ptr::copy_nonoverlapping(p, dst, 4);
+                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
+            }
+            8..=12 => {
+                core::ptr::copy_nonoverlapping(p, dst, 8);
+                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
+            }
+            _ => {
+                core::ptr::copy_nonoverlapping(p, dst, 4);
+                sv.u.ptr = p.cast();
             }
         }
-    } else {
-        // SAFETY: `p` has `len > 12` bytes.
-        unsafe {
-            core::ptr::copy_nonoverlapping(p, core::ptr::addr_of_mut!(sv.prefix).cast::<u8>(), 4);
-        }
-        sv.u.ptr = p.cast();
     }
     sv
 }

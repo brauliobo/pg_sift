@@ -20,9 +20,9 @@ use super::super::prebuilt_lineage::sift_rs_f2b_crc32c_shift_zeros;
 use super::super::store_abi::{CF2ScopeFuse, CFuseScope};
 use super::super::store_structs::CSiftPart;
 use super::super::structs::{CScopeParts, CScopeSlot};
+use super::host_try_copy;
 use super::part_manifest::sift_pg_part_open_desc;
 use super::phase_stats::{sift_pg_dsa_get_addr, sift_pg_mcxt_switch, sift_pg_seg_corrupt};
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q0};
 
 const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 
@@ -93,22 +93,45 @@ unsafe fn flip_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     for i in 0..*x_n {
-        let mut qa = F2ScopeArgs::new(&[x], &[9], &[i64::from(i)]);
-        crate::try_status!(unsafe { pg_b(40, &mut qa, err) });
-        if qa.u[1] as u32 == blk {
-            *wk_out = qa.p[1];
-            *orig_out = qa.p[2];
+        let mut qa_p1: *mut c_void = core::ptr::null_mut();
+        let mut qa_p2: *mut c_void = core::ptr::null_mut();
+        let mut qa_u1: u64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_buffer_get_block_number(
+                i64::from(i),
+                x,
+                &raw mut qa_p1,
+                &raw mut qa_p2,
+                &raw mut qa_u1,
+                err,
+            )
+        });
+        if qa_u1 as u32 == blk {
+            *wk_out = qa_p1;
+            *orig_out = qa_p2;
             return SiftStatus::Ok;
         }
     }
-    let mut ra = F2ScopeArgs::new(&[x, rel], &[1, u64::from(blk)], &[]);
-    crate::try_status!(unsafe { pg_b(40, &mut ra, err) });
+    let mut ra_p2: *mut c_void = core::ptr::null_mut();
+    let mut ra_p3: *mut c_void = core::ptr::null_mut();
+    crate::try_status!(unsafe {
+        super::pg_storage::sift_f2s_pg_xlog_register(
+            x,
+            rel,
+            u64::from(blk),
+            &raw mut ra_p2,
+            &raw mut ra_p3,
+            err,
+        )
+    });
     *x_n += 1;
-    *wk_out = ra.p[2];
-    *orig_out = ra.p[3];
-    let mut fa = F2ScopeArgs::new(&[c"scope_flip".as_ptr().cast_mut().cast()], &[19], &[]);
-    if unsafe { pg_q(1, &mut fa) != 0 } {
-        return unsafe { pg_err_a(15, ptr::null(), ptr::null(), 0, 0, 0, err) };
+    *wk_out = ra_p2;
+    *orig_out = ra_p3;
+
+    if unsafe {
+        super::pg_reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr().cast_mut().cast()) != 0
+    } {
+        return unsafe { super::pg_access::sift_f2s_pg_error_flip_page(err) };
     }
     SiftStatus::Ok
 }
@@ -126,14 +149,17 @@ unsafe fn flip_expect_page(
     let mut wk: *mut c_void = ptr::null_mut();
     crate::check_status(unsafe { flip_page(x, x_n, rel, blk, &mut orig, &mut wk, err) })?;
     let _ = unsafe {
-        super::pg_b_call(
-            40,
-            2,
-            &[rel, orig, part.cast_mut().cast()],
-            &[u64::from(blk), ptype],
-            &[],
-            err,
-        )
+        {
+            crate::check_status(super::pg_storage::sift_f2s_pg_page_expect(
+                rel,
+                orig,
+                part.cast_mut().cast(),
+                u64::from(blk),
+                ptype,
+                err,
+            ))
+            .map(|()| ())
+        }
     }?;
     Ok((orig, wk))
 }
@@ -164,28 +190,33 @@ unsafe fn flip_patch_rng(
         let tk = (tot - done).min(PAGE_PAYLOAD_U64 - ip);
         let page_idx = (off / PAGE_PAYLOAD_U64) as u32;
         let ba = match unsafe {
-            super::pg_b_call(
-                40,
-                7,
-                &[part.cast_mut().cast()],
-                &[u64::from(page_idx)],
-                &[],
-                err,
-            )
+            {
+                let mut result_u2: u64 = 0;
+                crate::check_status(super::pg_storage::sift_f2s_pg_part_page_block(
+                    part.cast_mut().cast(),
+                    u64::from(page_idx),
+                    &raw mut result_u2,
+                    err,
+                ))
+                .map(|()| result_u2)
+            }
         } {
             Ok(a) => a,
             Err(st) => return st,
         };
-        let blk = ba.u[2] as u32;
+        let blk = ba as u32;
         let (orig, wk) =
             match unsafe { flip_expect_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE, err) } {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-        let mut go = F2ScopeArgs::new(&[orig], &[8], &[]);
-        let _ = unsafe { pg_b(40, &mut go, err) };
-        let orig_data = go.p[1].cast::<u8>();
-        let used = go.u[1];
+        let mut go_p1: *mut c_void = core::ptr::null_mut();
+        let mut go_u1: u64 = 0;
+        let _ = unsafe {
+            super::pg_storage::sift_f2s_pg_page_get_data(orig, &raw mut go_p1, &raw mut go_u1, err)
+        };
+        let orig_data = go_p1.cast::<u8>();
+        let used = go_u1;
         if ip + tk > used {
             let msg = format!(
                 "Block {blk}: in-place scope patch [{ip}, {}) exceeds used {used}.\0",
@@ -195,9 +226,12 @@ unsafe fn flip_patch_rng(
                 sift_pg_seg_corrupt(rel, (*part).hdr.part_gen, msg.as_ptr().cast(), err)
             };
         }
-        let mut gw = F2ScopeArgs::new(&[wk], &[8], &[]);
-        let _ = unsafe { pg_b(40, &mut gw, err) };
-        let dst = unsafe { gw.p[1].cast::<u8>().add(ip as usize) };
+        let mut gw_p1: *mut c_void = core::ptr::null_mut();
+        let mut gw_u1: u64 = 0;
+        let _ = unsafe {
+            super::pg_storage::sift_f2s_pg_page_get_data(wk, &raw mut gw_p1, &raw mut gw_u1, err)
+        };
+        let dst = unsafe { gw_p1.cast::<u8>().add(ip as usize) };
         let orig_slice =
             unsafe { core::slice::from_raw_parts(orig_data.add(ip as usize), tk as usize) };
         oc = crc32c_update(oc, orig_slice);
@@ -238,11 +272,10 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     if x.is_null() {
         return SiftStatus::ErrOom;
     }
-    let ho = unsafe { pg_q0(1, 17) as u32 };
+    let ho = unsafe { super::pg_reads::sift_f2s_pg_interrupt_holdoff() as u32 };
     let mut x_n = 0i32;
     let st = (|| -> SiftStatus {
-        let mut sa = F2ScopeArgs::new(&[rel, x], &[], &[]);
-        crate::try_status!(unsafe { pg_b(40, &mut sa, err) });
+        crate::try_status!(unsafe { super::pg_storage::sift_f2s_pg_xlog_start(rel, x, err) });
         let mut cd = 0u32;
         if !inl {
             let mut d1 = 0u32;
@@ -290,15 +323,20 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-        let mut suma = F2ScopeArgs::new(&[orig], &[3], &[]);
-        crate::try_status!(unsafe { pg_b(40, &mut suma, err) });
-        if suma.u[1] == 0 {
+        let mut suma_u1: u64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_page_sum_ok(orig, &raw mut suma_u1, err)
+        });
+        if suma_u1 == 0 {
             let msg = format!("Block {hblk}: part header checksum mismatch.\0");
             return unsafe { sift_pg_seg_corrupt(rel, pgen, msg.as_ptr().cast(), err) };
         }
-        let mut ghp = F2ScopeArgs::new(&[hp], &[8], &[]);
-        let _ = unsafe { pg_b(40, &mut ghp, err) };
-        let hp_data = ghp.p[1].cast::<u8>();
+        let mut ghp_p1: *mut c_void = core::ptr::null_mut();
+        let mut ghp_u1: u64 = 0;
+        let _ = unsafe {
+            super::pg_storage::sift_f2s_pg_page_get_data(hp, &raw mut ghp_p1, &raw mut ghp_u1, err)
+        };
+        let hp_data = ghp_p1.cast::<u8>();
         let ph = unsafe { &*hp_data.cast::<PartHeaderData>() };
         let sdir = unsafe {
             hp_data
@@ -341,15 +379,16 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         } else if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
             s_ent.crc32c ^= cd;
         }
-        let mut sla = F2ScopeArgs::new(&[hp], &[4], &[]);
-        crate::try_status!(unsafe { pg_b(40, &mut sla, err) });
-        let mut da = F2ScopeArgs::new(&[x], &[5], &[]);
-        unsafe { pg_b(40, &mut da, err) }
+
+        crate::try_status!(unsafe { super::pg_storage::sift_f2s_pg_page_seal(hp, err) });
+
+        unsafe { super::pg_storage::sift_f2s_pg_xlog_done(x, err) }
     })();
     if st != SiftStatus::Ok {
-        let mut ca = F2ScopeArgs::new(&[x], &[6, u64::from(ho)], &[]);
         let mut ign = SiftErrBuf::zeroed();
-        let _ = unsafe { pg_b(40, &mut ca, &mut ign) };
+        let _ = unsafe {
+            super::pg_storage::sift_f2s_pg_xlog_catch_release(x, u64::from(ho), &mut ign)
+        };
     }
     unsafe { sift_host_free(x) };
     st
@@ -363,8 +402,15 @@ pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
     expect_len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::new(&[rel], &[10, u64::from(blk), part_gen, expect_len], &[]);
-    unsafe { pg_b(40, &mut a, err) }
+    unsafe {
+        super::pg_storage::sift_f2s_pg_mem_allocset_create(
+            rel,
+            u64::from(blk),
+            part_gen,
+            expect_len,
+            err,
+        )
+    }
 }
 
 /* ---- Fused Scope Check / Pck2 Diff / Pair-Pages FileSet ---- */
@@ -397,8 +443,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     let st2 = unsafe { super::bridge_ops::sift_pg_fuse_pm_view(h.cast(), fs.cast(), &mut pm, err) };
     if st2 != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
-        let mut da = F2ScopeArgs::new(&[scx], &[5], &[]);
-        let _ = unsafe { pg_a(10, &mut da, err) };
+
+        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
         return st2;
     }
     let st3 = unsafe {
@@ -414,8 +460,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     };
     if st3 != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
-        let mut da = F2ScopeArgs::new(&[scx], &[5], &[]);
-        let _ = unsafe { pg_a(10, &mut da, err) };
+
+        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
         return st3;
     }
     pm.from_btree &= !conc;
@@ -443,8 +489,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     };
     if st4 != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
-        let mut da = F2ScopeArgs::new(&[scx], &[5], &[]);
-        let _ = unsafe { pg_a(10, &mut da, err) };
+
+        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
         return st4;
     }
     let mut bs = 0u32;
@@ -558,8 +604,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         }
     }
     let _ = unsafe { sift_pg_mcxt_switch(prev) };
-    let mut da = F2ScopeArgs::new(&[scx], &[5], &[]);
-    let _ = unsafe { pg_a(10, &mut da, err) };
+
+    let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
     st_loop
 }
 
@@ -612,8 +658,7 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     };
     for it in [oi, ni] {
         if !it.is_null() {
-            let mut ca = F2ScopeArgs::new(&[it], &[16], &[]);
-            let _ = unsafe { pg_b(20, &mut ca, err) };
+            let _ = unsafe { super::pg_storage::sift_f2s_pg_pair_iter_close(it, err) };
         }
     }
     if st2 == SiftStatus::Ok {
@@ -631,17 +676,22 @@ pub(crate) unsafe fn sift_pg_fileset_init_files(
     ords_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ia = F2ScopeArgs::new(&[fs, cb, cx], &[0, 1], &[]);
-    crate::try_status!(unsafe { pg_a(21, &mut ia, err) });
+    crate::try_status!(unsafe { super::pg_access::sift_f2s_pg_palloc_object(fs, cb, cx, 1, err) });
     let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
     let outs = [mem_out, keys_out, ords_out];
     for (nm, out) in names.into_iter().zip(outs) {
-        let mut fa = F2ScopeArgs::new(&[], &[1], &[]);
-        fa.p[..2].copy_from_slice(&[fs, nm.cast_mut().cast()]);
+        let mut fa_i0: i64 = 0;
         // SAFETY: resolves column attnum via `pg_a` op 21/1.
-        crate::try_status!(unsafe { pg_a(21, &mut fa, err) });
+        crate::try_status!(unsafe {
+            super::pg_access::sift_f2s_pg_file_set_create(
+                fs,
+                nm.cast_mut().cast(),
+                &raw mut fa_i0,
+                err,
+            )
+        });
         // SAFETY: `out` is valid for writes.
-        unsafe { *out = fa.i[0] as i32 };
+        unsafe { *out = fa_i0 as i32 };
     }
     SiftStatus::Ok
 }
@@ -657,9 +707,16 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
     let outs = [mem_out, keys_out, ords_out];
     let mut any_bad = false;
     for (nm, out) in names.into_iter().zip(outs) {
-        let mut fa = F2ScopeArgs::new(&[fs, nm.cast_mut().cast()], &[2], &[]);
-        crate::try_status!(unsafe { pg_a(21, &mut fa, err) });
-        let fd = fa.i[0] as i32;
+        let mut fa_i0: i64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_access::sift_f2s_pg_file_set_open(
+                fs,
+                nm.cast_mut().cast(),
+                &raw mut fa_i0,
+                err,
+            )
+        });
+        let fd = fa_i0 as i32;
         unsafe { *out = fd };
         if fd < 0 {
             any_bad = true;
@@ -667,13 +724,9 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
     }
     if any_bad {
         return unsafe {
-            pg_err_a(
-                13,
-                c"could not open scope pair pages".as_ptr().cast(),
-                ptr::null(),
-                0,
-                0,
-                0,
+            super::pg_access::sift_f2s_pg_error_fileset_open_files(
+                (c"could not open scope pair pages".as_ptr().cast() as *const core::ffi::c_void)
+                    .cast_mut(),
                 err,
             )
         };
@@ -689,10 +742,14 @@ pub(crate) unsafe fn sift_pg_file_rw(
     is_write: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::new(
-        &[buf],
-        &[3, len as u64, 0, u64::from(is_write)],
-        &[i64::from(f), off],
-    );
-    unsafe { pg_a(21, &mut a, err) }
+    unsafe {
+        super::pg_access::sift_f2s_pg_check_for_interrupts(
+            i64::from(f),
+            off,
+            buf,
+            len as u64,
+            u64::from(is_write),
+            err,
+        )
+    }
 }

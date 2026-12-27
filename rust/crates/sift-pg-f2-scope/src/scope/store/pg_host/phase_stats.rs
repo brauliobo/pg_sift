@@ -1,6 +1,3 @@
-//! Thin Rust leaf wrappers backed by `sift_f2s_pg_query`, `sift_f2s_pg_op_a`,
-//! `sift_f2s_phase_visit`, `pl_cte_leaf`, `c_host`, and Rust-owned statics.
-
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -17,7 +14,6 @@ use super::super::chunk_tree_types::sift_f2_scope_chunk_stats;
 use super::super::misc_utils::{sift_scope_xs, xs_on};
 use super::super::store_abi::with_refreshes;
 use super::super::structs::CScopeParts;
-use super::{F2ScopeArgs, pg_q, pg_q_p, pg_q0};
 
 /* ---- Direct Rust Stats / XS / Telemetry Helpers ---- */
 
@@ -170,12 +166,11 @@ pub(crate) unsafe fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
 }
 
 pub(crate) unsafe fn sift_pg_w5a_note_window(scan: *mut c_void) {
-    let _ = unsafe { pg_q_p(1, 20, scan) };
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_f2s_note_window(scan) };
 }
 
 pub(crate) unsafe fn sift_pg_w5a_inc_gdir_loads() {
-    let mut a = F2ScopeArgs::new(&[], &[18, 1], &[]);
-    let _ = unsafe { pg_q(1, &mut a) };
+    unsafe { super::pg_reads::sift_f2s_pg_note_dir_load() }
 }
 
 pub(crate) unsafe fn sift_pg_w5a_proj_em_inc(kind: i32) {
@@ -197,8 +192,7 @@ pub(crate) unsafe fn sift_pg_w5a_proj_em_inc(kind: i32) {
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_scan_pair_fold(pm: *const c_void, begin: bool) {
-    let mut a = F2ScopeArgs::new(&[pm.cast_mut()], &[21, u64::from(begin)], &[]);
-    let _ = unsafe { pg_q(1, &mut a) };
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_f2s_pair_fold(pm.cast_mut(), u64::from(begin)) };
 }
 
 pub(crate) unsafe fn sift_pg_w6b_note_stat(kind: i32, a_val: u64, b_val: u64, s: *const c_char) {
@@ -288,8 +282,7 @@ pub(crate) unsafe fn sift_pg_list_nth_ptr(list: *const c_void, idx: i32) -> *mut
 }
 
 pub(crate) unsafe fn sift_pg_list_has_int(list: *const c_void, val: i32) -> bool {
-    let mut a = F2ScopeArgs::new(&[list.cast_mut()], &[0], &[i64::from(val)]);
-    unsafe { pg_q(29, &mut a) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_list_member_int(i64::from(val), list.cast_mut()) != 0 }
 }
 
 pub(crate) unsafe fn sift_pg_bms_add_member(
@@ -310,133 +303,135 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
 /* ---- Fast Non-Throwing Query Leaves ---- */
 
 pub(crate) unsafe fn sift_pg_debug1(msg: *const c_char) {
-    let _ = unsafe { pg_q_p(0, 0, msg.cast_mut().cast()) };
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_debug1(msg.cast_mut().cast()) };
 }
 pub(crate) unsafe fn sift_pg_f24_ext_write_allowed() -> bool {
-    unsafe { pg_q0(1, 0) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed() != 0 }
 }
 pub(crate) unsafe fn sift_pg_w6b_opt_stream_v2_allowed() -> bool {
-    unsafe { pg_q0(1, 1) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_f25_write_allowed() != 0 }
 }
 pub(crate) unsafe fn sift_pg_temp_file_limit() -> i32 {
-    unsafe { pg_q0(1, 2) as i32 }
+    unsafe { super::pg_reads::sift_f2s_pg_temp_file_limit() as i32 }
 }
 pub(crate) unsafe fn sift_pg_limit_or_refresh_members(val: u64) -> u64 {
-    let mut a = F2ScopeArgs::new(&[], &[3, val], &[]);
-    unsafe { pg_q(1, &mut a) }
+    unsafe { super::pg_reads::sift_f2s_pg_limit_or(val) }
 }
 pub(crate) unsafe fn sift_pg_w6b_max_par_maint_workers() -> i32 {
-    unsafe { pg_q0(1, 4) as i32 }
+    unsafe { super::pg_reads::sift_f2s_pg_w6b_max_par_maint_workers() as i32 }
 }
 pub(crate) unsafe fn sift_pg_w6b_limit_granule_rows() -> u64 {
-    unsafe { pg_q0(1, 5) }
+    unsafe { super::pg_reads::sift_f2s_pg_w6b_limit_granule_rows() }
 }
 pub(crate) unsafe fn sift_pg_w6b_limit_build_mem_min() -> u64 {
-    unsafe { pg_q0(1, 6) }
+    unsafe { super::pg_reads::sift_f2s_pg_w6b_limit_build_mem_min() }
 }
 pub(crate) unsafe fn sift_pg_w6b_is_in_parallel_mode() -> bool {
-    unsafe { pg_q0(1, 7) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_is_in_parallel_mode_w6b_is_in_parallel_mode() != 0 }
 }
 pub(crate) unsafe fn sift_pg_w6b_is_autovacuum() -> bool {
-    unsafe { pg_q0(1, 8) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_am_auto_vacuum_worker_process() != 0 }
 }
 pub(crate) unsafe fn sift_pg_frozen_fxid() -> u64 {
-    unsafe { pg_q0(1, 9) }
+    unsafe { super::pg_reads::sift_f2s_pg_frozen_fxid() }
 }
 pub(crate) unsafe fn sift_pg_read_next_fxid() -> u64 {
-    unsafe { pg_q0(1, 10) }
+    unsafe { super::pg_reads::sift_f2s_pg_read_next_fxid() }
 }
 pub(crate) unsafe fn sift_pg_w5a_in_xact_xid() -> bool {
-    unsafe { pg_q0(1, 11) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_transaction_id_is_valid() != 0 }
 }
 pub(crate) unsafe fn sift_pg_w6a_top_fxid() -> u64 {
-    unsafe { pg_q0(1, 12) }
+    unsafe { super::pg_reads::sift_f2s_pg_w6a_top_fxid() }
 }
 pub(crate) unsafe fn sift_pg_w6a_cur_subxid() -> u32 {
-    unsafe { pg_q0(1, 13) as u32 }
+    unsafe { super::pg_reads::sift_f2s_pg_w6a_cur_subxid() as u32 }
 }
 pub(crate) unsafe fn sift_pg_w6b_par_worker_num() -> i32 {
-    unsafe { pg_q0(1, 14) as i32 }
+    unsafe { super::pg_reads::sift_f2s_pg_w6b_par_worker_num() as i32 }
 }
 pub(crate) unsafe fn sift_pg_w6b_current_resowner() -> *mut c_void {
-    let mut a = F2ScopeArgs::new(&[], &[15], &[]);
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(1, &mut a);
-        a.p[0]
+        super::pg_reads::sift_f2s_pg_w6b_current_resowner(&raw mut a_p0);
+        a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_w6b_top_xact_mcxt() -> *mut c_void {
-    let mut a = F2ScopeArgs::new(&[], &[16], &[]);
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(1, &mut a);
-        a.p[0]
+        super::pg_reads::sift_f2s_pg_w6b_top_xact_mcxt(&raw mut a_p0);
+        a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_hold_interrupts(hold: bool) {
-    let _ = unsafe { pg_q0(2, u64::from(hold)) };
+    unsafe { super::pg_reads::sift_f2s_pg_hold_interrupts(u64::from(hold)) };
 }
 pub(crate) unsafe fn sift_pg_pack_threads(nsub: u32) -> i32 {
-    unsafe { pg_q0(3, u64::from(nsub)) as i32 }
+    unsafe { super::pg_reads::sift_f2s_pg_par_pool_usable(u64::from(nsub)) as i32 }
 }
 pub(crate) unsafe fn sift_pg_w6b_par_barrier_event() -> u32 {
-    unsafe { pg_q0(4, 0) as u32 }
+    unsafe { super::pg_reads::sift_f2s_pg___atomic_load_n() as u32 }
 }
 pub(crate) unsafe fn sift_pg_w6a_proc_self(pid_out: *mut i32, procno_out: *mut i32) {
-    let mut a = F2ScopeArgs::default();
+    let mut a_i0: i64 = 0;
+    let mut a_i1: i64 = 0;
     unsafe {
-        pg_q(7, &mut a);
-        *pid_out = a.i[0] as i32;
-        *procno_out = a.i[1] as i32;
+        super::pg_reads::sift_f2s_pg_w6a_proc_self(&raw mut a_i0, &raw mut a_i1);
+        *pid_out = a_i0 as i32;
+        *procno_out = a_i1 as i32;
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool {
-    let mut a = F2ScopeArgs::new(&[], &[1], &[i64::from(pid), i64::from(procno)]);
-    unsafe { pg_q(7, &mut a) != 0 }
+    unsafe {
+        super::pg_reads::sift_f2s_pg_get_pgproc_by_number(i64::from(pid), i64::from(procno)) != 0
+    }
 }
 pub(crate) unsafe fn sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reason: *const c_char) {
-    let mut a = F2ScopeArgs::new(&[summary, reason.cast_mut().cast()], &[], &[]);
-    let _ = unsafe { pg_q(8, &mut a) };
+    let _ = unsafe {
+        super::pg_reads::sift_f2s_pg_w6b_log_refresh_fallback(summary, reason.cast_mut().cast())
+    };
 }
 pub(crate) unsafe fn sift_pg_call_write_stop(f: *const c_void) -> bool {
-    unsafe { pg_q_p(9, 0, f.cast_mut()) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_call_write_stop(f.cast_mut()) != 0 }
 }
 pub(crate) unsafe fn sift_pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
-    let mut a = F2ScopeArgs::new(&[cx], &[], &[]);
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(10, &mut a);
-        a.p[0]
+        super::pg_reads::sift_f2s_pg_mcxt_switch(cx, &raw mut a_p0);
+        a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_mcxt_allocated(cx: *mut c_void) -> u64 {
-    unsafe { pg_q_p(10, 1, cx) }
+    unsafe { super::pg_reads::sift_f2s_pg_memory_context_mem_allocated(cx) }
 }
 pub(crate) unsafe fn sift_pg_mcxt_of(ptr: *const c_void) -> *mut c_void {
-    let mut a = F2ScopeArgs::new(&[ptr.cast_mut()], &[2], &[]);
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(10, &mut a);
-        a.p[0]
+        super::pg_reads::sift_f2s_pg_get_memory_chunk_context(ptr.cast_mut(), &raw mut a_p0);
+        a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_mcxt_parent(cx: *mut c_void) -> *mut c_void {
-    let mut a = F2ScopeArgs::new(&[cx], &[3], &[]);
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(10, &mut a);
-        a.p[0]
+        super::pg_reads::sift_f2s_pg_memory_context_get_parent(cx, &raw mut a_p0);
+        a_p0
     }
 }
 pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(cx: *mut c_void, parent: *mut c_void) {
-    let mut a = F2ScopeArgs::new(&[cx, parent], &[4], &[]);
-    let _ = unsafe { pg_q(10, &mut a) };
+    unsafe {
+        super::pg_reads::sift_f2s_pg_memory_context_set_parent_w6b_mcxt_set_parent(cx, parent)
+    };
 }
 pub(crate) unsafe fn sift_pg_snap_unregister(snap: *mut c_void) {
-    let _ = unsafe { pg_q_p(10, 5, snap) };
+    unsafe { super::pg_reads::sift_f2s_pg_unregister_snapshot(snap) };
 }
 pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: *mut c_void, owner: *mut c_void) {
-    let mut a = F2ScopeArgs::new(&[snap, owner], &[6], &[]);
-    let _ = unsafe { pg_q(10, &mut a) };
+    unsafe { super::pg_reads::sift_f2s_pg_unregister_snapshot_from_owner(snap, owner) };
 }
 pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut c_void) -> bool {
-    unsafe { pg_q_p(10, 7, snap) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_w5a_snap_is_mvcc(snap) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     snap: *mut c_void,
@@ -449,65 +444,59 @@ pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     xip: *mut *const u32,
     subxip: *mut *const u32,
 ) {
-    let mut a = F2ScopeArgs::new(&[snap], &[8], &[]);
     unsafe {
-        pg_q(10, &mut a);
-        *xmin = a.u[1] as u32;
-        *xmax = a.u[2] as u32;
-        *curcid = a.u[3] as u32;
-        *xcnt = a.u[4] as u32;
-        *subovf = a.u[5] != 0;
-        *subxcnt = a.i[0] as i32;
-        *xip = a.p[1].cast();
-        *subxip = a.p[2].cast();
+        super::pg_reads::sift_f2s_pg_w5b_snap_fields(
+            snap, xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip,
+        )
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_batch_room(p: *mut CScopeParts, base_room: usize) -> usize {
-    let mut a = F2ScopeArgs::new(&[p.cast()], &[9, base_room as u64], &[]);
-    unsafe { pg_q(10, &mut a) as usize }
+    unsafe {
+        super::pg_reads::sift_f2s_pg_mem_used_w5a_batch_room(p.cast(), base_room as u64) as usize
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_reparent(
     rb: *mut super::super::cfg_structs::CRowBuf,
     cx: *mut c_void,
 ) {
-    let mut a = F2ScopeArgs::new(&[rb.cast(), cx], &[10], &[]);
-    let _ = unsafe { pg_q(10, &mut a) };
+    unsafe {
+        super::pg_reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(rb.cast(), cx)
+    };
 }
 pub(crate) unsafe fn sift_pg_dsa_get_addr(dsa: *mut c_void, dp: u64) -> *mut c_void {
-    let mut a = F2ScopeArgs::new(&[dsa], &[11, dp], &[]);
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(10, &mut a);
-        a.p[0]
+        super::pg_reads::sift_f2s_pg_dsa_get_address(dsa, dp, &raw mut a_p0);
+        a_p0
     }
 }
 
 /* ---- Relation / Meta / Store / Part Non-Throwing Queries ---- */
 
 pub(crate) unsafe fn sift_pg_rel_is_index(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 0, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_rel_is_index(rel) != 0 }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_rel_name(rel: *mut c_void) -> *const c_char {
-    unsafe { pg_q_p(20, 1, rel) as usize as *const c_char }
+    unsafe { super::pg_reads::sift_f2s_pg_rel_name(rel) as usize as *const c_char }
 }
 pub(crate) unsafe fn sift_pg_rel_nblocks(rel: *mut c_void) -> u32 {
-    unsafe { pg_q_p(20, 2, rel) as u32 }
+    unsafe { super::pg_reads::sift_f2s_pg_relation_get_number_of_blocks(rel) as u32 }
 }
 pub(crate) unsafe fn sift_pg_rel_oid(rel: *mut c_void) -> u32 {
     unsafe { sift_pg_sys::pg_relation_id(rel.cast()) }
 }
 pub(crate) unsafe fn sift_pg_w6b_rel_uses_local_bufs(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 4, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_relation_uses_local_buffers(rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5b_rel_is_scope_am(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 5, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_w5b_rel_is_scope_am(rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w6a_rel_is_tbl_am(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 6, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_w6a_rel_is_tbl_am(rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut c_void, loc_out: *mut CRelFileLocator) {
-    let mut a = F2ScopeArgs::new(&[rel, loc_out.cast()], &[8], &[]);
-    let _ = unsafe { pg_q(20, &mut a) };
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_locator_copy(rel, loc_out.cast()) };
 }
 pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut c_void) -> CRelFileLocator {
     let mut loc: CRelFileLocator = unsafe { core::mem::zeroed() };
@@ -515,23 +504,22 @@ pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut c_void) -> CRelFileLocator {
     loc
 }
 pub(crate) unsafe fn sift_pg_index_ready_ok(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 9, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_index_ready_index_ready_ok(rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_bulk_run_eligible(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 10, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_bulk_run_eligible(rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5b_scope_ops_readable(rel: *mut c_void) -> bool {
-    unsafe { pg_q_p(20, 11, rel) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_readable(rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w5b_scope_stamp_key_of(rel: *mut c_void, ord: i32) -> bool {
-    let mut a = F2ScopeArgs::new(&[rel], &[12], &[i64::from(ord)]);
-    unsafe { pg_q(20, &mut a) != 0 }
+    unsafe { super::pg_reads::sift_f2s_pg_scope_stamp_key_of(i64::from(ord), rel) != 0 }
 }
 pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut c_void, ord: i32) -> *const CScopeKeyDecl {
-    let mut a = F2ScopeArgs::new(&[rel], &[13], &[i64::from(ord)]);
+    let mut a_p1: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(20, &mut a);
-        a.p[1].cast()
+        super::pg_reads::sift_f2s_pg_scope_specs_scope_spec_at(i64::from(ord), rel, &raw mut a_p1);
+        a_p1.cast()
     }
 }
 pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
@@ -539,12 +527,15 @@ pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
     slot_out: *mut i32,
     unit_out: *mut i64,
 ) -> bool {
-    let mut a = F2ScopeArgs::new(&[rel], &[21], &[]);
-    let ok = unsafe { pg_q(20, &mut a) != 0 };
+    let mut a_i0: i64 = 0;
+    let mut a_i1: i64 = 0;
+    let ok = unsafe {
+        super::pg_reads::sift_f2s_pg_w5b_f2_rel_time_info(rel, &raw mut a_i0, &raw mut a_i1) != 0
+    };
     if ok {
         unsafe {
-            *slot_out = a.i[0] as i32;
-            *unit_out = a.i[1];
+            *slot_out = a_i0 as i32;
+            *unit_out = a_i1;
         }
     }
     ok
@@ -556,29 +547,37 @@ pub(crate) unsafe fn sift_pg_col_meta_caps(
     ext_write_ok: *mut bool,
     f25_ok: *mut bool,
 ) {
-    let mut a = F2ScopeArgs::new(&[rel], &[], &[]);
     unsafe {
-        pg_q(21, &mut a);
-        *is_scope_am = a.u[1] != 0;
-        *minor_out = a.u[2] as u16;
-        *ext_write_ok = a.u[3] != 0;
-        *f25_ok = a.u[4] != 0;
+        super::pg_reads::sift_f2s_pg_meta_resolve_minor(
+            rel,
+            is_scope_am,
+            minor_out,
+            ext_write_ok,
+            f25_ok,
+        )
     }
 }
 pub(crate) unsafe fn sift_pg_syn_page_meta_ok(page: *const c_void) -> bool {
-    unsafe { pg_q_p(21, 1, page.cast_mut()) != 0 }
+    unsafe {
+        super::pg_reads::sift_f2s_pg_f24_ext_write_allowed_syn_page_meta_ok(page.cast_mut()) != 0
+    }
 }
 pub(crate) unsafe fn sift_pg_page_col_meta(page: *const c_void) -> *const SiftColMetaPageData {
-    unsafe { pg_q_p(21, 2, page.cast_mut()) as usize as *const SiftColMetaPageData }
+    unsafe {
+        ({
+            let mut result_p1: *mut c_void = core::ptr::null_mut();
+            super::pg_reads::sift_f2s_pg_col_meta(page.cast_mut(), &raw mut result_p1)
+        }) as usize as *const SiftColMetaPageData
+    }
 }
 pub(crate) unsafe fn sift_pg_col_meta_manifest_version(rel: *mut c_void) -> u64 {
-    unsafe { pg_q_p(21, 3, rel) }
+    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel) }
 }
 pub(crate) unsafe fn sift_pg_col_meta_compat_flags(rel: *mut c_void) -> u64 {
-    unsafe { pg_q_p(21, 4, rel) }
+    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_compat_flags(rel) }
 }
 pub(crate) unsafe fn sift_pg_col_meta_high_water(rel: *mut c_void) -> u32 {
-    unsafe { pg_q_p(21, 5, rel) as u32 }
+    unsafe { super::pg_reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel) as u32 }
 }
 pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     rel: *mut c_void,
@@ -590,14 +589,27 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     ncols_out: *mut i32,
     cols_out: *mut *const CSiftColDef,
 ) {
-    let mut a = F2ScopeArgs::new(&[rel, store.cast_mut(), loc_out.cast()], &[], &[]);
+    let mut a_i0: i64 = 0;
+    let mut a_p3: *mut c_void = core::ptr::null_mut();
+    let mut a_u1: u64 = 0;
+    let mut a_u2: u64 = 0;
+    let mut a_u3: u64 = 0;
     unsafe {
-        pg_q(22, &mut a);
-        *schema_hash_out = a.u[1];
-        *tbl_schema_hash_out = a.u[2] as u32;
-        *is_table_out = a.u[3] != 0;
-        *ncols_out = a.i[0] as i32;
-        *cols_out = a.p[3].cast();
+        super::pg_reads::sift_f2s_pg_rel_and_store_meta(
+            rel,
+            store.cast_mut(),
+            loc_out.cast(),
+            &raw mut a_i0,
+            &raw mut a_p3,
+            &raw mut a_u1,
+            &raw mut a_u2,
+            &raw mut a_u3,
+        );
+        *schema_hash_out = a_u1;
+        *tbl_schema_hash_out = a_u2 as u32;
+        *is_table_out = a_u3 != 0;
+        *ncols_out = a_i0 as i32;
+        *cols_out = a_p3.cast();
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_store_time_cols(
@@ -606,40 +618,58 @@ pub(crate) unsafe fn sift_pg_w5a_store_time_cols(
     tc1: *mut i32,
     time_col_out: *mut i32,
 ) {
-    let mut a = F2ScopeArgs::new(&[store.cast_mut().cast()], &[1], &[]);
+    let mut a_i0: i64 = 0;
+    let mut a_i1: i64 = 0;
+    let mut a_i2: i64 = 0;
+    let mut a_p0: *mut c_void = core::ptr::null_mut();
     unsafe {
-        pg_q(22, &mut a);
-        *tc0 = a.i[0] as i32;
-        *tc1 = a.i[1] as i32;
-        *time_col_out = a.i[2] as i32;
+        super::pg_reads::sift_f2s_pg_w5a_store_time_cols(
+            store.cast_mut().cast(),
+            &raw mut a_i0,
+            &raw mut a_i1,
+            &raw mut a_i2,
+            &raw mut a_p0,
+        );
+        *tc0 = a_i0 as i32;
+        *tc1 = a_i1 as i32;
+        *time_col_out = a_i2 as i32;
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_store_f2_rel(store: *const CF2Store, out: *mut c_void) {
-    let mut a = F2ScopeArgs::new(&[store.cast_mut().cast(), out], &[2], &[]);
-    let _ = unsafe { pg_q(22, &mut a) };
+    unsafe { super::pg_reads::sift_f2s_pg_f2_store_rel(store.cast_mut().cast(), out) };
 }
 pub(crate) unsafe fn sift_pg_f2_rel_key_info(
     f: *const c_void,
     nkey_out: *mut i32,
     key_col0_out: *mut i32,
 ) {
-    let mut a = F2ScopeArgs::new(&[f.cast_mut()], &[3], &[]);
+    let mut a_i0: i64 = 0;
+    let mut a_i1: i64 = 0;
     unsafe {
-        pg_q(22, &mut a);
-        *nkey_out = a.i[0] as i32;
-        *key_col0_out = a.i[1] as i32;
+        super::pg_reads::sift_f2s_pg_f2_rel_key_info(f.cast_mut(), &raw mut a_i0, &raw mut a_i1);
+        *nkey_out = a_i0 as i32;
+        *key_col0_out = a_i1 as i32;
     }
 }
 pub(crate) unsafe fn sift_pg_part_header_blk(part: *const c_void) -> u32 {
-    unsafe { pg_q_p(23, 0, part.cast_mut()) as u32 }
+    unsafe { super::pg_reads::sift_f2s_pg_part_header_blk(part.cast_mut()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(
     part: *mut c_void,
     rp: *mut c_void,
     mask: u8,
 ) {
-    let mut a = F2ScopeArgs::new(&[part, rp], &[1, u64::from(mask)], &[]);
-    let _ = unsafe { pg_q(23, &mut a) };
+    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let mut a_u2: u64 = 0;
+    let _ = unsafe {
+        super::pg_reads::sift_f2s_pg_part_set_read_page_part_set_read_page_if_unset(
+            part,
+            rp,
+            u64::from(mask),
+            &raw mut a_p2,
+            &raw mut a_u2,
+        )
+    };
 }
 
 pub(crate) use super::memory_context::*;

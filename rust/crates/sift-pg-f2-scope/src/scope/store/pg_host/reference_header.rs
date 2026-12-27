@@ -1,6 +1,3 @@
-//! Thin Rust leaf wrappers backed by `sift_f2s_pg_query`, `sift_f2s_pg_op_a`,
-//! `sift_f2s_phase_visit`, `pl_cte_leaf`, `c_host`, and Rust-owned statics.
-
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{SiftErrBuf, SiftStatus};
 

@@ -7,7 +7,7 @@ pub(super) fn lookup_btree_key(
     idx: *mut c_void,
     col: usize,
 ) -> Result<i8, SiftError> {
-    let att = unsafe { *(qa(0, idx, ptr::null(), 16) as *const i16).add(col) };
+    let att = unsafe { *(sift_pdl_indkey(idx)).add(col) };
     let key = if att <= 0 {
         -1i8
     } else if att == r.lk_attr {
@@ -22,23 +22,34 @@ pub(super) fn lookup_btree_key(
     if key < 0 {
         return Ok(-1);
     }
-    let opfamily = unsafe { *(qa(0, idx, ptr::null(), 19) as *const u32).add(col) };
-    let coll = unsafe { *(qa(0, idx, ptr::null(), 18) as *const u32).add(col) };
-    let opcintype = unsafe { *(qa(0, idx, ptr::null(), 20) as *const u32).add(col) };
-    let om = opfamily_call(9, opfamily, PDL_TEXTOID, PDL_TEXTOID, PDL_BTEQUAL_STRAT)?;
+    let opfamily = unsafe { *(sift_pdl_opfamily(idx)).add(col) };
+    let coll = unsafe { *(sift_pdl_indcollation(idx)).add(col) };
+    let opcintype = unsafe { *(sift_pdl_opcintype(idx)).add(col) };
+    let om = sift_pdl_pg_get_opfamily_member(
+        PDL_BTEQUAL_STRAT,
+        u64::from(opfamily),
+        u64::from(PDL_TEXTOID),
+        u64::from(PDL_TEXTOID),
+    )?;
     if om == 0 {
         return Ok(-1);
     }
-    let oc = call_b(1, &[], &[om], &[5, 10])?;
-    if oc.u[0] as u32 != PDL_F_TEXTEQ {
+    let oc = sift_pdl_pg_get_opcode(om)?;
+    if oc as u32 != PDL_F_TEXTEQ {
         return Ok(-1);
     }
-    let det = call_b(1, &[], &[u64::from(coll)], &[5, 6])?;
-    if det.u[0] == 0 {
+    let det = sift_pdl_pg_get_collation_isdeterministic(u64::from(coll))?;
+    if det == 0 {
         return Ok(-1);
     }
     for ltype in [opcintype, PDL_TEXTOID] {
-        if opfamily_call(14, opfamily, ltype, PDL_TEXTOID, PDL_BTORDER_PROC)? == 0 {
+        if sift_pdl_pg_get_opfamily_proc(
+            PDL_BTORDER_PROC,
+            u64::from(opfamily),
+            u64::from(ltype),
+            u64::from(PDL_TEXTOID),
+        )? == 0
+        {
             return Ok(-1);
         }
     }
@@ -50,7 +61,7 @@ pub(super) fn eval_lookup_btree(
     idx: *mut c_void,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
-    let nind = qa(0, idx, ptr::null(), 15) as c_int;
+    let nind = sift_pdl_index_nkeys(idx) as c_int;
     let nprefix = (nind as usize).min(DERIVED_LOOKUP_MAX_KEYS);
     let mut keys = [-1i8; DERIVED_LOOKUP_MAX_KEYS];
     for (i, slot) in keys.iter_mut().take(nprefix).enumerate() {
@@ -58,7 +69,7 @@ pub(super) fn eval_lookup_btree(
     }
     let last_key =
         unsafe { crate::host::sift_rs_lookup_btree_last_key(keys.as_ptr(), nprefix as c_int) };
-    let partial = qb(1, idx, ptr::null(), 3) != 0;
+    let partial = sift_pdl_has_predicate(idx) != 0;
     if last_key < 0 || (partial && r.qual.is_null()) {
         return Ok(false);
     }
@@ -71,7 +82,7 @@ pub(super) fn eval_lookup_btree(
     let mut expr_idx = 0i32;
     let mut nconst = 0i32;
     for i in 0..nprefix {
-        let a = unsafe { *(qa(0, idx, ptr::null(), 16) as *const i16).add(i) };
+        let a = unsafe { *(sift_pdl_indkey(idx)).add(i) };
         let mut expr = ptr::null_mut();
         let k = keys[i];
         if a == 0 {
@@ -79,30 +90,28 @@ pub(super) fn eval_lookup_btree(
                 break;
             }
             if indexprs.is_null() {
-                let re = call_b(1, &[idx], &[], &[4, PDL_ANUM_INDPRS])?;
-                indexprs = re.p[1];
+                let re = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, idx)?;
+                indexprs = re;
             }
             expr = list_nth_ptr(indexprs, expr_idx);
             expr_idx += 1;
-            let ec = call_b(1, &[expr], &[], &[3, 9])?;
-            expr = ec.u[0] as *mut c_void;
-            let _fo = call_b(1, &[expr], &[], &[3, 10])?;
+            let ec = sift_pdl_pg_eval_const_expressions(expr)?;
+            expr = ec;
+            sift_pdl_pg_fix_opfuncids(expr)?;
         }
         if k >= 0 && (cand.mask & (1u32 << (k as u32))) == 0 {
             let np = cand.nprobe as usize;
             cand.mask |= 1u32 << (k as u32);
             cand.dyn_k[np] = k;
-            let coll = unsafe { *(qa(0, idx, ptr::null(), 18) as *const u32).add(i) };
-            let _ski = call_b(
-                2,
-                &[cand.sk[np].as_mut_ptr().cast()],
-                &[
-                    u64::from(PDL_TEXTOID),
-                    u64::from(coll),
-                    u64::from(PDL_F_TEXTEQ),
-                    0,
-                ],
-                &[4, 7, 0, (i + 1) as i64],
+            let coll = unsafe { *(sift_pdl_indcollation(idx)).add(i) };
+            sift_pdl_pg_scan_key_entry_initialize(
+                0,
+                (i + 1) as i64,
+                cand.sk[np].as_mut_ptr().cast(),
+                u64::from(PDL_TEXTOID),
+                u64::from(coll),
+                u64::from(PDL_F_TEXTEQ),
+                0,
             )?;
             cand.nprobe += 1;
             if cand.mask == want {
@@ -146,9 +155,9 @@ pub(super) fn eval_lookup_btree(
         return Ok(false);
     }
     if partial {
-        let pr = call_a(5, &[idx], &[], &[8])?;
-        let imp = call_a(5, &[pr.u[0] as *mut c_void, r.qual], &[], &[10])?;
-        if imp.u[0] == 0 {
+        let pr = sift_pdl_pg_relation_get_index_predicate(idx)?;
+        let imp = sift_pdl_pg_predicate_implied_by(pr, r.qual)?;
+        if imp == 0 {
             return Ok(false);
         }
     }
@@ -179,10 +188,10 @@ pub(super) fn lookup_btree_candidate(
     idx: *mut c_void,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
-    if qb(1, idx, snap, 1) == 0 {
+    if sift_pdl_btree_usable(idx, snap) == 0 {
         return Ok(false);
     }
-    if qb(1, idx, ptr::null(), 3) == 0 && qb(1, idx, ptr::null(), 4) != 0 {
+    if sift_pdl_has_predicate(idx) == 0 && sift_pdl_no_expr(idx) != 0 {
         return eval_lookup_btree(r, idx, cand);
     }
     let mut ev = BtreeEvalSub {
@@ -192,16 +201,23 @@ pub(super) fn lookup_btree_candidate(
         idx,
         cand,
     };
-    let sx = call_a(6, &[(&raw mut ev).cast()], &[PDL_SUBXACT_ROLLBACK], &[11])?;
-    let e = sx.p[0];
+    let sx = sift_pdl_pg_run_in_subxact(
+        (&raw mut ev).cast(),
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        PDL_SUBXACT_ROLLBACK,
+        0,
+    )?;
+    let e = sx;
     if e.is_null() {
         return Ok(ev.matched);
     }
-    let code = qa(2, e, ptr::null(), 13) as i32;
+    let code = sift_pdl_error_code(e);
     if !list_lookup_prepare_error_rs(code) {
-        let _ra = call_a(2, &[e], &[], &[9])?;
+        sift_pdl_pg_error_rethrow(e)?;
     }
-    let _fe = call_a(2, &[e], &[], &[12])?;
+    sift_pdl_pg_free_error_data(e)?;
     Ok(false)
 }
 
@@ -215,18 +231,17 @@ pub(super) fn pack_lookup_probe(
     for i in 0..nprobe {
         if cand.dyn_k[i] < 0 {
             let mut sko = [0u64; 5];
-            qb(1, cand.sk[i].as_ptr().cast(), sko.as_mut_ptr().cast(), 12);
-            let de = call_b(
-                2,
-                &[],
-                &[sko[4], 0, u64::from(cand.const_byval[i])],
-                &[6, 6, i64::from(cand.const_len[i])],
+            sift_pdl_scan_key(cand.sk[i].as_ptr().cast(), sko.as_mut_ptr().cast());
+            let de = sift_pdl_pg_datum_estimate_space(
+                i64::from(cand.const_len[i]),
+                sko[4],
+                u64::from(cand.const_byval[i]),
             )?;
-            bytes += de.u[0] as usize;
+            bytes += de as usize;
         }
     }
-    let ma = call_c(7, &[cx], &[bytes as u64], &[6, 13])?;
-    let probe = ma.u[0] as *mut LookupProbeHdr;
+    let ma = sift_pdl_pg_memory_context_alloc_zero(cx, bytes as u64)?;
+    let probe = ma as *mut LookupProbeHdr;
     *size_out = bytes;
     unsafe {
         (*probe).index = if !cand.idx.is_null() {
@@ -240,7 +255,7 @@ pub(super) fn pack_lookup_probe(
     let mut args = unsafe { probe.cast::<u8>().add(size_of::<LookupProbeHdr>()) };
     for i in 0..nprobe {
         let mut sko = [0u64; 5];
-        qb(1, cand.sk[i].as_ptr().cast(), sko.as_mut_ptr().cast(), 12);
+        sift_pdl_scan_key(cand.sk[i].as_ptr().cast(), sko.as_mut_ptr().cast());
         unsafe {
             (*probe).keys[i] = LookupProbeKey {
                 att: sko[0] as i16,
@@ -252,13 +267,13 @@ pub(super) fn pack_lookup_probe(
             };
         }
         if cand.dyn_k[i] < 0 {
-            let ds = call_b(
-                2,
-                &[args.cast()],
-                &[sko[4], u64::from(cand.const_byval[i])],
-                &[6, 7, i64::from(cand.const_len[i])],
+            let ds = sift_pdl_pg_datum_serialize(
+                i64::from(cand.const_len[i]),
+                args.cast(),
+                sko[4],
+                u64::from(cand.const_byval[i]),
             )?;
-            args = ds.p[0].cast();
+            args = ds.cast();
         }
     }
     Ok(probe.cast())
@@ -271,8 +286,8 @@ pub(crate) fn derived_lookup_plan_rs(
     size: &mut usize,
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let il = call_a(4, &[r.heap[1]], &[], &[0])?;
-    let oids = il.u[0] as *mut c_void;
+    let il = sift_pdl_pg_relation_get_index_list(r.heap[1])?;
+    let oids = il;
     let mut best = BtreeCand::default();
     let mut blocked = false;
     for i in 0..list_len(oids) {
@@ -282,7 +297,7 @@ pub(crate) fn derived_lookup_plan_rs(
             blocked = true;
             continue;
         }
-        if !idx.is_null() && qb(1, idx, snap, 2) != 0 {
+        if !idx.is_null() && sift_pdl_xmin_pending(idx, snap) != 0 {
             blocked = true;
         }
         let mut cand = BtreeCand::default();
@@ -291,11 +306,11 @@ pub(crate) fn derived_lookup_plan_rs(
             && (best.idx.is_null() || cand.score > best.score)
         {
             if !best.idx.is_null() {
-                rel_close_op(3, best.idx, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(best.idx, PDL_ACCESS_SHARE_LOCK)?;
             }
             best = cand;
         } else if !idx.is_null() {
-            rel_close_op(3, idx, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_index_close(idx, PDL_ACCESS_SHARE_LOCK)?;
         }
     }
     list_free_pg(oids)?;
@@ -309,7 +324,7 @@ pub(crate) fn derived_lookup_plan_rs(
     }
     let probe = pack_lookup_probe(&best, cx, size)?;
     if !best.idx.is_null() {
-        rel_close_op(3, best.idx, PDL_NO_LOCK)?;
+        sift_pdl_pg_index_close(best.idx, PDL_NO_LOCK)?;
     }
     Ok(probe)
 }
@@ -324,33 +339,35 @@ pub(crate) fn derived_lookup_open_probe_rs(
     }
     let ptrs = cache_ptrs(c.cast());
     let bf = unsafe { &mut *ptrs[5].cast::<BtreeFields>() };
-    bf.btree = rel_open_op(2, probe.index, PDL_ACCESS_SHARE_LOCK, true)?;
+    bf.btree = sift_pdl_pg_index_open(
+        u64::from(probe.index),
+        PDL_ACCESS_SHARE_LOCK,
+        u64::from(true),
+    )?;
     bf.btree_mask = probe.mask;
     bf.nprobe = probe.nkeys;
     let dyn_arr = ptrs[6].cast::<i8>();
     let sk_base = ptrs[7].cast::<u8>();
-    let sk_stride = qb(1, ptr::null(), ptr::null(), 15) as usize;
+    let sk_stride = sift_pdl_scan_key_size();
     let mut args = unsafe { probe_raw.cast::<u8>().add(size_of::<LookupProbeHdr>()) }.cast_mut();
     for i in 0..(probe.nkeys as usize) {
         let key = &probe.keys[i];
         let arg = if key.dynamic < 0 {
-            let dr = call_b(2, &[args.cast()], &[], &[6, 8])?;
-            args = dr.p[0].cast();
-            dr.u[0]
+            let dr = sift_pdl_pg_datum_restore(args.cast())?;
+            args = dr.0.cast();
+            dr.1
         } else {
             0
         };
         unsafe { *dyn_arr.add(i) = key.dynamic };
-        let _ski = call_b(
-            2,
-            &[unsafe { sk_base.add(i * sk_stride) }.cast()],
-            &[
-                u64::from(key.subtype),
-                u64::from(key.collation),
-                u64::from(key.proc),
-                arg,
-            ],
-            &[4, 7, 0, i64::from(key.att)],
+        sift_pdl_pg_scan_key_entry_initialize(
+            0,
+            i64::from(key.att),
+            unsafe { sk_base.add(i * sk_stride) }.cast(),
+            u64::from(key.subtype),
+            u64::from(key.collation),
+            u64::from(key.proc),
+            arg,
         )?;
     }
     Ok(())
@@ -374,18 +391,13 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut c_void) {
         let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
         let lscan_p = ptrs[8].cast::<*mut c_void>();
         let old = mcxt_switch(unsafe { (*c).scan_cx })?;
-        let _rs = call_b(
-            2,
-            &[unsafe { *lscan_p }, ptrs[7]],
-            &[],
-            &[4, 4, i64::from(bf.nprobe)],
-        )?;
+        sift_pdl_pg_index_rescan(i64::from(bf.nprobe), unsafe { *lscan_p }, ptrs[7])?;
         let atts = [r.lk_attr, r.key[0], r.key[1]];
         let key = unsafe { &*arg.key };
         let out_e = unsafe { &mut *arg.e };
         loop {
-            let nx = call_b(2, &[unsafe { *lscan_p }, ef.slot], &[], &[4, 5])?;
-            if nx.u[0] == 0 {
+            let nx = sift_pdl_pg_index_getnext_slot(unsafe { *lscan_p }, ef.slot)?;
+            if nx == 0 {
                 break;
             }
             let mut km = true;
@@ -412,9 +424,9 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut c_void) {
                 }
             }
         }
-        let _cl = call_b(2, &[ef.slot], &[], &[3, 5])?;
+        sift_pdl_pg_exec_clear_tuple(ef.slot)?;
         if out_e.invalid {
-            let _es = call_b(2, &[unsafe { *lscan_p }], &[], &[4, 6])?;
+            sift_pdl_pg_index_endscan(unsafe { *lscan_p })?;
             unsafe { *lscan_p = ptr::null_mut() };
         }
         mcxt_switch(old)?;
@@ -441,7 +453,7 @@ pub unsafe fn sift_derived_cache_probe(
         let old = mcxt_switch(unsafe { (*c).scratch_cx })?;
         let dyn_arr = ptrs[6].cast::<i8>();
         let sk_base = ptrs[7].cast::<u8>();
-        let sk_stride = qb(1, ptr::null(), ptr::null(), 15) as usize;
+        let sk_stride = sift_pdl_scan_key_size();
         let kv = unsafe { &*key };
         for (i, &dk) in unsafe { sift_pg_base::guard::opt_slice(dyn_arr, bf.nprobe as usize) }
             .iter()
@@ -449,18 +461,11 @@ pub unsafe fn sift_derived_cache_probe(
         {
             if dk >= 0 {
                 let k = dk as usize;
-                let ct = call_b(
-                    2,
-                    &[kv.p[k].cast_mut().cast()],
-                    &[u64::from(kv.len[k])],
-                    &[3, 9],
+                let ct = sift_pdl_pg_cstring_to_text_with_len(
+                    kv.p[k].cast_mut().cast(),
+                    u64::from(kv.len[k]),
                 )?;
-                qb(
-                    1,
-                    unsafe { sk_base.add(i * sk_stride) }.cast(),
-                    ct.u[0] as *const c_void,
-                    13,
-                );
+                sift_pdl_scan_argument(unsafe { sk_base.add(i * sk_stride) }.cast(), (ct) as usize);
             }
         }
         mcxt_switch(old)?;
@@ -468,13 +473,11 @@ pub unsafe fn sift_derived_cache_probe(
         if unsafe { (*lscan_p).is_null() } {
             let old2 = mcxt_switch(unsafe { (*c).scan_cx })?;
             let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
-            let bs = call_b(
-                2,
-                &[r.heap[1], bf.btree, unsafe { (*c).snap }],
-                &[],
-                &[4, 3, i64::from(bf.nprobe)],
-            )?;
-            unsafe { *lscan_p = bs.p[3] };
+            let bs =
+                sift_pdl_pg_index_beginscan(i64::from(bf.nprobe), r.heap[1], bf.btree, unsafe {
+                    (*c).snap
+                })?;
+            unsafe { *lscan_p = bs };
             mcxt_switch(old2)?;
         }
         let mut arg = ProbeLoopArg {

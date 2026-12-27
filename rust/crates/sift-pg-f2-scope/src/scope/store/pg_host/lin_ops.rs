@@ -17,11 +17,11 @@ use crate::host::p_list_nth_oid;
 use super::super::dims_p1::CSiftScopeDimPlan;
 use super::super::impact_members::CScopeMemberArrays;
 use super::super::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
+use super::host_try_copy;
 use super::phase_stats::{
     sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_rel_is_index,
     sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
 };
-use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q, pg_q_p};
 
 #[repr(C)]
 pub(crate) struct ScopeLineagePrepared {
@@ -260,11 +260,16 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::new(&[rel, sref.cast()], &[2], &[]);
+    let mut a_u1: u64 = 0;
     unsafe {
         *found_out = false;
-        let st = pg_b(31, &mut a, err);
-        *found_out = a.u[1] != 0;
+        let st = super::pg_storage::sift_f2s_pg_col_meta_read_transform_find_lineage_ref(
+            rel,
+            sref.cast(),
+            &raw mut a_u1,
+            err,
+        );
+        *found_out = a_u1 != 0;
         st
     }
 }
@@ -497,22 +502,22 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut named = [0u64; 135]; // SiftU64Set (1080 bytes)
-    let mut ia = F2ScopeArgs::new(
-        &[named.as_mut_ptr().cast()],
-        &[4, u64::from(ngens.max(64))],
-        &[],
-    );
-    crate::try_status!(unsafe { pg_b(31, &mut ia, err) });
+
+    crate::try_status!(unsafe {
+        super::pg_storage::sift_f2s_pg_u64set_init(
+            named.as_mut_ptr().cast(),
+            u64::from(ngens.max(64)),
+            err,
+        )
+    });
     for i in 0..ngens as usize {
-        let mut aa = F2ScopeArgs::new(
-            &[named.as_mut_ptr().cast()],
-            &[5, unsafe { *gens.add(i) }],
-            &[],
-        );
-        let st2 = unsafe { pg_b(31, &mut aa, err) };
+        let st2 = unsafe {
+            super::pg_storage::sift_f2s_pg_u64set_add(named.as_mut_ptr().cast(), *gens.add(i), err)
+        };
         if st2 != SiftStatus::Ok {
-            let mut fa = F2ScopeArgs::new(&[named.as_mut_ptr().cast()], &[6], &[]);
-            let _ = unsafe { pg_b(31, &mut fa, err) };
+            let _ = unsafe {
+                super::pg_storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err)
+            };
             return st2;
         }
     }
@@ -521,8 +526,8 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
             crate::host::sift_transform_prune(rel, named.as_mut_ptr().cast(), mver, mack);
         })
     };
-    let mut fa = F2ScopeArgs::new(&[named.as_mut_ptr().cast()], &[6], &[]);
-    let _ = unsafe { pg_b(31, &mut fa, err) };
+
+    let _ = unsafe { super::pg_storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err) };
     st3
 }
 
@@ -544,70 +549,82 @@ pub(super) unsafe fn collect_derived_vec(
     preagg: bool,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<u32>, SiftStatus> {
-    let mut ca = F2ScopeArgs::new(&[], &[7], &[]);
-    let st = unsafe { pg_b(1, &mut ca, err) };
+    let mut ca_u1: u64 = 0;
+    let mut ca_u2: u64 = 0;
+    let mut ca_u3: u64 = 0;
+    let mut ca_u4: u64 = 0;
+    let st = unsafe {
+        super::pg_storage::sift_f2s_pg_catalog_ams(
+            &raw mut ca_u1,
+            &raw mut ca_u2,
+            &raw mut ca_u3,
+            &raw mut ca_u4,
+            err,
+        )
+    };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let am = if preagg {
-        ca.u[2] as u32
-    } else {
-        ca.u[1] as u32
-    };
+    let am = if preagg { ca_u2 as u32 } else { ca_u1 as u32 };
     let base = unsafe { super::phase_stats::sift_pg_rel_oid(rel) };
     let is_ix = unsafe { sift_pg_rel_is_index(rel) };
     let h = if is_ix {
-        let indrelid = unsafe { pg_q_p(20, 17, rel) as u32 };
-        let mut oa = F2ScopeArgs::new(&[], &[3, u64::from(indrelid)], &[]);
-        crate::check_status(unsafe { pg_b(0, &mut oa, err) })?;
-        oa.p[0]
+        let indrelid = unsafe { super::pg_reads::sift_f2s_pg_index_heap_oid(rel) as u32 };
+        let mut oa_p0: *mut c_void = core::ptr::null_mut();
+        crate::check_status(unsafe {
+            super::pg_storage::sift_f2s_pg_table_open_collect_derived_vec(
+                u64::from(indrelid),
+                &raw mut oa_p0,
+                err,
+            )
+        })?;
+        oa_p0
     } else {
         rel
     };
-    let mut la = F2ScopeArgs::new(&[h], &[6], &[]);
-    let st3 = unsafe { pg_b(1, &mut la, err) };
+    let mut la_p1: *mut c_void = core::ptr::null_mut();
+    let st3 =
+        unsafe { super::pg_storage::sift_f2s_pg_relation_get_index_list(h, &raw mut la_p1, err) };
     if st3 != SiftStatus::Ok {
         if h != rel {
-            let mut cl = F2ScopeArgs::new(&[h], &[0, 1], &[]);
-            let _ = unsafe { pg_q(25, &mut cl) };
+            unsafe { super::pg_reads::sift_f2s_pg_table_close(h, 1) };
         }
         return Err(st3);
     }
-    let oids = la.p[1];
+    let oids = la_p1;
     let n = p_list_len(oids as usize as u64);
     let mut out = Vec::new();
     let cleanup = |oids: *mut c_void, h: *mut c_void| {
         p_list_free(oids as usize as u64);
         if h != rel {
-            unsafe { super::pg_close_share(0, h) };
+            unsafe { super::pg_close_share(h) };
         }
     };
     for i in 0..n {
         let o = p_list_nth_oid(oids as usize as u64, i);
-        let ra = match unsafe { super::pg_b_call(1, 2, &[], &[u64::from(o)], &[], err) } {
-            Ok(a) => a,
-            Err(st) => {
-                cleanup(oids, h);
-                return Err(st);
-            }
-        };
-        if ra.u[2] as u32 == am {
-            let ba = match unsafe { super::pg_b_call(1, 3, &[h], &[u64::from(o)], &[], err) } {
-                Ok(a) => a,
-                Err(st) => {
-                    cleanup(oids, h);
-                    return Err(st);
-                }
+        let (mut relam, mut base_oid) = (0, 0);
+        let status =
+            unsafe { super::pg_storage::sift_f2s_pg_relid_relam(u64::from(o), &mut relam, err) };
+        if status != SiftStatus::Ok {
+            cleanup(oids, h);
+            return Err(status);
+        }
+        if relam as u32 == am {
+            let status = unsafe {
+                super::pg_storage::sift_f2s_pg_derived_base_oid(h, u64::from(o), &mut base_oid, err)
             };
-            if ba.u[2] as u32 == base {
+            if status != SiftStatus::Ok {
+                cleanup(oids, h);
+                return Err(status);
+            }
+            if base_oid as u32 == base {
                 out.push(o);
             }
         }
     }
     p_list_free(oids as usize as u64);
     if h != rel {
-        let mut cl = F2ScopeArgs::new(&[h], &[0, 1], &[]);
-        let _ = unsafe { pg_q(25, &mut cl) };
+        unsafe { super::pg_reads::sift_f2s_pg_table_close(h, 1) };
     }
     Ok(out)
 }

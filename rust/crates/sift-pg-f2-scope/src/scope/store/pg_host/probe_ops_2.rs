@@ -13,9 +13,9 @@ use crate::shared::SiftCachePin;
 
 use super::super::spool::ScopeSpool;
 use super::super::twohop_rt::CMemberRead;
+use super::host_try_copy;
 use super::part_manifest::sift_pg_w6b_index_open_share;
 use super::phase_stats::{sift_pg_w4_index_close_nolock, sift_pg_w5a_snap_is_mvcc};
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p};
 
 use super::probe_ops::*;
 
@@ -25,7 +25,17 @@ pub(super) unsafe fn ixscan_key_code(
     datum: u64,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    unsafe { super::probe_ops::ixscan_key_op(7, typid, km, 0, datum, err) }.map(|a| a.i[0])
+    let mut a_i0: i64 = 0;
+    crate::check_status(unsafe {
+        super::pg_storage::sift_f2s_pg_scope_key_code(
+            km,
+            u64::from(typid),
+            datum,
+            &raw mut a_i0,
+            err,
+        )
+    })?;
+    Ok(a_i0)
 }
 
 pub(super) unsafe fn ixscan_next_checked(
@@ -43,12 +53,24 @@ pub(super) unsafe fn ixscan_next_row(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u64, bool, u64, bool)>, SiftStatus> {
-    let mut a = F2ScopeArgs::new(&[scan], &[2], &[]);
-    crate::check_status(unsafe { pg_b(38, &mut a, err) })?;
-    if a.u[1] == 0 {
+    let mut a_u1: u64 = 0;
+    let mut a_u2: u64 = 0;
+    let mut a_u3: u64 = 0;
+    let mut a_u4: u64 = 0;
+    crate::check_status(unsafe {
+        super::pg_storage::sift_f2s_pg_ixscan_next(
+            scan,
+            &raw mut a_u1,
+            &raw mut a_u2,
+            &raw mut a_u3,
+            &raw mut a_u4,
+            err,
+        )
+    })?;
+    if a_u1 == 0 {
         Ok(None)
     } else {
-        Ok(Some((a.u[2], (a.u[4] & 1) != 0, a.u[3], (a.u[4] & 2) != 0)))
+        Ok(Some((a_u2, (a_u4 & 1) != 0, a_u3, (a_u4 & 2) != 0)))
     }
 }
 
@@ -126,21 +148,34 @@ impl ProberState {
             collected: Vec::new(),
             visits: 0,
         };
-        let mut ia = F2ScopeArgs::new(
-            &[pr.scan.as_mut_ptr().cast(), rel, ix, snap],
-            &[],
-            &[1, i64::from(a.attnum), i64::from(b.attnum)],
-        );
-        crate::check_status(unsafe { pg_b(38, &mut ia, err) })?;
-        let mut ska = F2ScopeArgs::new(
-            &[pr.sk.as_mut_ptr().cast()],
-            &[4, u64::from(b.typid), u64::from(b.collation)],
-            &[1],
-        );
-        let st2 = unsafe { pg_b(38, &mut ska, err) };
+
+        crate::check_status(unsafe {
+            super::pg_storage::sift_f2s_pg_ixscan_init2(
+                1,
+                i64::from(a.attnum),
+                i64::from(b.attnum),
+                pr.scan.as_mut_ptr().cast(),
+                rel,
+                ix,
+                snap,
+                err,
+            )
+        })?;
+
+        let st2 = unsafe {
+            super::pg_storage::sift_f2s_pg_scope_key_eq_init(
+                1,
+                pr.sk.as_mut_ptr().cast(),
+                u64::from(b.typid),
+                u64::from(b.collation),
+                0,
+                err,
+            )
+        };
         if st2 != SiftStatus::Ok {
-            let mut ea = F2ScopeArgs::new(&[pr.scan.as_mut_ptr().cast()], &[3], &[]);
-            let _ = unsafe { pg_b(38, &mut ea, err) };
+            let _ = unsafe {
+                super::pg_storage::sift_f2s_pg_ixscan_end(pr.scan.as_mut_ptr().cast(), err)
+            };
             return Err(st2);
         }
         crate::check_status(unsafe { keymap_hold_opt(mb, true, err) })?;
@@ -155,8 +190,10 @@ impl ProberState {
     pub(super) unsafe fn end(&mut self, err: *mut SiftErrBuf) {
         let _ = unsafe { keymap_hold_opt(self.ma, false, err) };
         let _ = unsafe { keymap_hold_opt(self.mb, false, err) };
-        let mut ea = F2ScopeArgs::new(&[self.scan.as_mut_ptr().cast()], &[3], &[]);
-        let _ = unsafe { pg_b(38, &mut ea, err) };
+
+        let _ = unsafe {
+            super::pg_storage::sift_f2s_pg_ixscan_end(self.scan.as_mut_ptr().cast(), err)
+        };
     }
 
     pub(super) unsafe fn probe_key<F>(
@@ -205,14 +242,18 @@ impl ProberState {
             Ok(d) => d,
             Err(st) => return st,
         };
-        let mut sa = F2ScopeArgs::new(&[self.sk.as_mut_ptr().cast()], &[11, arg_d], &[]);
-        let _ = unsafe { pg_b(38, &mut sa, err) };
-        let mut ra = F2ScopeArgs::new(
-            &[self.scan.as_mut_ptr().cast(), self.sk.as_mut_ptr().cast()],
-            &[1],
-            &[],
-        );
-        let st_r = unsafe { pg_b(38, &mut ra, err) };
+
+        let _ = unsafe {
+            super::pg_storage::sift_f2s_pg_probe_key(self.sk.as_mut_ptr().cast(), arg_d, err)
+        };
+
+        let st_r = unsafe {
+            super::pg_storage::sift_f2s_pg_ixscan_rescan(
+                self.scan.as_mut_ptr().cast(),
+                self.sk.as_mut_ptr().cast(),
+                err,
+            )
+        };
         if st_r != SiftStatus::Ok {
             if !self.b.byval && arg_d != 0 {
                 unsafe { sift_host_free(arg_d as usize as *mut c_void) };
@@ -339,10 +380,10 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     }
     let ta = unsafe { rel_attr_meta(rel, a_att) }.typid;
     let tb = unsafe { rel_attr_meta(rel, b_att) }.typid;
-    let mut ka = F2ScopeArgs::new(&[ix], &[14], &[]);
-    let _ = unsafe { pg_q(20, &mut ka) };
-    let ind0 = unsafe { *ka.p[1].cast::<i16>() };
-    let indopt0 = unsafe { pg_q_p(20, 20, ix) };
+    let mut ka_p1: *mut c_void = core::ptr::null_mut();
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut ka_p1) };
+    let ind0 = unsafe { *ka_p1.cast::<i16>() };
+    let indopt0 = unsafe { super::pg_reads::sift_f2s_pg_w5b_scan_pairs(0, ix) };
     // INDOPTION_DESC = 0x0001
     if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
         let st_sp = unsafe {
@@ -370,15 +411,27 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
         return st_h2;
     }
     let mut scan = [0u64; 10];
-    let mut ia = F2ScopeArgs::new(
-        &[scan.as_mut_ptr().cast(), rel, ix, snap],
-        &[],
-        &[0, i64::from(a_att), i64::from(b_att)],
-    );
-    let mut ret_st = unsafe { pg_b(38, &mut ia, err) };
+
+    let mut ret_st = unsafe {
+        super::pg_storage::sift_f2s_pg_ixscan_init2(
+            0,
+            i64::from(a_att),
+            i64::from(b_att),
+            scan.as_mut_ptr().cast(),
+            rel,
+            ix,
+            snap,
+            err,
+        )
+    };
     if ret_st == SiftStatus::Ok {
-        let mut ra = F2ScopeArgs::new(&[scan.as_mut_ptr().cast()], &[1], &[]);
-        ret_st = unsafe { pg_b(38, &mut ra, err) };
+        ret_st = unsafe {
+            super::pg_storage::sift_f2s_pg_ixscan_rescan(
+                scan.as_mut_ptr().cast(),
+                core::ptr::null_mut(),
+                err,
+            )
+        };
     }
     while ret_st == SiftStatus::Ok {
         let row = match unsafe { ixscan_next_checked(scan.as_mut_ptr().cast(), err) } {
@@ -436,11 +489,17 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     let _ = unsafe { keymap_hold_opt(mb, false, err) };
     let _ = unsafe { keymap_hold_opt(ma, false, err) };
     if ret_st == SiftStatus::Ok && !read.is_null() {
-        let mut ma_u = F2ScopeArgs::new(&[unsafe { (&raw mut (*read).mem).cast() }], &[5], &[]);
-        let _ = unsafe { pg_a(11, &mut ma_u, err) };
+        let mut ma_u_u1: u64 = 0;
+        let _ = unsafe {
+            super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
+                (&raw mut (*read).mem).cast(),
+                &raw mut ma_u_u1,
+                err,
+            )
+        };
     }
-    let mut ea = F2ScopeArgs::new(&[scan.as_mut_ptr().cast()], &[3], &[]);
-    let _ = unsafe { pg_b(38, &mut ea, err) };
+
+    let _ = unsafe { super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err) };
     unsafe {
         sift_pg_w4_index_close_nolock(ix);
         *out_io = out;
@@ -495,21 +554,30 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
             }
             let mut arr: *mut c_void = ptr::null_mut();
             if st == SiftStatus::Ok {
-                let mut aa = F2ScopeArgs::new(
-                    &[sk.as_mut_ptr().cast(), vals.as_mut_ptr().cast()],
-                    &[5, u64::from(pr.b.typid), u64::from(pr.b.byval)],
-                    &[built as i64, i64::from(pr.b.len), i64::from(pr.b.align)],
-                );
-                st = unsafe { pg_b(38, &mut aa, err) };
-                arr = aa.p[2];
+                let mut aa_p2: *mut c_void = core::ptr::null_mut();
+                st = unsafe {
+                    super::pg_storage::sift_f2s_pg_construct_array(
+                        built as i64,
+                        i64::from(pr.b.len),
+                        i64::from(pr.b.align),
+                        sk.as_mut_ptr().cast(),
+                        vals.as_mut_ptr().cast(),
+                        u64::from(pr.b.typid),
+                        u64::from(pr.b.byval),
+                        &raw mut aa_p2,
+                        err,
+                    )
+                };
+                arr = aa_p2;
             }
             if st == SiftStatus::Ok {
-                let mut ra = F2ScopeArgs::new(
-                    &[pr.scan.as_mut_ptr().cast(), sk.as_mut_ptr().cast()],
-                    &[1],
-                    &[],
-                );
-                st = unsafe { pg_b(38, &mut ra, err) };
+                st = unsafe {
+                    super::pg_storage::sift_f2s_pg_ixscan_rescan(
+                        pr.scan.as_mut_ptr().cast(),
+                        sk.as_mut_ptr().cast(),
+                        err,
+                    )
+                };
             }
             while st == SiftStatus::Ok {
                 let row = match unsafe { ixscan_next_row(pr.scan.as_mut_ptr().cast(), err) } {
@@ -587,8 +655,10 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
         }
     }
     if st == SiftStatus::Ok && !mem.is_null() {
-        let mut ma_u = F2ScopeArgs::new(&[mem], &[5], &[]);
-        let _ = unsafe { pg_a(11, &mut ma_u, err) };
+        let mut ma_u_u1: u64 = 0;
+        let _ = unsafe {
+            super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(mem, &raw mut ma_u_u1, err)
+        };
     }
     unsafe {
         pr.end(err);

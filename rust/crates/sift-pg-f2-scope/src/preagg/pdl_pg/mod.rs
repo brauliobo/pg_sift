@@ -1,7 +1,27 @@
-//! Host-PG cutover (`pdl_pg`) replacing all 17 `src/host_pg/f2_{derived,lookup,preagg}_pg*.c`
-//! files with pure-Rust orchestration over thin `SIFT_HOST_TRY`-guarded PG leaf dispatchers
-//! (`src/host_pg/f2_pdl_pg_{a,b,c}.c`).
+macro_rules! leaf {
+    (@result $one:ty) => { $one };
+    (@result $($ty:ty),*) => { ($($ty,)*) };
+    ($name:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*)) => {
+        #[inline]
+        pub(super) fn $name($($arg:$ty),*) -> Result<leaf!(@result $( $ret ),*), SiftError> {
+            unsafe extern "C" {
+                fn $name($($arg:$ty,)* $($out:*mut $ret,)* error:*mut SiftErrBuf) -> SiftStatus;
+            }
+            $(let mut $out:$ret = Default::default();)*
+            host_try(|error| unsafe { $name($($arg,)* $(&raw mut $out,)* error) })?;
+            Ok(($($out),*))
+        }
+    }
+}
 
+mod pg_access;
+mod pg_derived;
+mod pg_lookup;
+use pg_access::*;
+use pg_derived::*;
+use pg_lookup::*;
+mod reads;
+use reads::*;
 pub mod abi;
 pub mod derived_am;
 pub(crate) use abi::*;
@@ -25,47 +45,6 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 
-pub use crate::pg_args::PgArgs as SiftPdlArgs;
-
-unsafe extern "C" {
-    pub(crate) fn sift_pdl_leaf_a_op(
-        op: u32,
-        a: *mut SiftPdlArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_pdl_leaf_a_query(
-        op: u32,
-        p0: *const c_void,
-        p1: *const c_void,
-        i0: i64,
-    ) -> u64;
-    pub(crate) fn sift_pdl_leaf_b_op(
-        op: u32,
-        a: *mut SiftPdlArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_pdl_leaf_b_query(
-        op: u32,
-        p0: *const c_void,
-        p1: *const c_void,
-        i0: i64,
-    ) -> u64;
-    pub(crate) fn sift_pdl_leaf_c_op(
-        op: u32,
-        a: *mut SiftPdlArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-    pub(crate) fn sift_pdl_leaf_c_query(
-        op: u32,
-        p0: *const c_void,
-        p1: *const c_void,
-        i0: i64,
-    ) -> u64;
-}
-
-/* ---- Shared leaf call & PG boundary helpers ---- */
-
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard!`, dropping all locals before any raise.
@@ -82,76 +61,6 @@ pub(crate) fn pg_call_val<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) 
         Ok(())
     });
     out
-}
-
-#[inline]
-pub(crate) fn leaf_a(op: u32, a: &mut SiftPdlArgs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_pdl_leaf_a_op(op, a, eb) })
-}
-
-#[inline]
-pub(crate) fn leaf_b(op: u32, a: &mut SiftPdlArgs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_pdl_leaf_b_op(op, a, eb) })
-}
-
-#[inline]
-pub(crate) fn leaf_c(op: u32, a: &mut SiftPdlArgs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_pdl_leaf_c_op(op, a, eb) })
-}
-
-#[inline]
-pub(crate) fn call_a(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-) -> Result<SiftPdlArgs, SiftError> {
-    let mut a = SiftPdlArgs::new(p, u, i);
-    leaf_a(op, &mut a)?;
-    Ok(a)
-}
-
-#[inline]
-pub(crate) fn call_b(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-) -> Result<SiftPdlArgs, SiftError> {
-    let mut a = SiftPdlArgs::new(p, u, i);
-    leaf_b(op, &mut a)?;
-    Ok(a)
-}
-
-#[inline]
-pub(crate) fn call_c(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-) -> Result<SiftPdlArgs, SiftError> {
-    let mut a = SiftPdlArgs::new(p, u, i);
-    leaf_c(op, &mut a)?;
-    Ok(a)
-}
-
-#[inline]
-pub(crate) fn qa(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: non-throwing C field/global accessor.
-    unsafe { sift_pdl_leaf_a_query(op, p0, p1, i0) }
-}
-
-#[inline]
-pub(crate) fn qb(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: non-throwing C AST/struct accessor.
-    unsafe { sift_pdl_leaf_b_query(op, p0, p1, i0) }
-}
-
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[inline]
-pub(crate) fn qc(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: non-throwing C test-counter accessor.
-    unsafe { sift_pdl_leaf_c_query(op, p0, p1, i0) }
 }
 
 #[inline]
@@ -172,9 +81,8 @@ pub(crate) fn ereport_pg(
     };
     let (_cd, p1) = opt_ptr(detail);
     let (_ch, p2) = opt_ptr(hint);
-    let mut a = SiftPdlArgs::new(&[], &[code], &[0, elevel]);
-    a.p[..3].copy_from_slice(&[cm.as_ptr().cast_mut().cast(), p1, p2]);
-    leaf_a(2, &mut a)
+
+    sift_pdl_pg_ereport(elevel, cm.as_ptr().cast_mut().cast(), p1, p2, code)
 }
 
 #[inline]
@@ -198,22 +106,22 @@ pub(crate) unsafe fn cstr_to_str<'a>(p: *const c_char) -> &'a str {
 
 #[inline]
 pub(crate) fn rel_oid(rel: *const c_void) -> u32 {
-    qa(0, rel, ptr::null(), 0) as u32
+    sift_pdl_rel_oid(rel)
 }
 
 #[inline]
 pub(crate) fn rel_am(rel: *const c_void) -> u32 {
-    qa(0, rel, ptr::null(), 1) as u32
+    sift_pdl_rel_am(rel)
 }
 
 #[inline]
 pub(crate) fn rel_kind(rel: *const c_void) -> u64 {
-    qa(0, rel, ptr::null(), 2)
+    sift_pdl_rel_kind(rel)
 }
 
 #[inline]
 pub(crate) fn rel_name_ptr(rel: *const c_void) -> *const c_char {
-    qa(0, rel, ptr::null(), 6) as *const c_char
+    sift_pdl_rel_name(rel)
 }
 
 #[inline]
@@ -224,35 +132,35 @@ pub(crate) fn rel_name(rel: *const c_void) -> String {
 
 #[inline]
 pub(crate) fn rel_options(rel: *const c_void) -> *const c_void {
-    qa(0, rel, ptr::null(), 7) as *const c_void
+    sift_pdl_rel_options(rel)
 }
 
 #[inline]
 pub(crate) fn rel_indrelid(rel: *const c_void) -> u32 {
-    qa(0, rel, ptr::null(), 11) as u32
+    sift_pdl_indrelid(rel)
 }
 
 #[inline]
 pub(crate) fn rel_indflags(rel: *const c_void) -> u64 {
-    qa(0, rel, ptr::null(), 12)
+    sift_pdl_index_flags(rel)
 }
 
 #[inline]
 pub(crate) fn rel_natts(rel: *const c_void) -> i32 {
-    qa(0, rel, ptr::null(), 13) as i32
+    sift_pdl_natts(rel)
 }
 
 #[inline]
 pub(crate) fn rel_nblocks(rel: *const c_void) -> u32 {
-    qa(0, rel, ptr::null(), 21) as u32
+    sift_pdl_blocks(rel)
 }
 
 #[inline]
 pub(crate) fn rel_loc(rel: *const c_void) -> [u32; 3] {
     [
-        qa(0, rel, ptr::null(), 9) as u32,
-        qa(0, rel, ptr::null(), 10) as u32,
-        qa(0, rel, ptr::null(), 8) as u32,
+        sift_pdl_tablespace(rel),
+        sift_pdl_database(rel),
+        sift_pdl_rel_number(rel),
     ]
 }
 
@@ -261,44 +169,35 @@ pub(crate) fn depend_scan_each(
     mut f: impl FnMut(&CPdlDependEdge) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let mut scan = [0u8; 24];
-    let _ = call_b(
-        2,
-        &[scan.as_mut_ptr().cast()],
-        &[u64::from(oid), 1],
-        &[1, 0],
-    )?;
+    let _ = sift_pdl_pg_depend_scan_begin(scan.as_mut_ptr().cast(), u64::from(oid), 1)?;
     let res = (|| -> Result<(), SiftError> {
         let mut edge = CPdlDependEdge::default();
         loop {
-            let sn = call_b(
-                2,
-                &[scan.as_mut_ptr().cast(), (&raw mut edge).cast()],
-                &[],
-                &[1, 1],
-            )?;
-            if sn.u[0] == 0 {
+            let sn =
+                sift_pdl_pg_depend_scan_next(scan.as_mut_ptr().cast(), (&raw mut edge).cast())?;
+            if sn == 0 {
                 break;
             }
             f(&edge)?;
         }
         Ok(())
     })();
-    let _ = call_b(2, &[scan.as_mut_ptr().cast()], &[], &[1, 2]);
+    let _ = sift_pdl_pg_depend_scan_end(scan.as_mut_ptr().cast());
     res
 }
 
 #[inline]
 pub(crate) fn raw_col_name_node(node: *const c_void) -> *const c_char {
-    if node.is_null() || qb(0, node, ptr::null(), 0) != 14 {
+    if node.is_null() || sift_pdl_node_tag(node) != 14 {
         return ptr::null();
     }
-    let fields = qb(0, node, ptr::null(), 11) as *const c_void;
+    let fields = sift_pdl_column_fields(node);
     if list_len(fields) != 1 {
         return ptr::null();
     }
     let f0 = list_nth_ptr(fields, 0);
-    if qb(0, f0, ptr::null(), 0) == 19 {
-        qb(0, f0, ptr::null(), 16) as *const c_char
+    if sift_pdl_node_tag(f0) == 19 {
+        sift_pdl_string(f0)
     } else {
         ptr::null()
     }
@@ -312,29 +211,18 @@ pub(crate) fn extract_fid_args(node: *mut c_void, tag: u64) -> Option<(u32, *mut
         13 => (1, 10, 0, 1),
         _ => return None,
     };
-    if pre_sub >= 0 {
-        let _ = call_b(1, &[node], &[], &[3, pre_sub]);
+    if pre_sub == 0 {
+        let _ = sift_pdl_pg_set_opfuncid(node);
+    } else if pre_sub == 1 {
+        let _ = sift_pdl_pg_set_sa_opfuncid(node);
     }
     let mut o = [0u64; 4];
-    qb(0, node, o.as_mut_ptr().cast(), q_sub);
+    match q_sub {
+        8 => sift_pdl_function(node, o.as_mut_ptr().cast()),
+        9 => sift_pdl_operator(node, o.as_mut_ptr().cast()),
+        _ => sift_pdl_scalar_op(node, o.as_mut_ptr().cast()),
+    };
     Some((o[fid_i] as u32, o[arg_i] as *mut c_void))
-}
-
-#[inline]
-pub(crate) fn opfamily_call(
-    sub: i64,
-    opfamily: u32,
-    lt: u32,
-    rt: u32,
-    extra: i64,
-) -> Result<u64, SiftError> {
-    Ok(call_b(
-        1,
-        &[],
-        &[u64::from(opfamily), u64::from(lt), u64::from(rt)],
-        &[5, sub, extra],
-    )?
-    .u[0])
 }
 
 #[inline]
@@ -349,29 +237,28 @@ pub(crate) fn opt_str_at(base: *const c_void, off: c_int) -> *const c_char {
 
 #[inline]
 pub(crate) fn list_len(list: *const c_void) -> i32 {
-    qa(2, list, ptr::null(), 0) as i32
+    sift_pdl_list_len(list)
 }
 
 #[inline]
 pub(crate) fn list_nth_oid(list: *const c_void, idx: i32) -> u32 {
-    qa(2, list, idx as usize as *const c_void, 1) as u32
+    sift_pdl_list_oid(list, idx as usize)
 }
 
 #[inline]
 pub(crate) fn list_nth_ptr(list: *const c_void, idx: i32) -> *mut c_void {
-    qa(2, list, idx as usize as *const c_void, 2) as *mut c_void
+    sift_pdl_list_ptr(list, idx as usize)
 }
 
 #[inline]
 pub(crate) fn bms_next(bms: *const c_void, prev: i32) -> i32 {
-    qa(2, bms, prev as isize as usize as *const c_void, 3) as i32
+    sift_pdl_bms_next(bms, prev as isize as usize)
 }
 
 #[inline]
 pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::new(&[], &[bytes as u64, u64::from(zero)], &[6, 9]);
-    leaf_c(7, &mut a)?;
-    Ok(a.u[0] as *mut c_void)
+    let a = sift_pdl_pg_palloc0(bytes as u64, u64::from(zero))?;
+    Ok(a as *mut c_void)
 }
 
 #[inline]
@@ -379,16 +266,16 @@ pub(crate) fn pfree_pg(p: *mut c_void) -> Result<(), SiftError> {
     if p.is_null() {
         return Ok(());
     }
-    let mut a = SiftPdlArgs::new(&[p], &[], &[6, 11]);
-    leaf_c(7, &mut a)
+
+    sift_pdl_pg_pfree(p)
 }
 
 #[inline]
 pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
-    let mut a = SiftPdlArgs::new(&[cs.as_ptr().cast_mut().cast()], &[], &[6, 12]);
-    leaf_c(7, &mut a)?;
-    Ok(a.u[0] as *mut c_char)
+
+    let a = sift_pdl_pg_pstrdup(cs.as_ptr().cast_mut().cast())?;
+    Ok(a)
 }
 
 #[inline]
@@ -396,8 +283,8 @@ pub(crate) fn list_free_pg(l: *mut c_void) -> Result<(), SiftError> {
     if l.is_null() {
         return Ok(());
     }
-    let mut a = SiftPdlArgs::new(&[l], &[], &[6, 5]);
-    leaf_c(7, &mut a)
+
+    sift_pdl_pg_list_free(l)
 }
 
 #[inline]
@@ -405,52 +292,30 @@ pub(crate) fn bms_free_pg(b: *mut c_void) -> Result<(), SiftError> {
     if b.is_null() {
         return Ok(());
     }
-    let mut a = SiftPdlArgs::new(&[b], &[], &[6, 8]);
-    leaf_c(7, &mut a)
+
+    sift_pdl_pg_bms_free(b)
 }
 
 #[inline]
 pub(crate) fn bms_add_pg(b: *mut c_void, m: i32) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::new(&[b], &[], &[6, 7, i64::from(m)]);
-    leaf_c(7, &mut a)?;
-    Ok(a.u[0] as *mut c_void)
-}
-
-#[inline]
-pub(crate) fn rel_open_op(
-    sub: i64,
-    oid: u32,
-    lock: u64,
-    must_exist: bool,
-) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::new(&[], &[u64::from(oid), lock, u64::from(must_exist)], &[sub]);
-    leaf_a(3, &mut a)?;
-    Ok(a.p[0])
-}
-
-#[inline]
-pub(crate) fn rel_close_op(sub: i64, rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::new(&[rel], &[lock], &[sub]);
-    leaf_a(3, &mut a)
+    let a = sift_pdl_pg_bms_add_member(i64::from(m), b)?;
+    Ok(a)
 }
 
 #[inline]
 pub(crate) fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::new(&[cx], &[], &[6, 15]);
-    leaf_c(7, &mut a)?;
-    Ok(a.u[0] as *mut c_void)
+    let a = sift_pdl_pg_memory_context_switch_to(cx);
+    Ok(a as *mut c_void)
 }
 
 #[inline]
 pub(crate) fn mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::new(&[cx], &[], &[6, 16]);
-    leaf_c(7, &mut a)
+    sift_pdl_pg_memory_context_reset(cx)
 }
 
 #[inline]
 pub(crate) fn mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::new(&[cx], &[], &[6, 17]);
-    leaf_c(7, &mut a)
+    sift_pdl_pg_memory_context_delete(cx)
 }
 
 #[inline]
@@ -459,13 +324,12 @@ pub(crate) fn mcxt_create(
     name: &CStr,
     exact: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPdlArgs::new(
-        &[parent, name.as_ptr().cast_mut().cast()],
-        &[u64::from(exact)],
-        &[6, 14],
-    );
-    leaf_c(7, &mut a)?;
-    Ok(a.u[0] as *mut c_void)
+    let a = sift_pdl_pg_mem_allocset_exact_create(
+        parent,
+        name.as_ptr().cast_mut().cast(),
+        u64::from(exact),
+    )?;
+    Ok(a)
 }
 
 /// Dispatcher for C `pdl_subxact_cb_tramp` callbacks.
@@ -528,4 +392,15 @@ pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     } else if kind == 1 {
         lookup_probe::owner_probe_scan_cb(arg);
     }
+}
+
+fn run_subxact<T>(ctx: &mut T) -> Result<*mut c_void, SiftError> {
+    sift_pdl_pg_run_in_subxact(
+        (ctx as *mut T).cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        0,
+        0,
+    )
 }

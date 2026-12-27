@@ -1,4 +1,3 @@
-//! Thin Rust leaf wrappers backed by `sift_f2s_pg_op_b` and direct `sift-ffi`
 //! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
 
 use core::ffi::{c_char, c_void};
@@ -10,7 +9,7 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use super::super::cfg_structs::CF2Store;
 use super::super::store_structs::{CManifestRead, CSiftPartMove};
-use super::{F2ScopeArgs, host_try_copy, pg_b, sift_col_meta_read};
+use super::{host_try_copy, sift_col_meta_read};
 
 /* ---- Direct `host_try_copy` wrappers around Rust-already `sift-ffi` functions ---- */
 
@@ -442,8 +441,15 @@ pub(crate) unsafe fn sift_pg_uncommitted_track_part(
     part_id: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::new(&[build, d.cast_mut()], &[0, part_id, 1], &[]);
-    unsafe { pg_b(31, &mut a, err) }
+    unsafe {
+        super::pg_storage::sift_f2s_pg_uncommitted_guard_track_part(
+            build,
+            d.cast_mut(),
+            part_id,
+            1,
+            err,
+        )
+    }
 }
 
 pub(crate) unsafe fn sift_pg_uncommitted_track_part_guard(
@@ -451,8 +457,9 @@ pub(crate) unsafe fn sift_pg_uncommitted_track_part_guard(
     d: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2ScopeArgs::new(&[guard, d.cast_mut()], &[], &[]);
-    unsafe { pg_b(31, &mut a, err) }
+    unsafe {
+        super::pg_storage::sift_f2s_pg_uncommitted_guard_track_part(guard, d.cast_mut(), 0, 0, err)
+    }
 }
 
 pub(crate) unsafe fn sift_pg_derived_append(

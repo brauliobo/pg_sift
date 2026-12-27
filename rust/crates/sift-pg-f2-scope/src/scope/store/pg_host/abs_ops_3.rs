@@ -12,8 +12,8 @@ use crate::shared::CColPred;
 use super::super::cfg_structs::CPartDict;
 use super::super::members_scan_rt::CColVal;
 use super::super::slot_abi::CSiftZone;
+use super::host_try_copy;
 use super::part_manifest::sift_pg_part_dict_load;
-use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
 use super::abs_ops::*;
 
@@ -28,11 +28,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     n_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cur = F2ScopeArgs::new(&[], &[18], &[]);
-    let mcxt = unsafe {
-        pg_q(1, &mut cur);
-        cur.p[0]
-    };
+    let mcxt = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
     unsafe {
         host_try_copy(err, || {
             *n_out = crate::host::sift_f2_granule_spans(
@@ -80,14 +76,19 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     }
     let mut dc: *mut c_void = ptr::null_mut();
     if !dt.is_null() {
-        let mut da = F2ScopeArgs::new(
-            &[(&raw const pr).cast_mut().cast(), dt.cast_mut().cast()],
-            &[14],
-            &[],
-        );
-        crate::try_status!(unsafe { pg_b(17, &mut da, err) });
-        dc = da.p[2];
-        if !dc.is_null() && da.u[1] == 0 {
+        let mut da_p2: *mut c_void = core::ptr::null_mut();
+        let mut da_u1: u64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_dict_pred_prepare(
+                (&raw const pr).cast_mut().cast(),
+                dt.cast_mut().cast(),
+                &raw mut da_p2,
+                &raw mut da_u1,
+                err,
+            )
+        });
+        dc = da_p2;
+        if !dc.is_null() && da_u1 == 0 {
             unsafe { *skip_all_out = true };
             return SiftStatus::Ok;
         }

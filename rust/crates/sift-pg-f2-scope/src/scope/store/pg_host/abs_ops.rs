@@ -22,7 +22,7 @@ use super::part_manifest::sift_pg_w5a_part_granule_dir;
 use super::phase_stats::{
     sift_pg_manifest_read_parts, sift_pg_scope_njournals, sift_pg_scope_spec_at,
 };
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, sift_f2s_phase_visit};
+use super::{host_try_copy, sift_f2s_phase_visit};
 
 pub(super) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 pub(super) const MAX_POINT_ROWS: u32 = sift_pg_base::abi::consts_shared::SIFT_POINT_ROWS_MAX as u32;
@@ -165,8 +165,10 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
         pids: pids_out,
         found: found_out,
     };
-    let mut a = F2ScopeArgs::new(&[base, (&raw mut ctx).cast()], &[5], &[]);
-    unsafe { pg_a(30, &mut a, err) }
+
+    unsafe {
+        super::pg_access::sift_f2s_pg_manifest_any_partition(base, (&raw mut ctx).cast(), err)
+    }
 }
 
 pub(crate) unsafe fn sift_pg_dv_read_for_part(
@@ -214,18 +216,11 @@ pub(crate) unsafe fn sift_pg_gran_counted_check(
     let mut k = 0u32;
     let mut ok = true;
     while ok {
-        let mut a = F2ScopeArgs::default();
-        crate::try_status!(unsafe { super::pg_cd_iter_next(&mut it, &mut a, err) });
-        if a.p[1].is_null() {
-            break;
-        }
-        let attnum = a.i[0] as i16;
-        if attnum == SIFT_CD_ATT_TID_REMAP {
-            continue;
-        }
-        let row = a.u[1] as u16;
-        let flags = a.u[2] as u8;
-        let val = a.u[3] as i64;
+        let (row, attnum, flags, val) = match unsafe { next_non_remap_patch(&mut it, err) } {
+            Ok(Some(patch)) => patch,
+            Ok(None) => break,
+            Err(st) => return st,
+        };
         if k == nc {
             ok = false;
         } else {
@@ -265,32 +260,47 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         return st;
     }
     let pid = unsafe { (*e).part_id as u32 };
-    let mut ha = F2ScopeArgs::new(
-        &[rel, (&raw const tv).cast_mut().cast()],
-        &[0, u64::from(pid), ver],
-        &[],
-    );
-    crate::try_status!(unsafe { pg_b(20, &mut ha, err) });
-    let mut blk = ha.u[3] as u32;
+    let mut ha_u3: u64 = 0;
+    crate::try_status!(unsafe {
+        super::pg_storage::sift_f2s_pg_col_delta_data_head(
+            rel,
+            (&raw const tv).cast_mut().cast(),
+            u64::from(pid),
+            ver,
+            &raw mut ha_u3,
+            err,
+        )
+    });
+    let mut blk = ha_u3 as u32;
     while blk != INVALID_BLOCK_NUMBER {
         // SAFETY: queries partition bloom/xid bounds via `pg_b` op 20/1.
         let pa = match unsafe {
-            super::pg_b_call(
-                20,
-                1,
-                &[rel],
-                &[u64::from(pid), ver, u64::from(blk)],
-                &[],
-                err,
-            )
+            {
+                let mut result_u4: u64 = 0;
+                let mut result_u5: u64 = 0;
+                let mut result_u6: u64 = 0;
+                let mut result_u7: u64 = 0;
+                crate::check_status(super::pg_storage::sift_f2s_pg_col_delta_disk_reader(
+                    rel,
+                    u64::from(pid),
+                    ver,
+                    u64::from(blk),
+                    &raw mut result_u4,
+                    &raw mut result_u5,
+                    &raw mut result_u6,
+                    &raw mut result_u7,
+                    err,
+                ))
+                .map(|()| (result_u4, result_u5, result_u6, result_u7))
+            }
         } {
             Ok(a) => a,
             Err(st3) => return st3,
         };
-        let min_xid = pa.u[4];
-        let max_xid = pa.u[5];
-        let p_bloom = pa.u[6];
-        let prev_blk = pa.u[7] as u32;
+        let min_xid = pa.0;
+        let max_xid = pa.1;
+        let p_bloom = pa.2;
+        let prev_blk = pa.3 as u32;
         if seen_u64 != 0 && max_xid < seen_u64 {
             break;
         }
@@ -337,13 +347,19 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     if st != SiftStatus::Ok || !read_ok {
         return st;
     }
-    let mut a = F2ScopeArgs::new(
-        &[rel, (&raw const chain).cast_mut().cast()],
-        &[2, part_gen, u64::from(ng), hz_u64],
-        &[],
-    );
-    let st2 = unsafe { pg_b(20, &mut a, err) };
-    unsafe { *map_out = a.p[2] };
+    let mut a_p2: *mut c_void = core::ptr::null_mut();
+    let st2 = unsafe {
+        super::pg_storage::sift_f2s_pg_palloc(
+            rel,
+            (&raw const chain).cast_mut().cast(),
+            part_gen,
+            u64::from(ng),
+            hz_u64,
+            &raw mut a_p2,
+            err,
+        )
+    };
+    unsafe { *map_out = a_p2 };
     st2
 }
 
@@ -369,17 +385,18 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
         return st;
     }
     let mut tmp = Vec::<SiftScopeAbsorbedCellC>::new();
-    while let Some(a) = match unsafe { next_non_remap_patch(&mut it, err) } {
+    while let Some((row, attnum, flags, val)) = match unsafe { next_non_remap_patch(&mut it, err) }
+    {
         Ok(v) => v,
         Err(st) => return st,
     } {
         tmp.push(SiftScopeAbsorbedCellC {
             granule: g,
-            row: a.u[1] as u16,
-            attnum: a.i[0] as i16,
-            flags: a.u[2] as u8,
+            row,
+            attnum,
+            flags,
             pad: [0; 7],
-            val: a.u[3] as i64,
+            val,
         });
     }
     unsafe { super::pg_copy_slice_out(&tmp, cells_out, n_out, err) }
@@ -388,15 +405,29 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
 unsafe fn next_non_remap_patch(
     it: &mut [u64; 9],
     err: *mut SiftErrBuf,
-) -> Result<Option<F2ScopeArgs>, SiftStatus> {
+) -> Result<Option<(u16, i16, u8, i64)>, SiftStatus> {
     loop {
-        let mut a = F2ScopeArgs::default();
-        crate::check_status(unsafe { super::pg_cd_iter_next(it, &mut a, err) })?;
-        if a.p[1].is_null() {
+        let mut a_i0: i64 = 0;
+        let mut a_p1: *mut c_void = core::ptr::null_mut();
+        let mut a_u1: u64 = 0;
+        let mut a_u2: u64 = 0;
+        let mut a_u3: u64 = 0;
+        crate::check_status(unsafe {
+            super::pg_storage::sift_f2s_pg_col_delta_patch_next(
+                it.as_mut_ptr().cast(),
+                &raw mut a_i0,
+                &raw mut a_p1,
+                &raw mut a_u1,
+                &raw mut a_u2,
+                &raw mut a_u3,
+                err,
+            )
+        })?;
+        if a_p1.is_null() {
             return Ok(None);
         }
-        if a.i[0] as i16 != SIFT_CD_ATT_TID_REMAP {
-            return Ok(Some(a));
+        if a_i0 as i16 != SIFT_CD_ATT_TID_REMAP {
+            return Ok(Some((a_u1 as u16, a_i0 as i16, a_u2 as u8, a_u3 as i64)));
         }
     }
 }
@@ -417,30 +448,38 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     for j in 0..nj {
         stamp[j] = meta.hdr.stamps[j];
     }
-    let mut va = F2ScopeArgs::new(
-        &[rel, stamp.as_ptr().cast_mut().cast(), snap],
-        &[9],
-        &[i64::from(ord)],
-    );
-    let st = unsafe { pg_b(2, &mut va, err) };
-    if st != SiftStatus::Ok || va.i[1] != 0 {
+    let mut va_i1: i64 = 0;
+    let st = unsafe {
+        super::pg_storage::sift_f2s_pg_scope_vouch(
+            i64::from(ord),
+            rel,
+            stamp.as_ptr().cast_mut().cast(),
+            snap,
+            &raw mut va_i1,
+            err,
+        )
+    };
+    if st != SiftStatus::Ok || va_i1 != 0 {
         return st;
     }
     let mut ch: super::super::twohop_rt::CConnKeysFull = unsafe { core::mem::zeroed() };
-    let mut ca = F2ScopeArgs::new(
-        &[
+    let mut ca_i1: i64 = 0; // SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
+    let st2 = unsafe {
+        super::pg_storage::sift_f2s_pg_scope_changed(
+            i64::from(ord),
             rel,
             stamp.as_ptr().cast_mut().cast(),
             snap,
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             (&raw mut ch).cast(),
-        ],
-        &[10, 2048],
-        &[i64::from(ord)],
-    ); // SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
-    let st2 = unsafe { pg_b(2, &mut ca, err) };
-    if st2 == SiftStatus::Ok && ca.i[1] == 0 {
+            2048,
+            0,
+            &raw mut ca_i1,
+            err,
+        )
+    };
+    if st2 == SiftStatus::Ok && ca_i1 == 0 {
         unsafe { *n_out = ch.n };
     }
     st2
@@ -458,13 +497,27 @@ pub(crate) unsafe fn sift_pg_replace_gran_patches(
     let mut atts = Vec::<i16>::with_capacity(32);
     let mut rows = Vec::<u32>::with_capacity(32);
     loop {
-        let mut a = F2ScopeArgs::default();
-        crate::try_status!(unsafe { super::pg_cd_iter_next(&mut it, &mut a, err) });
-        if a.p[1].is_null() {
+        let mut a_i0: i64 = 0;
+        let mut a_p1: *mut c_void = core::ptr::null_mut();
+        let mut a_u1: u64 = 0;
+        let mut a_u2: u64 = 0;
+        let mut a_u3: u64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_col_delta_patch_next(
+                it.as_mut_ptr().cast(),
+                &raw mut a_i0,
+                &raw mut a_p1,
+                &raw mut a_u1,
+                &raw mut a_u2,
+                &raw mut a_u3,
+                err,
+            )
+        });
+        if a_p1.is_null() {
             break;
         }
-        atts.push(a.i[0] as i16);
-        rows.push(a.u[1] as u32);
+        atts.push(a_i0 as i16);
+        rows.push(a_u1 as u32);
     }
     unsafe { super::pg_alloc_pair_copy(&atts, &rows, patts_out, prows_out, npat_out, err) }
 }

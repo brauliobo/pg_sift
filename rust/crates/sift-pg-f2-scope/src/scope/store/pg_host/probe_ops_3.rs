@@ -14,8 +14,8 @@ use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
 use super::super::cfg_structs::CScopeCfgFull;
 use super::super::spool::ScopeSpool;
 use super::super::structs::CScopeParts;
+use super::host_try_copy;
 use super::phase_stats::{sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock};
-use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
 use super::probe_ops::*;
 
@@ -142,21 +142,48 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     let j = unsafe { &mut *arg.cast::<JournalCtx>() };
-    let mut ta = F2ScopeArgs::new(&[(&raw mut j.pred).cast(), slot], &[1], &[]);
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ta, eb)) };
-    if ta.u[1] == 0 {
+    let mut ta_u1: u64 = 0;
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+            super::pg_storage::sift_f2s_pg_conn_pred_test(
+                (&raw mut j.pred).cast(),
+                slot,
+                &raw mut ta_u1,
+                eb,
+            )
+        })
+    };
+    if ta_u1 == 0 {
         return true;
     }
-    let mut ga = F2ScopeArgs::new(&[slot], &[2], &[i64::from(j.att_a), i64::from(j.att_b)]);
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ga, eb)) };
-    if ga.u[3] != 0 {
+    let mut ga_u1: u64 = 0;
+    let mut ga_u2: u64 = 0;
+    let mut ga_u3: u64 = 0;
+    let mut ga_u4: u64 = 0;
+    let mut ga_u5: u64 = 0;
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+            super::pg_storage::sift_f2s_pg_slot_getattr(
+                i64::from(j.att_a),
+                i64::from(j.att_b),
+                slot,
+                &raw mut ga_u1,
+                &raw mut ga_u2,
+                &raw mut ga_u3,
+                &raw mut ga_u4,
+                &raw mut ga_u5,
+                eb,
+            )
+        })
+    };
+    if ga_u3 != 0 {
         return true;
     }
     let mut ca = 0i64;
     let mut cb = 0i64;
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            match ixscan_key_code(ga.u[4] as u32, j.ma, ga.u[1], eb) {
+            match ixscan_key_code(ga_u4 as u32, j.ma, ga_u1, eb) {
                 Ok(v) => {
                     ca = v;
                     SiftStatus::Ok
@@ -165,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut
             }
         });
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            match ixscan_key_code(ga.u[5] as u32, j.mb, ga.u[2], eb) {
+            match ixscan_key_code(ga_u5 as u32, j.mb, ga_u2, eb) {
                 Ok(v) => {
                     cb = v;
                     SiftStatus::Ok
@@ -227,19 +254,22 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     } else {
         ptr::null_mut()
     };
-    let mut a = F2ScopeArgs::new(
-        &[
+
+    let st = unsafe {
+        super::pg_storage::sift_f2s_pg_conn_probe_begin_on(
+            i64::from(probe_att),
             rel,
             snap,
             codec,
             (&raw mut ctx.pred).cast(),
             keys.cast_mut().cast(),
             (&raw mut ctx).cast(),
-        ],
-        &[0, u64::from(journal), u64::from(btree), u64::from(n)],
-        &[i64::from(probe_att)],
-    );
-    let st = unsafe { pg_b(39, &mut a, err) };
+            u64::from(journal),
+            u64::from(btree),
+            u64::from(n),
+            err,
+        )
+    };
     let _ = unsafe { keymap_hold_opt(mb, false, err) };
     let _ = unsafe { keymap_hold_opt(ma, false, err) };
     unsafe { *visits_out = ctx.visits };
@@ -263,9 +293,9 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         };
     let ma = unsafe { rel_attr_meta(prel, att_a) };
     let ka = unsafe { rel_attr_meta(prel, att_b) };
-    let mut inda = F2ScopeArgs::new(&[ix], &[14], &[]);
-    let nkey = unsafe { pg_q(20, &mut inda) as i32 };
-    let vals = inda.p[1].cast::<i16>();
+    let mut inda_p1: *mut c_void = core::ptr::null_mut();
+    let nkey = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut inda_p1) as i32 };
+    let vals = inda_p1.cast::<i16>();
     let find_att = |att: i16| -> i16 {
         for i in 0..nkey.max(0) as usize {
             if unsafe { *vals.add(i) } == att {
@@ -308,19 +338,28 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     let mut sk = [[0u64; 9]; 2]; // ScanKeyData (72 bytes each)
     let msk_idx = usize::from(!bm);
     let ksk_idx = usize::from(bm);
-    let mut ia = F2ScopeArgs::new(
-        &[scan.as_mut_ptr().cast(), prel, ix, p.snap],
-        &[],
-        &[if bm { 1 } else { 2 }, i64::from(att_a), i64::from(att_b)],
-    );
-    let mut ret_st = unsafe { pg_b(38, &mut ia, err) };
-    let init_skey = |sk_ptr: *mut c_void, pos: i16, meta: AttrMeta, err: *mut SiftErrBuf| {
-        let mut s = F2ScopeArgs::new(
-            &[sk_ptr],
-            &[4, u64::from(meta.typid), u64::from(meta.collation)],
-            &[i64::from(pos)],
-        );
-        unsafe { pg_b(38, &mut s, err) }
+
+    let mut ret_st = unsafe {
+        super::pg_storage::sift_f2s_pg_ixscan_init2(
+            if bm { 1 } else { 2 },
+            i64::from(att_a),
+            i64::from(att_b),
+            scan.as_mut_ptr().cast(),
+            prel,
+            ix,
+            p.snap,
+            err,
+        )
+    };
+    let init_skey = |sk_ptr: *mut c_void, pos: i16, meta: AttrMeta, err: *mut SiftErrBuf| unsafe {
+        super::pg_storage::sift_f2s_pg_scope_key_eq_init(
+            i64::from(pos),
+            sk_ptr,
+            u64::from(meta.typid),
+            u64::from(meta.collation),
+            0,
+            err,
+        )
     };
     let set_skey_id = |sk_ptr: *mut c_void,
                        typid: u32,
@@ -329,8 +368,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                        err: *mut SiftErrBuf|
      -> Result<u64, SiftStatus> {
         let d = unsafe { ixscan_key_datum(typid, km, id, err) }?;
-        let mut s = F2ScopeArgs::new(&[sk_ptr], &[11, d], &[]);
-        let _ = unsafe { pg_b(38, &mut s, err) };
+
+        let _ = unsafe { super::pg_storage::sift_f2s_pg_probe_key(sk_ptr, d, err) };
         Ok(d)
     };
     if ret_st == SiftStatus::Ok {
@@ -358,7 +397,13 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         };
         if bm {
             ret_st = unsafe {
-                super::pg_ixscan_op(1, scan.as_mut_ptr().cast(), sk.as_mut_ptr().cast(), err)
+                {
+                    super::pg_storage::sift_f2s_pg_ixscan_rescan(
+                        scan.as_mut_ptr().cast(),
+                        sk.as_mut_ptr().cast(),
+                        err,
+                    )
+                }
             };
             while ret_st == SiftStatus::Ok {
                 let row = match unsafe {
@@ -398,7 +443,13 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                     }
                 };
                 ret_st = unsafe {
-                    super::pg_ixscan_op(1, scan.as_mut_ptr().cast(), sk.as_mut_ptr().cast(), err)
+                    {
+                        super::pg_storage::sift_f2s_pg_ixscan_rescan(
+                            scan.as_mut_ptr().cast(),
+                            sk.as_mut_ptr().cast(),
+                            err,
+                        )
+                    }
                 };
                 if ret_st == SiftStatus::Ok {
                     match unsafe { ixscan_next_row(scan.as_mut_ptr().cast(), err) } {
@@ -419,8 +470,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             unsafe { sift_host_free(md as usize as *mut c_void) };
         }
     }
-    let mut ea = F2ScopeArgs::new(&[scan.as_mut_ptr().cast()], &[3], &[]);
-    let _ = unsafe { pg_b(38, &mut ea, err) };
+
+    let _ = unsafe { super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err) };
     let _ = unsafe { keymap_hold_opt(p.km, false, err) };
     let _ = unsafe { keymap_hold_opt(mm, false, err) };
     unsafe {

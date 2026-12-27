@@ -203,6 +203,15 @@ fn pck2_decode_keys(
     keys: *mut i64,
     max: u32,
 ) -> u32 {
+    if nd == 1 && !has_mult && !*bad {
+        let (next, value, invalid) = wire_get_var(*p, end);
+        *p = next;
+        *bad = invalid;
+        if max != 0 && !keys.is_null() {
+            unsafe { keys.write(wire_unzig(value)) };
+        }
+        return 1;
+    }
     let (mut cur, mut cur_bad, mut total, mut k) = (*p, *bad, 0u64, 0i64);
     for j in 0..nd {
         if cur_bad {
@@ -376,31 +385,49 @@ fn pck2_lookup_inner(
         (c.mem_idx, c.cur_mem, c.cur_nd, c.peek_valid);
     let mut found_total = 0u32;
 
-    while mem_idx < nmembers && !cur_bad {
-        if !peek_valid {
-            if mem_idx > 0 {
-                let (np, d, nb) = wire_get_var(cur_p, cur_end);
-                cur_p = np;
-                cur_bad = nb;
-                cur_mem = (cur_mem as u64).wrapping_add(d) as i64;
-            }
-            if singleton {
-                cur_nd = 1;
-            } else {
-                let (np, nd, nb) = wire_get_var(cur_p, cur_end);
-                cur_p = np;
-                cur_bad |= nb;
-                cur_nd = nd;
+    if singleton && !has_mult && !cur_bad {
+        cur_nd = 1;
+        while mem_idx < nmembers {
+            if !peek_valid && mem_idx != 0 {
+                let (next, delta, bad) = wire_get_var(cur_p, cur_end);
+                cur_p = next;
+                cur_mem = cur_mem.wrapping_add(delta as i64);
+                cur_bad = bad;
             }
             peek_valid = true;
+            if cur_bad || cur_mem >= member {
+                break;
+            }
+            (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
+            mem_idx += 1;
+            peek_valid = false;
             if cur_bad {
                 break;
             }
         }
-        if cur_mem < member {
-            if singleton && !has_mult {
-                (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
-            } else {
+    } else {
+        while mem_idx < nmembers && !cur_bad {
+            if !peek_valid {
+                if mem_idx > 0 {
+                    let (np, d, nb) = wire_get_var(cur_p, cur_end);
+                    cur_p = np;
+                    cur_bad = nb;
+                    cur_mem = (cur_mem as u64).wrapping_add(d) as i64;
+                }
+                if singleton {
+                    cur_nd = 1;
+                } else {
+                    let (np, nd, nb) = wire_get_var(cur_p, cur_end);
+                    cur_p = np;
+                    cur_bad |= nb;
+                    cur_nd = nd;
+                }
+                peek_valid = true;
+                if cur_bad {
+                    break;
+                }
+            }
+            if cur_mem < member {
                 for _ in 0..cur_nd {
                     if cur_bad {
                         break;
@@ -410,29 +437,29 @@ fn pck2_lookup_inner(
                         (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
                     }
                 }
+                mem_idx += 1;
+                peek_valid = false;
+                continue;
             }
-            mem_idx += 1;
-            peek_valid = false;
-            continue;
+            break;
         }
-        if cur_mem == member {
-            c.have_last = true;
-            c.last_mem = member;
-            c.last_val_p = cur_p;
-            c.last_nd = cur_nd;
-            found_total = pck2_decode_keys(
-                &mut cur_p,
-                cur_end,
-                &mut cur_bad,
-                cur_nd,
-                has_mult,
-                keys,
-                max,
-            );
-            mem_idx += 1;
-            peek_valid = false;
-        }
-        break;
+    }
+    if peek_valid && !cur_bad && cur_mem == member {
+        c.have_last = true;
+        c.last_mem = member;
+        c.last_val_p = cur_p;
+        c.last_nd = cur_nd;
+        found_total = pck2_decode_keys(
+            &mut cur_p,
+            cur_end,
+            &mut cur_bad,
+            cur_nd,
+            has_mult,
+            keys,
+            max,
+        );
+        mem_idx += 1;
+        peek_valid = false;
     }
     c.mem_idx = mem_idx;
     c.cur_mem = cur_mem;

@@ -58,7 +58,7 @@ pub(super) use crate::shared::CSiftCompactResult as CCompactResult;
 
 pub(super) fn fc_args(fcinfo: *mut c_void) -> (usize, [u64; 8], [bool; 8]) {
     let mut o = [0u64; 17];
-    qc(0, fcinfo, o.as_mut_ptr().cast(), 8);
+    sift_pdl_arguments(fcinfo, o.as_mut_ptr().cast());
     let mut vals = [0u64; 8];
     let mut nulls = [false; 8];
     for k in 0..8 {
@@ -70,8 +70,8 @@ pub(super) fn fc_args(fcinfo: *mut c_void) -> (usize, [u64; 8], [bool; 8]) {
 
 pub(super) fn cstr_text_datum(s: &str) -> Result<u64, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
-    let a = call_c(9, &[cs.as_ptr().cast_mut().cast()], &[], &[17, -1])?;
-    Ok(a.u[0])
+    let a = sift_pdl_pg_test_text(-1, cs.as_ptr().cast_mut().cast())?;
+    Ok(a)
 }
 
 pub(super) fn result_row_op(
@@ -85,7 +85,13 @@ pub(super) fn result_row_op(
         vals.as_ptr().cast_mut().cast(),
         nulls.as_ptr().cast_mut().cast(),
     ];
-    Ok(call_c(9, &ps, &[], &[op])?.u[0])
+    if op == 1 {
+        let a = sift_pdl_pg_result_row(ps[0], ps[1], ps[2])?;
+        Ok(a)
+    } else {
+        let a = sift_pdl_pg_tuple_result(ps[0], ps[1], ps[2])?;
+        Ok(a)
+    }
 }
 
 pub(super) fn result_row(
@@ -121,13 +127,13 @@ pub(super) fn return_stats_ptrs(
 }
 
 pub(super) fn f2t_open_index_rs(fcinfo: *mut c_void, lock: u64) -> Result<*mut c_void, SiftError> {
-    let a = call_c(9, &[fcinfo], &[lock], &[3])?;
-    Ok(a.u[0] as *mut c_void)
+    let a = sift_pdl_pg_f2t_open_index(fcinfo, lock)?;
+    Ok(a as *mut c_void)
 }
 
 pub(super) fn f2t_srf_begin_rs(fcinfo: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = call_c(9, &[fcinfo], &[], &[5])?;
-    Ok(a.u[0] as *mut c_void)
+    let a = sift_pdl_pg_f2t_srf_begin(fcinfo)?;
+    Ok(a as *mut c_void)
 }
 
 pub(super) fn f2t_srf_put_rs(
@@ -135,16 +141,11 @@ pub(super) fn f2t_srf_put_rs(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::new(
-        &[
-            rsi,
-            vals.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
-        ],
-        &[],
-        &[6],
-    );
-    leaf_c(9, &mut a)
+    sift_pdl_pg_f2t_srf_put(
+        rsi,
+        vals.as_ptr().cast_mut().cast(),
+        nulls.as_ptr().cast_mut().cast(),
+    )
 }
 
 pub(super) fn f2t_find_parts_rs(
@@ -152,13 +153,8 @@ pub(super) fn f2t_find_parts_rs(
     fcinfo: *mut c_void,
     entry: &mut [u8; 192],
 ) -> Result<(*mut crate::shared::SiftPartDesc, i32), SiftError> {
-    let a = call_c(
-        9,
-        &[fcinfo, rel, entry.as_mut_ptr().cast()],
-        &[],
-        &[8, 1, 2],
-    )?;
-    Ok((a.p[3].cast(), a.i[3] as i32))
+    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo, rel, entry.as_mut_ptr().cast())?;
+    Ok((a.1.cast(), a.0 as i32))
 }
 
 pub(super) fn read_derived_state(
@@ -167,11 +163,11 @@ pub(super) fn read_derived_state(
     levels_out: &mut i32,
     nleaves_out: &mut i32,
 ) -> Result<(), SiftError> {
-    let index = rel_open_op(2, relid, PDL_ACCESS_SHARE_LOCK, true)?;
-    let hg = call_a(6, &[index], &[], &[16, 0])?;
-    let guarded = hg.u[0] != 0;
+    let index = sift_pdl_pg_index_open(u64::from(relid), PDL_ACCESS_SHARE_LOCK, u64::from(true))?;
+    let hg = sift_pdl_pg_horizon_read_guard(index)?;
+    let guarded = hg != 0;
     let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
-    let _ma = call_a(6, &[index, (&raw mut meta).cast()], &[], &[7])?;
+    sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
     *levels_out = 0;
     *nleaves_out = 0;
     let ledger_p = ledger as *mut SiftDerivedLedger;
@@ -190,8 +186,8 @@ pub(super) fn read_derived_state(
             }
         })
     };
-    let _ = call_a(6, &[index], &[u64::from(guarded)], &[16, 1]);
-    let _ = rel_close_op(3, index, PDL_ACCESS_SHARE_LOCK);
+    let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded));
+    let _ = sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK);
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
@@ -218,15 +214,9 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
             crate::host::sift_part_open_desc(rel, desc.cast(), part_id as u32).cast::<CPart>()
         };
         if v.mode == 0 {
-            let sn = call_b(2, &[], &[], &[2, 3])?;
+            let sn = sift_pdl_pg_get_active_snapshot()?;
             unsafe {
-                sift_rs_test_derived_list_report_part(
-                    rel,
-                    part,
-                    v.rsi,
-                    sn.u[0] as *mut c_void,
-                    v.paired,
-                );
+                sift_rs_test_derived_list_report_part(rel, part, v.rsi, sn, v.paired);
             }
         } else if v.mode == 1 {
             unsafe { sift_rs_test_derived_list_report_cubes(rel, part, v.rsi) };
@@ -240,16 +230,14 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
             }
             let hdr_sz = size_of::<SiftDerivedListHdr>() as u64;
             let pay_len = len - hdr_sz;
-            let mk = call_c(
-                9,
-                &[unsafe { data.cast::<u8>().add(hdr_sz as usize) }.cast()],
-                &[pay_len],
-                &[19],
+            let mk = sift_pdl_pg_palloc(
+                unsafe { data.cast::<u8>().add(hdr_sz as usize) }.cast(),
+                pay_len,
             )?;
-            let vals = [unsafe { (*part).hdr.part_gen }, mk.u[1]];
+            let vals = [unsafe { (*part).hdr.part_gen }, mk];
             let nulls = [false, false];
             f2t_srf_put_rs(v.rsi, &vals, &nulls)?;
-            pfree_pg(mk.u[1] as *mut c_void)?;
+            pfree_pg(mk as *mut c_void)?;
             pfree_pg(data)?;
         }
         Ok(())

@@ -20,7 +20,7 @@ use super::phase_stats::{
     sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_snap_unregister,
     sift_pg_w4_table_close_nolock,
 };
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p, sift_col_meta_read};
+use super::{host_try_copy, sift_col_meta_read};
 
 use super::lin_ops::*;
 
@@ -37,8 +37,9 @@ pub(crate) unsafe fn sift_pg_collect_derived_list(
     };
     let mut list: *mut c_void = ptr::null_mut();
     for o in v {
-        let mut a = F2ScopeArgs::new(&[(&raw mut list).cast()], &[2, u64::from(o)], &[]);
-        crate::try_status!(unsafe { pg_b(3, &mut a, err) });
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_lappend_oid((&raw mut list).cast(), u64::from(o), err)
+        });
     }
     unsafe { *out = list };
     SiftStatus::Ok
@@ -115,7 +116,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
         })
     };
     unsafe {
-        let _ = pg_q_p(25, 12, ix);
+        let _ = super::pg_reads::sift_f2s_pg_horizon_vacuum_read_end(ix);
         super::phase_stats::sift_pg_w6b_index_close_share(ix);
     }
     if st != SiftStatus::Ok {
@@ -144,9 +145,8 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
         arg,
         ok: false,
     };
-    let mut a = F2ScopeArgs::new(&[(&raw mut ctx).cast(), base, c"derived scope index %s failed to report references during cleanup of \"%s\"; retaining bridge and lineage".as_ptr().cast_mut().cast()], &[3, 0, u64::from(oid)], &[]);
-    let st = unsafe { pg_b(31, &mut a, err) };
-    if st == SiftStatus::Ok && a.u[3] == 0 {
+    let (st, a_u3) = unsafe { run_lineage_subxact((&raw mut ctx).cast(), base, 0, oid, err) };
+    if st == SiftStatus::Ok && a_u3 == 0 {
         unsafe { *ok_out = ctx.ok };
     }
     st
@@ -165,12 +165,18 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     if ix.is_null() {
         return;
     }
-    if unsafe { pg_q_p(20, 24, ix) != 0 } {
+    if unsafe { super::pg_reads::sift_f2s_pg_index_quarantined(ix) != 0 } {
         c.q = true;
-    } else if unsafe { pg_q_p(20, 25, ix) != 0 } {
-        let mut ga = F2ScopeArgs::new(&[ix], &[11], &[]);
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(ix, |eb| pg_a(30, &mut ga, eb)) };
-        let g = ga.u[1] != 0;
+    } else if unsafe {
+        super::pg_reads::sift_f2s_pg_index_ready_sift_rs_f2b_preagg_floor_cb(ix) != 0
+    } {
+        let mut ga_u1: u64 = 0;
+        unsafe {
+            sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
+                super::pg_access::sift_f2s_pg_horizon_read_guard(ix, &raw mut ga_u1, eb)
+            })
+        };
+        let g = ga_u1 != 0;
         let mut im: SiftColMetaPageData = unsafe { core::mem::zeroed() };
         let mut l: crate::f2::preagg::derived_abi::SiftDerivedLedger =
             unsafe { core::mem::zeroed() };
@@ -186,8 +192,8 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
                     );
                 })
             });
-            let mut ug = F2ScopeArgs::new(&[ix], &[13, u64::from(g)], &[]);
-            let _ = pg_q(25, &mut ug);
+
+            let _ = super::pg_reads::sift_f2s_pg_horizon_read_unguard(ix, u64::from(g));
         }
         c.sv = l.header.synced_base_manifest_version;
         c.ack = l.corr_ack_seq;
@@ -225,10 +231,9 @@ pub(crate) unsafe fn sift_pg_probe_preagg_floor(
         q: false,
         ok: false,
     };
-    let mut a = F2ScopeArgs::new(&[(&raw mut ctx).cast(), base, c"derived index %s failed to report synced version during lineage prune of \"%s\"; holding retention floor".as_ptr().cast_mut().cast()], &[3, 1, u64::from(oid)], &[]);
-    let st = unsafe { pg_b(31, &mut a, err) };
+    let (st, a_u3) = unsafe { run_lineage_subxact((&raw mut ctx).cast(), base, 1, oid, err) };
     if st == SiftStatus::Ok {
-        if a.u[3] != 0 {
+        if a_u3 != 0 {
             unsafe { *err_warn_out = true };
         } else {
             unsafe {
@@ -269,11 +274,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         build: ptr::null_mut(),
         publication_cost: 0,
     };
-    let mut cur = F2ScopeArgs::new(&[], &[18], &[]);
-    let cur_cx = unsafe {
-        pg_q(1, &mut cur);
-        cur.p[0]
-    };
+    let cur_cx = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
     let mut cx: *mut c_void = ptr::null_mut();
     let st2 =
         unsafe { sift_pg_mcxt_create_exact(cur_cx, c"sift scope members".as_ptr(), &mut cx, err) };
@@ -290,27 +291,29 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     r.nkeys = nkeys;
     r.by_key = by_key;
     r.limit = (share / (size_of::<usize>() + size_of::<u32>())).min((u32::MAX - 1) as usize) as u32;
-    let mut ma = F2ScopeArgs::new(
-        &[
+
+    let st3 = unsafe {
+        super::pg_access::sift_f2s_pg_mem_init_sub(
             (&raw mut r.mem).cast(),
             c"agg_scope_dedup".as_ptr().cast_mut().cast(),
             cx,
-        ],
-        &[4, share as u64],
-        &[],
-    );
-    let st3 = unsafe { pg_a(11, &mut ma, err) };
+            share as u64,
+            err,
+        )
+    };
     if st3 != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(old) };
         return st3;
     }
-    let mut sa = F2ScopeArgs::new(&[], &[13, (share / 16) as u64], &[]);
-    let st4 = unsafe { pg_a(22, &mut sa, err) };
+    let mut sa_p0: *mut c_void = core::ptr::null_mut();
+    let st4 = unsafe {
+        super::pg_access::sift_f2s_pg_spool_budget((share / 16) as u64, &raw mut sa_p0, err)
+    };
     if st4 != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(old) };
         return st4;
     }
-    r.rows = sa.p[0];
+    r.rows = sa_p0;
     let mut sc: super::super::cfg_structs::CScopeCfgFull = unsafe { core::mem::zeroed() };
     let st5 = unsafe {
         host_try_copy(err, || {
@@ -357,20 +360,26 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             })
         };
         let _ = unsafe { sift_pg_mcxt_switch(cx) };
-        let mut da = F2ScopeArgs::new(&[scratch], &[5], &[]);
-        let _ = unsafe { pg_a(10, &mut da, err) };
+
+        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scratch, err) };
         if st7 != SiftStatus::Ok {
             let _ = unsafe { sift_pg_mcxt_switch(old) };
             return st7;
         }
     }
     let st8 = unsafe { sift_rs_f2b_member_finish((&raw mut r).cast(), member_type, groups, err) };
-    let mut ua = F2ScopeArgs::new(&[(&raw mut r.mem).cast()], &[5], &[]);
-    let _ = unsafe { pg_a(11, &mut ua, err) };
-    let mut ca = F2ScopeArgs::new(&[r.rows], &[14], &[]);
-    let _ = unsafe { pg_a(22, &mut ca, err) };
-    let mut ea = F2ScopeArgs::new(&[(&raw mut r.mem).cast()], &[6], &[]);
-    let _ = unsafe { pg_a(11, &mut ea, err) };
+    let mut ua_u1: u64 = 0;
+    let _ = unsafe {
+        super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
+            (&raw mut r.mem).cast(),
+            &raw mut ua_u1,
+            err,
+        )
+    };
+
+    let _ = unsafe { super::pg_access::sift_f2s_pg_spool_close(r.rows, err) };
+
+    let _ = unsafe { super::pg_access::sift_f2s_pg_mem_end((&raw mut r.mem).cast(), err) };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     st8
 }
@@ -586,21 +595,45 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     });
     let mut ok = btree != 0;
     if ok {
-        let mut qa = F2ScopeArgs::new(&[pairs], &[16], &[i64::from(a)]);
-        let _ = unsafe { pg_q(20, &mut qa) };
-        let ta = qa.u[1] as u32;
-        let mut qb = F2ScopeArgs::new(&[pairs], &[16], &[i64::from(b)]);
-        let _ = unsafe { pg_q(20, &mut qb) };
-        let tb = qb.u[1] as u32;
+        let ta = unsafe { super::probe_ops::rel_attr_meta(pairs, a) }.typid;
+        let tb = unsafe { super::probe_ops::rel_attr_meta(pairs, b) }.typid;
         ok = super::super::pairs_probe::sift_f2s_int_type(ta)
             && super::super::pairs_probe::sift_f2s_int_type(tb);
         unsafe { sift_pg_w4_table_close_nolock(pairs) };
     }
     if ok {
-        let mut ja = F2ScopeArgs::new(&[rel], &[11], &[i64::from(ord)]);
-        crate::try_status!(unsafe { pg_b(2, &mut ja, err) });
-        ok = ja.u[1] != 0;
+        let mut ja_u1: u64 = 0;
+        crate::try_status!(unsafe {
+            super::pg_storage::sift_f2s_pg_scope_has_journal(
+                i64::from(ord),
+                rel,
+                &raw mut ja_u1,
+                err,
+            )
+        });
+        ok = ja_u1 != 0;
     }
     unsafe { *ok_out = ok };
     SiftStatus::Ok
+}
+
+unsafe fn run_lineage_subxact(
+    ctx: *mut c_void,
+    base: *mut c_void,
+    floor: u64,
+    oid: u32,
+    err: *mut SiftErrBuf,
+) -> (SiftStatus, u64) {
+    let mut warned = 0;
+    let status = unsafe {
+        super::pg_storage::sift_f2s_pg_run_in_subxact(
+            ctx,
+            base,
+            floor,
+            u64::from(oid),
+            &mut warned,
+            err,
+        )
+    };
+    (status, warned)
 }

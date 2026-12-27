@@ -27,17 +27,12 @@ pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
 }
 
 pub(crate) unsafe fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
-    qc(
-        0,
-        pages as usize as *const c_void,
-        records as usize as *const c_void,
-        3,
-    );
+    sift_pdl_note_reads(pages as usize, records as usize);
 }
 
 pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: *mut c_void, live: *mut u64) {
     pg_call(|| {
-        let _a = call_c(9, &[part_cx, live.cast()], &[], &[0])?;
+        sift_pdl_pg_palloc_object(part_cx, live.cast())?;
         unsafe {
             *live += 1;
             if *live > sift_retired_peak {
@@ -68,12 +63,12 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
         let mut v = [0u64; 7];
         let n = [n0, false, !has_meas, !has_bins, false, false, n1];
         if !n0 {
-            let t = call_c(9, &[p0.cast_mut().cast()], &[], &[17, i64::from(l0)])?;
-            v[0] = t.u[0];
+            let t = sift_pdl_pg_test_text(i64::from(l0), p0.cast_mut().cast())?;
+            v[0] = t;
         }
         if !n1 {
-            let t = call_c(9, &[p1.cast_mut().cast()], &[], &[17, i64::from(l1)])?;
-            v[6] = t.u[0];
+            let t = sift_pdl_pg_test_text(i64::from(l1), p1.cast_mut().cast())?;
+            v[6] = t;
         }
         v[1] = fact_cnt as u64;
         if has_meas {
@@ -84,13 +79,12 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
             for i in 0..SIFT_PAG_NBINS {
                 bv[i] = u64::from(unsafe { *bins.add(i) });
             }
-            let arr = call_c(
-                9,
-                &[bv.as_mut_ptr().cast()],
-                &[u64::from(PDL_INT4OID)],
-                &[16, SIFT_PAG_NBINS as i64],
+            let arr = sift_pdl_pg_construct_array_builtin(
+                SIFT_PAG_NBINS as i64,
+                bv.as_mut_ptr().cast(),
+                u64::from(PDL_INT4OID),
             )?;
-            v[3] = arr.u[0];
+            v[3] = arr;
         }
         v[4] = u64::from(current);
         v[5] = u64::from(is_enum);
@@ -124,11 +118,11 @@ pub(crate) unsafe fn sift_host_rel_is_derived(rel: *mut c_void) -> bool {
 
 pub(crate) unsafe fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {
     pg_call_val(|| {
-        let pa = call_c(9, &[], &[a.to_bits(), b.to_bits(), u64::from(is_f4)], &[25])?;
-        Ok(f64::from_bits(pa.u[3]))
+        let pa = sift_pdl_pg_f4_datum_wide(a.to_bits(), b.to_bits(), u64::from(is_f4))?;
+        Ok(f64::from_bits(pa))
     })
 }
 
 pub(crate) unsafe fn sift_pag_date_month_rs(days: i32) -> i32 {
-    qc(0, days as isize as usize as *const c_void, ptr::null(), 11) as i32
+    sift_pdl_date_month(days as isize as usize)
 }

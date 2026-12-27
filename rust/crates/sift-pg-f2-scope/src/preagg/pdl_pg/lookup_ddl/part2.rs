@@ -15,22 +15,22 @@ pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
     lookup: *mut c_void,
     clause: *const c_void,
 ) -> bool {
-    if clause.is_null() || qb(0, clause, ptr::null(), 0) != 6 {
+    if clause.is_null() || sift_pdl_node_tag(clause) != 6 {
         return false;
     }
     let mut o = [0u64; 3];
-    qb(0, clause, o.as_mut_ptr().cast(), 4);
+    sift_pdl_null_test(clause, o.as_mut_ptr().cast());
     let arg = o[0] as *const c_void;
-    if o[2] != 1 || o[1] != 0 || arg.is_null() || qb(0, arg, ptr::null(), 0) != 1 {
+    if o[2] != 1 || o[1] != 0 || arg.is_null() || sift_pdl_node_tag(arg) != 1 {
         return false;
     }
     let mut vo = [0u64; 4];
-    qb(0, arg, vo.as_mut_ptr().cast(), 1);
+    sift_pdl_var(arg, vo.as_mut_ptr().cast());
     let att = vo[2] as i32;
     vo[0] == 1
         && att >= 1
         && att <= rel_natts(lookup)
-        && qa(0, lookup, (att - 1) as usize as *const c_void, 24) != 0
+        && sift_pdl_not_null(lookup, (att - 1) as usize) != 0
 }
 
 #[unsafe(no_mangle)]

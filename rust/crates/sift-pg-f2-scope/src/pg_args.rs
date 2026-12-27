@@ -1,5 +1,7 @@
+#[cfg(feature = "testing")]
 use core::ffi::c_void;
 
+#[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PgArgs {
@@ -8,6 +10,7 @@ pub struct PgArgs {
     pub i: [i64; 4],
 }
 
+#[cfg(feature = "testing")]
 impl PgArgs {
     #[inline]
     pub(crate) fn new(pointers: &[*mut c_void], unsigned: &[u64], signed: &[i64]) -> Self {

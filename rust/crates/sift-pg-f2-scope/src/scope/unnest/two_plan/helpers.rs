@@ -10,6 +10,7 @@ use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_outer::{
     COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
+    StreamOuterDistinct, StreamOuterGroup,
 };
 use crate::f2::scope::unnest::two_par_fold::{CStreamParPlanInfo, vec_valid_at};
 use crate::f2::scope::unnest::two_plan::spine::{
@@ -201,8 +202,7 @@ pub(crate) fn two_outer_fsum_add(acc: &mut CAggAcc, v: Datum, nan_op: u32) {
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_kvecs(
     p: &StreamOuterPlan,
-    gkeys: &[i64],
-    gvalid: &[u32],
+    groups: &[StreamOuterGroup],
     gidx: Option<&[u16]>,
     n: usize,
     codes: *const c_void,
@@ -225,7 +225,7 @@ unsafe fn build_kvecs(
         kvalid[k][..n.div_ceil(64)].fill(0);
         for r in 0..n {
             let gi = gidx.map_or(r, |g| usize::from(g[r]));
-            if ((gvalid[gi] >> k) & 1) == 0 {
+            if ((groups[gi].key_valid >> k) & 1) == 0 {
                 av = false;
                 // SAFETY: vector consumers may load null lanes before applying the validity mask.
                 unsafe {
@@ -243,7 +243,7 @@ unsafe fn build_kvecs(
                 continue;
             }
             kvalid[k][r >> 6] |= 1u64 << (r & 63);
-            let w = gkeys[gi * SIFT_AGG_MAX_KEYS + k];
+            let w = groups[gi].key[k];
             // SAFETY: each column reserves VEC_LEN aligned string views, the widest lane.
             unsafe {
                 match vt {
@@ -320,8 +320,7 @@ impl OuterKvecScratch {
         &mut self,
         p: &StreamOuterPlan,
         fold: *mut c_void,
-        gkeys: &[i64],
-        gvalid: &[u32],
+        groups: &[StreamOuterGroup],
         gidx: Option<&[u16]>,
         n: usize,
         codes: *const c_void,
@@ -334,8 +333,7 @@ impl OuterKvecScratch {
         crate::try_status!(unsafe {
             build_kvecs(
                 p,
-                gkeys,
-                gvalid,
+                groups,
                 gidx,
                 n,
                 codes,
@@ -367,16 +365,15 @@ pub(crate) unsafe fn two_outer_emit_table(
     fold: *mut c_void,
     p_raw: *const StreamOuterPlan,
     codes: *const c_void,
-    gkeys: &[i64],
-    gvalid: &[u32],
-    acc: *const CAggAcc,
-    ngroups: u16,
+    groups: &[StreamOuterGroup],
+    acc: &[CAggAcc],
     cells: u32,
-    dvals: &[Datum],
-    dgrps: &[u16],
-    daggs: &[u8],
+    values: &[StreamOuterDistinct],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    if groups.is_empty() {
+        return SiftStatus::Ok;
+    }
     let p = unsafe { &*p_raw };
     let s = unsafe { &*(*p.plan).outer };
     let nkeys = s.nkeys.max(0) as usize;
@@ -391,33 +388,35 @@ pub(crate) unsafe fn two_outer_emit_table(
         sc.merge_into(
             p,
             fold,
-            gkeys,
-            gvalid,
+            groups,
             None,
-            usize::from(ngroups),
+            groups.len(),
             codes,
-            acc.cast(),
+            acc.as_ptr().cast(),
             -1,
             ptr::null_mut(),
             u64::from(cells),
             err,
         )
     });
+    if values.is_empty() {
+        return SiftStatus::Ok;
+    }
     let mut m = p.distinct;
     let mut dbuf_i64 = [0i64; VEC_LEN];
     let mut dbuf_i32 = [0i32; VEC_LEN];
     let mut gidx = [0u16; VEC_LEN];
-    let nvalues = dvals.len();
+    let nvalues = values.len();
     while m != 0 {
         let j = m.trailing_zeros() as usize;
         m &= m - 1;
         let dt = unsafe { (*s.agg.add(j)).arg.typid };
         let dvt = vec_type_of_oid(dt);
         let mut n = 0usize;
-        for i in 0..nvalues {
-            if usize::from(daggs[i]) == j {
-                gidx[n] = dgrps[i];
-                let w = outer_datum_word(dt, dvals[i]);
+        for (i, d) in values.iter().enumerate() {
+            if usize::from(d.agg) == j {
+                gidx[n] = d.group;
+                let w = outer_datum_word(dt, d.value);
                 if dvt == SVEC_I32 {
                     dbuf_i32[n] = w as i32;
                 } else {
@@ -440,8 +439,7 @@ pub(crate) unsafe fn two_outer_emit_table(
                     sc.merge_into(
                         p,
                         fold,
-                        gkeys,
-                        gvalid,
+                        groups,
                         Some(&gidx[..n]),
                         n,
                         codes,

@@ -1,5 +1,5 @@
 /*
- * host_pg/f2_scope_pg_reads.c - Thin PG C-API leaf dispatcher (Part B): catalog,
+ * host_pg/f2_scope_pg_reads.c - PG C-API functions (Part B): catalog,
  * locks, snapshots, granule/part-read/col-delta/keystore/rowbuf, predicate
  * executor, tuplesort, ixscan, conn_probe, and fast-flip xlog leaves for
  * `sift-ffi::f2b_scope_ffi`.
@@ -57,12 +57,6 @@
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/tbl.h"
 
-typedef struct F2ScopeArgs
-{
-	void	   *p[10];
-	uint64		u[8];
-	int64		i[4];
-} F2ScopeArgs;
 
 StaticAssertDecl(sizeof(ScanKeyData) == 72, "ScanKeyData size must match pg_host");
 StaticAssertDecl(sizeof(SiftIxScan) == 80, "SiftIxScan size must match pg_host");
@@ -77,7 +71,6 @@ extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int row, 
 extern bool sift_rs_f2b_journal_row_cb(void *arg, TupleTableSlot *slot);
 extern void sift_rs_f2b_lin_visit_cb(void *arg);
 extern void sift_rs_f2b_preagg_floor_cb(void *arg);
-extern SiftStatus sift_f2s_pg_op_b(uint32 op, F2ScopeArgs *a, SiftErrBuf *err);
 
 static bool
 pg_settled_rec_cb(void *ctx, TransactionId xmin, CommandId cid pg_attribute_unused())
@@ -174,777 +167,248 @@ f2s_pred_with_nonnull(Relation rel, Relation ix, AttrNumber key, AttrNumber cove
 
 	return f2s_add_nonnull(pred, rel, cover);
 }
-
-static void
-f2s_op_b_cat(uint32 op, uint64 s, F2ScopeArgs *a)
-{
-	if (op == 0)
-	{
-		if (s == 0)
-			a->p[1] = ((Relation) a->p[0])->rd_index == NULL ? a->p[0] : table_open(sift_scope_fact_oid((Relation) a->p[0]), AccessShareLock);
-		else if (s == 1)
-			a->p[1] = f2s_table_open_fact_nowait((Relation) a->p[0]);
-		else if (s == 2)
-		{
-			Oid			hoid = InvalidOid;
-			Relation	heap = NULL;
-			bool		locked = false;
-
-			(void) f2s_lock_heap_nowait((Relation) a->p[0], &hoid, &heap, &locked);
-			a->u[1] = hoid;
-			a->p[1] = heap;
-			a->u[2] = locked;
-		}
-		else if (s == 7)
-			a->u[1] = sift_scope_fact_oid((Relation) a->p[0]);
-		else
-			a->p[0] = s == 3 ? table_open(sift_rel_must_exist((Oid) a->u[1]), AccessShareLock)
-				: s == 4 ? try_relation_open((Oid) a->u[1], NoLock)
-				: s == 5 ? index_open((Oid) a->u[1], AccessShareLock)
-				: s == 6 ? sift_try_index_open_nowait((Oid) a->u[1], AccessShareLock, NULL)
-				: relation_open((Oid) a->u[1], AccessShareLock);
-	}
-	else if (op == 1)
-	{
-		if (s <= 4)
-			a->u[2] = s == 0 ? (uint64) f2s_lock_oid_nowait((Oid) a->u[1])
-				: s == 1 ? (uint64) sift_conn_relation_oid((Oid) a->u[1], (const char *) a->p[0], (const char *) a->p[1], NoLock, true)
-				: s == 2 ? (uint64) sift_relid_relam((Oid) a->u[1])
-				: s == 3 ? (uint64) sift_derived_base_oid((Relation) a->p[0], (Oid) a->u[1])
-				: (uint64) sift_am_oid_is_derived(get_rel_relam((Oid) a->u[1]));
-		else if (s == 5)
-		{
-			const char *opt = sift_list_lookup_option((Relation) a->p[0]);
-
-			a->p[1] = opt != NULL ? (void *) sift_list_lookup_parse(opt, "") : NULL;
-		}
-		else if (s == 6)
-			a->p[1] = RelationGetIndexList((Relation) a->p[0]);
-		else if (s == 7)
-		{
-			const SiftCatalog *cat = sift_catalog();
-
-			*a = (F2ScopeArgs) {.u = {7, cat->scope_am, cat->preagg_am, cat->col_am, cat->tbl_am}};
-		}
-	}
-	else if (op == 2)
-	{
-		if (s <= 2)
-			a->p[1] = s == 0 ? (void *) RelationGetIndexPredicate((Relation) a->p[0])
-				: s == 1 ? (void *) RelationGetIndexExpressions((Relation) a->p[0])
-				: (void *) pull_var_clause((Node *) a->p[0], 0);
-		else if (s == 3)
-			a->u[1] = predicate_implied_by((List *) a->p[0], (List *) a->p[1], false);
-		else if (s == 4)
-			a->u[1] = sift_derived_predicate_ok((List *) a->p[0], false);
-		else if (s == 5)
-		{
-			sift_scope_resolve((Relation) a->p[0], (Relation) a->p[1], false, a->u[1] != 0 ? SIFT_JOURNAL_EMPTY : SIFT_JOURNAL_PLAIN);
-			sift_scope_start((Relation) a->p[0], (Relation) a->p[1], true);
-		}
-		else if (s == 6)
-			sift_scope_journals_validate();
-		else if (s == 7)
-			sift_scope_keystores((Relation) a->p[0], (Relation) a->p[1]);
-		else if (s == 8)
-			a->i[1] = (int32) sift_scope_take((Relation) a->p[0], (int) a->i[0], (Snapshot) a->p[1], (SiftConnStamp *) a->p[2]);
-		else if (s == 9)
-			a->i[1] = (int32) sift_scope_vouch((Relation) a->p[0], (int) a->i[0], (const SiftConnStamp *) a->p[1], (Snapshot) a->p[2]);
-		else if (s == 10)
-			a->i[1] = (int32) sift_scope_changed((Relation) a->p[0], (int) a->i[0], (const SiftConnStamp *) a->p[1],
-												 (Snapshot) a->p[2], (uint32) a->u[1], (const int64 *) a->p[3],
-												 (uint32) a->u[2], (SiftKeyMap *) a->p[4], (SiftConnKeys *) a->p[5]);
-		else if (s == 11)
-			a->u[1] = sift_scope_has_journal((Relation) a->p[0], (int) a->i[0]);
-		else if (s >= 12)
-		{
-			Relation	rel = NULL;
-			AttrNumber	ca = 0;
-			AttrNumber	cb = 0;
-
-			if (s == 12)
-				sift_scope_relation((Relation) a->p[0], (Relation) a->p[1], (const SiftScopeSpec *) a->p[2], &rel, &ca, &cb);
-			else if (s == 13)
-				a->u[1] = sift_scope_relation_index((Relation) a->p[0], (Relation) a->p[1], (const SiftScopeSpec *) a->p[2], &rel, &ca, &cb);
-			else
-				a->u[1] = sift_scope_hop_index((Relation) a->p[0], (Relation) a->p[1], (const SiftScopeSpec *) a->p[2], (int) a->i[0], &rel, &ca, &cb);
-			a->p[3] = rel;
-			a->i[1] = ca;
-			a->i[2] = cb;
-		}
-	}
-	else if (op == 3)
-	{
-		if (s == 0)
-			*(List **) a->p[0] = lappend_int(*(List **) a->p[0], (int) a->i[0]);
-		else if (s == 1)
-			*(List **) a->p[0] = lappend(*(List **) a->p[0], a->p[1]);
-		else if (s == 2)
-			*(List **) a->p[0] = lappend_oid(*(List **) a->p[0], (Oid) a->u[1]);
-		else if (s == 3)
-		{
-			List	   *out = NIL;
-
-			a->u[1] = SplitIdentifierString(pstrdup((const char *) a->p[0]), ',', &out);
-			a->p[1] = out;
-		}
-	}
-	else if (op == 4)
-	{
-		if (s == 4)
-		{
-			Snapshot	sn = sift_vacuum_maint_snap(true);
-
-			a->p[0] = a->u[1] != 0 && sn != NULL ? RegisterSnapshot(sn) : sn;
-		}
-		else
-			a->p[0] = s == 0 ? (IsInParallelMode() ? (ActiveSnapshotSet() ? RegisterSnapshot(GetActiveSnapshot()) : NULL) : RegisterSnapshot(GetLatestSnapshot()))
-				: s == 1 ? GetLatestSnapshot()
-				: s == 2 ? RegisterSnapshot(GetLatestSnapshot())
-				: RegisterSnapshot(GetTransactionSnapshot());
-	}
-	else if (op == 5)
-	{
-		if (s == 0)
-		{
-			Relation	base = (Relation) a->p[0];
-			Snapshot	snap = (Snapshot) a->p[1];
-
-			if (base->rd_index == NULL)
-				a->i[0] = sift_stage_has_pending(base) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
-			else if (sift_col_rel(base)->stale)
-				a->i[0] = SIFT_SCOPE_STALE;
-			else
-			{
-				Relation	h = table_open(sift_rel_must_exist(base->rd_index->indrelid), AccessShareLock);
-				SiftScopeReadiness st = sift_f2_track_readiness(base, h, snap);
-
-				table_close(h, AccessShareLock);
-				if (st != SIFT_SCOPE_READY)
-					a->i[0] = st;
-				else if (sift_stage_rows(base) > 0)
-					a->i[0] = SIFT_SCOPE_STAGED;
-				else
-				{
-					int			ns = 0;
-
-					(void) sift_stage_dead(base, snap, &ns);
-					a->i[0] = ns != 0 ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
-				}
-			}
-		}
-		else if (s == 1)
-			sift_derived_request_delayed((Relation) a->p[0]);
-		else if (s == 2)
-			a->u[1] != 0 ? sift_tbl_f2_fold_col_deltas((Relation) a->p[0], "build a scope index on") : sift_tbl_f2_flush_all_slabs((Relation) a->p[0]);
-	}
-}
-
-static void
-f2s_op_b_storage(uint32 op, uint64 s, F2ScopeArgs *a)
-{
-	if (op == 16)
-	{
-		if (s == 0)
-			a->p[2] = (void *) sift_part_granule_dir((Relation) a->p[0], (SiftPart *) a->p[1]);
-		else if (s == 1)
-			a->p[4] = sift_part_read_granule_cols((Relation) a->p[0], (SiftPart *) a->p[1], (uint32) a->u[1], (const bool *) a->p[2], (SiftGranuleDesc *) a->p[3]);
-		else if (s == 2)
-			sift_part_read_granule_into((Relation) a->p[0], (SiftPart *) a->p[1], (uint32) a->u[1], (const bool *) a->p[2], (const SiftGranuleDesc *) a->p[3], (char *) a->p[4]);
-		else if (s == 3)
-			sift_part_read_ranges((Relation) a->p[0], (SiftPart *) a->p[1], (const SiftByteRange *) a->p[2], (int) a->i[0], (char *) a->p[3], SIFT_IOS_MAINT_SEQ);
-		else if (s == 4)
-			a->u[2] = sift_part_read_nonnull_rows((Relation) a->p[0], (SiftPart *) a->p[1], (const SiftGranuleDesc *) a->p[2], (int) a->i[0], (uint16 *) a->p[3], (uint32) a->u[1]);
-		else if (s == 5)
-			a->p[3] = sift_part_read_vers((Relation) a->p[0], (SiftPart *) a->p[1], (const SiftGranuleDesc *) a->p[2], (uint32) a->u[1]);
-		else if (s == 6)
-		{
-			int			n = 0;
-
-			a->p[2] = sift_part_read_tstride((Relation) a->p[0], (SiftPart *) a->p[1], (uint32) a->u[1], &n);
-			a->i[0] = n;
-		}
-		else if (s == 7)
-			a->p[3] = sift_part_read_tids((Relation) a->p[0], (SiftPart *) a->p[1], (const SiftGranuleDesc *) a->p[2], (uint32) a->u[1]);
-		else if (s == 8)
-			a->p[2] = (void *) sift_part_dict_load((Relation) a->p[0], (SiftPart *) a->p[1], (int) a->i[0], SIFT_DICT_KIND_STR);
-		else if (s == 9)
-			sift_tier_host_prime((Relation) a->p[0], (const SiftPartDesc *const *) a->p[1], (int) a->i[0]);
-	}
-	else if (op == 17)
-	{
-		if (s == 0)
-			*(SiftGranuleView *) a->p[4] = sift_granule_open_part((Relation) a->p[0], (SiftPart *) a->p[1], (const char *) a->p[2], (uint32) a->u[1], (const SiftGranuleDesc *) a->p[3]);
-		else if (s == 1)
-			sift_granule_tids((const SiftGranuleView *) a->p[0], (uint64 *) a->p[1]);
-		else if (s == 2)
-			sift_granule_ints((const SiftGranuleView *) a->p[0], (int) a->i[0], (int64 *) a->p[1], (bool *) a->p[2]);
-		else if (s == 3)
-			sift_granule_f8((const SiftGranuleView *) a->p[0], (int) a->i[0], (double *) a->p[1], (bool *) a->p[2]);
-		else if (s == 4)
-			sift_granule_strs((const SiftGranuleView *) a->p[0], (int) a->i[0], (SiftStrCell *) a->p[1]);
-		else if (s == 5)
-			a->u[1] = sift_granule_str_codes((const SiftGranuleView *) a->p[0], (int) a->i[0], (uint32 *) a->p[1], (bool *) a->p[2], (SiftGranuleDict *) a->p[3]);
-		else if (s == 6)
-			sift_granule_point_strs((const SiftGranuleView *) a->p[0], (int) a->i[0], (const uint16 *) a->p[1], (uint16) a->u[1], (SiftStrCell *) a->p[2]);
-		else if (s == 7)
-			sift_granule_point_ints((const SiftGranuleView *) a->p[0], (int) a->i[0], (const uint16 *) a->p[1], (uint16) a->u[1], (int64 *) a->p[2], (bool *) a->p[3]);
-		else if (s == 8)
-			sift_granule_point_f8((const SiftGranuleView *) a->p[0], (int) a->i[0], (const uint16 *) a->p[1], (uint16) a->u[1], (double *) a->p[2], (bool *) a->p[3]);
-		else if (s == 9)
-			sift_granule_tags((const SiftGranuleView *) a->p[0], (int) a->i[0], (uint8 *) a->p[1]);
-		else if (s == 10)
-			a->p[3] = ((const SiftF2Store *) a->p[0])->host->build_col_map != NULL
-				? ((const SiftF2Store *) a->p[0])->host->build_col_map((const SiftF2Store *) a->p[0], (Relation) a->p[1], (SiftPart *) a->p[2], CurrentMemoryContext) : NULL;
-		else if (s == 11)
-			a->u[1] = sift_derived_part_id((Relation) a->p[0]);
-		else if (s == 12)
-		{
-			const SiftPreaggPart *pp = (const SiftPreaggPart *) a->p[0];
-			const SiftPreaggGroupHdr *grp = sift_pag_group(&pp->cube[(int) a->i[0]], (const char *) a->p[1], (uint32) a->u[1]);
-
-			a->p[2] = (void *) grp;
-			a->u[2] = grp->row_count;
-			a->u[3] = grp->dim_null_mask;
-			a->i[1] = grp->keys[0];
-		}
-		else if (s == 13)
-			a->u[1] = sift_pag_measure(&((const SiftPreaggPart *) a->p[0])->cube[(int) a->i[0]], (const SiftPreaggGroupHdr *) a->p[1], (int) a->i[1])->flags;
-		else if (s == 14)
-		{
-			const SiftPartDict *dt = (const SiftPartDict *) a->p[1];
-			const SiftDictPredCache *dc = dt != NULL ? sift_dict_pred_prepare((const SiftColPred *) a->p[0], dt->n, dt->off, dt->bytes) : NULL;
-
-			a->p[2] = (void *) dc;
-			a->u[1] = dc != NULL ? (uint64) dc->n_matches : UINT64_MAX;
-		}
-		else if (s == 15)
-			a->p[1] = (void *) (a->u[1] != 0 ? sift_pdel_idx_build((const uint64 *) a->p[0], (int) a->i[0]) : sift_pdel_idx_chain((const uint64 *) a->p[0], (int) a->i[0], NULL));
-	}
-	else if (op == 20)
-	{
-		if (s == 0)
-		{
-			SiftColDeltaDiskReader disk = {.rel = (Relation) a->p[0], .part_id = (uint32) a->u[1], .snap_manifest_ver = a->u[2]};
-
-			a->u[3] = sift_col_delta_data_head(&disk, (const SiftPartTailView *) a->p[1]);
-		}
-		else if (s == 1)
-		{
-			SiftColDeltaDiskReader disk = {.rel = (Relation) a->p[0], .part_id = (uint32) a->u[1], .snap_manifest_ver = a->u[2]};
-			SiftColDeltaPageReader rdr = sift_col_delta_disk_reader(&disk);
-			PGAlignedBlock page;
-			BlockNumber blk = (BlockNumber) a->u[3];
-			const char *why = rdr.read(rdr.ctx, blk, page.data);
-			const SiftColDeltaPageData *h = sift_col_delta_page_hdr(page.data);
-
-			if (why == NULL)
-				why = sift_col_delta_page_check(page.data);
-			if (why != NULL)
-				SIFT_CORRUPT((Relation) a->p[0], "%s (block %u).", why, blk);
-			a->u[4] = U64FromFullTransactionId(h->min_xid);
-			a->u[5] = U64FromFullTransactionId(h->max_xid);
-			a->u[6] = h->attnum_bloom;
-			a->u[7] = h->prev_blk;
-		}
-		else if (s == 2)
-		{
-			SiftXidHorizonCache *now = palloc(sizeof(*now));
-			SiftColDeltaOps ops;
-			const char *why = NULL;
-
-			sift_xid_horizon_init(now, FullTransactionIdFromU64(a->u[3]));
-			sift_col_delta_ops_make(&ops, now, pg_settled_rec_cb);
-			a->p[2] = sift_col_delta_build_part_map((SiftColDeltaChain *) a->p[1], a->u[1], (uint32) a->u[2], &ops, &why, NULL);
-			pfree(now);
-			if (why != NULL)
-				SIFT_SEG_CORRUPT((Relation) a->p[0], a->u[1], "%s", why);
-		}
-		else if (s == 3)
-		{
-			const SiftColDeltaPatch *pt = sift_col_delta_patch_next((SiftColDeltaPatchIter *) a->p[0]);
-
-			a->p[1] = (void *) pt;
-			if (pt != NULL)
-			{
-				a->i[0] = pt->attnum;
-				a->u[1] = pt->row_ordinal;
-				a->u[2] = pt->flags;
-				a->u[3] = sift_col_delta_patch_bits(pt);
-			}
-		}
-		else if (s == 4)
-			a->p[6] = sift_cdi_snapshot_map((SiftDeltaPart) {(Relation) a->p[0], (const SiftPartitionEntry *) a->p[1], (const SiftPartTailView *) a->p[2], a->u[1], (SiftPart *) a->p[3], (SiftXidCache *) a->p[4], NULL});
-		else if (s == 5)
-		{
-			SiftF2ScopeParts *p = (SiftF2ScopeParts *) a->p[0];
-			SiftDeltaReader *rdr = (SiftDeltaReader *) a->p[3];
-			int			k = (int) a->i[0];
-			SiftColDeltaMapObserver obs = {.before_release = pg_map_peak_cb, .arg = a->p[2], .pages_read = sift_scope_xs_on ? &sift_scope_xs.delta.pages : NULL};
-
-			*rdr = (SiftDeltaReader) {.snapshot = p->snap};
-			sift_f2_delta_ops.open(rdr, &(SiftDeltaPart) {p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, (SiftPart *) a->p[1], &p->xc, &obs});
-			a->p[4] = (void *) rdr->source;
-		}
-		else if (s == 6)
-			a->p[1] = (void *) sift_f2_delta_ops.next((SiftDeltaReader *) a->p[0]);
-		else if (s == 7)
-			a->u[2] = sift_col_delta_page_hdr(sift_col_delta_chain_page((const SiftColDeltaChain *) a->p[0], (int) a->i[0]))->attnum_bloom;
-		else if (s == 8)
-		{
-			const SiftCell c = sift_rowbuf_cell((const SiftRowBuf *) a->p[0], (int) a->i[0], (int) a->i[1]);
-			char	   *cp = c.s != NULL && !c.isnull ? memcpy(palloc(c.slen + 1), c.s, c.slen) : NULL;
-
-			if (cp != NULL)
-				cp[c.slen] = '\0';
-			*(SiftF2ScopeCell *) a->p[1] = (SiftF2ScopeCell) {.i = c.i, .f = c.f, .s = cp, .len = c.slen, .isnull = c.isnull, .tag = c.tag};
-		}
-		else if (s == 9)
-		{
-			SiftKeyStore *ks = sift_keystore_open((Oid) a->u[1], AccessShareLock);
-
-			sift_keystore_refresh(ks);
-			a->p[0] = ks;
-		}
-		else if (s == 10)
-			sift_keystore_close((SiftKeyStore *) a->p[0]);
-		else if (s == 11)
-		{
-			uint32		len = 0;
-
-			a->p[2] = (void *) (a->i[0] < 0 ? sift_keymap_bytes((SiftKeyMap *) a->p[0], a->i[0], &len) : sift_keystore_string((SiftKeyStore *) a->p[1], (uint32) a->i[0], &len));
-			a->u[1] = len;
-		}
-		else if (s == 12)
-		{
-			int64		code = 0;
-
-			a->u[2] = (code = sift_keystore_find_code((SiftKeyStore *) a->p[1], (const char *) a->p[2], (uint32) a->u[1])) >= 0 ||
-				sift_keymap_find_bytes((SiftKeyMap *) a->p[0], (const char *) a->p[2], (uint32) a->u[1], &code);
-			a->i[0] = code;
-		}
-		else if (s == 13)
-			a->u[3] = sift_keystore_word_codes((SiftKeyStore *) a->p[0], (const int64 *) a->p[1], (uint32) a->u[1], (int64 **) a->p[2], (uint32 *) a->p[3], (uint32 *) a->p[4], (bool *) a->p[5], (uint32) a->u[2]);
-		else if (s == 14)
-			a->u[1] = sift_keystore_find((Relation) a->p[0], (AttrNumber) a->i[0]);
-		else if (s == 15)
-			a->u[2] = sift_cdict_intern((SiftCDict *) a->p[0], (const char *) a->p[1], (uint32) a->u[1]);
-		else if (s == 16)
-			sift_pair_iter_close((SiftPairIter *) a->p[0]);
-		else if (s == 17)
-		{
-			uint32		cap = (uint32) a->u[1];
-
-			a->p[0] = sift_scope_grow_array(a->p[0], &cap, (Size) a->u[2], (const char *) a->p[1]);
-			a->u[1] = cap;
-		}
-	}
-}
-
-static void
-f2s_op_b_exec(uint32 op, uint64 s, F2ScopeArgs *a)
-{
-	if (op == 36)
-	{
-		if (s == 0)
-		{
-			const List *pred = (const List *) a->p[0];
-
-			if (list_length(pred) == 1 && IsA(linitial(pred), NullTest))
-			{
-				NullTest   *t = linitial_node(NullTest, pred);
-
-				if (!t->argisrow && IsA(t->arg, Var))
-				{
-					a->u[1] = 1;
-					a->i[0] = ((Var *) t->arg)->varattno;
-					a->u[2] = t->nulltesttype == IS_NULL;
-				}
-			}
-		}
-		else if (s == 1)
-		{
-			EState	   *es = CreateExecutorState();
-			MemoryContextCallback *cb = palloc_object(MemoryContextCallback);
-
-			MemoryContextSetParent(es->es_query_cxt, NULL);
-			*cb = (MemoryContextCallback) {.func = pg_pred_free, .arg = es};
-			MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
-			a->p[2] = es;
-			a->p[3] = ExecPrepareQual((List *) a->p[0], es);
-			a->p[4] = GetPerTupleExprContext(es);
-			a->p[5] = ExecInitExtraTupleSlot(es, CreateTupleDescCopy((TupleDesc) a->p[1]), &TTSOpsVirtual);
-			((ExprContext *) a->p[4])->ecxt_scantuple = (TupleTableSlot *) a->p[5];
-		}
-		else if (s == 2)
-		{
-			ExecClearTuple((TupleTableSlot *) a->p[0]);
-			ResetExprContext((ExprContext *) a->p[1]);
-			a->p[2] = MemoryContextSwitchTo(((ExprContext *) a->p[1])->ecxt_per_tuple_memory);
-		}
-		else if (s == 3)
-		{
-			SiftF2ScopeParts *p = (SiftF2ScopeParts *) a->p[0];
-			TupleTableSlot *sl = (TupleTableSlot *) a->p[1];
-			const SiftGranuleView *v = (const SiftGranuleView *) a->p[2];
-			const ColView *cv = (const ColView *) a->p[3];
-			int			att = (int) a->i[0];
-			int			lf = (int) a->i[1];
-			int			ph = (int) a->i[2];
-			int			row = (int) a->i[3];
-			Form_pg_attribute fa = TupleDescAttr(sl->tts_tupleDescriptor, att - 1);
-			const SiftColDef *d = &p->store->schema->cols[lf];
-			uint8		tag = cv->tag ? cv->tag[row] : 0;
-			bool		tbl = sift_f2s_is_table(p->store);
-			bool		ok;
-
-			if (tbl && tag == SIFT_COLTAG_WIDE_BLOB)
-			{
-				uint32		ln = 0;
-				const char *rf = v != NULL ? sift_granule_exc_payload(v, ph, row, &ln) : (ln = cv->xplen[row], cv->xpay[row]);
-
-				sl->tts_values[att - 1] = p->store->host->read_wide_blob(p->rel, rf, ln, fa->atttypid, fa->attlen, CurrentMemoryContext);
-				ok = true;
-			}
-			else
-			{
-				if (tag != 0 && d->type != SIFT_COLT_NUMERIC)
-					ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid scope WHERE value in column: \"%s\"", NameStr(fa->attname))));
-				ok = tbl ? sift_f2_table_datum(d, fa->atttypid, fa->attlen, p->store->headerless, cv, row, CurrentMemoryContext, &sl->tts_values[att - 1])
-					: sift_col_def_datum_ok(d, sift_col_def_value_lanes(d)) ? sift_f2_index_datum(d, fa->atttypid, fa->attlen, fa->attbyval, cv, row, CurrentMemoryContext, &sl->tts_values[att - 1])
-					: sift_f2_view_datum(d, cv, row, &sl->tts_values[att - 1], fa);
-			}
-			sl->tts_isnull[att - 1] = !ok;
-		}
-		else if (s == 4)
-		{
-			ExecStoreVirtualTuple((TupleTableSlot *) a->p[0]);
+#define PG_LEAF(signature, ...) \
+    extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
+PG_LEAF(SiftStatus sift_f2s_pg_table_open_w4_table_open_fact(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = ((Relation) p0)->rd_index == NULL ? p0 : table_open(sift_scope_fact_oid((Relation) p0), AccessShareLock);)
+PG_LEAF(SiftStatus sift_f2s_pg_f2s_table_open_fact_nowait(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = f2s_table_open_fact_nowait((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_heap_nowait(void *p0, void **out_p1, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *error), Oid			hoid = InvalidOid; Relation	heap = NULL; bool		locked = false; (void) f2s_lock_heap_nowait((Relation) p0, &hoid, &heap, &locked);
+	(*out_u1) = hoid; (*out_p1) = heap; (*out_u2) = locked;)
+PG_LEAF(SiftStatus sift_f2s_pg_table_open_collect_derived_vec(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = table_open(sift_rel_must_exist((Oid) u1), AccessShareLock);)
+PG_LEAF(SiftStatus sift_f2s_pg_try_relation_open(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = try_relation_open((Oid) u1, NoLock);)
+PG_LEAF(SiftStatus sift_f2s_pg_index_open(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = index_open((Oid) u1, AccessShareLock);)
+PG_LEAF(SiftStatus sift_f2s_pg_try_index_open_nowait(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = sift_try_index_open_nowait((Oid) u1, AccessShareLock, NULL);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_fact_oid(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_scope_fact_oid((Relation) p0);)
 #ifdef SIFT_TESTING
-			sift_f2_scope_note_qual();
+PG_LEAF(SiftStatus sift_f2s_pg_relation_open(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = relation_open((Oid) u1, AccessShareLock);)
 #endif
-			a->u[1] = ExecQual((ExprState *) a->p[1], (ExprContext *) a->p[2]);
-			MemoryContextSwitchTo((MemoryContext) a->p[3]);
-		}
-		else if (s == 5)
-		{
-			SiftChunk  *ch = (SiftChunk *) a->p[1];
-
-			sift_chunk_open_col((const SiftGranuleView *) a->p[0], (int) a->i[0], ch);
-			a->u[1] = ch->nrows;
-			a->p[2] = ch->exc != NULL ? (void *) sift_exc_entries(ch->exc) : NULL;
-			a->i[1] = ch->exc != NULL ? ch->exc->n_entries : 0;
-		}
-		else if (s == 6)
-			a->u[2] = sift_chunk_row_valid((const SiftChunk *) a->p[0], (uint32) a->u[1]);
-		else if (s == 7)
-			sift_chunk_close((SiftChunk *) a->p[0]);
-	}
-	else if (op == 37)
-	{
-		if (s == 0)
-			a->p[0] = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) a->i[0], NULL, TUPLESORT_NONE);
-		else if (s == 1)
-		{
-			union
-			{
-				int32		align;
-				char		b[VARHDRSZ + sizeof(SiftScopeMapMeasure) + sizeof(uint64)];
-			}			r;
-
-			SIFT_SCOPE_NOTE_MAP_SORT_PUT();
-			SET_VARSIZE(r.b, sizeof(r.b));
-			memcpy(VARDATA(r.b), a->p[1], sizeof(SiftScopeMapMeasure));
-			memcpy(VARDATA(r.b) + sizeof(SiftScopeMapMeasure), &a->u[1], sizeof(uint64));
-			tuplesort_putdatum((Tuplesortstate *) a->p[0], PointerGetDatum(r.b), false);
-		}
-		else if (s == 2)
-			tuplesort_performsort((Tuplesortstate *) a->p[0]);
-		else if (s == 3)
-		{
-			bool		nl = false;
-			Datum		d = 0;
-
-			a->u[1] = tuplesort_getdatum((Tuplesortstate *) a->p[0], true, false, &d, &nl, NULL);
-			if (a->u[1] != 0)
-			{
-				const char *b = VARDATA_ANY(DatumGetPointer(d));
-
-				memcpy(a->p[1], b, sizeof(SiftScopeMapMeasure));
-				memcpy(&a->u[2], b + sizeof(SiftScopeMapMeasure), sizeof(uint64));
-			}
-		}
-		else if (s == 4)
-			tuplesort_end((Tuplesortstate *) a->p[0]);
-	}
-	else if (op == 38)
-	{
-		if (s == 0)
-			sift_ixscan_init2((SiftIxScan *) a->p[0], (Relation) a->p[1], (Relation) a->p[2], (Snapshot) a->p[3], (int) a->i[0], (AttrNumber) a->i[1], (AttrNumber) a->i[2]);
-		else if (s == 1)
-			sift_ixscan_rescan((SiftIxScan *) a->p[0], (ScanKey) a->p[1]);
-		else if (s == 2)
-		{
-			Datum		x = 0;
-			Datum		y = 0;
-			bool		nx = false;
-			bool		ny = false;
-
-			a->u[1] = sift_ixscan_next((SiftIxScan *) a->p[0], &x, &nx, &y, &ny);
-			a->u[2] = (uint64) x;
-			a->u[3] = (uint64) y;
-			a->u[4] = (nx ? 1U : 0U) | (ny ? 2U : 0U);
-		}
-		else if (s == 3)
-			sift_ixscan_end((SiftIxScan *) a->p[0]);
-		else if (s == 4)
-			sift_scope_key_eq_init((ScanKey) a->p[0], (AttrNumber) a->i[0], (Oid) a->u[1], (Oid) a->u[2], (Datum) a->u[3]);
-		else if (s == 5)
-		{
-			ScanKey		sk = (ScanKey) a->p[0];
-
-			sk->sk_flags = SK_SEARCHARRAY;
-			sk->sk_subtype = (Oid) a->u[1];
-			a->p[2] = construct_array((Datum *) a->p[1], (int) a->i[0], (Oid) a->u[1], (int) a->i[1], a->u[2] != 0, (char) a->i[2]);
-			sk->sk_argument = PointerGetDatum(a->p[2]);
-		}
-		else if (s == 6)
-			a->u[2] = (uint64) sift_scope_key_datum((Oid) a->u[1], (SiftKeyMap *) a->p[0], a->i[0]);
-		else if (s == 7)
-			a->i[0] = sift_scope_key_code((Oid) a->u[1], (SiftKeyMap *) a->p[0], (Datum) a->u[2]);
-		else if (s == 8)
-		{
-			Relation	ix = (Relation) a->p[0];
-			const FormData_pg_index *i = ix->rd_index;
-
-			a->u[4] = ix->rd_rel->relam == BTREE_AM_OID && i->indisvalid && i->indisready &&
-				i->indkey.values[0] == (AttrNumber) a->i[0] && ix->rd_indcollation[0] == (Oid) a->u[1] &&
-				(!i->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(ix->rd_indextuple->t_data), TransactionXmin)) &&
-				get_opcode(get_opfamily_member(ix->rd_opfamily[0], ix->rd_opcintype[0], ix->rd_opcintype[0], BTEqualStrategyNumber)) == (Oid) a->u[2];
-		}
-		else if (s == 9)
-		{
-			List	   *ap = f2s_pred_with_nonnull((Relation) a->p[0], (Relation) a->p[1], (AttrNumber) a->i[0], (AttrNumber) a->i[1]);
-			List	   *bp = f2s_pred_with_nonnull((Relation) a->p[0], (Relation) a->p[2], (AttrNumber) a->i[0], (AttrNumber) a->i[1]);
-
-			a->u[1] = predicate_implied_by(ap, bp, false) && predicate_implied_by(bp, ap, false);
-			list_free_deep(ap);
-			list_free_deep(bp);
-		}
-		else if (s == 10)
-			a->i[1] = sift_ix_att_pos((Relation) a->p[0], (AttrNumber) a->i[0]);
-		else if (s == 11)
-			((ScanKey) a->p[0])->sk_argument = (Datum) a->u[1];
-		else if (s == 12)
-			a->u[1] = ((const ScanKeyData *) a->p[0])->sk_func.fn_oid;
-	}
-	else if (op == 39)
-	{
-		if (s == 0)
-		{
-			SiftConnProbe *pr = sift_conn_probe_begin_on(CurrentMemoryContext, (Relation) a->p[0], (Oid) a->u[1], (AttrNumber) a->i[0], (Snapshot) a->p[1]);
-			SiftConnProbeScan sc;
-
-			if (a->p[2] != NULL)
-				sift_conn_probe_codec(pr, (SiftKeyMap *) a->p[2]);
-			sift_conn_pred_begin((SiftConnPred *) a->p[3], (Oid) a->u[2]);
-			sift_conn_probe_open(pr, &sc);
-			sift_conn_probe_keys(pr, &sc, (const int64 *) a->p[4], (uint32) a->u[3], w5b_journal_row, a->p[5]);
-			sift_conn_probe_close(&sc);
-			sift_conn_pred_end((SiftConnPred *) a->p[3]);
-		}
-		else if (s == 1)
-			a->u[1] = sift_conn_pred_test((SiftConnPred *) a->p[0], (TupleTableSlot *) a->p[1]);
-		else if (s == 2)
-		{
-			TupleTableSlot *sl = (TupleTableSlot *) a->p[0];
-			bool		na = false;
-			bool		nb = false;
-
-			a->u[1] = (uint64) slot_getattr(sl, (int) a->i[0], &na);
-			a->u[2] = (uint64) slot_getattr(sl, (int) a->i[1], &nb);
-			a->u[3] = (na ? 1U : 0U) | (nb ? 2U : 0U);
-			a->u[4] = TupleDescAttr(sl->tts_tupleDescriptor, (int) a->i[0] - 1)->atttypid;
-			a->u[5] = TupleDescAttr(sl->tts_tupleDescriptor, (int) a->i[1] - 1)->atttypid;
-		}
-	}
-	else if (op == 40)
-	{
-		switch (s)
-		{
-			case 0: *(SiftXlog *) a->p[1] = sift_xlog_start((Relation) a->p[0]); break;
-			case 1:
-			{
-				SiftXlog   *x = (SiftXlog *) a->p[0];
-
-				a->p[2] = sift_xlog_register(x, sift_blk_read((Relation) a->p[1], (BlockNumber) a->u[1], SIFT_BUF_LOCK_EXCLUSIVE), 0);
-				a->p[3] = BufferGetPage(x->buf[x->n - 1]);
-				break;
-			}
-			case 2:
-			{
-				const SiftPart *pt = (const SiftPart *) a->p[2];
-
-				sift_page_expect((Relation) a->p[0], (Page) a->p[1], (BlockNumber) a->u[1], (uint16) a->u[2], pt->hdr.part_gen, pt->hdr.part_id);
-				break;
-			}
-			case 3: a->u[1] = sift_page_sum_ok((Page) a->p[0]); break;
-			case 4: sift_page_seal((Page) a->p[0]); break;
-			case 5: sift_xlog_done(a->p[0]); break;
-			case 6: sift_xlog_catch_release(a->p[0], (uint32) a->u[1], InvalidBuffer); break;
-			case 7: a->u[2] = sift_part_page_block((const SiftPart *) a->p[0], (uint32) a->u[1]); break;
-			case 8:
-			{
-				a->p[1] = SiftPageGetData((Page) a->p[0]);
-				a->u[1] = SiftPageGetUsed((Page) a->p[0]);
-				break;
-			}
-			case 9:
-			{
-				SiftXlog   *x = (SiftXlog *) a->p[0];
-				int			idx = (int) a->i[0];
-
-				a->u[1] = BufferGetBlockNumber(x->buf[idx]);
-				a->p[1] = x->page[idx];
-				a->p[2] = BufferGetPage(x->buf[idx]);
-				break;
-			}
-			case 10:
-			{
-#ifdef SIFT_TESTING
-				MemoryContext vcx = sift_mem_allocset_create(CurrentMemoryContext, "sift fast_flip crc verify");
-				MemoryContext ocx = MemoryContextSwitchTo(vcx);
-				uint64		vl = 0;
-				void	   *vb = sift_part_read_section((Relation) a->p[0], sift_part_open((Relation) a->p[0], (BlockNumber) a->u[1], a->u[2], 0), SEC_SCOPE_HDR, &vl);
-
-				SIFT_INVARIANT(vb != NULL && vl == a->u[3], "in-place fast_flip: full-section CRC32C verification failed");
-				MemoryContextSwitchTo(ocx);
-				MemoryContextDelete(vcx);
-#endif
-				break;
-			}
-		}
-	}
-}
-
-static void
-f2s_op_b_par(uint64 s, F2ScopeArgs *a)
-{
-	if (s == 0)
-		sift_uncommitted_guard_track_part(a->u[2] != 0 ? &((struct SiftDerivedBuild *) a->p[0])->guard : (SiftUncommittedGuard *) a->p[0], (const SiftPartDesc *) a->p[1], a->u[1]);
-	else if (s == 1)
-	{
-		SiftDerivedBase base = {.rel = (Relation) a->p[0], .store = (SiftF2Store *) a->p[1]};
-
-		*(SiftDerivedLinkHeader *) a->p[3] = sift_derived_identity(&base, (Relation) a->p[2]);
-	}
-	else if (s == 2)
-	{
-		SiftColMetaPageData m = sift_col_meta_read((Relation) a->p[0]);
-
-		a->u[1] = sift_transform_find_lineage_ref((Relation) a->p[0], &m, (SiftManifestScopeRef *) a->p[1]);
-	}
-	else if (s == 3)
-	{
-		ErrorData  *e = sift_run_in_subxact(a->u[1] != 0 ? sift_rs_f2b_preagg_floor_cb : sift_rs_f2b_lin_visit_cb, a->p[0], NULL, NULL, 0);
-
-		if (e != NULL)
-			sift_subxact_warn_free(e, a->u[1] != 0
-				? "derived index %s failed to report synced version during lineage prune of \"%s\"; holding retention floor"
-				: "derived scope index %s failed to report references during cleanup of \"%s\"; retaining bridge and lineage",
-				sift_rel_label((Oid) a->u[2]), RelationGetRelationName((Relation) a->p[1]));
-		a->u[3] = e != NULL;
-	}
-	else if (s == 4)
-		sift_u64set_init((SiftU64Set *) a->p[0], (uint32) a->u[1]);
-	else if (s == 5)
-		(void) sift_u64set_add((SiftU64Set *) a->p[0], a->u[1]);
-	else if (s == 6)
-		sift_u64set_free((SiftU64Set *) a->p[0]);
-	else if (s == 8)
-	{
-		void		(*loop_fn) (int, void *);
-		void		(*stop_fn) (void *);
-
-		memcpy(&loop_fn, &a->p[0], sizeof(loop_fn));
-		memcpy(&stop_fn, &a->p[1], sizeof(stop_fn));
-		PG_TRY();
-		{
-			sift_par_pool_start((int) a->i[0], loop_fn, stop_fn, a->p[2]);
-			loop_fn(0, a->p[2]);
-		}
-		PG_FINALLY();
-		{
-			stop_fn(a->p[2]);
-			sift_par_pool_drain();
-		}
-		PG_END_TRY();
-	}
-	else if (s == 9)
-	{
-		dsa_pointer dp = dsa_allocate((dsa_area *) a->p[0], (Size) a->u[1]);
-
-		memcpy(dsa_get_address((dsa_area *) a->p[0], dp), a->p[1], (Size) a->u[1]);
-		a->u[2] = dp;
-	}
-	else if (s == 10)
-		dsa_free((dsa_area *) a->p[0], (dsa_pointer) a->u[1]);
-	else if (s == 11)
-	{
-		SiftParMember *mem = (SiftParMember *) a->p[0];
-		int			sub = (int) a->i[0];
-
-		a->u[1] = 1;
-		if (sub == 1)
-			sift_par_barrier_await(mem, (int) a->i[1], WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-		else if (sub == 2)
-			sift_par_barrier_lead(mem, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-		else if (sub == 3)
-			sift_par_barrier_finish(mem);
-		else if (sub == 4)
-			(ConditionVariableCancelSleep(), sift_par_barrier_leave(mem));
-		else if (sub == 5)
-			sift_par_barrier_join(mem, (SiftParBarrier *) a->p[1], NULL);
-		else if (sub == 6)
-			a->u[1] = sift_par_barrier_arrive(mem, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-	}
-	else if (s == 12)
-		a->p[0] = sift_par_enter(false);
-	else if (s == 13)
-	{
-		SiftParLeader *ldr = (SiftParLeader *) a->p[0];
-
-		ldr->snapshot = RegisterSnapshot((Snapshot) a->p[1]);
-		a->u[3] = sift_par_setup(ldr, "sift_f2_scope_par_worker", (int) a->i[0], (Size) a->u[1], (Size) a->u[2], ldr->snapshot);
-	}
-	else if (s == 14)
-	{
-		SiftParLeader *ldr = (SiftParLeader *) a->p[0];
-		bool		ok = sift_par_launch(ldr, (const char *) a->p[1], (Relation) a->p[2], (int) a->i[0], (SiftParMember *) a->p[3]);
-
-		a->u[1] = ok;
-		a->i[1] = ok ? ldr->pcxt->nworkers_launched : 0;
-	}
-	else if (s == 15)
-		sift_scope_am_options((Relation) a->p[0], (SiftScopeOptions *) a->p[1]);
-}
-
-SiftStatus
-sift_f2s_pg_op_b(uint32 op, F2ScopeArgs *a, SiftErrBuf *err)
-{
-	SiftStatus	st = SIFT_STATUS_OK;
-	uint64		s = a->u[0];
-
-	SIFT_HOST_TRY(err, st)
-	{
-		if (op <= 5)
-			f2s_op_b_cat(op, s, a);
-		else if (op <= 20)
-			f2s_op_b_storage(op, s, a);
-		else if (op == 31)
-			f2s_op_b_par(s, a);
-		else
-			f2s_op_b_exec(op, s, a);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_oid_nowait(uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) f2s_lock_oid_nowait((Oid) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_conn_relation_oid(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_conn_relation_oid((Oid) u1, (const char *) p0, (const char *) p1, NoLock, true);)
+PG_LEAF(SiftStatus sift_f2s_pg_relid_relam(uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_relid_relam((Oid) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_derived_base_oid(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_derived_base_oid((Relation) p0, (Oid) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_am_oid_is_derived(uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_am_oid_is_derived(get_rel_relam((Oid) u1));)
+PG_LEAF(SiftStatus sift_f2s_pg_list_lookup_option(void *p0, void **out_p1, SiftErrBuf *error), const char *opt = sift_list_lookup_option((Relation) p0); (*out_p1) = opt != NULL ? (void *) sift_list_lookup_parse(opt, "") : NULL;)
+PG_LEAF(SiftStatus sift_f2s_pg_relation_get_index_list(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = RelationGetIndexList((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_catalog_ams(uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, uint64 *out_u4, SiftErrBuf *error), const SiftCatalog *cat = sift_catalog(); {(*out_u1) = cat->scope_am; (*out_u2) = cat->preagg_am; (*out_u3) = cat->col_am; (*out_u4) = cat->tbl_am;})
+PG_LEAF(SiftStatus sift_f2s_pg_relation_get_index_predicate(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) RelationGetIndexPredicate((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_relation_get_index_expressions(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) RelationGetIndexExpressions((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_pull_var_clause(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) pull_var_clause((Node *) p0, 0);)
+PG_LEAF(SiftStatus sift_f2s_pg_predicate_implied_by(void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = predicate_implied_by((List *) p0, (List *) p1, false);)
+PG_LEAF(SiftStatus sift_f2s_pg_derived_predicate_ok(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_derived_predicate_ok((List *) p0, false);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_resolve(void *p0, void *p1, uint64 u1, SiftErrBuf *error), sift_scope_resolve((Relation) p0, (Relation) p1, false, u1 != 0 ? SIFT_JOURNAL_EMPTY : SIFT_JOURNAL_PLAIN);
+	sift_scope_start((Relation) p0, (Relation) p1, true);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_journals_validate(SiftErrBuf *error), sift_scope_journals_validate();)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_keystores(void *p0, void *p1, SiftErrBuf *error), sift_scope_keystores((Relation) p0, (Relation) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_take(int64 i0, void *p0, void *p1, void *p2, int64 *out_i1, SiftErrBuf *error), (*out_i1) = (int32) sift_scope_take((Relation) p0, (int) i0, (Snapshot) p1, (SiftConnStamp *) p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_vouch(int64 i0, void *p0, void *p1, void *p2, int64 *out_i1, SiftErrBuf *error), (*out_i1) = (int32) sift_scope_vouch((Relation) p0, (int) i0, (const SiftConnStamp *) p1, (Snapshot) p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_changed(int64 i0, void *p0, void *p1, void *p2, void *p3, void *p4, void *p5, uint64 u1, uint64 u2, int64 *out_i1, SiftErrBuf *error), (*out_i1) = (int32) sift_scope_changed((Relation) p0, (int) i0, (const SiftConnStamp *) p1, (Snapshot) p2, (uint32) u1, (const int64 *) p3,
+	(uint32) u2, (SiftKeyMap *) p4, (SiftConnKeys *) p5);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_has_journal(int64 i0, void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_scope_has_journal((Relation) p0, (int) i0);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_relation(void *p0, void *p1, void *p2, int64 *out_i1, int64 *out_i2, void **out_p3, SiftErrBuf *error), Relation	rel = NULL; AttrNumber	ca = 0; AttrNumber	cb = 0;
+	sift_scope_relation((Relation) p0, (Relation) p1, (const SiftScopeSpec *) p2, &rel, &ca, &cb); (*out_p3) = rel; (*out_i1) = ca; (*out_i2) = cb;)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_relation_index(void *p0, void *p1, void *p2, int64 *out_i1, int64 *out_i2, void **out_p3, uint64 *out_u1, SiftErrBuf *error), Relation	rel = NULL; AttrNumber	ca = 0; AttrNumber	cb = 0;
+	(*out_u1) = sift_scope_relation_index((Relation) p0, (Relation) p1, (const SiftScopeSpec *) p2, &rel, &ca, &cb); (*out_p3) = rel; (*out_i1) = ca;
+	(*out_i2) = cb;)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_hop_index(int64 i0, void *p0, void *p1, void *p2, int64 *out_i1, int64 *out_i2, void **out_p3, uint64 *out_u1, SiftErrBuf *error), Relation	rel = NULL; AttrNumber	ca = 0; AttrNumber	cb = 0;
+	(*out_u1) = sift_scope_hop_index((Relation) p0, (Relation) p1, (const SiftScopeSpec *) p2, (int) i0, &rel, &ca, &cb); (*out_p3) = rel; (*out_i1) = ca;
+	(*out_i2) = cb;)
+PG_LEAF(SiftStatus sift_f2s_pg_lappend_int(int64 i0, void *p0, SiftErrBuf *error), *(List **) p0 = lappend_int(*(List **) p0, (int) i0);)
+PG_LEAF(SiftStatus sift_f2s_pg_lappend(void *p0, void *p1, SiftErrBuf *error), *(List **) p0 = lappend(*(List **) p0, p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_lappend_oid(void *p0, uint64 u1, SiftErrBuf *error), *(List **) p0 = lappend_oid(*(List **) p0, (Oid) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_split_identifier_string(void *p0, void **out_p1, uint64 *out_u1, SiftErrBuf *error), List	   *out = NIL; (*out_u1) = SplitIdentifierString(pstrdup((const char *) p0), ',', &out); (*out_p1) = out;)
+PG_LEAF(SiftStatus sift_f2s_pg_is_in_parallel_mode_register_latest_snap(void **out_p0, SiftErrBuf *error), (*out_p0) = (IsInParallelMode() ? (ActiveSnapshotSet() ? RegisterSnapshot(GetActiveSnapshot()) : NULL) : RegisterSnapshot(GetLatestSnapshot()));)
+PG_LEAF(SiftStatus sift_f2s_pg_get_latest_snapshot(void **out_p0, SiftErrBuf *error), (*out_p0) = GetLatestSnapshot();)
+PG_LEAF(SiftStatus sift_f2s_pg_register_snapshot_w6b_latest_snapshot(void **out_p0, SiftErrBuf *error), (*out_p0) = RegisterSnapshot(GetLatestSnapshot());)
+PG_LEAF(SiftStatus sift_f2s_pg_register_snapshot_w6b_tx_snapshot(void **out_p0, SiftErrBuf *error), (*out_p0) = RegisterSnapshot(GetTransactionSnapshot());)
+PG_LEAF(SiftStatus sift_f2s_pg_vacuum_maint_snap(uint64 u1, void **out_p0, SiftErrBuf *error), Snapshot	sn = sift_vacuum_maint_snap(true); (*out_p0) = u1 != 0 && sn != NULL ? RegisterSnapshot(sn) : sn;)
+PG_LEAF(SiftStatus sift_f2s_pg_stage_has_pending(void *p0, void *p1, int64 *out_i0, SiftErrBuf *error), Relation	base = (Relation) p0; Snapshot	snap = (Snapshot) p1; if (base->rd_index == NULL)
+	(*out_i0) = sift_stage_has_pending(base) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY; else if (sift_col_rel(base)->stale) (*out_i0) = SIFT_SCOPE_STALE; else
+	{ Relation	h = table_open(sift_rel_must_exist(base->rd_index->indrelid), AccessShareLock);
+	SiftScopeReadiness st = sift_f2_track_readiness(base, h, snap); table_close(h, AccessShareLock); if (st != SIFT_SCOPE_READY) (*out_i0) = st;
+	else if (sift_stage_rows(base) > 0) (*out_i0) = SIFT_SCOPE_STAGED; else { int			ns = 0; (void) sift_stage_dead(base, snap, &ns);
+	(*out_i0) = ns != 0 ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY; } })
+PG_LEAF(SiftStatus sift_f2s_pg_derived_request_delayed(void *p0, SiftErrBuf *error), sift_derived_request_delayed((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_tbl_f2_fold_col_deltas(void *p0, uint64 u1, SiftErrBuf *error), u1 != 0 ? sift_tbl_f2_fold_col_deltas((Relation) p0, "build a scope index on") : sift_tbl_f2_flush_all_slabs((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_granule_dir(void *p0, void *p1, void **out_p2, SiftErrBuf *error), (*out_p2) = (void *) sift_part_granule_dir((Relation) p0, (SiftPart *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_granule_cols(void *p0, void *p1, void *p2, void *p3, uint64 u1, void **out_p4, SiftErrBuf *error), (*out_p4) = sift_part_read_granule_cols((Relation) p0, (SiftPart *) p1, (uint32) u1, (const bool *) p2, (SiftGranuleDesc *) p3);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_granule_into(void *p0, void *p1, void *p2, void *p3, void *p4, uint64 u1, SiftErrBuf *error), sift_part_read_granule_into((Relation) p0, (SiftPart *) p1, (uint32) u1, (const bool *) p2, (const SiftGranuleDesc *) p3, (char *) p4);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_ranges(int64 i0, void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), sift_part_read_ranges((Relation) p0, (SiftPart *) p1, (const SiftByteRange *) p2, (int) i0, (char *) p3, SIFT_IOS_MAINT_SEQ);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_nonnull_rows(int64 i0, void *p0, void *p1, void *p2, void *p3, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_part_read_nonnull_rows((Relation) p0, (SiftPart *) p1, (const SiftGranuleDesc *) p2, (int) i0, (uint16 *) p3, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_vers(void *p0, void *p1, void *p2, uint64 u1, void **out_p3, SiftErrBuf *error), (*out_p3) = sift_part_read_vers((Relation) p0, (SiftPart *) p1, (const SiftGranuleDesc *) p2, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_tstride(void *p0, void *p1, uint64 u1, int64 *out_i0, void **out_p2, SiftErrBuf *error), int			n = 0; (*out_p2) = sift_part_read_tstride((Relation) p0, (SiftPart *) p1, (uint32) u1, &n); (*out_i0) = n;)
+PG_LEAF(SiftStatus sift_f2s_pg_part_read_tids(void *p0, void *p1, void *p2, uint64 u1, void **out_p3, SiftErrBuf *error), (*out_p3) = sift_part_read_tids((Relation) p0, (SiftPart *) p1, (const SiftGranuleDesc *) p2, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_dict_load(int64 i0, void *p0, void *p1, void **out_p2, SiftErrBuf *error), (*out_p2) = (void *) sift_part_dict_load((Relation) p0, (SiftPart *) p1, (int) i0, SIFT_DICT_KIND_STR);)
+PG_LEAF(SiftStatus sift_f2s_pg_tier_host_prime(int64 i0, void *p0, void *p1, SiftErrBuf *error), sift_tier_host_prime((Relation) p0, (const SiftPartDesc *const *) p1, (int) i0);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_open_part(void *p0, void *p1, void *p2, void *p3, void *p4, uint64 u1, SiftErrBuf *error), *(SiftGranuleView *) p4 = sift_granule_open_part((Relation) p0, (SiftPart *) p1, (const char *) p2, (uint32) u1, (const SiftGranuleDesc *) p3);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_tids(void *p0, void *p1, SiftErrBuf *error), sift_granule_tids((const SiftGranuleView *) p0, (uint64 *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_ints(int64 i0, void *p0, void *p1, void *p2, SiftErrBuf *error), sift_granule_ints((const SiftGranuleView *) p0, (int) i0, (int64 *) p1, (bool *) p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_f8(int64 i0, void *p0, void *p1, void *p2, SiftErrBuf *error), sift_granule_f8((const SiftGranuleView *) p0, (int) i0, (double *) p1, (bool *) p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_strs(int64 i0, void *p0, void *p1, SiftErrBuf *error), sift_granule_strs((const SiftGranuleView *) p0, (int) i0, (SiftStrCell *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_str_codes(int64 i0, void *p0, void *p1, void *p2, void *p3, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_granule_str_codes((const SiftGranuleView *) p0, (int) i0, (uint32 *) p1, (bool *) p2, (SiftGranuleDict *) p3);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_point_strs(int64 i0, void *p0, void *p1, void *p2, uint64 u1, SiftErrBuf *error), sift_granule_point_strs((const SiftGranuleView *) p0, (int) i0, (const uint16 *) p1, (uint16) u1, (SiftStrCell *) p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_point_ints(int64 i0, void *p0, void *p1, void *p2, void *p3, uint64 u1, SiftErrBuf *error), sift_granule_point_ints((const SiftGranuleView *) p0, (int) i0, (const uint16 *) p1, (uint16) u1, (int64 *) p2, (bool *) p3);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_point_f8(int64 i0, void *p0, void *p1, void *p2, void *p3, uint64 u1, SiftErrBuf *error), sift_granule_point_f8((const SiftGranuleView *) p0, (int) i0, (const uint16 *) p1, (uint16) u1, (double *) p2, (bool *) p3);)
+PG_LEAF(SiftStatus sift_f2s_pg_granule_tags(int64 i0, void *p0, void *p1, SiftErrBuf *error), sift_granule_tags((const SiftGranuleView *) p0, (int) i0, (uint8 *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_build_col_map(void *p0, void *p1, void *p2, void **out_p3, SiftErrBuf *error), (*out_p3) = ((const SiftF2Store *) p0)->host->build_col_map != NULL
+	? ((const SiftF2Store *) p0)->host->build_col_map((const SiftF2Store *) p0, (Relation) p1, (SiftPart *) p2, CurrentMemoryContext) : NULL;)
+PG_LEAF(SiftStatus sift_f2s_pg_derived_part_id(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_derived_part_id((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_pag_group(int64 i0, void *p0, void *p1, uint64 u1, int64 *out_i1, void **out_p2, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error), const SiftPreaggPart *pp = (const SiftPreaggPart *) p0;
+	const SiftPreaggGroupHdr *grp = sift_pag_group(&pp->cube[(int) i0], (const char *) p1, (uint32) u1); (*out_p2) = (void *) grp;
+	(*out_u2) = grp->row_count; (*out_u3) = grp->dim_null_mask; (*out_i1) = grp->keys[0];)
+PG_LEAF(SiftStatus sift_f2s_pg_pag_measure(int64 i0, int64 i1, void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_pag_measure(&((const SiftPreaggPart *) p0)->cube[(int) i0], (const SiftPreaggGroupHdr *) p1, (int) i1)->flags;)
+PG_LEAF(SiftStatus sift_f2s_pg_dict_pred_prepare(void *p0, void *p1, void **out_p2, uint64 *out_u1, SiftErrBuf *error), const SiftPartDict *dt = (const SiftPartDict *) p1;
+	const SiftDictPredCache *dc = dt != NULL ? sift_dict_pred_prepare((const SiftColPred *) p0, dt->n, dt->off, dt->bytes) : NULL; (*out_p2) = (void *) dc;
+	(*out_u1) = dc != NULL ? (uint64) dc->n_matches : UINT64_MAX;)
+PG_LEAF(SiftStatus sift_f2s_pg_col_delta_data_head(void *p0, void *p1, uint64 u1, uint64 u2, uint64 *out_u3, SiftErrBuf *error), SiftColDeltaDiskReader disk = {.rel = (Relation) p0, .part_id = (uint32) u1, .snap_manifest_ver = u2};
+	(*out_u3) = sift_col_delta_data_head(&disk, (const SiftPartTailView *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_col_delta_disk_reader(void *p0, uint64 u1, uint64 u2, uint64 u3, uint64 *out_u4, uint64 *out_u5, uint64 *out_u6, uint64 *out_u7, SiftErrBuf *error), SiftColDeltaDiskReader disk = {.rel = (Relation) p0, .part_id = (uint32) u1, .snap_manifest_ver = u2};
+	SiftColDeltaPageReader rdr = sift_col_delta_disk_reader(&disk); PGAlignedBlock page; BlockNumber blk = (BlockNumber) u3;
+	const char *why = rdr.read(rdr.ctx, blk, page.data); const SiftColDeltaPageData *h = sift_col_delta_page_hdr(page.data); if (why == NULL)
+	why = sift_col_delta_page_check(page.data); if (why != NULL) SIFT_CORRUPT((Relation) p0, "%s (block %u).", why, blk);
+	(*out_u4) = U64FromFullTransactionId(h->min_xid); (*out_u5) = U64FromFullTransactionId(h->max_xid); (*out_u6) = h->attnum_bloom;
+	(*out_u7) = h->prev_blk;)
+PG_LEAF(SiftStatus sift_f2s_pg_palloc(void *p0, void *p1, uint64 u1, uint64 u2, uint64 u3, void **out_p2, SiftErrBuf *error), SiftXidHorizonCache *now = palloc(sizeof(*now)); SiftColDeltaOps ops; const char *why = NULL; sift_xid_horizon_init(now, FullTransactionIdFromU64(u3));
+	sift_col_delta_ops_make(&ops, now, pg_settled_rec_cb);
+	(*out_p2) = sift_col_delta_build_part_map((SiftColDeltaChain *) p1, u1, (uint32) u2, &ops, &why, NULL); pfree(now); if (why != NULL)
+	SIFT_SEG_CORRUPT((Relation) p0, u1, "%s", why);)
+PG_LEAF(SiftStatus sift_f2s_pg_col_delta_patch_next(void *p0, int64 *out_i0, void **out_p1, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error), const SiftColDeltaPatch *pt = sift_col_delta_patch_next((SiftColDeltaPatchIter *) p0); (*out_p1) = (void *) pt; if (pt != NULL) {
+	(*out_i0) = pt->attnum; (*out_u1) = pt->row_ordinal; (*out_u2) = pt->flags; (*out_u3) = sift_col_delta_patch_bits(pt); })
+PG_LEAF(SiftStatus sift_f2s_pg_cdi_snapshot_map(void *p0, void *p1, void *p2, void *p3, void *p4, uint64 u1, void **out_p6, SiftErrBuf *error), (*out_p6) = sift_cdi_snapshot_map((SiftDeltaPart) {(Relation) p0, (const SiftPartitionEntry *) p1, (const SiftPartTailView *) p2, u1, (SiftPart *) p3, (SiftXidCache *) p4, NULL});)
+PG_LEAF(SiftStatus sift_f2s_pg_open(int64 i0, void *p0, void *p1, void *p2, void *p3, void **out_p4, SiftErrBuf *error), SiftF2ScopeParts *p = (SiftF2ScopeParts *) p0; SiftDeltaReader *rdr = (SiftDeltaReader *) p3; int			k = (int) i0;
+	SiftColDeltaMapObserver obs = {.before_release = pg_map_peak_cb, .arg = p2, .pages_read = sift_scope_xs_on ? &sift_scope_xs.delta.pages : NULL};
+	*rdr = (SiftDeltaReader) {.snapshot = p->snap};
+	sift_f2_delta_ops.open(rdr, &(SiftDeltaPart) {p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, (SiftPart *) p1, &p->xc, &obs});
+	(*out_p4) = (void *) rdr->source;)
+PG_LEAF(SiftStatus sift_f2s_pg_next(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) sift_f2_delta_ops.next((SiftDeltaReader *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_col_delta_page_hdr(int64 i0, void *p0, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_col_delta_page_hdr(sift_col_delta_chain_page((const SiftColDeltaChain *) p0, (int) i0))->attnum_bloom;)
+PG_LEAF(SiftStatus sift_f2s_pg_rowbuf_cell(int64 i0, int64 i1, void *p0, void *p1, SiftErrBuf *error), const SiftCell c = sift_rowbuf_cell((const SiftRowBuf *) p0, (int) i0, (int) i1);
+	char	   *cp = c.s != NULL && !c.isnull ? memcpy(palloc(c.slen + 1), c.s, c.slen) : NULL; if (cp != NULL) cp[c.slen] = '\0';
+	*(SiftF2ScopeCell *) p1 = (SiftF2ScopeCell) {.i = c.i, .f = c.f, .s = cp, .len = c.slen, .isnull = c.isnull, .tag = c.tag};)
+PG_LEAF(SiftStatus sift_f2s_pg_keystore_open(uint64 u1, void **out_p0, SiftErrBuf *error), SiftKeyStore *ks = sift_keystore_open((Oid) u1, AccessShareLock); sift_keystore_refresh(ks); (*out_p0) = ks;)
+PG_LEAF(SiftStatus sift_f2s_pg_keystore_close(void *p0, SiftErrBuf *error), sift_keystore_close((SiftKeyStore *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_keymap_bytes(int64 i0, void *p0, void *p1, void **out_p2, uint64 *out_u1, SiftErrBuf *error), uint32		len = 0;
+	(*out_p2) = (void *) (i0 < 0 ? sift_keymap_bytes((SiftKeyMap *) p0, i0, &len) : sift_keystore_string((SiftKeyStore *) p1, (uint32) i0, &len));
+	(*out_u1) = len;)
+PG_LEAF(SiftStatus sift_f2s_pg_keystore_find_code(void *p0, void *p1, void *p2, uint64 u1, int64 *out_i0, uint64 *out_u2, SiftErrBuf *error), int64		code = 0; (*out_u2) = (code = sift_keystore_find_code((SiftKeyStore *) p1, (const char *) p2, (uint32) u1)) >= 0 ||
+	sift_keymap_find_bytes((SiftKeyMap *) p0, (const char *) p2, (uint32) u1, &code); (*out_i0) = code;)
+PG_LEAF(SiftStatus sift_f2s_pg_keystore_word_codes(void *p0, void *p1, void *p2, void *p3, void *p4, void *p5, uint64 u1, uint64 u2, uint64 *out_u3, SiftErrBuf *error), (*out_u3) = sift_keystore_word_codes((SiftKeyStore *) p0, (const int64 *) p1, (uint32) u1, (int64 **) p2, (uint32 *) p3, (uint32 *) p4, (bool *) p5, (uint32) u2);)
+PG_LEAF(SiftStatus sift_f2s_pg_keystore_find(int64 i0, void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_keystore_find((Relation) p0, (AttrNumber) i0);)
+PG_LEAF(SiftStatus sift_f2s_pg_cdict_intern(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_cdict_intern((SiftCDict *) p0, (const char *) p1, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_pair_iter_close(void *p0, SiftErrBuf *error), sift_pair_iter_close((SiftPairIter *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_uncommitted_guard_track_part(void *p0, void *p1, uint64 u1, uint64 u2, SiftErrBuf *error), sift_uncommitted_guard_track_part(u2 != 0 ? &((struct SiftDerivedBuild *) p0)->guard : (SiftUncommittedGuard *) p0, (const SiftPartDesc *) p1, u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_derived_identity(void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), SiftDerivedBase base = {.rel = (Relation) p0, .store = (SiftF2Store *) p1};
+	*(SiftDerivedLinkHeader *) p3 = sift_derived_identity(&base, (Relation) p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_col_meta_read_transform_find_lineage_ref(void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), SiftColMetaPageData m = sift_col_meta_read((Relation) p0); (*out_u1) = sift_transform_find_lineage_ref((Relation) p0, &m, (SiftManifestScopeRef *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_run_in_subxact(void *p0, void *p1, uint64 u1, uint64 u2, uint64 *out_u3, SiftErrBuf *error), ErrorData  *e = sift_run_in_subxact(u1 != 0 ? sift_rs_f2b_preagg_floor_cb : sift_rs_f2b_lin_visit_cb, p0, NULL, NULL, 0); if (e != NULL)
+	sift_subxact_warn_free(e, u1 != 0 ? "derived index %s failed to report synced version during lineage prune of \"%s\"; holding retention floor"
+	: "derived scope index %s failed to report references during cleanup of \"%s\"; retaining bridge and lineage",
+	sift_rel_label((Oid) u2), RelationGetRelationName((Relation) p1)); (*out_u3) = e != NULL;)
+PG_LEAF(SiftStatus sift_f2s_pg_u64set_init(void *p0, uint64 u1, SiftErrBuf *error), sift_u64set_init((SiftU64Set *) p0, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_u64set_add(void *p0, uint64 u1, SiftErrBuf *error), (void) sift_u64set_add((SiftU64Set *) p0, u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_u64set_free(void *p0, SiftErrBuf *error), sift_u64set_free((SiftU64Set *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_par_pool_start(int64 i0, void *p0, void *p1, void *p2, SiftErrBuf *error), void		(*loop_fn) (int, void *); void		(*stop_fn) (void *); memcpy(&loop_fn, &p0, sizeof(loop_fn)); memcpy(&stop_fn, &p1, sizeof(stop_fn)); PG_TRY(); {
+	sift_par_pool_start((int) i0, loop_fn, stop_fn, p2); loop_fn(0, p2); } PG_FINALLY(); { stop_fn(p2); sift_par_pool_drain(); } PG_END_TRY();)
+PG_LEAF(SiftStatus sift_f2s_pg_dsa_allocate(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), dsa_pointer dp = dsa_allocate((dsa_area *) p0, (Size) u1); memcpy(dsa_get_address((dsa_area *) p0, dp), p1, (Size) u1); (*out_u2) = dp;)
+PG_LEAF(SiftStatus sift_f2s_pg_dsa_free(void *p0, uint64 u1, SiftErrBuf *error), dsa_free((dsa_area *) p0, (dsa_pointer) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_par_barrier_await(int64 i0, int64 i1, void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), SiftParMember *mem = (SiftParMember *) p0; int			sub = (int) i0; (*out_u1) = 1; if (sub == 1)
+	sift_par_barrier_await(mem, (int) i1, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN); else if (sub == 2)
+	sift_par_barrier_lead(mem, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN); else if (sub == 3) sift_par_barrier_finish(mem); else if (sub == 4)
+	(ConditionVariableCancelSleep(), sift_par_barrier_leave(mem)); else if (sub == 5) sift_par_barrier_join(mem, (SiftParBarrier *) p1, NULL);
+	else if (sub == 6) (*out_u1) = sift_par_barrier_arrive(mem, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);)
+PG_LEAF(SiftStatus sift_f2s_pg_par_enter(void **out_p0, SiftErrBuf *error), (*out_p0) = sift_par_enter(false);)
+PG_LEAF(SiftStatus sift_f2s_pg_register_snapshot_w6b_par_setup(int64 i0, void *p0, void *p1, uint64 u1, uint64 u2, uint64 *out_u3, SiftErrBuf *error), SiftParLeader *ldr = (SiftParLeader *) p0; ldr->snapshot = RegisterSnapshot((Snapshot) p1);
+	(*out_u3) = sift_par_setup(ldr, "sift_f2_scope_par_worker", (int) i0, (Size) u1, (Size) u2, ldr->snapshot);)
+PG_LEAF(SiftStatus sift_f2s_pg_par_launch(int64 i0, void *p0, void *p1, void *p2, void *p3, int64 *out_i1, uint64 *out_u1, SiftErrBuf *error), SiftParLeader *ldr = (SiftParLeader *) p0; bool		ok = sift_par_launch(ldr, (const char *) p1, (Relation) p2, (int) i0, (SiftParMember *) p3);
+	(*out_u1) = ok; (*out_i1) = ok ? ldr->pcxt->nworkers_launched : 0;)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_am_options(void *p0, void *p1, SiftErrBuf *error), sift_scope_am_options((Relation) p0, (SiftScopeOptions *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_null_test(void *p0, int64 *out_i0, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *error), const List *pred = (const List *) p0; if (list_length(pred) == 1 && IsA(linitial(pred), NullTest)) { NullTest   *t = linitial_node(NullTest, pred);
+	if (!t->argisrow && IsA(t->arg, Var)) { (*out_u1) = 1; (*out_i0) = ((Var *) t->arg)->varattno; (*out_u2) = t->nulltesttype == IS_NULL; } })
+PG_LEAF(SiftStatus sift_f2s_pg_create_executor_state(void *p0, void *p1, void **out_p2, void **out_p3, void **out_p4, void **out_p5, SiftErrBuf *error), EState	   *es = CreateExecutorState(); MemoryContextCallback *cb = palloc_object(MemoryContextCallback);
+	MemoryContextSetParent(es->es_query_cxt, NULL); *cb = (MemoryContextCallback) {.func = pg_pred_free, .arg = es};
+	MemoryContextRegisterResetCallback(CurrentMemoryContext, cb); (*out_p2) = es; (*out_p3) = ExecPrepareQual((List *) p0, es);
+	(*out_p4) = GetPerTupleExprContext(es); (*out_p5) = ExecInitExtraTupleSlot(es, CreateTupleDescCopy((TupleDesc) p1), &TTSOpsVirtual);
+	((ExprContext *) (*out_p4))->ecxt_scantuple = (TupleTableSlot *) (*out_p5);)
+PG_LEAF(SiftStatus sift_f2s_pg_exec_clear_tuple(void *p0, void *p1, void **out_p2, SiftErrBuf *error), ExecClearTuple((TupleTableSlot *) p0); ResetExprContext((ExprContext *) p1);
+	(*out_p2) = MemoryContextSwitchTo(((ExprContext *) p1)->ecxt_per_tuple_memory);)
+PG_LEAF(SiftStatus sift_f2s_pg_pred_match(int64 i0, int64 i1, int64 i2, int64 i3, void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), SiftF2ScopeParts *p = (SiftF2ScopeParts *) p0; TupleTableSlot *sl = (TupleTableSlot *) p1; const SiftGranuleView *v = (const SiftGranuleView *) p2;
+	const ColView *cv = (const ColView *) p3; int			att = (int) i0; int			lf = (int) i1; int			ph = (int) i2; int			row = (int) i3;
+	Form_pg_attribute fa = TupleDescAttr(sl->tts_tupleDescriptor, att - 1); const SiftColDef *d = &p->store->schema->cols[lf];
+	uint8		tag = cv->tag ? cv->tag[row] : 0; bool		tbl = sift_f2s_is_table(p->store); bool		ok; if (tbl && tag == SIFT_COLTAG_WIDE_BLOB) { uint32		ln = 0;
+	const char *rf = v != NULL ? sift_granule_exc_payload(v, ph, row, &ln) : (ln = cv->xplen[row], cv->xpay[row]);
+	sl->tts_values[att - 1] = p->store->host->read_wide_blob(p->rel, rf, ln, fa->atttypid, fa->attlen, CurrentMemoryContext); ok = true; } else {
+	if (tag != 0 && d->type != SIFT_COLT_NUMERIC)
+	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid scope WHERE value in column: \"%s\"", NameStr(fa->attname))));
+	ok = tbl ? sift_f2_table_datum(d, fa->atttypid, fa->attlen, p->store->headerless, cv, row, CurrentMemoryContext, &sl->tts_values[att - 1])
+	: sift_col_def_datum_ok(d, sift_col_def_value_lanes(d)) ? sift_f2_index_datum(d, fa->atttypid, fa->attlen, fa->attbyval, cv, row, CurrentMemoryContext, &sl->tts_values[att - 1])
+	: sift_f2_view_datum(d, cv, row, &sl->tts_values[att - 1], fa); } sl->tts_isnull[att - 1] = !ok;)
+extern SiftStatus sift_f2s_pg_exec_store_virtual_tuple(void *p0, void *p1, void *p2, void *p3, uint64 *out_u1, SiftErrBuf *error);
+SiftStatus sift_f2s_pg_exec_store_virtual_tuple(void *p0, void *p1, void *p2, void *p3, uint64 *out_u1, SiftErrBuf *error) { SiftStatus status; SIFT_HOST_TRY(error, status) {
+	ExecStoreVirtualTuple((TupleTableSlot *) p0);
+	#ifdef SIFT_TESTING
+	sift_f2_scope_note_qual();
+	#endif
+	(*out_u1) = ExecQual((ExprState *) p1, (ExprContext *) p2); MemoryContextSwitchTo((MemoryContext) p3);
+} SIFT_HOST_CATCH(); return status; }
+PG_LEAF(SiftStatus sift_f2s_pg_chunk_open_col(int64 i0, void *p0, void *p1, int64 *out_i1, void **out_p2, uint64 *out_u1, SiftErrBuf *error), SiftChunk  *ch = (SiftChunk *) p1; sift_chunk_open_col((const SiftGranuleView *) p0, (int) i0, ch); (*out_u1) = ch->nrows;
+	(*out_p2) = ch->exc != NULL ? (void *) sift_exc_entries(ch->exc) : NULL; (*out_i1) = ch->exc != NULL ? ch->exc->n_entries : 0;)
+PG_LEAF(SiftStatus sift_f2s_pg_chunk_row_valid(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_chunk_row_valid((const SiftChunk *) p0, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_chunk_close(void *p0, SiftErrBuf *error), sift_chunk_close((SiftChunk *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_begin_datum(int64 i0, void **out_p0, SiftErrBuf *error), (*out_p0) = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) i0, NULL, TUPLESORT_NONE);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_note_map_sort_put(void *p0, void *p1, uint64 u1, SiftErrBuf *error), union { int32		align; char		b[VARHDRSZ + sizeof(SiftScopeMapMeasure) + sizeof(uint64)]; }			r; SIFT_SCOPE_NOTE_MAP_SORT_PUT();
+	SET_VARSIZE(r.b, sizeof(r.b)); memcpy(VARDATA(r.b), p1, sizeof(SiftScopeMapMeasure));
+	memcpy(VARDATA(r.b) + sizeof(SiftScopeMapMeasure), &u1, sizeof(uint64)); tuplesort_putdatum((Tuplesortstate *) p0, PointerGetDatum(r.b), false);)
+PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_performsort(void *p0, SiftErrBuf *error), tuplesort_performsort((Tuplesortstate *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_getdatum(void *p0, void *p1, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *error), bool		nl = false; Datum		d = 0; (*out_u1) = tuplesort_getdatum((Tuplesortstate *) p0, true, false, &d, &nl, NULL); if ((*out_u1) != 0) {
+	const char *b = VARDATA_ANY(DatumGetPointer(d)); memcpy(p1, b, sizeof(SiftScopeMapMeasure));
+	memcpy(&(*out_u2), b + sizeof(SiftScopeMapMeasure), sizeof(uint64)); })
+PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_end(void *p0, SiftErrBuf *error), tuplesort_end((Tuplesortstate *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_ixscan_init2(int64 i0, int64 i1, int64 i2, void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), sift_ixscan_init2((SiftIxScan *) p0, (Relation) p1, (Relation) p2, (Snapshot) p3, (int) i0, (AttrNumber) i1, (AttrNumber) i2);)
+PG_LEAF(SiftStatus sift_f2s_pg_ixscan_rescan(void *p0, void *p1, SiftErrBuf *error), sift_ixscan_rescan((SiftIxScan *) p0, (ScanKey) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_ixscan_next(void *p0, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, uint64 *out_u4, SiftErrBuf *error), Datum		x = 0; Datum		y = 0; bool		nx = false; bool		ny = false; (*out_u1) = sift_ixscan_next((SiftIxScan *) p0, &x, &nx, &y, &ny);
+	(*out_u2) = (uint64) x; (*out_u3) = (uint64) y; (*out_u4) = (nx ? 1U : 0U) | (ny ? 2U : 0U);)
+PG_LEAF(SiftStatus sift_f2s_pg_ixscan_end(void *p0, SiftErrBuf *error), sift_ixscan_end((SiftIxScan *) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_key_eq_init(int64 i0, void *p0, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error), sift_scope_key_eq_init((ScanKey) p0, (AttrNumber) i0, (Oid) u1, (Oid) u2, (Datum) u3);)
+PG_LEAF(SiftStatus sift_f2s_pg_construct_array(int64 i0, int64 i1, int64 i2, void *p0, void *p1, uint64 u1, uint64 u2, void **out_p2, SiftErrBuf *error), ScanKey		sk = (ScanKey) p0; sk->sk_flags = SK_SEARCHARRAY; sk->sk_subtype = (Oid) u1;
+	(*out_p2) = construct_array((Datum *) p1, (int) i0, (Oid) u1, (int) i1, u2 != 0, (char) i2); sk->sk_argument = PointerGetDatum((*out_p2));)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_key_datum(int64 i0, void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_scope_key_datum((Oid) u1, (SiftKeyMap *) p0, i0);)
+PG_LEAF(SiftStatus sift_f2s_pg_scope_key_code(void *p0, uint64 u1, uint64 u2, int64 *out_i0, SiftErrBuf *error), (*out_i0) = sift_scope_key_code((Oid) u1, (SiftKeyMap *) p0, (Datum) u2);)
+PG_LEAF(SiftStatus sift_f2s_pg_transaction_id_precedes(int64 i0, void *p0, uint64 u1, uint64 u2, uint64 *out_u4, SiftErrBuf *error), Relation	ix = (Relation) p0; const FormData_pg_index *i = ix->rd_index;
+	(*out_u4) = ix->rd_rel->relam == BTREE_AM_OID && i->indisvalid && i->indisready &&
+	i->indkey.values[0] == (AttrNumber) i0 && ix->rd_indcollation[0] == (Oid) u1 &&
+	(!i->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(ix->rd_indextuple->t_data), TransactionXmin)) &&
+	get_opcode(get_opfamily_member(ix->rd_opfamily[0], ix->rd_opcintype[0], ix->rd_opcintype[0], BTEqualStrategyNumber)) == (Oid) u2;)
+PG_LEAF(SiftStatus sift_f2s_pg_f2s_pred_with_nonnull(int64 i0, int64 i1, void *p0, void *p1, void *p2, uint64 *out_u1, SiftErrBuf *error), List	   *ap = f2s_pred_with_nonnull((Relation) p0, (Relation) p1, (AttrNumber) i0, (AttrNumber) i1);
+	List	   *bp = f2s_pred_with_nonnull((Relation) p0, (Relation) p2, (AttrNumber) i0, (AttrNumber) i1);
+	(*out_u1) = predicate_implied_by(ap, bp, false) && predicate_implied_by(bp, ap, false); list_free_deep(ap); list_free_deep(bp);)
+PG_LEAF(SiftStatus sift_f2s_pg_ix_att_pos(int64 i0, void *p0, int64 *out_i1, SiftErrBuf *error), (*out_i1) = sift_ix_att_pos((Relation) p0, (AttrNumber) i0);)
+PG_LEAF(SiftStatus sift_f2s_pg_probe_key(void *p0, uint64 u1, SiftErrBuf *error), ((ScanKey) p0)->sk_argument = (Datum) u1;)
+PG_LEAF(SiftStatus sift_f2s_pg_w5b_key_index(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = ((const ScanKeyData *) p0)->sk_func.fn_oid;)
+PG_LEAF(SiftStatus sift_f2s_pg_conn_probe_begin_on(int64 i0, void *p0, void *p1, void *p2, void *p3, void *p4, void *p5, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error), SiftConnProbe *pr = sift_conn_probe_begin_on(CurrentMemoryContext, (Relation) p0, (Oid) u1, (AttrNumber) i0, (Snapshot) p1); SiftConnProbeScan sc;
+	if (p2 != NULL) sift_conn_probe_codec(pr, (SiftKeyMap *) p2); sift_conn_pred_begin((SiftConnPred *) p3, (Oid) u2); sift_conn_probe_open(pr, &sc);
+	sift_conn_probe_keys(pr, &sc, (const int64 *) p4, (uint32) u3, w5b_journal_row, p5); sift_conn_probe_close(&sc);
+	sift_conn_pred_end((SiftConnPred *) p3);)
+PG_LEAF(SiftStatus sift_f2s_pg_conn_pred_test(void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_conn_pred_test((SiftConnPred *) p0, (TupleTableSlot *) p1);)
+PG_LEAF(SiftStatus sift_f2s_pg_slot_getattr(int64 i0, int64 i1, void *p0, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, uint64 *out_u4, uint64 *out_u5, SiftErrBuf *error), TupleTableSlot *sl = (TupleTableSlot *) p0; bool		na = false; bool		nb = false; (*out_u1) = (uint64) slot_getattr(sl, (int) i0, &na);
+	(*out_u2) = (uint64) slot_getattr(sl, (int) i1, &nb); (*out_u3) = (na ? 1U : 0U) | (nb ? 2U : 0U);
+	(*out_u4) = TupleDescAttr(sl->tts_tupleDescriptor, (int) i0 - 1)->atttypid; (*out_u5) = TupleDescAttr(sl->tts_tupleDescriptor, (int) i1 - 1)->atttypid;)
+PG_LEAF(SiftStatus sift_f2s_pg_xlog_start(void *p0, void *p1, SiftErrBuf *error), *(SiftXlog *) p1 = sift_xlog_start((Relation) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_xlog_register(void *p0, void *p1, uint64 u1, void **out_p2, void **out_p3, SiftErrBuf *error), SiftXlog   *x = (SiftXlog *) p0; (*out_p2) = sift_xlog_register(x, sift_blk_read((Relation) p1, (BlockNumber) u1, SIFT_BUF_LOCK_EXCLUSIVE), 0);
+	(*out_p3) = BufferGetPage(x->buf[x->n - 1]);)
+PG_LEAF(SiftStatus sift_f2s_pg_page_expect(void *p0, void *p1, void *p2, uint64 u1, uint64 u2, SiftErrBuf *error), const SiftPart *pt = (const SiftPart *) p2;
+	sift_page_expect((Relation) p0, (Page) p1, (BlockNumber) u1, (uint16) u2, pt->hdr.part_gen, pt->hdr.part_id);)
+PG_LEAF(SiftStatus sift_f2s_pg_page_sum_ok(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_page_sum_ok((Page) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_page_seal(void *p0, SiftErrBuf *error), sift_page_seal((Page) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_xlog_done(void *p0, SiftErrBuf *error), sift_xlog_done(p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_xlog_catch_release(void *p0, uint64 u1, SiftErrBuf *error), sift_xlog_catch_release(p0, (uint32) u1, InvalidBuffer);)
+PG_LEAF(SiftStatus sift_f2s_pg_part_page_block(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_part_page_block((const SiftPart *) p0, (uint32) u1);)
+PG_LEAF(SiftStatus sift_f2s_pg_page_get_data(void *p0, void **out_p1, uint64 *out_u1, SiftErrBuf *error), (*out_p1) = SiftPageGetData((Page) p0); (*out_u1) = SiftPageGetUsed((Page) p0);)
+PG_LEAF(SiftStatus sift_f2s_pg_buffer_get_block_number(int64 i0, void *p0, void **out_p1, void **out_p2, uint64 *out_u1, SiftErrBuf *error), SiftXlog   *x = (SiftXlog *) p0; int			idx = (int) i0; (*out_u1) = BufferGetBlockNumber(x->buf[idx]); (*out_p1) = x->page[idx];
+	(*out_p2) = BufferGetPage(x->buf[idx]);)
+extern SiftStatus sift_f2s_pg_mem_allocset_create(void *p0, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error);
+SiftStatus sift_f2s_pg_mem_allocset_create(void *p0, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error) { SiftStatus status; SIFT_HOST_TRY(error, status) {
+	#ifdef SIFT_TESTING
+	MemoryContext vcx = sift_mem_allocset_create(CurrentMemoryContext, "sift fast_flip crc verify"); MemoryContext ocx = MemoryContextSwitchTo(vcx);
+	uint64		vl = 0; void	   *vb = sift_part_read_section((Relation) p0, sift_part_open((Relation) p0, (BlockNumber) u1, u2, 0), SEC_SCOPE_HDR, &vl);
+	SIFT_INVARIANT(vb != NULL && vl == u3, "in-place fast_flip: full-section CRC32C verification failed"); MemoryContextSwitchTo(ocx);
+	MemoryContextDelete(vcx);
+	#endif
+} SIFT_HOST_CATCH(); return status; }

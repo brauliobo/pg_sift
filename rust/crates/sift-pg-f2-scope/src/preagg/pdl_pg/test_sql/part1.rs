@@ -7,15 +7,13 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
     match id {
         0 => {
             let mut o = [0u64; 2];
-            qc(
-                0,
+            sift_pdl_dependency_stats(
                 o.as_mut_ptr().cast(),
                 if args[0] != 0 {
                     1usize as *const c_void
                 } else {
                     ptr::null()
                 },
-                0,
             );
             cstr_text_datum(&format!("{}|{}", o[0], o[1]))
         }
@@ -51,7 +49,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
         }
         3 => {
             let mut o = [0u64; 2];
-            qc(0, o.as_mut_ptr().cast(), ptr::null(), 4);
+            sift_pdl_read_stats(o.as_mut_ptr().cast());
             result_row(fcinfo, &o, &[false; 2])
         }
         4 => {
@@ -85,17 +83,21 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             result_row(fcinfo, &v, &[false; 7])
         }
         6 => {
-            let index = rel_open_op(2, args[0] as u32, PDL_ACCESS_SHARE_LOCK, true)?;
-            let hg = call_a(6, &[index], &[], &[16, 0])?;
-            let guarded = hg.u[0] != 0;
+            let index = sift_pdl_pg_index_open(
+                u64::from(args[0] as u32),
+                PDL_ACCESS_SHARE_LOCK,
+                u64::from(true),
+            )?;
+            let hg = sift_pdl_pg_horizon_read_guard(index)?;
+            let guarded = hg != 0;
             let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
-            let _ma = call_a(6, &[index, (&raw mut meta).cast()], &[], &[7])?;
+            sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
             let mut ledger = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
             unsafe {
                 sift_derived_ledger_read(index, (&raw const meta).cast(), &mut ledger, false)
             };
-            let _hu = call_a(6, &[index], &[u64::from(guarded)], &[16, 1])?;
-            rel_close_op(3, index, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded))?;
+            sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             if ledger.validated.count != 1 || ledger.n == 0 {
                 ereport_err(
                     PDL_ERR_INVALID_PARAM,
@@ -115,11 +117,13 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
         }
         7 => {
             let legacy = args[1] as i32;
-            let index = rel_open_op(2, args[0] as u32, PDL_SHARE_UPDATE_EXCL_LOCK, true)?;
+            let index = sift_pdl_pg_index_open(
+                u64::from(args[0] as u32),
+                PDL_SHARE_UPDATE_EXCL_LOCK,
+                u64::from(true),
+            )?;
             let am = rel_am(index);
-            if am != qa(1, ptr::null(), ptr::null(), 0) as u32
-                && am != qa(1, ptr::null(), ptr::null(), 1) as u32
-            {
+            if am != sift_pdl_proj_am() && am != sift_pdl_preagg_am() {
                 ereport_err(
                     PDL_ERR_WRONG_OBJ_TYPE,
                     "expected a projection or preaggregate",
@@ -128,7 +132,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 )?;
             }
             let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
-            let mut ma = call_a(6, &[index, (&raw mut meta).cast()], &[], &[7])?;
+            let _ = sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
             let mut ledger = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
             unsafe {
                 sift_derived_ledger_read(index, (&raw const meta).cast(), &mut ledger, false)
@@ -138,16 +142,16 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 next.legacy = legacy;
                 next.validated = Default::default();
                 let mut gbuf = [0u64; 175];
-                let _gi = call_c(7, &[gbuf.as_mut_ptr().cast(), index], &[], &[6, 20])?;
+                sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
                 unsafe {
                     sift_derived_ledger_write(index, &next, &ledger, gbuf.as_mut_ptr().cast())
                 };
-                leaf_a(6, &mut ma)?;
+                let _ = sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
                 unsafe {
                     sift_derived_ledger_read(index, (&raw const meta).cast(), &mut ledger, false)
                 };
             }
-            rel_close_op(3, index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+            sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
             Ok(if ledger.v3 {
                 60
             } else if ledger.keyed {
@@ -159,12 +163,16 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             })
         }
         8 => {
-            let index = rel_open_op(2, args[0] as u32, PDL_SHARE_UPDATE_EXCL_LOCK, true)?;
-            if rel_am(index) != qa(1, ptr::null(), ptr::null(), 2) as u32 {
+            let index = sift_pdl_pg_index_open(
+                u64::from(args[0] as u32),
+                PDL_SHARE_UPDATE_EXCL_LOCK,
+                u64::from(true),
+            )?;
+            if rel_am(index) != sift_pdl_scope_am() {
                 ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
             }
             let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
-            let _ma = call_a(6, &[index, (&raw mut meta).cast()], &[], &[7])?;
+            sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
             let mut ledger = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
             unsafe {
                 sift_derived_ledger_read(index, (&raw const meta).cast(), &mut ledger, false)
@@ -179,9 +187,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 }
             }
             let mut gbuf = [0u8; 1400];
-            let _gi = call_c(7, &[gbuf.as_mut_ptr().cast(), index], &[], &[6, 20])?;
+            sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
             unsafe { sift_derived_ledger_write(index, &next, &ledger, gbuf.as_mut_ptr().cast()) };
-            rel_close_op(3, index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+            sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
             Ok(next.header.total_linked_rows)
         }
         9 => {
@@ -202,16 +210,11 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 rsi,
                 paired: id == 10 && nargs > 1 && args[1] != 0,
             };
-            let _a = call_c(
-                9,
-                &[rel, ptr::null_mut(), (&raw mut ctx).cast()],
-                &[],
-                &[15],
-            )?;
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_test_for_each_part(rel, ptr::null_mut(), (&raw mut ctx).cast())?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             Ok(0)
         }
-        13 => Ok(qc(0, ptr::null(), ptr::null(), 6) as u32 as u64),
+        13 => Ok(sift_pdl_entity_batches() as u64),
         14 => {
             let snap = unsafe { sift_preagg_refresh_stats };
             let vals = [
@@ -314,7 +317,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                     f2t_srf_put_rs(rsi, &vals, &[false; 6])?;
                 }
             }
-            rel_close_op(5, rel, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_relation_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             Ok(0)
         }
         22 => {
@@ -322,20 +325,21 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             let mut vals = [0i64; 7];
             let fb = unsafe { sift_preagg_refresh_stats.contrib_tree_fallbacks };
             unsafe { sift_rs_test_preagg_contrib_tree_state(rel, fb, vals.as_mut_ptr()) };
-            rel_close_op(3, rel, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             return_i64_row_rs(fcinfo, &vals)
         }
         23 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut vals = [0i64; 6];
             unsafe { sift_rs_test_derived_granule_coverage(rel, args[1], vals.as_mut_ptr()) };
-            rel_close_op(3, rel, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             return_i64_row_rs(fcinfo, &vals)
         }
         24 | 26 | 27 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let rsi = f2t_srf_begin_rs(fcinfo)?;
-            let run_cb = |cb: *mut c_void, arg: *mut c_void| call_c(9, &[rel, cb, arg], &[], &[15]);
+            let run_cb =
+                |cb: *mut c_void, arg: *mut c_void| sift_pdl_pg_test_for_each_part(rel, cb, arg);
             if id == 24 {
                 let mut t = crate::f2::preagg::api::test_oracle::CCheckTally::default();
                 run_cb(
@@ -394,15 +398,15 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 ];
                 f2t_srf_put_rs(rsi, &v, &[false; 9])?;
             }
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             Ok(0)
         }
         25 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel, fcinfo, &mut entry)?;
-            let fg = call_c(9, &[parts.cast()], &[args[3]], &[9, i64::from(n)])?;
-            let d = fg.u[0] as *const crate::shared::SiftPartDesc;
+            let fg = sift_pdl_pg_f2t_find_gen(i64::from(n), parts.cast(), args[3])?;
+            let d = fg as *const crate::shared::SiftPartDesc;
             let g = args[4] as u32;
             let pid = unsafe { *(entry.as_ptr().cast::<u64>()) } as u32;
             let mut out = crate::f2::preagg::api::test_stats::CTestPreaggRunOut::default();
@@ -427,49 +431,45 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                     out.live
                 )
             };
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&res)
         }
         28 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel, fcinfo, &mut entry)?;
-            let cc = call_c(9, &[parts.cast()], &[], &[20, i64::from(n)])?;
-            let nc = cc.i[2] as usize;
-            let c = cc.p[1].cast::<u64>();
+            let cc = sift_pdl_pg_compact_candidates(i64::from(n), parts.cast())?;
+            let nc = cc.0 as usize;
+            let c = cc.1.cast::<u64>();
             let mut elems = Vec::with_capacity(nc.max(1));
             for i in 0..nc {
                 elems.push(unsafe { *c.add(i) });
             }
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
-            let arr = call_c(
-                9,
-                &[elems.as_mut_ptr().cast()],
-                &[u64::from(PDL_INT8OID)],
-                &[16, nc as i64],
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
+            let arr = sift_pdl_pg_construct_array_builtin(
+                nc as i64,
+                elems.as_mut_ptr().cast(),
+                u64::from(PDL_INT8OID),
             )?;
-            Ok(arr.u[0])
+            Ok(arr)
         }
         29 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ROW_EXCL_LOCK)?;
             let mut lo = [0u8; 32];
-            let cg = call_c(9, &[fcinfo, rel], &[], &[10])?;
-            let gens = cg.p[2];
-            let ng = cg.i[1];
-            let isc = call_b(2, &[rel], &[], &[0, 17])?;
-            let f2 = isc.u[0] != 0;
+            let cg = sift_pdl_pg_f2t_compact_gens(fcinfo, rel)?;
+            let gens = cg.1;
+            let ng = cg.0;
+            let isc = sift_pdl_pg_col_is_index(rel)?;
+            let f2 = isc != 0;
             let mut spec = [0u8; 176];
-            let _sp = call_c(
-                9,
-                &[rel, spec.as_mut_ptr().cast()],
-                &[
-                    u64::from(f2),
-                    u64::from(nargs >= 5 && !isnull[4] && args[4] != 0),
-                ],
-                &[11],
+            sift_pdl_pg_f2t_spec(
+                rel,
+                spec.as_mut_ptr().cast(),
+                u64::from(f2),
+                u64::from(nargs >= 5 && !isnull[4] && args[4] != 0),
             )?;
             let mut globals = [0u64; 5];
-            qc(0, globals.as_mut_ptr().cast(), ptr::null(), 13);
+            sift_pdl_compact_globals(globals.as_mut_ptr().cast());
             let remap_p = globals[0] as *mut bool;
             let fold_p = globals[1] as *mut *const c_void;
             let saved_fold = unsafe { *fold_p };
@@ -479,28 +479,28 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                     *fold_p = ptr::null();
                 }
             }
-            let ab = call_c(9, &[fcinfo, lo.as_mut_ptr().cast()], &[], &[12, 2])?;
+            let ab = sift_pdl_pg_f2t_arg_bound(2, fcinfo, lo.as_mut_ptr().cast())?;
             let mut cres = CCompactResult::default();
-            let mut co = SiftPdlArgs::new(
-                &[
-                    rel,
-                    ab.u[0] as *mut c_void,
-                    gens,
-                    spec.as_mut_ptr().cast(),
-                    (&raw mut cres).cast(),
-                ],
-                &[0, u64::from(f2), 0, args[1]],
-                &[21, ng],
+
+            let run_r = sift_pdl_pg_compact_hot_cut(
+                ng,
+                rel,
+                ab as *mut c_void,
+                gens,
+                spec.as_mut_ptr().cast(),
+                (&raw mut cres).cast(),
+                u64::from(f2),
+                0,
+                args[1],
             );
-            let run_r = leaf_c(9, &mut co);
             unsafe {
                 *remap_p = true;
                 *fold_p = saved_fold;
             }
-            let _ = call_c(9, &[rel], &[args[1]], &[13]);
-            run_r?;
+            let _ = sift_pdl_pg_f2t_check_compact_locks(rel, args[1]);
+            let co = run_r?;
             let v = [
-                co.u[0],
+                co,
                 cres.new_gen,
                 cres.rows_in,
                 cres.rows_out,
@@ -514,33 +514,28 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 cres.dict_codes_remapped,
                 cres.writer_bytes,
             ];
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
-            let mut rr = SiftPdlArgs::new(
-                &[
-                    fcinfo,
-                    v.as_ptr().cast_mut().cast(),
-                    [false; 13].as_ptr().cast_mut().cast(),
-                ],
-                &[],
-                &[7],
-            );
-            leaf_c(9, &mut rr)?;
-            Ok(rr.u[0])
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
+
+            let rr = sift_pdl_pg_f2t_record_result(
+                fcinfo,
+                v.as_ptr().cast_mut().cast(),
+                [false; 13].as_ptr().cast_mut().cast(),
+            )?;
+            Ok(rr)
         }
         30 => {
-            let oc = call_c(9, &[fcinfo], &[PDL_ROW_EXCL_LOCK], &[4])?;
-            let rel = oc.u[0] as *mut c_void;
+            let oc = sift_pdl_pg_f2t_open_col_index(fcinfo, PDL_ROW_EXCL_LOCK)?;
+            let rel = oc as *mut c_void;
             let mut lo = [0u8; 32];
-            let cg = call_c(9, &[fcinfo, rel], &[], &[10])?;
-            let gens = cg.p[2];
-            let ng = cg.i[1];
-            let _rn = call_c(
-                9,
-                &[fcinfo, c"deleted_meanwhile".as_ptr().cast_mut().cast()],
-                &[],
-                &[14, 4],
+            let cg = sift_pdl_pg_f2t_compact_gens(fcinfo, rel)?;
+            let gens = cg.1;
+            let ng = cg.0;
+            sift_pdl_pg_f2t_require_nonnull(
+                4,
+                fcinfo,
+                c"deleted_meanwhile".as_ptr().cast_mut().cast(),
             )?;
-            let _ab = call_c(9, &[fcinfo, lo.as_mut_ptr().cast()], &[], &[12, 2])?;
+            sift_pdl_pg_f2t_arg_bound(2, fcinfo, lo.as_mut_ptr().cast())?;
             if nargs > 5 && !isnull[5] && args[5] != 0 {
                 if ng == 0 {
                     ereport_err(
@@ -550,15 +545,16 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                         None,
                     )?;
                 }
-                let _da = call_c(
-                    9,
-                    &[rel, lo.as_mut_ptr().cast()],
-                    &[args[1], unsafe { *gens.cast::<u64>() }],
-                    &[22, i64::from(args[4] as i32)],
+                sift_pdl_pg_compact_test_delete_aborted(
+                    i64::from(args[4] as i32),
+                    rel,
+                    lo.as_mut_ptr().cast(),
+                    args[1],
+                    unsafe { *gens.cast::<u64>() },
                 )?;
             }
             let mut globals = [0u64; 5];
-            qc(0, globals.as_mut_ptr().cast(), ptr::null(), 13);
+            sift_pdl_compact_globals(globals.as_mut_ptr().cast());
             let del_p = globals[2] as *mut i32;
             let xid_p = globals[3] as *mut bool;
             let wrk_p = globals[4] as *mut i32;
@@ -571,37 +567,37 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 }
             }
             let mut spec = [0u8; 176];
-            let _sp = call_c(9, &[rel, spec.as_mut_ptr().cast()], &[1], &[11])?;
+            sift_pdl_pg_f2t_spec(rel, spec.as_mut_ptr().cast(), 1, 0)?;
             let mut cres = CCompactResult::default();
-            let mut co = SiftPdlArgs::new(
-                &[
-                    rel,
-                    lo.as_mut_ptr().cast(),
-                    gens,
-                    spec.as_mut_ptr().cast(),
-                    (&raw mut cres).cast(),
-                ],
-                &[0, 1, 1, args[1]],
-                &[21, ng],
+
+            let run_r = sift_pdl_pg_compact_hot_cut(
+                ng,
+                rel,
+                lo.as_mut_ptr().cast(),
+                gens,
+                spec.as_mut_ptr().cast(),
+                (&raw mut cres).cast(),
+                1,
+                1,
+                args[1],
             );
-            let run_r = leaf_c(9, &mut co);
             unsafe {
                 *del_p = 0;
                 *xid_p = false;
                 *wrk_p = saved_workers;
             }
-            let _ = call_c(9, &[rel], &[args[1]], &[13]);
-            run_r?;
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
-            Ok(co.u[0])
+            let _ = sift_pdl_pg_f2t_check_compact_locks(rel, args[1]);
+            let co = run_r?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
+            Ok(co)
         }
         31 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel, fcinfo, &mut entry)?;
-            let pl = call_c(9, &[rel, parts.cast()], &[], &[23, i64::from(n)])?;
-            let ng = pl.i[2] as usize;
-            let groups = pl.p[2].cast::<CCompactGroup>();
+            let pl = sift_pdl_pg_test_index(i64::from(n), rel, parts.cast())?;
+            let ng = pl.0 as usize;
+            let groups = pl.1.cast::<CCompactGroup>();
             let mut out = String::new();
             for k in 0..ng {
                 if k > 0 {
@@ -616,16 +612,15 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                     let _ = write!(out, "{}", unsafe { *g.gens.add(i) });
                 }
             }
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&out)
         }
         32 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ROW_EXCL_LOCK)?;
             let n = args[1] as i32;
-            let ts = call_c(9, &[rel], &[], &[26, i64::from(n)])?;
-            let part = unsafe {
-                crate::host::sift_part_open(rel, ts.u[0] as u32, ts.u[1], 1).cast::<CPart>()
-            };
+            let ts = sift_pdl_pg_test_spec(i64::from(n), rel)?;
+            let part =
+                unsafe { crate::host::sift_part_open(rel, ts.0 as u32, ts.1, 1).cast::<CPart>() };
             let (mut good, mut strides) = (0i32, 0i32);
             unsafe { sift_rs_test_f2_tstride_verify(rel, part, n, &mut good, &mut strides) };
             let mut nb = 0i32;
@@ -634,7 +629,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 crate::host::sift_fsm_release(rel, blocks.cast(), nb, 0);
             }
             let ngran = unsafe { (*part).hdr.ngranules };
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&format!(
                 "granules={ngran} verified={good} strides={strides}"
             ))
@@ -652,14 +647,13 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             for i in 0..8 {
                 d[i] = by_level[i] as u64;
             }
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
-            let arr = call_c(
-                9,
-                &[d.as_mut_ptr().cast()],
-                &[u64::from(PDL_INT8OID)],
-                &[16, 8],
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
+            let arr = sift_pdl_pg_construct_array_builtin(
+                8,
+                d.as_mut_ptr().cast(),
+                u64::from(PDL_INT8OID),
             )?;
-            Ok(arr.u[0])
+            Ok(arr)
         }
         34 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
@@ -677,18 +671,18 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 use core::fmt::Write;
                 let _ = write!(out, "{ng}:{crc:08x}");
             }
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&out)
         }
         35 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
-            let key_col0 = qc(0, rel, ptr::null(), 12) as i32;
+            let key_col0 = sift_pdl_first_key(rel);
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel, fcinfo, &mut entry)?;
             let pid = unsafe { *(entry.as_ptr().cast::<u64>()) } as u32;
             let mut o = crate::f2::preagg::api::test_stats::COrderScanOut::default();
             unsafe { sift_rs_test_f2_order_scan(rel, parts, n, pid, key_col0, &mut o) };
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&format!(
                 "rows={} nulls={} ups={} downs={} parts_nulls_first={} parts_nulls_last={} parts_nulls_broken={}",
                 o.rows, o.nulls, o.ups, o.downs, o.first, o.last, o.broken
@@ -696,16 +690,16 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
         }
         36 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
-            let ts = call_c(9, &[], &[args[1]], &[18])?;
-            let op = unsafe { cstr_to_str(ts.u[0] as *const c_char) };
+            let ts = sift_pdl_pg_text_to_cstring(args[1])?;
+            let op = unsafe { cstr_to_str(ts) };
             let loc = [
-                qa(0, rel, ptr::null(), 9) as u32,
-                qa(0, rel, ptr::null(), 10) as u32,
-                qa(0, rel, ptr::null(), 8) as u32,
+                sift_pdl_tablespace(rel),
+                sift_pdl_database(rel),
+                sift_pdl_rel_number(rel),
             ];
             let r: i64 = match op {
                 "add" => {
-                    let _a = call_c(9, &[rel], &[], &[24])?;
+                    sift_pdl_pg_qset_add(rel)?;
                     0
                 }
                 "remove" => {
@@ -718,7 +712,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 "count" => i64::from({ crate::host::sift_qset_count() }),
                 _ => ({ crate::host::sift_qset_generation() }) as i64,
             };
-            rel_close_op(3, rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             Ok(r as u64)
         }
         _ => Ok(0),

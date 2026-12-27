@@ -112,9 +112,9 @@ pub struct CTwoCovBatchView {
 }
 
 #[derive(Copy, Clone, Debug)]
-struct StreamOuterGroup {
-    key: [i64; SIFT_AGG_MAX_KEYS],
-    key_valid: u32,
+pub(crate) struct StreamOuterGroup {
+    pub(crate) key: [i64; SIFT_AGG_MAX_KEYS],
+    pub(crate) key_valid: u32,
     hash: u64,
     last: [u16; STREAM_OUTER_AGGS],
 }
@@ -131,10 +131,10 @@ impl Default for StreamOuterGroup {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-struct StreamOuterDistinct {
-    value: Datum,
-    group: u16,
-    agg: u8,
+pub(crate) struct StreamOuterDistinct {
+    pub(crate) value: Datum,
+    pub(crate) group: u16,
+    pub(crate) agg: u8,
 }
 
 #[derive(Debug)]
@@ -349,6 +349,13 @@ impl StreamOuterBatchState {
             return;
         };
 
+        if self.meta.counts.count_ones() as usize == naggs {
+            self.cells = self.cells.wrapping_add(1);
+            for acc in &mut self.acc[group * naggs..][..naggs] {
+                acc.n += 1;
+            }
+            return;
+        }
         unsafe {
             two_outer_fill_outputs(
                 self.plan_ptr.cast(),
@@ -642,55 +649,6 @@ pub unsafe fn sift_two_stream_outer_add_words(
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_one_table(
-    scratch: &mut Option<Box<OuterKvecScratch>>,
-    fold: *mut c_void,
-    p: *const c_void,
-    codes: *const c_void,
-    groups: &[StreamOuterGroup],
-    acc: &[CAggAcc],
-    cells: u32,
-    values: &[StreamOuterDistinct],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if groups.is_empty() {
-        return SiftStatus::Ok;
-    }
-    let ng = groups.len();
-    let mut gkeys = Vec::with_capacity(ng * SIFT_AGG_MAX_KEYS);
-    let mut gvalid = Vec::with_capacity(ng);
-    for g in groups {
-        gkeys.extend_from_slice(&g.key);
-        gvalid.push(g.key_valid);
-    }
-    let mut dvals = Vec::with_capacity(values.len());
-    let mut dgrps = Vec::with_capacity(values.len());
-    let mut daggs = Vec::with_capacity(values.len());
-    for d in values {
-        dvals.push(d.value);
-        dgrps.push(d.group);
-        daggs.push(d.agg);
-    }
-    unsafe {
-        two_outer_emit_table(
-            scratch,
-            fold,
-            p.cast(),
-            codes,
-            &gkeys,
-            &gvalid,
-            acc.as_ptr(),
-            ng as u16,
-            cells,
-            &dvals,
-            &dgrps,
-            &daggs,
-            err,
-        )
-    }
-}
-
 /// Rust-internal `sift_rs_two_stream_outer_plan`.
 ///
 /// # Safety
@@ -736,29 +694,33 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
         unsafe { two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched) };
     }
     for seg in &st.segs[..st.sealed] {
-        crate::try_status!(emit_one_table(
+        crate::try_status!(unsafe {
+            two_outer_emit_table(
+                scratch,
+                fold,
+                st.plan_ptr.cast(),
+                codes,
+                &seg.groups,
+                &seg.acc,
+                seg.cells,
+                &seg.values,
+                err,
+            )
+        });
+    }
+    crate::try_status!(unsafe {
+        two_outer_emit_table(
             scratch,
             fold,
-            st.plan_ptr,
+            st.plan_ptr.cast(),
             codes,
-            &seg.groups,
-            &seg.acc,
-            seg.cells,
-            &seg.values,
+            &st.groups,
+            &st.acc,
+            st.cells,
+            &st.values,
             err,
-        ));
-    }
-    crate::try_status!(emit_one_table(
-        scratch,
-        fold,
-        st.plan_ptr,
-        codes,
-        &st.groups,
-        &st.acc,
-        st.cells,
-        &st.values,
-        err,
-    ));
+        )
+    });
     unsafe { *ok_out = true };
     SiftStatus::Ok
 }

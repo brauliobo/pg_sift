@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
         let spec_sig =
             { sift_lookup_spec_sig(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]) };
         let spec64 = kj_make_spec(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
-        let jk = call_b(2, &[rv.heap[0], rv.journal[0]], &[], &[0, 3])?;
+        let jk = sift_pdl_pg_f2_journal_key(rv.heap[0], rv.journal[0])?;
         let ev =
             unsafe { &mut *entry.cast::<crate::f2::preagg::lookup_deps::SiftLookupDirtyView>() };
         let copy_bloom = |src: &[u8; 40],
@@ -38,26 +38,24 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
         };
         let fetch_dirty = |idx: usize,
                            stamp: *const SiftConnStamp,
-                           us: &[u64]|
+                           us: [u64; 3]|
          -> Result<Option<CJournalDirty>, SiftError> {
             let mut d = unsafe { core::mem::zeroed::<CJournalDirty>() };
-            let r = call_b(
-                2,
-                &[
-                    rv.heap[idx],
-                    rv.journal[idx],
-                    stamp.cast_mut().cast(),
-                    snap,
-                    (&raw mut d).cast(),
-                ],
-                us,
-                &[0, 4],
+            let r = sift_pdl_pg_f2_journal_dirty(
+                rv.heap[idx],
+                rv.journal[idx],
+                stamp.cast_mut().cast(),
+                snap,
+                (&raw mut d).cast(),
+                us[0],
+                us[1],
+                us[2],
             )?;
-            Ok((r.u[0] == PDL_CONN_OK).then_some(d))
+            Ok((r == PDL_CONN_OK).then_some(d))
         };
-        if jk.u[0] != 0
-            && (jk.i[2] as i16) == rv.entity_pk
-            && let Some(ent) = fetch_dirty(0, &raw const hv.entity_stamp, &[ent_attrs])?
+        if jk.1 != 0
+            && (jk.0 as i16) == rv.entity_pk
+            && let Some(ent) = fetch_dirty(0, &raw const hv.entity_stamp, [ent_attrs, 0, 0])?
         {
             ev.entity_exact = ent.ok;
             ev.entity_unkeyed_add = ent.has_unkeyed_add;
@@ -74,7 +72,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
         if let Some(mut lk) = fetch_dirty(
             1,
             &raw const hv.lookup_stamp,
-            &[lk_mask, u64::from(spec_sig), spec64],
+            [lk_mask, u64::from(spec_sig), spec64],
         )? {
             ev.lookup_exact = lk.ok && lk.map_exact;
             ev.lookup_unchanged = lk.unchanged;
@@ -84,7 +82,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                 ev.lookup_exact && !ev.lookup_unchanged,
                 &mut ev.map_bloom_union,
             )?;
-            let _ = call_b(2, &[(&raw mut lk.keys).cast()], &[], &[0, 13])?;
+            let _ = sift_pdl_pg_conn_keys_free((&raw mut lk.keys).cast())?;
         }
         Ok(true)
     })
@@ -123,7 +121,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                     .ngranules
             };
             let nbytes = (u64::from(ng) + 7) / 8;
-            qb(1, lp.dependent.cast(), nbytes as *const c_void, 9) == 0
+            sift_pdl_popcount(lp.dependent.cast(), (nbytes) as usize) == 0
         } else {
             false
         };
@@ -137,18 +135,16 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             return Ok(false);
         }
         let mut val_buf = [0u8; 112]; // sizeof(SiftMemTracker) == 112
-        let mut mi = SiftPdlArgs::new(
-            &[
-                val_buf.as_mut_ptr().cast(),
-                c"sift lookup validation".as_ptr().cast_mut().cast(),
-                lp.cx,
-            ],
-            &[1, 0],
-            &[6, 9],
-        ); // SIFT_BUDGET_WORK_MEM
-        mi.i[2] = 1;
-        mi.i[3] = 1;
-        leaf_b(2, &mut mi)?;
+
+        sift_pdl_pg_mem_init(
+            1,
+            1,
+            val_buf.as_mut_ptr().cast(),
+            c"sift lookup validation".as_ptr().cast_mut().cast(),
+            lp.cx,
+            1,
+            0,
+        )?;
         // offsetof(SiftMemTracker, root_cx) == 8 (`const char *name` is at 0).
         let root_cx = unsafe { *(val_buf.as_ptr().add(8).cast::<*mut c_void>()) };
         let old = mcxt_switch(root_cx)?;
@@ -193,14 +189,14 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 })
             };
             unsafe { sift_derived_cache_close(cache.cast(), PDL_ACCESS_SHARE_LOCK as c_int) };
-            let _me = call_c(7, &[val_buf.as_mut_ptr().cast()], &[], &[5, 30])?;
+            sift_pdl_pg_mem_end(val_buf.as_mut_ptr().cast())?;
             match res {
                 Ok(v) => ok = v,
                 Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
             }
             return Ok(ok);
         }
-        let _me = call_c(7, &[val_buf.as_mut_ptr().cast()], &[], &[5, 30])?;
+        sift_pdl_pg_mem_end(val_buf.as_mut_ptr().cast())?;
         Ok(ok)
     })
 }
@@ -222,9 +218,9 @@ pub unsafe fn sift_host_lookup_begin_for_index(
         if list_lookup_option_ptr(index).is_null() {
             return Ok(ptr::null_mut());
         }
-        let pa = call_b(2, &[index], &[], &[0, 21])?;
-        let dis = call_b(3, &[pa.u[0] as *mut c_void], &[], &[5, 5])?;
-        if dis.u[0] != 0 {
+        let pa = sift_pdl_pg_col_options_preagg(index)?;
+        let dis = sift_pdl_pg_preagg_decl_disabled(pa);
+        if dis != 0 {
             return Ok(ptr::null_mut());
         }
         let source = list_lookup_source_rs(index)?;
@@ -246,7 +242,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
         };
         if !cache.is_null() {
             let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
-            let indkey = qa(0, index, ptr::null(), 16) as *const i16;
+            let indkey = sift_pdl_indkey(index);
             let pk = unsafe { (*cache).fact_pk };
             let cols = unsafe { (*source.schema).cols.cast::<CPdlColDef>() };
             for c in 0..(ncols as usize) {
@@ -254,12 +250,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                 let att = i32::from(unsafe { *indkey.add((d.attno - 1) as usize) });
                 let is_wide = d.lanes > 1;
                 let is_der = (d.flags & 96) != 0; // SIFT_COLD_DERIVED
-                let in_pk = qa(
-                    2,
-                    pk,
-                    (att - PDL_FIRST_LOW_ATTNO) as usize as *const c_void,
-                    4,
-                ) != 0;
+                let in_pk = sift_pdl_bms_has(pk, (att - PDL_FIRST_LOW_ATTNO) as usize) != 0;
                 if d.parent >= 0 || d.kind != 1 || is_wide || is_der || in_pk {
                     continue;
                 }
@@ -274,13 +265,13 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                         // SiftRows: nrows at offset 0, cols at offset 32; sizeof(SiftColIn) == 120.
                         let rnrows = unsafe { *(rows.cast::<c_int>()) };
                         let rcols = unsafe { *(rows.cast::<u8>().add(32).cast::<*const u8>()) };
-                        let mut sd = SiftPdlArgs::new(
-                            &[unsafe { rcols.add(c * 120) }.cast_mut().cast()],
-                            &[],
-                            &[6, 12, i64::from(rnrows), SIFT_PAG_DERIVED_CARD as i64],
-                        );
-                        leaf_b(2, &mut sd)?;
-                        unsafe { *card.add(c) = sd.u[0] as u8 };
+
+                        let sd = sift_pdl_pg_pag_sample_distinct(
+                            i64::from(rnrows),
+                            SIFT_PAG_DERIVED_CARD as i64,
+                            unsafe { rcols.add(c * 120) }.cast_mut().cast(),
+                        )?;
+                        unsafe { *card.add(c) = sd as u8 };
                     }
                 }
             }
@@ -291,7 +282,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
 }
 
 pub unsafe fn sift_derived_str_hash(p: *const c_char, len: u32) -> u32 {
-    qb(1, p.cast(), len as usize as *const c_void, 8) as u32
+    sift_pdl_hash_bytes(p.cast(), len as usize)
 }
 
 pub(crate) unsafe fn sift_host_lookup_entity_full_find(
@@ -299,25 +290,18 @@ pub(crate) unsafe fn sift_host_lookup_entity_full_find(
     key: i64,
 ) -> *const c_void {
     pg_call_val(|| {
-        let mut hs = SiftPdlArgs::new(
-            &[entity_full, (&raw const key).cast_mut().cast()],
-            &[],
-            &[5, 1, 0],
-        ); // HASH_FIND
-        leaf_b(2, &mut hs)?;
-        if hs.p[2].is_null() {
+        // HASH_FIND
+        let hs = sift_pdl_pg_hash_search(0, entity_full, (&raw const key).cast_mut().cast())?;
+        if hs.0.is_null() {
             Ok(ENTITY_ATTR_NULL)
         } else {
-            Ok(unsafe { (*hs.p[2].cast::<EntityFullEntry>()).attr })
+            Ok(unsafe { (*hs.0.cast::<EntityFullEntry>()).attr })
         }
     })
 }
 
 pub(crate) unsafe fn sift_host_lookup_free_estate(estate: *mut c_void) {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::new(&[estate], &[], &[6, 3]);
-        leaf_b(2, &mut a)
-    });
+    pg_call(|| sift_pdl_pg_exec_reset_tuple_table(estate));
 }
 
 pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
@@ -338,37 +322,36 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
         };
         let old = mcxt_switch(unsafe { (*c).scan_cx })?;
         let mut sk = [0u8; 80]; // sizeof(ScanKeyData) <= 72
-        let coll = unsafe { *(qa(0, eidx, ptr::null(), 18) as *const u32) };
-        let _ski = call_b(
-            2,
-            &[sk.as_mut_ptr().cast()],
-            &[u64::from(pk_ty), u64::from(coll), u64::from(pk_eq), d],
-            &[4, 7, 0, 1],
+        let coll = unsafe { *(sift_pdl_indcollation(eidx)) };
+        sift_pdl_pg_scan_key_entry_initialize(
+            0,
+            1,
+            sk.as_mut_ptr().cast(),
+            u64::from(pk_ty),
+            u64::from(coll),
+            u64::from(pk_eq),
+            d,
         )?;
         entity_ensure_scan(c, sk.as_mut_ptr().cast())?;
         let mut attr = ENTITY_ATTR_NULL;
         loop {
-            let nx = call_b(2, &[ptrs[2]], &[], &[4, 2])?;
-            if nx.u[0] == 0 {
+            let nx = sift_pdl_pg_ixscan_next(ptrs[2])?;
+            if nx.0 == 0 {
                 break;
             }
             if attr == ENTITY_ATTR_NULL
-                && nx.u[2] == 0
-                && entity_pk_i64(pk_ty, nx.u[1]) == key
-                && nx.u[4] == 0
+                && nx.2 == 0
+                && entity_pk_i64(pk_ty, nx.1) == key
+                && nx.4 == 0
             {
-                attr = derived_str_intern_datum_rs(
-                    c.cast(),
-                    nx.u[3],
-                    unsafe { (*c).entity_wide_cx },
-                    0,
-                )?;
+                attr =
+                    derived_str_intern_datum_rs(c.cast(), nx.3, unsafe { (*c).entity_wide_cx }, 0)?;
             }
         }
         mcxt_switch(old)?;
         if !attr.is_null()
             && (attr == ENTITY_ATTR_NULL
-                || (qb(1, attr, ptr::null(), 7) as *mut c_void) != unsafe { (*c).entity_wide_cx })
+                || (sift_pdl_chunk_context(attr)) != unsafe { (*c).entity_wide_cx })
         {
             unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, attr.cast()) };
         }
@@ -406,7 +389,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             return Ok(());
         }
         let pm = unsafe { &*ptrs[1].cast::<PkMeta>() };
-        let coll = unsafe { *(qa(0, eidx, ptr::null(), 18) as *const u32) };
+        let coll = unsafe { *(sift_pdl_indcollation(eidx)) };
         let old = mcxt_switch(scratch_cx)?;
         #[cfg(feature = "testing")]
         let mut batches = 0i32;
@@ -424,36 +407,35 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                 }
             }
             if nv > 0 {
-                let ca = call_b(
-                    2,
-                    &[vals.as_mut_ptr().cast()],
-                    &[u64::from(pm.ty), u64::from(pm.byval), u64::from(pm.align)],
-                    &[3, 10, nv as i64, i64::from(pm.typlen)],
+                let ca = sift_pdl_pg_construct_array(
+                    nv as i64,
+                    i64::from(pm.typlen),
+                    vals.as_mut_ptr().cast(),
+                    u64::from(pm.ty),
+                    u64::from(pm.byval),
+                    u64::from(pm.align),
                 )?;
-                let arr = ca.u[0] as *mut c_void;
+                let arr = ca;
                 let mut sk = [0u8; 80];
-                let _ski = call_b(
-                    2,
-                    &[sk.as_mut_ptr().cast()],
-                    &[
-                        u64::from(pm.ty),
-                        u64::from(coll),
-                        u64::from(pm.eq),
-                        arr as u64,
-                    ],
-                    &[4, 7, PDL_SK_SEARCHARRAY, 1],
+                sift_pdl_pg_scan_key_entry_initialize(
+                    PDL_SK_SEARCHARRAY,
+                    1,
+                    sk.as_mut_ptr().cast(),
+                    u64::from(pm.ty),
+                    u64::from(coll),
+                    u64::from(pm.eq),
+                    arr as u64,
                 )?;
                 mcxt_switch(unsafe { (*c).scan_cx })?;
                 entity_ensure_scan(c, sk.as_mut_ptr().cast())?;
                 loop {
-                    let nx = call_b(2, &[ptrs[2]], &[], &[4, 2])?;
-                    if nx.u[0] == 0 {
+                    let nx = sift_pdl_pg_ixscan_next(ptrs[2])?;
+                    if nx.0 == 0 {
                         break;
                     }
-                    if nx.u[2] == 0 && nx.u[4] == 0 {
-                        let k = entity_pk_i64(pm.ty, nx.u[1]);
-                        let attr =
-                            derived_str_intern_datum_rs(c.cast(), nx.u[3], ptr::null_mut(), 0)?;
+                    if nx.2 == 0 && nx.4 == 0 {
+                        let k = entity_pk_i64(pm.ty, nx.1);
+                        let attr = derived_str_intern_datum_rs(c.cast(), nx.3, ptr::null_mut(), 0)?;
                         if !attr.is_null() {
                             unsafe { sift_rs_lookup_entity_cache_put(c.cast(), k, attr.cast()) };
                         } else {
@@ -467,13 +449,13 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                 }
                 mcxt_switch(scratch_cx)?;
                 pfree_pg(arr)?;
-                let _ci = call_a(2, &[], &[], &[13])?;
+                sift_pdl_pg_check_for_interrupts()?;
             }
             off += ENTITY_BATCH_MAX;
         }
         #[cfg(feature = "testing")]
         {
-            qc(0, batches as usize as *const c_void, ptr::null(), 7);
+            sift_pdl_note_batches(batches as usize);
         }
         mcxt_switch(old)?;
         Ok(())
@@ -532,9 +514,9 @@ pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) 
 pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut c_void, before: u64) {
     pg_call(|| {
         f2c_phase_visit(164);
-        let ur = call_b(2, &[], &[before], &[1, 5])?;
-        let lookup = ur.p[0].cast::<c_char>();
-        let unnest = ur.p[1].cast::<c_char>();
+        let ur = sift_pdl_pg_find_options(before)?;
+        let lookup = ur.0.cast::<c_char>();
+        let unnest = ur.1.cast::<c_char>();
         if lookup.is_null() {
             return Ok(());
         }
@@ -543,27 +525,25 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut c_void, before: u64)
             return Ok(());
         }
         let d = list_lookup_parse_rs(lookup, unnest)?.cast::<crate::shared::CListLookupDecl>();
-        let e1 = call_b(1, &[index], &[], &[4, PDL_ANUM_INDPRED])?;
-        let e2 = call_b(1, &[index], &[], &[4, PDL_ANUM_INDPRS])?;
+        let e1 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRED, index)?;
+        let e2 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, index)?;
         let fact = rel_indrelid(index);
         let mut deps = OldLookupDeps {
             table: [0; 2],
             fact,
-            predicate: e1.p[1],
-            expressions: e2.p[1],
-            standalone: rel_am(index) == qa(1, ptr::null(), ptr::null(), 1) as u32,
+            predicate: e1,
+            expressions: e2,
+            standalone: rel_am(index) == sift_pdl_preagg_am(),
         };
         for i in 0..2 {
-            let cr = call_b(
-                2,
-                &[
-                    unsafe { (*d).schema[i] }.cast(),
-                    unsafe { (*d).relation[i] }.cast(),
-                ],
-                &[u64::from(fact), PDL_NO_LOCK, 1],
-                &[0, 12],
+            let cr = sift_pdl_pg_conn_relation_oid(
+                unsafe { (*d).schema[i] }.cast(),
+                unsafe { (*d).relation[i] }.cast(),
+                u64::from(fact),
+                PDL_NO_LOCK,
+                1,
             )?;
-            deps.table[i] = cr.u[0] as u32;
+            deps.table[i] = cr as u32;
         }
         clear_lookup_columns(index, &deps)
     });

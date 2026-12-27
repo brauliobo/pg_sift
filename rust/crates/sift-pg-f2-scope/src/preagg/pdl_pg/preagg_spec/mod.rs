@@ -77,8 +77,8 @@ pub(super) fn option_items(value: *const c_char) -> Result<*mut c_void, SiftErro
     if value.is_null() {
         return Ok(ptr::null_mut());
     }
-    let a = call_b(3, &[value.cast_mut().cast()], &[], &[0])?;
-    if a.p[1].is_null() {
+    let a = sift_pdl_pg_parse_select(value.cast_mut().cast())?;
+    if a.is_null() {
         ereport_err(
             PDL_ERR_INVALID_PARAM,
             "expected a list of preaggregate declarations",
@@ -86,7 +86,7 @@ pub(super) fn option_items(value: *const c_char) -> Result<*mut c_void, SiftErro
             None,
         )?;
     }
-    Ok(a.p[1])
+    Ok(a)
 }
 
 pub(super) fn column_name(node: *const c_void) -> *const c_char {
@@ -96,8 +96,8 @@ pub(super) fn column_name(node: *const c_void) -> *const c_char {
 pub(super) fn call_name(funcname: *const c_void) -> &'static str {
     if list_len(funcname) == 1 {
         let f0 = list_nth_ptr(funcname, 0);
-        if qb(0, f0, ptr::null(), 0) == 19 {
-            return unsafe { cstr_to_str(qb(0, f0, ptr::null(), 16) as *const c_char) };
+        if sift_pdl_node_tag(f0) == 19 {
+            return unsafe { cstr_to_str(sift_pdl_string(f0)) };
         }
     }
     ""
@@ -107,14 +107,10 @@ pub(crate) fn walk_filter_columns(node: *mut c_void, arg: *mut c_void) -> bool {
     if node.is_null() {
         return false;
     }
-    if qb(0, node, ptr::null(), 0) != 14 {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 2;
-        a.i[1] = 5;
-        a.u[0] = 2; // raw_expression_tree_walker
-        a.p[0] = node;
-        a.p[1] = arg;
-        return leaf_b(1, &mut a).map(|()| a.u[0] != 0).unwrap_or(true);
+    if sift_pdl_node_tag(node) != 14 {
+        return sift_pdl_pg_raw_expression_tree_walker(5, node, arg)
+            .map(|a| a != 0)
+            .unwrap_or(true);
     }
     let name = column_name(node);
     if name.is_null() {
@@ -130,11 +126,11 @@ pub(crate) fn walk_filter_columns(node: *mut c_void, arg: *mut c_void) -> bool {
 }
 
 pub(super) fn read_cut(node: *const c_void, cut: &mut f64) -> bool {
-    if node.is_null() || qb(0, node, ptr::null(), 0) != 16 {
+    if node.is_null() || sift_pdl_node_tag(node) != 16 {
         return false;
     }
     let mut lit = unsafe { core::mem::zeroed::<SiftCondLiteralC>() };
-    qb(0, node, (&raw mut lit).cast(), 13);
+    sift_pdl_literal(node, (&raw mut lit).cast());
     if lit.kind == SIFT_LIT_INT {
         *cut = lit.i as f64;
         true
@@ -168,18 +164,18 @@ pub(super) fn read_buckets(
 
 pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut c_void) -> bool {
     const AGG_FUNC_NAMES: [&str; 7] = ["count", "count", "sum", "avg", "min", "max", "count"];
-    if qb(0, node, ptr::null(), 0) == 14 {
+    if sift_pdl_node_tag(node) == 14 {
         let name = column_name(node);
         if !name.is_null() && unsafe { cstr_to_str(name) } == "per_fact" {
             d.paths.per_fact = true;
             return true;
         }
     }
-    if qb(0, node, ptr::null(), 0) != 15 || (d.paths.nmeasures as usize) == SIFT_PREAGG_MAX_MEAS {
+    if sift_pdl_node_tag(node) != 15 || (d.paths.nmeasures as usize) == SIFT_PREAGG_MAX_MEAS {
         return false;
     }
     let mut fo = [0u64; 4];
-    qb(0, node, fo.as_mut_ptr().cast(), 12);
+    sift_pdl_func_call(node, fo.as_mut_ptr().cast());
     let name = call_name(fo[0] as *const c_void);
     let args = fo[1] as *const c_void;
     let agg_filter = fo[2] as *mut c_void;
@@ -205,20 +201,20 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut c_void) -> bool {
             return false;
         }
         let a0 = list_nth_ptr(args, 0);
-        if qb(0, a0, ptr::null(), 0) != 14 {
+        if sift_pdl_node_tag(a0) != 14 {
             return false;
         }
         let mut lf = column_name(a0);
-        let fields = qb(0, a0, ptr::null(), 11) as *const c_void;
+        let fields = sift_pdl_column_fields(a0);
         if distinct && list_len(fields) == 2 {
             let f0 = list_nth_ptr(fields, 0);
             let f1 = list_nth_ptr(fields, 1);
-            if qb(0, f0, ptr::null(), 0) == 19
-                && qb(0, f1, ptr::null(), 0) == 19
-                && unsafe { cstr_to_str(qb(0, f0, ptr::null(), 16) as *const c_char) } == "fact"
+            if sift_pdl_node_tag(f0) == 19
+                && sift_pdl_node_tag(f1) == 19
+                && unsafe { cstr_to_str(sift_pdl_string(f0)) } == "fact"
             {
                 fact = true;
-                lf = qb(0, f1, ptr::null(), 16) as *const c_char;
+                lf = sift_pdl_string(f1);
             }
         }
         if lf.is_null() {
@@ -256,8 +252,8 @@ pub(super) fn dimension_names(value: *const c_char) -> Result<*mut c_void, SiftE
     if value.is_null() {
         return Ok(ptr::null_mut());
     }
-    let a = call_a(4, &[value.cast_mut().cast()], &[u64::from(b',')], &[19])?;
-    if a.u[0] == 0 || (list_len(a.p[1]) as usize) > SIFT_PREAGG_MAX_DIMS {
+    let a = sift_pdl_pg_split_identifier_string(value.cast_mut().cast(), u64::from(b','))?;
+    if a.1 == 0 || (list_len(a.0) as usize) > SIFT_PREAGG_MAX_DIMS {
         ereport_err(
             PDL_ERR_INVALID_PARAM,
             "invalid preaggregate dimension list",
@@ -265,7 +261,7 @@ pub(super) fn dimension_names(value: *const c_char) -> Result<*mut c_void, SiftE
             None,
         )?;
     }
-    Ok(a.p[1])
+    Ok(a.0)
 }
 
 pub(super) fn read_measures(d: &mut PreaggDecl, value: *const c_char) -> Result<bool, SiftError> {
@@ -273,7 +269,7 @@ pub(super) fn read_measures(d: &mut PreaggDecl, value: *const c_char) -> Result<
     for i in 0..list_len(items) {
         let item = list_nth_ptr(items, i);
         let mut ro = [0u64; 2];
-        qb(0, item, ro.as_mut_ptr().cast(), 15);
+        sift_pdl_target(item, ro.as_mut_ptr().cast());
         if ro[0] != 0 || !read_measure(d, ro[1] as *mut c_void) {
             return Ok(false);
         }
@@ -336,43 +332,40 @@ pub(super) fn stride_dimension(stride: i64, vartype: u32) -> i32 {
 }
 
 pub(super) fn date_bin_dimension(expr: *const c_void, att_out: &mut i16) -> Result<i32, SiftError> {
-    if expr.is_null() || qb(0, expr, ptr::null(), 0) != 11 {
+    if expr.is_null() || sift_pdl_node_tag(expr) != 11 {
         return Ok(0);
     }
     let mut fo = [0u64; 2];
-    qb(0, expr, fo.as_mut_ptr().cast(), 8);
+    sift_pdl_function(expr, fo.as_mut_ptr().cast());
     let args = fo[1] as *const c_void;
     if list_len(args) != 3 {
         return Ok(0);
     }
-    let ns = call_b(1, &[], &[fo[0]], &[5, 16])?;
-    if ns.u[0] != PDL_PG_CATALOG_NS {
+    let ns = sift_pdl_pg_get_func_namespace(fo[0])?;
+    if ns != PDL_PG_CATALOG_NS {
         return Ok(0);
     }
-    let fn_a = call_b(1, &[], &[fo[0]], &[5, 17])?;
-    if fn_a.u[0] == 0 || unsafe { cstr_to_str(fn_a.u[0] as *const c_char) } != "date_bin" {
+    let fn_a = sift_pdl_pg_get_func_name(fo[0])?;
+    if fn_a.is_null() || unsafe { cstr_to_str(fn_a) } != "date_bin" {
         return Ok(0);
     }
     let a0 = list_nth_ptr(args, 0);
     let a1 = list_nth_ptr(args, 1);
     let a2 = list_nth_ptr(args, 2);
-    if qb(0, a0, ptr::null(), 0) != 2
-        || qb(0, a1, ptr::null(), 0) != 1
-        || qb(0, a2, ptr::null(), 0) != 2
-    {
+    if sift_pdl_node_tag(a0) != 2 || sift_pdl_node_tag(a1) != 1 || sift_pdl_node_tag(a2) != 2 {
         return Ok(0);
     }
     let mut c0 = [0u64; 5];
     let mut v1 = [0u64; 4];
     let mut c2 = [0u64; 5];
-    qb(0, a0, c0.as_mut_ptr().cast(), 2);
-    qb(0, a1, v1.as_mut_ptr().cast(), 1);
-    qb(0, a2, c2.as_mut_ptr().cast(), 2);
+    sift_pdl_constant(a0, c0.as_mut_ptr().cast());
+    sift_pdl_var(a1, v1.as_mut_ptr().cast());
+    sift_pdl_constant(a2, c2.as_mut_ptr().cast());
     if c0[1] != 0 || c2[1] != 0 || (v1[2] as i16) <= 0 {
         return Ok(0);
     }
     let mut iv = [0i64; 3];
-    qb(1, c0[2] as *const c_void, iv.as_mut_ptr().cast(), 10);
+    sift_pdl_interval((c0[2]) as usize, iv.as_mut_ptr().cast());
     if iv[0] != 0 {
         return Ok(0);
     }
@@ -389,15 +382,15 @@ pub(super) fn expression_dimension(
     expr: *const c_void,
     att_out: &mut i16,
 ) -> Result<i32, SiftError> {
-    let dt = call_b(3, &[expr.cast_mut()], &[], &[1])?;
-    let src = dt.p[1];
-    if !src.is_null() && qb(0, src, ptr::null(), 0) == 1 {
+    let dt = sift_pdl_pg_agg_date_trunc_source(expr.cast_mut())?;
+    let src = dt.1;
+    if !src.is_null() && sift_pdl_node_tag(src) == 1 {
         let mut vo = [0u64; 4];
-        qb(0, src, vo.as_mut_ptr().cast(), 1);
+        sift_pdl_var(src, vo.as_mut_ptr().cast());
         let att = vo[2] as i16;
         if att > 0 {
             *att_out = att;
-            return Ok(stride_dimension(dt.i[1], vo[3] as u32));
+            return Ok(stride_dimension(dt.0, vo[3] as u32));
         }
     }
     date_bin_dimension(expr, att_out)
@@ -405,13 +398,13 @@ pub(super) fn expression_dimension(
 
 pub(super) fn sketch_leaf(item: *const c_void, kll: &mut bool) -> *const c_char {
     let mut ro = [0u64; 2];
-    qb(0, item, ro.as_mut_ptr().cast(), 15);
+    sift_pdl_target(item, ro.as_mut_ptr().cast());
     let val = ro[1] as *const c_void;
-    if val.is_null() || qb(0, val, ptr::null(), 0) != 15 {
+    if val.is_null() || sift_pdl_node_tag(val) != 15 {
         return ptr::null();
     }
     let mut fo = [0u64; 4];
-    qb(0, val, fo.as_mut_ptr().cast(), 12);
+    sift_pdl_func_call(val, fo.as_mut_ptr().cast());
     let name = call_name(fo[0] as *const c_void);
     let args = fo[1] as *const c_void;
     *kll = name == "kll";

@@ -6,31 +6,31 @@ use super::*;
 pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut c_void, before: u64) {
     pg_call(|| {
         f2c_phase_visit(165);
-        let ok_a = call_b(2, &[], &[before], &[1, 6])?;
-        let old_key = unsafe { cstr_to_str(ok_a.p[0].cast()) };
-        let rk = call_b(2, &[index], &[], &[0, 20])?;
-        if old_key == unsafe { cstr_to_str(rk.u[0] as *const c_char) } {
+        let ok_a = sift_pdl_pg_am_col_amoptions(before)?;
+        let old_key = unsafe { cstr_to_str(ok_a.cast()) };
+        let rk = sift_pdl_pg_col_options_row_key(index)?;
+        if old_key == unsafe { cstr_to_str(rk) } {
             return Ok(());
         }
-        let preagg_am = qa(1, ptr::null(), ptr::null(), 1) as u32;
+        let preagg_am = sift_pdl_preagg_am();
         let my_heap = rel_indrelid(index);
         depend_scan_each(rel_oid(index), |edge| {
             if edge.deptype != PDL_DEPENDENCY_NORMAL || edge.subid != 0 || edge.rel_subid != 0 {
                 return Ok(());
             }
-            let isc = call_b(2, &[], &[u64::from(edge.rel)], &[0, 18])?;
-            let am_a = call_a(4, &[], &[u64::from(edge.rel)], &[2])?;
-            let hr = call_a(4, &[], &[u64::from(edge.rel), 1], &[1])?;
-            if (isc.u[0] == 0 && am_a.u[0] as u32 != preagg_am) || hr.u[0] as u32 == my_heap {
+            let isc = sift_pdl_pg_col_is_index_oid(u64::from(edge.rel))?;
+            let am_a = sift_pdl_pg_relid_relam(u64::from(edge.rel))?;
+            let hr = sift_pdl_pg_index_get_relation(u64::from(edge.rel), 1)?;
+            if (isc == 0 && am_a as u32 != preagg_am) || hr as u32 == my_heap {
                 return Ok(());
             }
             let (ok, user) = list_lookup_open_index_rs(edge.rel, false)?;
             if !ok {
-                let rn = call_a(4, &[], &[u64::from(edge.rel)], &[7])?;
+                let rn = sift_pdl_pg_get_rel_name(u64::from(edge.rel))?;
                 ereport_err(
                     PDL_ERR_LOCK_NOT_AVAIL,
                     &format!("could not lock dependent index \"{}\"", unsafe {
-                        cstr_to_str(rn.u[0] as *const c_char)
+                        cstr_to_str(rn)
                     }),
                     None,
                     None,
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut c_void, befo
             if !list_lookup_option_ptr(user).is_null() {
                 let uname = rel_name(user);
                 let iname = rel_name(index);
-                rel_close_op(3, user, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(user, PDL_ACCESS_SHARE_LOCK)?;
                 ereport_err(
                     PDL_ERR_DEP_OBJECTS,
                     &format!("cannot change track_changes on list_lookup journal \"{iname}\""),
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut c_void, befo
                     None,
                 )?;
             }
-            rel_close_op(3, user, PDL_ACCESS_SHARE_LOCK)
+            sift_pdl_pg_index_close(user, PDL_ACCESS_SHARE_LOCK)
         })
     });
 }
@@ -59,12 +59,12 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut c_void, befo
 pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_char) {
     pg_call(|| {
         f2c_phase_visit(166);
-        let an = call_b(1, &[col.cast_mut().cast()], &[u64::from(heap)], &[5, 8])?;
-        let att = an.u[0] as i16;
+        let an = sift_pdl_pg_get_attnum(col.cast_mut().cast(), u64::from(heap))?;
+        let att = an as i16;
         if att <= 0 {
             return Ok(());
         }
-        let preagg_am = qa(1, ptr::null(), ptr::null(), 1) as u32;
+        let preagg_am = sift_pdl_preagg_am();
         depend_scan_each(heap, |edge| {
             if edge.subid != i32::from(att)
                 || edge.deptype != PDL_DEPENDENCY_NORMAL
@@ -72,17 +72,17 @@ pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_ch
             {
                 return Ok(());
             }
-            let isc = call_b(2, &[], &[u64::from(edge.rel)], &[0, 18])?;
-            let am_a = call_a(4, &[], &[u64::from(edge.rel)], &[2])?;
-            let hr = call_a(4, &[], &[u64::from(edge.rel), 1], &[1])?;
-            if (isc.u[0] != 0 || am_a.u[0] as u32 == preagg_am) && hr.u[0] as u32 != heap {
-                let rn = call_a(4, &[], &[u64::from(edge.rel)], &[7])?;
+            let isc = sift_pdl_pg_col_is_index_oid(u64::from(edge.rel))?;
+            let am_a = sift_pdl_pg_relid_relam(u64::from(edge.rel))?;
+            let hr = sift_pdl_pg_index_get_relation(u64::from(edge.rel), 1)?;
+            if (isc != 0 || am_a as u32 == preagg_am) && hr as u32 != heap {
+                let rn = sift_pdl_pg_get_rel_name(u64::from(edge.rel))?;
                 ereport_err(
                     PDL_ERR_DEP_OBJECTS,
                     "cannot alter type of a column used by list_lookup",
                     Some(&format!(
                         "Index {} depends on column \"{}\".",
-                        unsafe { cstr_to_str(rn.u[0] as *const c_char) },
+                        unsafe { cstr_to_str(rn) },
                         unsafe { cstr_to_str(col) }
                     )),
                     None,

@@ -9,8 +9,8 @@ pub(super) fn find_journal(
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
     let heap_oid = rel_oid(heap);
-    let il = call_a(4, &[heap], &[], &[0])?;
-    let oids = il.u[0] as *mut c_void;
+    let il = sift_pdl_pg_relation_get_index_list(heap)?;
+    let oids = il;
     let mut candidate = 0u32;
     let mut found = ptr::null_mut();
     let mut ambiguous = false;
@@ -28,18 +28,14 @@ pub(super) fn find_journal(
         }
         if journal_index_rs(j, heap_oid)? && !unsafe { crate::host::sift_index_quarantined(j) } {
             let mut jid = CPdlJournalIdentity::default();
-            let _jr = call_b(
-                2,
-                &[heap, j, (&raw mut jid).cast()],
-                &[1],
-                &[0, 5, i64::from(ref_key)],
-            )?;
-            let rdy = call_b(2, &[heap, j], &[], &[0, 6])?;
-            if rdy.u[0] != 0 {
+            sift_pdl_pg_f2_journal_resolve(i64::from(ref_key), heap, j, (&raw mut jid).cast(), 1)?;
+            let rdy = sift_pdl_pg_f2_journal_ready(heap, j)?;
+            if rdy != 0 {
                 if jid.status == PDL_JID_OK {
                     if ddl {
-                        let cl = call_a(3, &[j], &[PDL_SHARE_UPDATE_EXCL_LOCK], &[14])?;
-                        if cl.u[0] == 0 {
+                        let cl =
+                            sift_pdl_pg_conditional_lock_relation(j, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+                        if cl == 0 {
                             ereport_err(
                                 PDL_ERR_LOCK_NOT_AVAIL,
                                 &format!("could not lock list_lookup journal \"{}\"", rel_name(j)),
@@ -48,16 +44,15 @@ pub(super) fn find_journal(
                             )?;
                         }
                         let mut jid2 = CPdlJournalIdentity::default();
-                        let _jr2 = call_b(
-                            2,
-                            &[heap, j, (&raw mut jid2).cast()],
-                            &[1],
-                            &[0, 5, i64::from(ref_key)],
+                        sift_pdl_pg_f2_journal_resolve(
+                            i64::from(ref_key),
+                            heap,
+                            j,
+                            (&raw mut jid2).cast(),
+                            1,
                         )?;
-                        let rdy2 = call_b(2, &[heap, j], &[], &[0, 6])?;
-                        if !journal_index_rs(j, heap_oid)?
-                            || rdy2.u[0] == 0
-                            || jid2.status != PDL_JID_OK
+                        let rdy2 = sift_pdl_pg_f2_journal_ready(heap, j)?;
+                        if !journal_index_rs(j, heap_oid)? || rdy2 == 0 || jid2.status != PDL_JID_OK
                         {
                             ereport_err(
                                 PDL_ERR_OBJ_NOT_IN_STATE,
@@ -92,30 +87,25 @@ pub(super) fn find_journal(
                 }
             }
         }
-        rel_close_op(3, j, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_index_close(j, PDL_ACCESS_SHARE_LOCK)?;
     }
     list_free_pg(oids)?;
     if found.is_null() && ddl && candidate != 0 {
-        let _l1 = call_a(
-            3,
-            &[],
-            &[u64::from(heap_oid), PDL_SHARE_UPDATE_EXCL_LOCK],
-            &[12],
-        )?;
-        let _dr = call_b(2, &[], &[u64::from(heap_oid), PDL_SHARE_LOCK], &[0, 10])?;
-        let _l2 = call_a(3, &[], &[u64::from(heap_oid), PDL_SHARE_LOCK], &[12])?;
-        found = rel_open_op(7, candidate, PDL_SHARE_UPDATE_EXCL_LOCK, false)?;
+        sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
+        sift_pdl_pg_col_drain_writers(u64::from(heap_oid), PDL_SHARE_LOCK)?;
+        sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
+        found = sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?;
         if !found.is_null()
             && journal_index_rs(found, heap_oid)?
             && !unsafe { crate::host::sift_index_quarantined(found) }
         {
-            let _ti = call_b(2, &[heap, found], &[], &[0, 9])?;
-            let _je = call_b(2, &[heap, found], &[], &[0, 8, i64::from(ref_key)])?;
+            sift_pdl_pg_f2_track_install(heap, found, 0)?;
+            sift_pdl_pg_f2_journal_enable(i64::from(ref_key), heap, found)?;
         } else if !found.is_null() {
-            rel_close_op(3, found, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+            sift_pdl_pg_index_close(found, PDL_SHARE_UPDATE_EXCL_LOCK)?;
             found = ptr::null_mut();
         }
-        let _ul = call_a(3, &[], &[u64::from(heap_oid), PDL_SHARE_LOCK], &[11])?;
+        sift_pdl_pg_unlock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
     }
     if found.is_null() && ddl && candidate == 0 {
         if ambiguous {
@@ -129,13 +119,8 @@ pub(super) fn find_journal(
             )?;
         }
         if let Some(ci) = conflict_index {
-            let an = call_b(
-                1,
-                &[],
-                &[u64::from(heap_oid)],
-                &[5, 7, i64::from(conflict_att)],
-            )?;
-            let attname = unsafe { cstr_to_str(an.u[0] as *const c_char) };
+            let an = sift_pdl_pg_get_attname(i64::from(conflict_att), u64::from(heap_oid))?;
+            let attname = unsafe { cstr_to_str(an) };
             ereport_err(
                 PDL_ERR_OBJ_NOT_IN_STATE,
                 &format!(
@@ -158,8 +143,8 @@ pub(super) fn resolve_col(
     integer: bool,
     ddl: bool,
 ) -> Result<i16, SiftError> {
-    let an = call_b(1, &[rel, col.cast_mut().cast()], &[], &[5, 1])?;
-    let att = an.u[0] as i16;
+    let an = sift_pdl_pg_attname_att_num(rel, col.cast_mut().cast())?;
+    let att = an as i16;
     if att <= 0 {
         if ddl {
             ereport_err(
@@ -175,11 +160,11 @@ pub(super) fn resolve_col(
         }
         return Ok(0);
     }
-    let raw_ty = qa(0, rel, (att - 1) as usize as *const c_void, 23);
-    let bt = call_b(1, &[], &[raw_ty], &[5, 2])?;
-    let ty = bt.u[0] as u32;
+    let raw_ty = sift_pdl_atttype(rel, (att - 1) as usize);
+    let bt = sift_pdl_pg_get_base_type(raw_ty)?;
+    let ty = bt as u32;
     let bad_ty = if integer {
-        qb(1, ty as usize as *const c_void, ptr::null(), 17) == 0
+        sift_pdl_integer_type(ty as usize) == 0
     } else {
         ty != PDL_TEXTOID && ty != PDL_VARCHAROID
     };
@@ -204,9 +189,9 @@ pub(super) fn resolve_col(
         return Ok(0);
     }
     if !integer {
-        let co = call_b(1, &[rel], &[], &[5, 19, i64::from(att)])?;
-        let det = call_b(1, &[], &[co.u[0]], &[5, 6])?;
-        if det.u[0] == 0 {
+        let co = sift_pdl_pg_attcollation(i64::from(att), rel)?;
+        let det = sift_pdl_pg_get_collation_isdeterministic(co)?;
+        if det == 0 {
             if ddl {
                 ereport_err(
                     PDL_ERR_FEATURE_NOT_SUPPORTED,
@@ -236,7 +221,7 @@ pub(super) fn match_leaf(
     for i in 0..ncols {
         let d = unsafe { &*(*s).cols.cast::<CPdlColDef>().add(i) };
         metas.push(CSchemaLeafMeta {
-            att_name: qa(0, base, (d.attno - 1) as usize as *const c_void, 22) as *const c_char,
+            att_name: sift_pdl_attname(base, (d.attno - 1) as usize) as *const c_char,
             path: d.path,
             parent: c_int::from(d.parent),
             lane: d.lane,
@@ -267,46 +252,49 @@ pub(super) fn open_lookup_heap(
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
     let oid = if wait_lock {
-        let a = call_b(
-            2,
-            &[schema.cast_mut().cast(), name.cast_mut().cast()],
-            &[u64::from(fact), PDL_ACCESS_SHARE_LOCK, u64::from(!ddl)],
-            &[0, 12],
+        let a = sift_pdl_pg_conn_relation_oid(
+            schema.cast_mut().cast(),
+            name.cast_mut().cast(),
+            u64::from(fact),
+            PDL_ACCESS_SHARE_LOCK,
+            u64::from(!ddl),
         )?;
-        if a.u[0] == 0 {
+        if a == 0 {
             return Ok(ptr::null_mut());
         }
-        a.u[0] as u32
+        a as u32
     } else {
-        let a = call_b(
-            2,
-            &[schema.cast_mut().cast(), name.cast_mut().cast()],
-            &[u64::from(fact), PDL_NO_LOCK, 1],
-            &[0, 12],
+        let a = sift_pdl_pg_conn_relation_oid(
+            schema.cast_mut().cast(),
+            name.cast_mut().cast(),
+            u64::from(fact),
+            PDL_NO_LOCK,
+            1,
         )?;
-        let oid = a.u[0] as u32;
+        let oid = a as u32;
         if oid == 0 {
             return Ok(ptr::null_mut());
         }
-        let cl = call_a(3, &[], &[u64::from(oid), PDL_ACCESS_SHARE_LOCK], &[10])?;
-        if cl.u[0] == 0 {
+        let cl = sift_pdl_pg_conditional_lock_relation_oid(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
+        if cl == 0 {
             *status = PDL_LOOKUP_BUSY;
             return Ok(ptr::null_mut());
         }
-        let a2 = call_b(
-            2,
-            &[schema.cast_mut().cast(), name.cast_mut().cast()],
-            &[u64::from(fact), PDL_NO_LOCK, 1],
-            &[0, 12],
+        let a2 = sift_pdl_pg_conn_relation_oid(
+            schema.cast_mut().cast(),
+            name.cast_mut().cast(),
+            u64::from(fact),
+            PDL_NO_LOCK,
+            1,
         )?;
-        if a2.u[0] as u32 != oid {
-            let _ul = call_a(3, &[], &[u64::from(oid), PDL_ACCESS_SHARE_LOCK], &[11])?;
+        if a2 as u32 != oid {
+            sift_pdl_pg_unlock_relation_oid(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
             *status = PDL_LOOKUP_BUSY;
             return Ok(ptr::null_mut());
         }
         oid
     };
-    rel_open_op(4, oid, PDL_NO_LOCK, true)
+    sift_pdl_pg_relation_open(u64::from(oid), PDL_NO_LOCK, u64::from(true))
 }
 
 pub(crate) fn list_lookup_resolved_close_rs(
@@ -315,10 +303,10 @@ pub(crate) fn list_lookup_resolved_close_rs(
 ) -> Result<(), SiftError> {
     for i in 0..2 {
         if !r.journal[i].is_null() {
-            rel_close_op(3, r.journal[i], lock)?;
+            sift_pdl_pg_index_close(r.journal[i], lock)?;
         }
         if !r.heap[i].is_null() {
-            rel_close_op(5, r.heap[i], lock)?;
+            sift_pdl_pg_relation_close(r.heap[i], lock)?;
         }
     }
     Ok(())
@@ -363,16 +351,16 @@ pub(crate) fn list_lookup_resolve_rs(
     let cols = unsafe { (*s).cols.cast::<CPdlColDef>() };
     let gdef: &CPdlColDef = unsafe { &*cols.add(r.group as usize) };
     let fkdef: &CPdlColDef = unsafe { &*cols.add(r.fk as usize) };
-    let fk_ty_raw = qa(0, base, (fkdef.attno - 1) as usize as *const c_void, 23);
-    let bt = call_b(1, &[], &[fk_ty_raw], &[5, 2])?;
-    let fk_int = qb(1, bt.u[0] as usize as *const c_void, ptr::null(), 17) != 0;
+    let fk_ty_raw = sift_pdl_atttype(base, (fkdef.attno - 1) as usize);
+    let bt = sift_pdl_pg_get_base_type(fk_ty_raw)?;
+    let fk_int = sift_pdl_integer_type(bt as usize) != 0;
     let byp_bad = if !d.bypass.is_null() {
         if r.bypass < 0 {
             true
         } else {
             let bdef = unsafe { cols.add(r.bypass as usize) };
-            let tk = call_b(2, &[bdef.cast()], &[], &[0, 24])?;
-            tk.u[0] == 0 || unsafe { (*bdef).kind != 1 } // SIFT_COLK_SCALAR == 1
+            let tk = sift_pdl_pg_f2_def_top_key(bdef.cast())?;
+            tk == 0 || unsafe { (*bdef).kind != 1 } // SIFT_COLK_SCALAR == 1
         }
     } else {
         false
@@ -397,9 +385,9 @@ pub(crate) fn list_lookup_resolve_rs(
     if !d.bypass.is_null() && !d.out[1].is_null() && d.raw[1].is_null() {
         return bad_leaf();
     }
-    let wait_lock = ddl || (qa(1, ptr::null(), ptr::null(), 10) != 0 && !journals.is_null());
+    let wait_lock = ddl || (sift_pdl_parallel_worker() != 0 && !journals.is_null());
     let fact_oid = rel_indrelid(index);
-    let owner_oid = qa(0, index, ptr::null(), 5);
+    let owner_oid = sift_pdl_owner(index);
     for i in 0..2 {
         let mut st = PDL_LOOKUP_BIND;
         r.heap[i] = open_lookup_heap(
@@ -425,12 +413,12 @@ pub(crate) fn list_lookup_resolve_rs(
             }
             return Ok(PDL_LOOKUP_BIND);
         }
-        let acl = call_b(1, &[], &[u64::from(oid), owner_oid], &[5, 0])?;
-        if acl.u[0] == 0 {
+        let acl = sift_pdl_pg_pg_class_aclcheck(u64::from(oid), owner_oid)?;
+        if acl == 0 {
             if !ddl {
                 return Ok(PDL_LOOKUP_BIND);
             }
-            let _ae = call_a(2, &[d.relation[i].cast()], &[], &[7])?;
+            sift_pdl_pg_aclcheck_error(d.relation[i].cast())?;
         }
         if rel_kind(r.heap[i]) != PDL_RELKIND_RELATION
             || u64::from(rel_am(r.heap[i])) != PDL_HEAP_TABLE_AM_OID
@@ -454,8 +442,8 @@ pub(crate) fn list_lookup_resolve_rs(
     if r.entity_pk == 0 || r.entity_attr == 0 || r.lk_attr == 0 {
         return Ok(PDL_LOOKUP_BIND);
     }
-    let uq = call_b(2, &[r.heap[0]], &[], &[0, 15, i64::from(r.entity_pk)])?;
-    r.unique = uq.u[0] as u32;
+    let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0])?;
+    r.unique = uq as u32;
     if r.unique == 0 {
         if ddl {
             ereport_err(
@@ -483,9 +471,9 @@ pub(crate) fn list_lookup_resolve_rs(
     }
     if ddl {
         if !d.where_sql.is_null() {
-            let op = call_b(1, &[index, r.heap[1], d.where_sql.cast()], &[1], &[1])?;
-            r.qual = op.p[3];
-            r.where_columns = op.p[4];
+            let op = sift_pdl_pg_prepare_where(index, r.heap[1], d.where_sql.cast(), 1)?;
+            r.qual = op.0;
+            r.where_columns = op.1;
         }
     } else {
         if !list_lookup_predicate_rs(index, r.heap[1], d.where_sql, &mut r.qual)? {

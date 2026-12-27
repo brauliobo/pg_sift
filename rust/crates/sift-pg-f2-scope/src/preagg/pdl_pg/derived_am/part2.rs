@@ -6,7 +6,8 @@ use super::*;
 pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut c_void, base: *mut c_void) {
     pg_call(|| {
         let mut cb = |base_rel: *mut c_void, oid: u32| -> Result<(), SiftError> {
-            let derived = rel_open_op(2, oid, PDL_ACCESS_SHARE_LOCK, false)?;
+            let derived =
+                sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
             let ops = derived_ops_rs(derived)?;
             let mut cand = derived_bound_rs(heap, derived, base_rel)?;
             let why_str: Option<String> = if cand.rel.is_null() {
@@ -47,7 +48,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut c_void, base: 
             if let Some(why) = why_str {
                 let dname = rel_name(derived);
                 let bname = rel_name(base_rel);
-                rel_close_op(3, derived, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(derived, PDL_ACCESS_SHARE_LOCK)?;
                 ereport_err(
                     PDL_ERR_INVALID_OBJ_DEF,
                     &format!(
@@ -57,7 +58,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut c_void, base: 
                     None,
                 )?;
             }
-            rel_close_op(3, derived, PDL_ACCESS_SHARE_LOCK)
+            sift_pdl_pg_index_close(derived, PDL_ACCESS_SHARE_LOCK)
         };
         let _ = visit_derived_deps(base, Some(&mut cb))?;
         Ok(())
@@ -71,10 +72,11 @@ pub unsafe fn sift_derived_flush_requests() {
         if !unsafe { sift_derived_demand_next(0, &mut demand) } {
             return Ok(());
         }
-        let _push = call_a(6, &[], &[], &[15, 0])?;
+        sift_pdl_pg_push_active_snapshot(core::ptr::null_mut())?;
         let res = (|| -> Result<(), SiftError> {
             loop {
-                let base = rel_open_op(6, demand.base, PDL_ACCESS_SHARE_LOCK, false)?;
+                let base =
+                    sift_pdl_pg_try_relation_open(u64::from(demand.base), PDL_ACCESS_SHARE_LOCK)?;
                 if !base.is_null() {
                     let r = (|| -> Result<(), SiftError> {
                         if demand.journal {
@@ -99,7 +101,7 @@ pub unsafe fn sift_derived_flush_requests() {
                         }
                         Ok(())
                     })();
-                    let _ = rel_close_op(5, base, PDL_ACCESS_SHARE_LOCK);
+                    let _ = sift_pdl_pg_relation_close(base, PDL_ACCESS_SHARE_LOCK);
                     r?;
                 }
                 if !unsafe { sift_derived_demand_next(demand.base, &mut demand) } {
@@ -108,7 +110,7 @@ pub unsafe fn sift_derived_flush_requests() {
             }
             Ok(())
         })();
-        let _ = call_a(6, &[], &[], &[15, 1]);
+        let _ = sift_pdl_pg_pop_active_snapshot();
         res
     });
 }

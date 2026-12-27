@@ -12,14 +12,14 @@ pub(crate) fn derived_choose_base_rs(
     let ops = derived_ops_rs(index)?;
     let mut base_error: Option<String> = None;
     let mut reject = BaseReject::default();
-    let pr = call_a(5, &[index], &[], &[8])?;
-    let predicate = pr.u[0] as *mut c_void;
+    let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+    let predicate = pr;
     let name = derived_base_name_ptr(index);
-    let tbl_am = qa(1, ptr::null(), ptr::null(), 4) as u32;
-    let col_am = qa(1, ptr::null(), ptr::null(), 3) as u32;
+    let tbl_am = sift_pdl_tbl_am();
+    let col_am = sift_pdl_col_am();
     let indexes = if rel_am(heap) != tbl_am {
-        let il = call_a(4, &[heap], &[], &[0])?;
-        il.u[0] as *mut c_void
+        let il = sift_pdl_pg_relation_get_index_list(heap)?;
+        il
     } else {
         ptr::null_mut()
     };
@@ -47,14 +47,16 @@ pub(crate) fn derived_choose_base_rs(
         required: req_bms,
     };
     if building && named != 0 && pinned == 0 {
-        let hr = call_a(4, &[], &[u64::from(named)], &[1])?;
-        let parent = rel_open_op(0, hr.u[0] as u32, PDL_ACCESS_SHARE_LOCK, true)?;
-        ancestor = rel_open_op(2, named, PDL_ACCESS_SHARE_LOCK, false)?;
-        let bi = call_a(5, &[ancestor], &[], &[5])?;
-        ancestor_info = bi.u[0] as *mut c_void;
-        let amap = call_a(5, &[heap, parent], &[], &[6])?;
-        map = amap.u[0] as *mut c_void;
-        rel_close_op(1, parent, PDL_ACCESS_SHARE_LOCK)?;
+        let hr = sift_pdl_pg_index_get_relation(u64::from(named), 0)?;
+        let parent =
+            sift_pdl_pg_table_open(u64::from(hr as u32), PDL_ACCESS_SHARE_LOCK, u64::from(true))?;
+        ancestor =
+            sift_pdl_pg_index_open(u64::from(named), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
+        let bi = sift_pdl_pg_build_index_info(ancestor)?;
+        ancestor_info = bi;
+        let amap = sift_pdl_pg_build_attrmap_by_name(heap, parent)?;
+        map = amap;
+        sift_pdl_pg_table_close(parent, PDL_ACCESS_SHARE_LOCK)?;
     }
     let mut matches = 0i32;
     let mut prefix = -1i32;
@@ -77,27 +79,27 @@ pub(crate) fn derived_choose_base_rs(
             if !name.is_null() && oid != pinned && ancestor.is_null() {
                 continue;
             }
-            let ex_m = call_c(7, &[exclude], &[u64::from(oid)], &[6, 6])?;
-            if ex_m.u[0] != 0 {
+            let ex_m = sift_pdl_pg_list_member_oid(exclude, u64::from(oid));
+            if ex_m != 0 {
                 continue;
             }
-            let am_a = call_a(4, &[], &[u64::from(oid)], &[2])?;
-            if am_a.u[0] as u32 != col_am {
+            let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
+            if am_a as u32 != col_am {
                 continue;
             }
-            let jm = call_a(5, &[], &[u64::from(oid)], &[19])?;
-            if jm.u[0] != 0 {
+            let jm = sift_pdl_pg_scope_journal_managed(u64::from(oid))?;
+            if jm != 0 {
                 continue;
             }
-            cand.rel = rel_open_op(6, oid, PDL_ACCESS_SHARE_LOCK, false)?;
+            cand.rel = sift_pdl_pg_try_relation_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
             if cand.rel.is_null() {
                 continue;
             }
             let anc_ok = if ancestor.is_null() {
                 true
             } else {
-                let ub = call_a(5, &[cand.rel, ancestor, ancestor_info, map], &[], &[4])?;
-                ub.u[0] != 0
+                let ub = sift_pdl_pg_compare_index_info(cand.rel, ancestor, ancestor_info, map)?;
+                ub != 0
             };
             let want_rej = required && !name.is_null() && oid == pinned;
             if anc_ok
@@ -126,8 +128,8 @@ pub(crate) fn derived_choose_base_rs(
                 let better = if best.rel.is_null() || n > prefix {
                     true
                 } else if n == prefix {
-                    let cc = qa(2, cand.store.cast(), ptr::null(), 20) as i32;
-                    let bc = qa(2, best.store.cast(), ptr::null(), 20) as i32;
+                    let cc = sift_pdl_store_ncols(cand.store.cast()) as i32;
+                    let bc = sift_pdl_store_ncols(best.store.cast()) as i32;
                     cc < bc || (cc == bc && oid < rel_oid(best.rel))
                 } else {
                     false
@@ -141,8 +143,8 @@ pub(crate) fn derived_choose_base_rs(
         }
     }
     if !ancestor.is_null() {
-        let _fm = call_a(5, &[map], &[], &[7])?;
-        rel_close_op(3, ancestor, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_free_attrmap(map)?;
+        sift_pdl_pg_index_close(ancestor, PDL_ACCESS_SHARE_LOCK)?;
     }
     if required && best.rel.is_null() {
         if let Some(be) = base_error {
@@ -211,25 +213,19 @@ pub(super) fn set_option_list(
 ) -> Result<*mut c_void, SiftError> {
     let cn = CString::new(name).unwrap_or_default();
     let cv = CString::new(value).unwrap_or_default();
-    let a = call_a(
-        5,
-        &[
-            options,
-            cn.as_ptr().cast_mut().cast(),
-            cv.as_ptr().cast_mut().cast(),
-        ],
-        &[],
-        &[13],
+    let a = sift_pdl_pg_make_options(
+        options,
+        cn.as_ptr().cast_mut().cast(),
+        cv.as_ptr().cast_mut().cast(),
     )?;
-    Ok(a.p[0])
+    Ok(a)
 }
 
 pub(super) fn derived_set_options_rs(
     index: *mut c_void,
     cmds: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut a = SiftPdlArgs::new(&[index, cmds.cast_mut()], &[], &[2]);
-    leaf_a(5, &mut a)
+    sift_pdl_pg_update_options(index, cmds.cast_mut())
 }
 
 pub(super) fn pinned_base(heap: *mut c_void, index: *mut c_void) -> Result<u32, SiftError> {
@@ -242,16 +238,11 @@ pub(super) fn pinned_base(heap: *mut c_void, index: *mut c_void) -> Result<u32, 
 }
 
 pub(super) fn qualified_index(oid: u32) -> Result<String, SiftError> {
-    let ns = call_a(4, &[], &[u64::from(oid)], &[4])?;
-    let nsn = call_a(4, &[], &[ns.u[0]], &[5])?;
-    let rn = call_a(4, &[], &[u64::from(oid)], &[3])?;
-    let qq = call_a(
-        4,
-        &[nsn.u[0] as *mut c_void, rn.u[0] as *mut c_void],
-        &[],
-        &[15],
-    )?;
-    Ok(unsafe { cstr_to_str(qq.u[0] as *const c_char) }.to_owned())
+    let ns = sift_pdl_pg_get_rel_namespace(u64::from(oid))?;
+    let nsn = sift_pdl_pg_namespace_name(ns)?;
+    let rn = sift_pdl_pg_rel_name(u64::from(oid))?;
+    let qq = sift_pdl_pg_quote_qualified_identifier(nsn, rn)?;
+    Ok(unsafe { cstr_to_str(qq as *const c_char) }.to_owned())
 }
 
 pub(super) fn sync_partition(
@@ -261,27 +252,24 @@ pub(super) fn sync_partition(
     refresh: c_int,
     attach: bool,
 ) -> Result<(), SiftError> {
-    let hr = call_a(4, &[], &[u64::from(oid)], &[1])?;
-    let heap = rel_open_op(0, hr.u[0] as u32, PDL_ACCESS_SHARE_LOCK, true)?;
-    let index = rel_open_op(2, oid, PDL_SHARE_UPDATE_EXCL_LOCK, true)?;
+    let hr = sift_pdl_pg_index_get_relation(u64::from(oid), 0)?;
+    let heap =
+        sift_pdl_pg_table_open(u64::from(hr as u32), PDL_ACCESS_SHARE_LOCK, u64::from(true))?;
+    let index =
+        sift_pdl_pg_index_open(u64::from(oid), PDL_SHARE_UPDATE_EXCL_LOCK, u64::from(true))?;
     let partitioned = rel_kind(index) == PDL_RELKIND_PART_INDEX;
     let mut base = 0u32;
     let mut options = ptr::null_mut();
-    let _cs = call_a(2, &[], &[], &[14])?;
+    sift_pdl_pg_check_stack_depth()?;
     let pops = derived_ops_rs(parent)?;
     let cops = derived_ops_rs(index)?;
-    let eq = call_a(
-        5,
-        &[
-            parent,
-            index,
-            pops.cast_mut().cast(),
-            cops.cast_mut().cast(),
-        ],
-        &[],
-        &[18],
+    let eq = sift_pdl_pg_describe_keys(
+        parent,
+        index,
+        pops.cast_mut().cast(),
+        cops.cast_mut().cast(),
     )?;
-    if eq.u[0] == 0 {
+    if eq == 0 {
         ereport_err(
             PDL_ERR_INVALID_OBJ_DEF,
             &format!(
@@ -308,24 +296,24 @@ pub(super) fn sync_partition(
                 qualified_index(bound)?
             );
             let csql = CString::new(sql).unwrap_or_default();
-            let _sp = call_a(5, &[csql.as_ptr().cast_mut().cast()], &[], &[3])?;
+            sift_pdl_pg_attach_partition(csql.as_ptr().cast_mut().cast())?;
             base = bound;
         }
         if base == 0 || (!partitioned && bound != base) {
-            let rn = call_a(4, &[], &[u64::from(parent_base)], &[3])?;
+            let rn = sift_pdl_pg_rel_name(u64::from(parent_base))?;
             ereport_err(
                 PDL_ERR_INVALID_OBJ_DEF,
                 &format!(
                     "derived index \"{}\" must bind to a partition of base index \"{}\"",
                     rel_name(index),
-                    unsafe { cstr_to_str(rn.u[0] as *const c_char) }
+                    unsafe { cstr_to_str(rn as *const c_char) }
                 ),
                 None,
                 None,
             )?;
         }
-        let rn = call_a(4, &[], &[u64::from(base)], &[3])?;
-        let local = unsafe { cstr_to_str(rn.u[0] as *const c_char) };
+        let rn = sift_pdl_pg_rel_name(u64::from(base))?;
+        let local = unsafe { cstr_to_str(rn as *const c_char) };
         if name.is_null() || unsafe { cstr_to_str(name) } != local {
             options = set_option_list(options, "base", local)?;
         }
@@ -353,15 +341,15 @@ pub(super) fn sync_partition(
         }
     }
     if partitioned {
-        let ch = call_a(4, &[], &[u64::from(oid), PDL_NO_LOCK], &[11])?;
-        let children = ch.u[0] as *mut c_void;
+        let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
+        let children = ch;
         for i in 0..list_len(children) {
             sync_partition(index, list_nth_oid(children, i), base, refresh, attach)?;
         }
         list_free_pg(children)?;
     }
-    rel_close_op(3, index, PDL_NO_LOCK)?;
-    rel_close_op(1, heap, PDL_ACCESS_SHARE_LOCK)
+    sift_pdl_pg_index_close(index, PDL_NO_LOCK)?;
+    sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)
 }
 
 pub(super) fn sync_attached(
@@ -369,7 +357,11 @@ pub(super) fn sync_attached(
     child: u32,
     attach: bool,
 ) -> Result<(), SiftError> {
-    let heap = rel_open_op(0, rel_indrelid(parent), PDL_NO_LOCK, true)?;
+    let heap = sift_pdl_pg_table_open(
+        u64::from(rel_indrelid(parent)),
+        PDL_NO_LOCK,
+        u64::from(true),
+    )?;
     let named = pinned_base(heap, parent)?;
     let base = derived_partition_base_rs(named, heap)?;
     let refresh = derived_refresh_mode_rs(parent);
@@ -387,7 +379,7 @@ pub(super) fn sync_attached(
         )?;
     }
     sync_partition(parent, child, base, refresh, attach)?;
-    rel_close_op(1, heap, PDL_NO_LOCK)
+    sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
 }
 
 pub(super) fn derived_localize_base_rs(index: *mut c_void) -> Result<(), SiftError> {
@@ -395,45 +387,48 @@ pub(super) fn derived_localize_base_rs(index: *mut c_void) -> Result<(), SiftErr
     if name.is_null() {
         return Ok(());
     }
-    let heap = rel_open_op(0, rel_indrelid(index), PDL_NO_LOCK, true)?;
+    let heap =
+        sift_pdl_pg_table_open(u64::from(rel_indrelid(index)), PDL_NO_LOCK, u64::from(true))?;
     let base = if rel_kind(index) == PDL_RELKIND_PART_INDEX {
         derived_partition_base_rs(pinned_base(heap, index)?, heap)?
     } else {
         derived_base_oid_rs(heap, rel_oid(index))?
     };
     if base != 0 {
-        let rn = call_a(4, &[], &[u64::from(base)], &[3])?;
-        let local = unsafe { cstr_to_str(rn.u[0] as *const c_char) };
+        let rn = sift_pdl_pg_rel_name(u64::from(base))?;
+        let local = unsafe { cstr_to_str(rn as *const c_char) };
         if !local.is_empty() && unsafe { cstr_to_str(name) } != local {
             let opts = set_option_list(ptr::null_mut(), "base", local)?;
             derived_set_options_rs(index, opts)?;
         }
     }
-    rel_close_op(1, heap, PDL_NO_LOCK)
+    sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
 }
 
 pub(super) fn sync_table_partition(name: *mut c_void, attaching: bool) -> Result<(), SiftError> {
-    let rv = call_a(4, &[name], &[0, PDL_NO_LOCK], &[12])?;
-    let heap = rel_open_op(0, rv.u[0] as u32, PDL_NO_LOCK, true)?;
-    let il = call_a(4, &[heap], &[], &[0])?;
-    let indexes = il.u[0] as *mut c_void;
+    let rv = sift_pdl_pg_range_var_get_relid(name, PDL_NO_LOCK, 0)?;
+    let heap = sift_pdl_pg_table_open(u64::from(rv as u32), PDL_NO_LOCK, u64::from(true))?;
+    let il = sift_pdl_pg_relation_get_index_list(heap)?;
+    let indexes = il;
     for i in 0..list_len(indexes) {
         let idxoid = list_nth_oid(indexes, i);
-        let am_a = call_a(4, &[], &[u64::from(idxoid)], &[2])?;
-        if unsafe { sift_am_oid_is_derived(am_a.u[0] as u32) } {
-            let index = rel_open_op(2, idxoid, PDL_ACCESS_SHARE_LOCK, false)?;
-            if attaching && qa(0, index, ptr::null(), 4) != 0 {
-                let pp = call_a(4, &[], &[u64::from(idxoid)], &[10])?;
-                let parent = rel_open_op(2, pp.u[0] as u32, PDL_NO_LOCK, false)?;
+        let am_a = sift_pdl_pg_relid_relam(u64::from(idxoid))?;
+        if unsafe { sift_am_oid_is_derived(am_a as u32) } {
+            let index =
+                sift_pdl_pg_index_open(u64::from(idxoid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
+            if attaching && sift_pdl_is_partition(index) != 0 {
+                let pp = sift_pdl_pg_get_partition_parent(u64::from(idxoid), 0)?;
+                let parent =
+                    sift_pdl_pg_index_open(u64::from(pp as u32), PDL_NO_LOCK, u64::from(false))?;
                 sync_attached(parent, idxoid, false)?;
-                rel_close_op(3, parent, PDL_NO_LOCK)?;
+                sift_pdl_pg_index_close(parent, PDL_NO_LOCK)?;
             } else if !attaching {
                 derived_localize_base_rs(index)?;
             }
-            rel_close_op(3, index, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(index, PDL_NO_LOCK)?;
         }
     }
-    rel_close_op(1, heap, PDL_NO_LOCK)
+    sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
 }
 
 /* ---- C-ABI Exports ---- */
@@ -458,21 +453,25 @@ pub unsafe extern "C" fn sift_derived_base_oid(heap: *mut c_void, indexoid: u32)
 
 pub unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool {
     pg_call_val(|| {
-        let am = qa(1, ptr::null(), ptr::null(), 1) as u32;
+        let am = sift_pdl_preagg_am();
         let baseoid = rel_oid(base);
-        let heap = rel_open_op(0, rel_indrelid(base), PDL_ACCESS_SHARE_LOCK, true)?;
-        let il = call_a(4, &[heap], &[], &[0])?;
-        let indexes = il.u[0] as *mut c_void;
+        let heap = sift_pdl_pg_table_open(
+            u64::from(rel_indrelid(base)),
+            PDL_ACCESS_SHARE_LOCK,
+            u64::from(true),
+        )?;
+        let il = sift_pdl_pg_relation_get_index_list(heap)?;
+        let indexes = il;
         let mut found = false;
         for i in 0..list_len(indexes) {
             let oid = list_nth_oid(indexes, i);
-            let am_a = call_a(4, &[], &[u64::from(oid)], &[2])?;
-            if am_a.u[0] as u32 == am && derived_base_oid_rs(heap, oid)? == baseoid {
+            let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
+            if am_a as u32 == am && derived_base_oid_rs(heap, oid)? == baseoid {
                 found = true;
                 break;
             }
         }
-        rel_close_op(1, heap, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
         Ok(found)
     })
 }
@@ -481,8 +480,8 @@ pub unsafe fn sift_derived_has_preagg(base: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_derived_plan_base_oid(heap: *mut c_void, indexoid: u32) -> u32 {
     pg_call_val(|| {
         let heapoid = rel_oid(heap);
-        let inval = qa(1, ptr::null(), ptr::null(), 13);
-        let cid = qa(1, ptr::null(), ptr::null(), 14) as u32;
+        let inval = sift_pdl_invalidations();
+        let cid = sift_pdl_command_id();
         let mut base = 0u32;
         if unsafe { sift_derived_plan_base_get(indexoid, heapoid, inval, cid, &mut base) } {
             return Ok(base);
@@ -555,15 +554,15 @@ pub(crate) unsafe fn sift_derived_base_quarantined(heap: *mut c_void, index: *mu
         if oid == 0 || oid == rel_oid(heap) {
             return Ok(false);
         }
-        let rel = rel_open_op(9, oid, PDL_ACCESS_SHARE_LOCK, false)?;
+        let rel = sift_pdl_pg_try_index_open_nowait(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
         if rel.is_null() {
             return Ok(false);
         }
         let mut peek = CPdlMetaPeek::default();
-        let _pk = call_a(5, &[rel, (&raw mut peek).cast()], &[], &[15])?;
+        sift_pdl_pg_meta_peek_format(rel, (&raw mut peek).cast())?;
         let quar = (peek.flags & PDL_META_QUARANTINED) != 0
             || unsafe { crate::host::sift_index_quarantined(rel) };
-        rel_close_op(3, rel, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
         Ok(quar)
     })
 }

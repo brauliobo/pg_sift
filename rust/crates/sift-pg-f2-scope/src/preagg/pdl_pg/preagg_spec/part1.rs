@@ -13,8 +13,8 @@ pub(super) fn preagg_spec(
     let sketches = pa_opt_str(opt, |o| o.sketches);
     let grouping_sets = pa_opt_str(opt, |o| o.grouping_sets);
     let store = unsafe { (*base).store.cast::<c_void>() };
-    let mut phys_schema = unsafe { *(qa(2, store, ptr::null(), 25) as *const CColSchema) };
-    phys_schema.ncols = qa(2, store, ptr::null(), 20) as c_int;
+    let mut phys_schema = unsafe { *(sift_pdl_schema(store) as *const CColSchema) };
+    phys_schema.ncols = sift_pdl_store_ncols(store) as c_int;
     let schema: *const CColSchema = &phys_schema;
     let mut d = PreaggDecl::default();
     if let Some(why) = read_decl(opt, &mut d)? {
@@ -22,8 +22,8 @@ pub(super) fn preagg_spec(
     }
     d.paths.measures = d.measures.as_ptr();
     d.paths.dims = d.dims.as_ptr();
-    let pr = call_a(5, &[index], &[], &[8])?;
-    if !unsafe { sift_derived_predicate_ok(pr.u[0] as *mut c_void, true) } {
+    let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+    if !unsafe { sift_derived_predicate_ok(pr, true) } {
         return Ok(Some(
             "A preaggregate predicate must use immutable, leakproof built-in functions.".to_owned(),
         ));
@@ -40,10 +40,10 @@ pub(super) fn preagg_spec(
         return Ok(Some(unsafe { cstr_to_str(why_p) }.to_owned()));
     }
     // add_key_dims
-    let keys = qa(0, index, ptr::null(), 15) as usize;
-    let ex = call_a(5, &[index], &[], &[9])?;
-    let exprs = ex.u[0] as *const c_void;
-    let indkey = qa(0, index, ptr::null(), 16) as *const i16;
+    let keys = sift_pdl_index_nkeys(index) as usize;
+    let ex = sift_pdl_pg_relation_get_index_expressions(index)?;
+    let exprs = ex as *const c_void;
+    let indkey = sift_pdl_indkey(index);
     let base_leaf = unsafe { (*base).leaf };
     let mut expr_i = 0i32;
     for i in 0..keys {
@@ -156,13 +156,8 @@ pub(super) fn preagg_spec(
     }
     let heap_oid = rel_oid(heap);
     for &name in &d.filters {
-        let an = call_b(
-            1,
-            &[name.cast_mut().cast()],
-            &[u64::from(heap_oid)],
-            &[5, 8],
-        )?;
-        let att = an.u[0] as i16;
+        let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(heap_oid))?;
+        let att = an as i16;
         let lf = if att > 0 {
             i32::from(unsafe { *base_leaf.add(att as usize) })
         } else {
@@ -218,7 +213,7 @@ pub(super) fn preagg_spec(
     let mut include_leaves = [0; SIFT_PREAGG_MAX_MEAS];
     let mut ninclude = 0usize;
     if measures.is_null() {
-        let natts = qa(0, index, ptr::null(), 14) as usize;
+        let natts = sift_pdl_index_natts(index) as usize;
         for i in keys..natts {
             if ninclude >= SIFT_PREAGG_MAX_MEAS {
                 return Ok(Some(
@@ -280,13 +275,8 @@ pub(super) fn preagg_spec(
         for k in 0..(nsets as usize) {
             for j in 0..(set_ndims[k] as usize) {
                 let name = dim_names[k * SIFT_PREAGG_MAX_DIMS + j];
-                let an = call_b(
-                    1,
-                    &[name.cast_mut().cast()],
-                    &[u64::from(heap_oid)],
-                    &[5, 8],
-                )?;
-                let att = an.u[0] as i16;
+                let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(heap_oid))?;
+                let att = an as i16;
                 let lf = if att > 0 {
                     i32::from(unsafe { *base_leaf.add(att as usize) })
                 } else {
@@ -491,17 +481,12 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
             }
             return Ok(ptr::null_mut());
         }
-        if creating && qa(1, ptr::null(), ptr::null(), 9) == 0 {
+        if creating && sift_pdl_parallel_mode() == 0 {
             unsafe { sift_list_lookup_ddl(&(*s).lookup) };
         }
-        let pr = call_a(5, &[index], &[], &[8])?;
+        let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
         unsafe {
-            sift_rs_preagg_spec_prepare_finish(
-                s,
-                base,
-                preagg_index_granularity_rs(index),
-                pr.u[0] as *mut c_void,
-            );
+            sift_rs_preagg_spec_prepare_finish(s, base, preagg_index_granularity_rs(index), pr);
         }
         Ok(s.cast())
     })

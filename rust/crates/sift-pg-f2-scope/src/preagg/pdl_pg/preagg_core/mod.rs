@@ -81,16 +81,16 @@ pub(crate) fn preagg_index_granularity_rs(index: *const c_void) -> c_int {
 pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftError> {
     f2c_phase_visit(168);
     let my_heap = rel_indrelid(journal);
-    let db = qa(1, ptr::null(), ptr::null(), 8) as u32;
+    let db = sift_pdl_my_database();
     depend_scan_each(rel_oid(journal), |edge| {
         if edge.deptype != PDL_DEPENDENCY_NORMAL || edge.subid != 0 || edge.rel_subid != 0 {
             return Ok(());
         }
-        let am_a = call_a(4, &[], &[u64::from(edge.rel)], &[2])?;
-        if derived_kind_rs(am_a.u[0] as u32) != PDL_AM_PREAGG {
+        let am_a = sift_pdl_pg_relid_relam(u64::from(edge.rel))?;
+        if derived_kind_rs(am_a as u32) != PDL_AM_PREAGG {
             return Ok(());
         }
-        let index = rel_open_op(9, edge.rel, PDL_ACCESS_SHARE_LOCK, false)?;
+        let index = sift_pdl_pg_try_index_open_nowait(u64::from(edge.rel), PDL_ACCESS_SHARE_LOCK)?;
         if index.is_null() {
             return Ok(());
         }
@@ -111,7 +111,7 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
             }
             Ok(())
         })();
-        let _ = rel_close_op(5, index, PDL_ACCESS_SHARE_LOCK);
+        let _ = sift_pdl_pg_relation_close(index, PDL_ACCESS_SHARE_LOCK);
         r
     })
 }
@@ -132,8 +132,8 @@ pub(super) fn raw_col_name(node: *const c_void) -> *const c_char {
 }
 
 pub(super) fn strip_relabel_const(node: *const c_void) -> Result<*const c_void, SiftError> {
-    let a = call_b(1, &[node.cast_mut()], &[], &[3, 13])?;
-    Ok(a.u[0] as *const c_void)
+    let a = sift_pdl_pg_strip_relabel_const(node.cast_mut());
+    Ok(a as *const c_void)
 }
 
 pub(super) fn resolve_cond_leaf(
@@ -147,13 +147,8 @@ pub(super) fn resolve_cond_leaf(
         if name.is_null() {
             return Ok(-1);
         }
-        let an = call_b(
-            1,
-            &[name.cast_mut().cast()],
-            &[u64::from(rel_oid(ctx.heap))],
-            &[5, 8],
-        )?;
-        let att = an.u[0] as i16;
+        let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(rel_oid(ctx.heap)))?;
+        let att = an as i16;
         let leaf = if att > 0 {
             i32::from(unsafe { *ctx.att_leaf.add(att as usize) })
         } else {
@@ -166,11 +161,11 @@ pub(super) fn resolve_cond_leaf(
         return Ok(leaf);
     }
     let n = strip_relabel_const(node)?;
-    if n.is_null() || qb(0, n, ptr::null(), 0) != 1 {
+    if n.is_null() || sift_pdl_node_tag(n) != 1 {
         return Ok(-1);
     }
     let mut vo = [0u64; 4];
-    qb(0, n, vo.as_mut_ptr().cast(), 1);
+    sift_pdl_var(n, vo.as_mut_ptr().cast());
     let att = vo[2] as i32;
     if att <= 0 {
         return Ok(-1);
@@ -194,12 +189,12 @@ pub(super) fn parse_cond_binop(
 ) -> Result<bool, SiftError> {
     let (opname, lhs, rhs): (*const c_char, *const c_void, *const c_void) = if ctx.is_raw {
         let mut ao = [0u64; 4];
-        qb(0, node, ao.as_mut_ptr().cast(), 14);
+        sift_pdl_raw_expr(node, ao.as_mut_ptr().cast());
         let nl = ao[1] as *const c_void;
         let opn = if ao[0] != 0 && list_len(nl) == 1 {
             let n0 = list_nth_ptr(nl, 0);
-            if qb(0, n0, ptr::null(), 0) == 19 {
-                qb(0, n0, ptr::null(), 16) as *const c_char
+            if sift_pdl_node_tag(n0) == 19 {
+                sift_pdl_string(n0)
             } else {
                 ptr::null()
             }
@@ -209,17 +204,13 @@ pub(super) fn parse_cond_binop(
         (opn, ao[2] as *const c_void, ao[3] as *const c_void)
     } else {
         let mut oo = [0u64; 4];
-        qb(0, node, oo.as_mut_ptr().cast(), 9);
+        sift_pdl_operator(node, oo.as_mut_ptr().cast());
         let args = oo[3] as *const c_void;
         if list_len(args) != 2 {
             return Ok(false);
         }
-        let on = call_b(1, &[], &[oo[0]], &[5, 15])?;
-        (
-            on.u[0] as *const c_char,
-            list_nth_ptr(args, 0),
-            list_nth_ptr(args, 1),
-        )
+        let on = sift_pdl_pg_get_opname(oo[0])?;
+        (on, list_nth_ptr(args, 0), list_nth_ptr(args, 1))
     };
     if unsafe { sift_preagg_cond_op(opname, false) } == 0 || lhs.is_null() || rhs.is_null() {
         return Ok(false);
@@ -247,14 +238,14 @@ pub(super) fn parse_cond_binop(
         }
     };
     let expected_tag = if ctx.is_raw { 16 } else { 2 };
-    if cnode.is_null() || qb(0, cnode, ptr::null(), 0) != expected_tag {
+    if cnode.is_null() || sift_pdl_node_tag(cnode) != expected_tag {
         return Ok(false);
     }
     let mut lit = unsafe { core::mem::zeroed::<SiftCondLiteralC>() };
     if ctx.is_raw {
-        qb(0, cnode, (&raw mut lit).cast(), 13);
+        sift_pdl_literal(cnode, (&raw mut lit).cast());
     } else {
-        let _pl = call_b(3, &[cnode.cast_mut(), (&raw mut lit).cast()], &[], &[2])?;
+        sift_pdl_pg_const_literal(cnode.cast_mut(), (&raw mut lit).cast())?;
     }
     let col = unsafe { &*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize) };
     let mut t = unsafe { core::mem::zeroed::<SiftPreaggCondTermC>() };
@@ -277,10 +268,10 @@ pub(super) fn parse_cond_node(
     if node.is_null() {
         return Ok(false);
     }
-    let tag = qb(0, node, ptr::null(), 0);
+    let tag = sift_pdl_node_tag(node);
     if tag == 8 {
         let mut bo = [0u64; 2];
-        qb(0, node, bo.as_mut_ptr().cast(), 6);
+        sift_pdl_bool_expr(node, bo.as_mut_ptr().cast());
         if bo[0] == 0 {
             return Ok(false);
         }
@@ -313,7 +304,7 @@ pub(super) fn parse_cond_node(
     }
     if tag == 6 {
         let mut no = [0u64; 3];
-        qb(0, node, no.as_mut_ptr().cast(), 4);
+        sift_pdl_null_test(node, no.as_mut_ptr().cast());
         let l = resolve_cond_leaf(no[0] as *const c_void, ctx, &mut sleaf)?;
         if no[1] != 0 || l < 0 {
             return Ok(false);
@@ -333,7 +324,7 @@ pub(super) fn parse_cond_node(
     }
     if tag == 7 {
         let mut bo = [0u64; 2];
-        qb(0, node, bo.as_mut_ptr().cast(), 5);
+        sift_pdl_bool_test(node, bo.as_mut_ptr().cast());
         if bo[1] != 1 && bo[1] != 2 {
             return Ok(false);
         }
@@ -415,8 +406,8 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(index: *mut c_void, out: *mut c
             }
         }
         let cs = CString::new(s).unwrap_or_default();
-        let mut a = SiftPdlArgs::new(&[out, cs.as_ptr().cast_mut().cast()], &[], &[20]);
-        leaf_a(5, &mut a)
+
+        sift_pdl_pg_append_string_info_string(out, cs.as_ptr().cast_mut().cast())
     });
 }
 
@@ -440,7 +431,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
     }
     let v = unsafe { &*verdict };
     let mut so = [0u64; 4];
-    qb(1, snap, so.as_mut_ptr().cast(), 0);
+    sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
     if !v.certified_checked
         || v.certified_snap != snap
         || v.certified_completions != so[1]
@@ -461,7 +452,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_set(
         return;
     }
     let mut so = [0u64; 4];
-    qb(1, snap, so.as_mut_ptr().cast(), 0);
+    sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
     let v = unsafe { &mut *verdict };
     v.certified_checked = true;
     v.certified_current = current;
@@ -491,19 +482,14 @@ pub(crate) unsafe fn sift_preagg_verdict(index: *mut c_void) -> *mut SiftJournal
             return Ok(ptr::null_mut());
         }
         let cache = palloc_pg(size_of::<SiftJournalVerdict>(), true)?.cast::<SiftJournalVerdict>();
-        let hc = call_b(
-            2,
-            &[
-                c"sift lookup verdicts".as_ptr().cast_mut().cast(),
-                qa(1, ptr::null(), ptr::null(), 12) as *mut c_void,
-            ],
-            &[
-                size_of::<JournalKey>() as u64,
-                size_of::<JournalEntry>() as u64,
-            ],
-            &[5, 0, 8],
+        let hc = sift_pdl_pg_hash_create(
+            8,
+            c"sift lookup verdicts".as_ptr().cast_mut().cast(),
+            sift_pdl_current_context(),
+            size_of::<JournalKey>() as u64,
+            size_of::<JournalEntry>() as u64,
         )?;
-        unsafe { (*cache).entries = hc.p[2] };
+        unsafe { (*cache).entries = hc };
         Ok(cache)
     })
 }
@@ -532,7 +518,7 @@ pub unsafe fn sift_derived_list_stamps_current(
 ) -> bool {
     pg_call_val(|| {
         let mut so = [0u64; 4];
-        qb(1, snap, so.as_mut_ptr().cast(), 0);
+        sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
         let mut key = unsafe { core::mem::zeroed::<JournalKey>() };
         key.snapshot = snap;
         key.completions = so[1];
@@ -544,15 +530,11 @@ pub unsafe fn sift_derived_list_stamps_current(
                 STAMPS_PREFIX_LEN,
             );
         }
-        let mut hs = SiftPdlArgs::new(
-            &[unsafe { (*verdict).entries }, (&raw mut key).cast()],
-            &[],
-            &[5, 1, 1],
-        ); // HASH_ENTER
-        leaf_b(2, &mut hs)?;
-        let entry = hs.p[2].cast::<JournalEntry>();
-        if hs.u[0] == 0 {
-            if qa(1, ptr::null(), ptr::null(), 10) == 0 {
+        // HASH_ENTER
+        let hs = sift_pdl_pg_hash_search(1, unsafe { (*verdict).entries }, (&raw mut key).cast())?;
+        let entry = hs.0.cast::<JournalEntry>();
+        if hs.1 == 0 {
+            if sift_pdl_parallel_worker() == 0 {
                 unsafe { crate::host::sift_f2_journal_flush() };
             }
             let cur = unsafe { sift_derived_list_mvcc_ok(lookup, snap) };
