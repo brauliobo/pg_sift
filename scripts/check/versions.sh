@@ -21,7 +21,7 @@ check() { # ROOT: prints every mismatch; exits 1 if there is one
 	[[ -n $c && $rel =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "check-versions: no extension version in pg_sift.control or no X.Y.Z pkgver in packaging/PKGBUILD" >&2; return 1; }
 	m=${rel%.*}
 	[[ $c == "$m" || $c == "$rel" ]] || bad+=("pg_sift.control is $c, not $m or $rel (release $rel)")
-	[[ $(sed -n 's/^#define SIFT_MODULE_VERSION[[:space:]]*"\(.*\)"/\1/p' "$r/src/core/ffi.h") == "$c" ]] || bad+=("src/core/ffi.h SIFT_MODULE_VERSION is not $c")
+	[[ $(sed -n 's/^#define SIFT_MODULE_VERSION[[:space:]]*"\(.*\)"/\1/p' "$r/postgres/include/core/ffi.h") == "$c" ]] || bad+=("postgres/include/core/ffi.h SIFT_MODULE_VERSION is not $c")
 	for f in sqlite/VERSION mariadb/VERSION; do
 		[[ $(<"$r/$f") == "$rel" ]] || bad+=("$f is $(<"$r/$f"), not $rel")
 	done
@@ -49,8 +49,8 @@ selftest() {
 	local repo expect=0
 	repo=$(cd "$(dirname "$0")/../.." && pwd); d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 	fixture() { # DIR: the files the check reads, the sql/ names as empty files
-		rm -rf "$1" && mkdir -p "$1/src/core" "$1/packaging/debian" "$1/Formula" "$1/sqlite" "$1/mariadb" "$1/sql" "$1/docs"
-		(cd "$repo" && cp pg_sift.control META.json README.md CHANGELOG.md "$1/" && cp src/core/ffi.h "$1/src/core/" && cp Formula/pg_sift.rb "$1/Formula/" &&
+		rm -rf "$1" && mkdir -p "$1/postgres/include/core" "$1/packaging/debian" "$1/Formula" "$1/sqlite" "$1/mariadb" "$1/sql" "$1/docs"
+		(cd "$repo" && cp pg_sift.control META.json README.md CHANGELOG.md "$1/" && cp postgres/include/core/ffi.h "$1/postgres/include/core/" && cp Formula/pg_sift.rb "$1/Formula/" &&
 			cp packaging/PKGBUILD packaging/pgxman.yaml packaging/pg_sift.spec "$1/packaging/" && cp packaging/debian/control "$1/packaging/debian/" &&
 			cp sqlite/VERSION "$1/sqlite/" && cp mariadb/VERSION "$1/mariadb/")
 		touch "$1/docs/QUICKSTART.md" "$1/docs/USAGE.md"
@@ -62,7 +62,7 @@ selftest() {
 	}
 	fixture "$d/t"; check "$d/t" >/dev/null || { echo "check-versions selftest: a consistent tree failed" >&2; exit 1; }
 	mutate control pg_sift.control "s/^default_version = .*/default_version = '9.9'/"
-	mutate module src/core/ffi.h 's/\(SIFT_MODULE_VERSION[[:space:]]*"\)[^"]*/\19.9/'
+	mutate module postgres/include/core/ffi.h 's/\(SIFT_MODULE_VERSION[[:space:]]*"\)[^"]*/\19.9/'
 	mutate pkgver packaging/PKGBUILD 's/^pkgver=.*/pkgver=9.9.9/'
 	mutate pgxman packaging/pgxman.yaml 's/^version: .*/version: "9.9.9"/'
 	mutate pgxman-source packaging/pgxman.yaml 's#/v[0-9.]*\.tar\.gz#/v9.9.9.tar.gz#'

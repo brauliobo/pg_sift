@@ -153,7 +153,10 @@ def reachability(sources):
             for header in includes[f]:
                 path = os.path.normpath(os.path.join(os.path.dirname(f), header))
                 if path not in funcs:
-                    path = 'src/' + header
+                    for pfx in ('include/', 'postgres/include/', 'src/'):
+                        if pfx + header in funcs:
+                            path = pfx + header
+                            break
                 if path in funcs:
                     pending.append(path)
         units[unit] = local
@@ -185,8 +188,8 @@ def main():
         assert reached == {('src/sql.c', 'entry'): True, ('src/api.h', 'dispatch'): True,
                            ('src/work.c', 'shared'): True, ('src/work.c', 'run'): True}
         return
-    names = subprocess.run(['git', '-C', root, 'ls-files', 'src'], capture_output=True, text=True, check=True).stdout.split()
-    names = [f for f in names if f.endswith(('.c', '.h')) and not f.endswith(('_test.c', '/test.c')) and '/test/' not in f]
+    names = subprocess.run(['git', '-C', root, 'ls-files', 'include', 'postgres'], capture_output=True, text=True, check=True).stdout.split()
+    names = [f for f in names if f.endswith(('.c', '.h')) and not f.endswith(('_test.c', '/test.c')) and '/test/' not in f and not f.startswith('postgres/test/')]
     funcs, reached = reachability((f, open(os.path.join(root, f), errors='replace').read()) for f in names)
     rows = []
     for f, functions_by_name in funcs.items():

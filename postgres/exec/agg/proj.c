@@ -80,14 +80,14 @@ extern TupleTableSlot *sift_rs_scope_exec(CustomScanState *);
 extern void sift_rs_scope_end(CustomScanState *);
 extern void sift_rs_scope_rescan(CustomScanState *);
 extern void sift_rs_scope_explain(CustomScanState *, List *, ExplainState *);
-#define sift_rs_projsort_shape_ok ((bool (*)(PlannerInfo *, RelOptInfo *, RangeTblEntry *)) sift_vtbl_f2_agg_host[85])
-#define sift_rs_projsort_pathlist ((void (*)(PlannerInfo *, RelOptInfo *, RangeTblEntry *, bool)) sift_vtbl_f2_agg_host[84])
+#define sift_rs_projsort_shape_ok ((bool (*)(PlannerInfo *, RelOptInfo *, RangeTblEntry *)) sift_vtbl_f2_agg_host[84])
+#define sift_rs_projsort_pathlist ((void (*)(PlannerInfo *, RelOptInfo *, RangeTblEntry *, bool)) sift_vtbl_f2_agg_host[83])
 extern void sift_rs_projsort_begin(CustomScanState *, EState *, int);
-#define sift_rs_projsort_next ((TupleTableSlot *(*)(ScanState *)) sift_vtbl_f2_agg_host[83])
+#define sift_rs_projsort_next ((TupleTableSlot *(*)(ScanState *)) sift_vtbl_f2_agg_host[82])
 extern void sift_rs_projsort_end(CustomScanState *);
 extern void sift_rs_projsort_rescan(CustomScanState *);
 extern void sift_rs_projsort_explain(CustomScanState *, List *, ExplainState *);
-#define sift_rs_two_whole_month_days ((double (*)(double lo_day, double hi_day)) sift_vtbl_f2_agg_host[99])
+#define sift_rs_two_whole_month_days ((double (*)(double lo_day, double hi_day)) sift_vtbl_f2_agg_host[98])
 #define sift_rs_unnest_morsel_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, struct SiftAggStarRun *, void **, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[164])
 #define sift_rs_unnest_morsel_plan ((SiftStatus (*)(void *, const struct SiftScopeRouter *, Size, SiftPlanEmit, void *, SiftParPlan *, bool, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[166])
 #define sift_rs_unnest_morsel_start ((SiftStatus (*)(void *, bool (*) (void *, uint64), void *, const uint64 *, uint32, bool, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[168])
@@ -719,10 +719,10 @@ typedef struct SiftProjStream {
 	bool		(*next) (void *arg, uint64 *tid, const SiftCell **row);
 	void	   *arg;
 } SiftProjStream;
-#define sift_rs_proj_merge_push ((void (*)(SiftProjMerge *, SiftProjStream, uint64, const SiftCell *)) sift_vtbl_f2_agg_host[80])
-#define sift_rs_proj_merge_step ((int (*)(SiftProjMerge *, SiftProjStream *)) sift_vtbl_f2_agg_host[81])
-#define sift_rs_proj_merge_advance ((void (*)(SiftProjMerge *, bool, uint64, const SiftCell *)) sift_vtbl_f2_agg_host[79])
-#define sift_rs_proj_merge_take ((bool (*)(SiftProjMerge *, uint64 *, const SiftCell **)) sift_vtbl_f2_agg_host[82])
+#define sift_rs_proj_merge_push ((void (*)(SiftProjMerge *, SiftProjStream, uint64, const SiftCell *)) sift_vtbl_f2_agg_host[79])
+#define sift_rs_proj_merge_step ((int (*)(SiftProjMerge *, SiftProjStream *)) sift_vtbl_f2_agg_host[80])
+#define sift_rs_proj_merge_advance ((void (*)(SiftProjMerge *, bool, uint64, const SiftCell *)) sift_vtbl_f2_agg_host[78])
+#define sift_rs_proj_merge_take ((bool (*)(SiftProjMerge *, uint64 *, const SiftCell **)) sift_vtbl_f2_agg_host[81])
 void sift_proj_merge_add(SiftProjMerge *m, SiftProjStream s) {
 	uint64		tid = 0;
 	const SiftCell *row = NULL;

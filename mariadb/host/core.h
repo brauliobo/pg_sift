@@ -10,6 +10,6 @@
 #ifndef SIFT_MDB_HOST_H
 #define SIFT_MDB_HOST_H
 
-#include "../../sqlite/host/host.h"
+#include "../../sqlite/host/core.h"
 
 #endif							/* SIFT_MDB_HOST_H */

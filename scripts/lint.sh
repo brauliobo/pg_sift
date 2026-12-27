@@ -32,7 +32,7 @@ CHECKS+=(
 	'syntax		for f in $(git ls-files '\''scripts/*.sh'\'' '\''test/t/*.sh'\'' '\''test/t/lib/*.bash'\'') bench/bench bench/*.sh; do bash -n "$f" || exit 1; done'
 	'runner		scripts/lint.sh --selftest'
 	'gh-watch		scripts/ci/gh-watch.sh --selftest'
-	'path-redundancy	python3 -I scripts/check/path-redundancy.py --selftest && python3 -I scripts/check/path-redundancy.py --spec93 && python3 -I scripts/check/path-redundancy.py test/ scripts/ tools/vk/ bench/test/ sqlite/tests/ mariadb/tests/'
+	'path-redundancy	python3 -I scripts/check/path-redundancy.py --selftest && python3 -I scripts/check/path-redundancy.py --spec93 && python3 -I scripts/check/path-redundancy.py'
 	'no-version-name	scripts/check/no-version-name.sh --selftest && scripts/check/no-version-name.sh'
 	'no-prompt-name	scripts/check/no-prompt-name.sh --selftest && scripts/check/no-prompt-name.sh'
 	'tracked	! git ls-files | grep -E "(^|/)__pycache__/|[.]pyc$"'

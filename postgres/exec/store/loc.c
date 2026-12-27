@@ -38,9 +38,8 @@ static inline bool sift_part_has_col_delta(Relation rel, const SiftPartitionEntr
 	sift_part_tail_read(rel, e, &tv);
 	return tv.has_col_delta;
 }
-#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[78])
+#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[77])
 #define sift_rs_map_dim_open_rcol_expr ((SiftStatus (*)(SiftAggMapPreagg *m, Expr *e, List *vars, uint8 *src_kind, int *pay, int *nin_out, bool *uses_elem0, SiftAggPgExpr ***cache_slot, int ncache, int idx, bool *owned_out, SiftAggPgExpr **out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[76])
-#define sift_rs_map_month_day_pair ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation base, const SiftAggSpec *spec, List *indexes, double rows, List **veto_io, double *cover_share_out, Oid *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[77])
 #define sift_rs_agg_scan_run_ext ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const uint64 *, int, const SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftAggChunkFn, void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[67])
 #define sift_rs_agg_scan_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int, const SiftStoreQuals *, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftAggRows *, SiftAggBatchFn, void *, SiftAggScan **, SiftErrBuf *)) sift_vtbl_f2_agg_host[64])
 #define sift_rs_agg_scan_morsel ((SiftStatus (*)(SiftAggScan *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_agg_host[66])
@@ -48,7 +47,6 @@ static inline bool sift_part_has_col_delta(Relation rel, const SiftPartitionEntr
 #define sift_rs_agg_source_par_plan ((SiftStatus (*)(EState *, const SiftAggInput *, SiftParPlan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[68])
 #define F2B_BOOL_TRAMP(rel, call) do { bool _ok = false; SIFT_RS_CALL((rel), (call)); return _ok; } while (0)
 #define F2B_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
-#define F2B_OID_TRAMP(rel, call) do { Oid _o = InvalidOid; SIFT_RS_CALL((rel), (call)); return _o; } while (0)
 SiftStatus sift_pg_f2store_changes(void **p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_delta_ops.changes(((SiftDeltaReader *) (*p_0))->source, (uint32) u_0))); }
 SiftStatus sift_pg_f2store_preagg_cd_prior_granule(void **p_0, void *p_1, void *p_2, void *p_3, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*p_0) = sift_preagg_cd_prior_granule(
@@ -385,9 +383,6 @@ void sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *mayb
 	live[r >> 6] |= (uint64) (v == V_YES) << (r & 63), maybe[r >> 6] |= (uint64) (v == V_MAYBE) << (r & 63);
 }
 void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out) { !sift_agg_preagg_try_meas_acc(a, pm, out) ? float_overflow_error() : (void) 0; }
-Oid sift_agg_map_month_day_pair(PlannerInfo *rt, RelOptInfo *rl, Relation h, Relation b, const SiftAggSpec *sp, List *ix, double rows, List **v, double *cs) {
-	F2B_OID_TRAMP(NULL, sift_rs_map_month_day_pair(rt, rl, h, b, sp, ix, rows, v, cs, &_o, &_sift_eb));
-}
 bool sift_agg_map_preagg_try_granule(void *a, const SiftF2GranOffer *o) { F2B_BOOL_TRAMP(NULL, sift_rs_map_preagg_try_granule((SiftAggMapPreagg *) a, o, &_ok, &_sift_eb)); }
 SiftAggPgExpr * sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *v, uint8 *sk, int *pay, int *nin, bool *ue, SiftAggPgExpr ***cs, int nc, int i, bool *ow) {
 	F2B_PTR_TRAMP(SiftAggPgExpr *, NULL,

@@ -51,7 +51,7 @@ LDLIBS := -lm -lpthread
 
 override CC := $(SIFT_CCACHE_CC)$(CC)
 
-OWN := host/host host/container host/mb host/spool host/regex host/regex_parse host/regex_exec host/stubs host/rs_host host/bm25_host host/core_util_host store dir stream stubs build merge vtab content cursor write auxfn auxfn_facets pscan init
+OWN := host/core host/container host/mb host/spool host/regex host/regex_parse host/regex_exec host/stubs host/rs host/bm25 host/core_util store dir stream stubs build merge vtab content cursor write auxfn auxfn_facets pscan init
 OBJS := $(addprefix $(B)/,$(addsuffix .o,$(OWN)))
 
 all: $(B)/sift.so

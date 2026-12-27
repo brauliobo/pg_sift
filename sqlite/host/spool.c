@@ -1,7 +1,7 @@
 /*
  * spool.c - BufFile spool files over the C library: an unnamed file in sq_tmpdir.
  */
-#include "host.h"
+#include "core.h"
 
 #include <fcntl.h>
 

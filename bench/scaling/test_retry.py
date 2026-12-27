@@ -7,7 +7,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-SPEC = importlib.util.spec_from_file_location('scaling', os.path.join(HERE, 'scaling.py'))
+SPEC = importlib.util.spec_from_file_location('scaling', os.path.join(HERE, 'run.py'))
 S = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(S)
 from model import Case, Query, verdict  # noqa: E402

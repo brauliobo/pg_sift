@@ -14,7 +14,7 @@ it: a setting whose variable nothing else reads is dead, unless its registration
 """
 import glob, os, posixpath, re, subprocess, sys
 
-JUDGED = ('src/', 'include/', 'postgres/include/', 'test/unit/')
+JUDGED = ('src/', 'include/', 'postgres/', 'test/unit/')
 C_FILES = ('.c', '.h', '.inc')
 SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb', '.rs')
 SQL = ('.sql', '.spec')
@@ -341,7 +341,7 @@ def analyze(files, makefile, allow):
     for path in files:
         if path.startswith(JUDGED) and path.endswith(('.h', '.inc')) and path not in included_by:
             out.append((path, 1, 'header: nothing includes it'))
-        if path.startswith('src/') and path.endswith('.c') and path not in built and path not in included_by:
+        if path.startswith(('src/', 'postgres/')) and path.endswith('.c') and path not in built and path not in included_by:
             out.append((path, 1, 'file: the library does not build it and nothing includes it'))
     return sorted(set(out))
 

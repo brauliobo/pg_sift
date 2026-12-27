@@ -9,6 +9,6 @@ bad=0
 while IFS= read -r f; do
 	re=$(areas_regex "$f") || exit 2
 	[[ tap-shell-core/scaling_slope =~ $re ]] || { echo "FAIL: $f names SIFT_SB_SHIFT and no row of scripts/ci/areas.tsv picks tap-shell-core/scaling_slope for it"; bad=1; }
-done < <(cd "$REPO" && git grep -l SIFT_SB_SHIFT -- src Makefile scripts/build/harden.mk)
+done < <(cd "$REPO" && git grep -l SIFT_SB_SHIFT -- include postgres rust/crates Makefile scripts/build/harden.mk)
 (( bad )) || echo "scaling-triggers: every file that names SIFT_SB_SHIFT picks the scaling gate"
 exit "$bad"

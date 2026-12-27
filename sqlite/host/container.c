@@ -1,7 +1,7 @@
 /*
  * container.c - StringInfo, List, dynahash and the binary heap of the PostgreSQL backend, over the memory contexts of host.c.
  */
-#include "host.h"
+#include "core.h"
 
 /* ---------- StringInfo ---------- */
 

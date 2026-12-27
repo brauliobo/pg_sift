@@ -580,8 +580,6 @@ extern Datum sift_tbl_rmgr_registered(PG_FUNCTION_ARGS);
 extern bool sift_tbl_check_publication(Relation rel);
 extern void sift_tbl_log_key(Relation rel, SiftTblOp op, MinimalTuple newrow, HeapTuple key);
 extern HeapTuple sift_tbl_slot_old_key(Relation rel, TupleTableSlot *old);
-extern Datum *sift_tbl_slot_values(TupleDesc desc, TupleTableSlot *slot);
-extern void sift_tbl_slot_values_free(TupleDesc desc, TupleTableSlot *slot, Datum *values);
 extern MinimalTuple sift_tbl_detoast_slot_tuple(Relation rel, TupleTableSlot *slot, bool *should_free);
 struct SiftCheck;
 typedef struct SiftTableFormatOps

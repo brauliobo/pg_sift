@@ -3,7 +3,7 @@
  * rest is in container.c (StringInfo, List, dynahash, binary heap), mb.c (UTF-8 multibyte and string helpers) and spool.c (spool files).
  * Only what src/ uses.
  */
-#include "host.h"
+#include "core.h"
 
 #include <pthread.h>
 

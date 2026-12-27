@@ -142,11 +142,11 @@ if [[ $MODE == affected ]]; then
 	for id in ${JOBS_ALL[@]+"${JOBS_ALL[@]}"}; do [[ $id == installcheck-batch* && -n ${BATCHES:-} || $id =~ $RE ]] && PICK+=("$id"); done
 	flag() { [[ gh:$1 =~ $RE ]] && echo true || echo false; }
 	cassert=false
-	for f in ${FILES[@]+"${FILES[@]}"}; do [[ ($f == src/*.c || $f == rust/crates/*.rs) && -f $REPO/$f ]] && grep -qE "$ASSERT_MARK" "$REPO/$f" && cassert=true; done
+	for f in ${FILES[@]+"${FILES[@]}"}; do [[ ($f == postgres/*.c || $f == rust/crates/*.rs) && -f $REPO/$f ]] && grep -qE "$ASSERT_MARK" "$REPO/$f" && cassert=true; done
 	# the sanitizer jobs of ci.yml (`sanitizers`, ci-san.yml): every C source of the engine, the unit harness and the leak set of the ASan build, and a run of every job
 	sanitizers=false
 	[[ $RE == . ]] && sanitizers=true
-	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f =~ ^(src/.*\.[ch]|test/(unit|common)/|scripts/mem/leaks-asan\.(sh|tests)$) ]] && sanitizers=true; done
+	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f =~ ^((include|postgres)/.*\.[ch]|rust/crates/.*\.rs|test/(unit|common)/|scripts/mem/leaks-asan\.(sh|tests)$) ]] && sanitizers=true; done
 	# the fast tier of a pull request (SIFT_CI_JOBS): the regression tests, the cheap checks, and the tests the diff itself touches; the rest runs on main
 	FAST='^(installcheck-|isolation-emulated$|coverage$|tools-build$|format-isolation$|perf-gate-|f2-perf-gate$|tap-shell-(agg/viability_gate|col/f2/(build_efficiency_gate|concurrent_validation|perf_cic_concurrent|perf_f2_mem_gate|perf_maint_async_storm)|core/storage_bpr)$)'
 	for f in ${FILES[@]+"${FILES[@]}"}; do
@@ -160,7 +160,7 @@ if [[ $MODE == affected ]]; then
 		elif [[ $f == test/fuzz/shapes_matrix* || $f == test/fuzz/surface_sweep* ]]; then FAST+='|^shapes-(matrix|surface)$'
 		elif [[ $f == test/plan/* || $f == scripts/run/plangate.sh ]]; then FAST+="|${GROUP[plan_gate]}"
 		elif [[ $f == test/corpus/* || $f == scripts/run/corpus.sh || $f == scripts/run/corpus-local.sh ]]; then FAST+='|^(fast-gate-release|compat-f1-fast-gate|fast-gate-assert-a)$'
-		elif [[ $f == src/agg/* || $f == src/col/* ]]; then FAST+='|^plan-gate(-table)?$'; fi
+		elif [[ $f =~ ^(rust/crates/sift-(agg|col|f1|f2|pg-(agg|col|f1|f2)|cost|planner|plan-ir|scope-plan)|postgres/(ast|exec|plan|am/col|am/scope|buf)/) ]]; then FAST+='|^plan-gate(-table)?$'; fi
 	done
 	# a pull request builds its fast tier only when a job it can run is picked: scripts/ci/areas.tsv may pick one of the rest, and no job selected is an error of the run
 	fastpg=false

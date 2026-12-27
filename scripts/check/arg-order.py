@@ -83,7 +83,7 @@ def selftest():
 def main():
     if '--selftest' in sys.argv:
         return selftest()
-    files = subprocess.run(['git', 'ls-files', 'src/*.c', 'src/*.h'], capture_output=True, text=True, check=True).stdout.split()
+    files = subprocess.run(['git', 'ls-files', 'include/*.h', 'postgres/*.c', 'postgres/*.h'], capture_output=True, text=True, check=True).stdout.split()
     bad = [(f, line, call, var) for f in files for line, call, var in findings(open(f, errors='replace').read())]
     for f, line, call, var in bad:
         print('%s:%d: %s(): %s is filled by a nested call and read by a sibling argument (unspecified order)' % (f, line, call, var))

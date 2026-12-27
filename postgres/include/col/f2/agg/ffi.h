@@ -263,7 +263,7 @@ extern void sift_agg_scan_unmatched(SiftAggScan *s);
 extern void sift_agg_scan_end(SiftAggScan *s);
 extern void sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 							   const struct SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep);
-#define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[100])
+#define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[99])
 extern void sift_f2_agg_format_init(void);
 #define sift_f2_agg_source_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[32])
 typedef struct SiftAggMapPreagg SiftAggMapPreagg;
@@ -310,7 +310,6 @@ enum
 	MAP_RANGE_MD_BOUNDARY = SIFT_PREAGG_VQUAL_MAX_SPANS,
 	MAP_RANGE_MD_TREE = SIFT_PREAGG_VQUAL_MAX_SPANS * 2
 };
-extern Oid sift_agg_map_month_day_pair(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation base, const SiftAggSpec *spec, List *indexes, double rows, List **veto_io, double *cover_share_out);
 #ifdef SIFT_TESTING
 typedef struct PreaggLookupPlanStats
 {

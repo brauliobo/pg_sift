@@ -91,7 +91,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on areas-select; then
-		for f in src/col/f2/locate.c src/core/maint/step.c src/core/cache_slot.c src/core/progress.c src/agg/plan/path_build.c src/table/f2/col_delta/flush.c; do
+		for f in rust/crates/sift-pg-f2-storage/src/lib.rs rust/crates/sift-maint/src/lib.rs postgres/rt/session.c rust/crates/sift-pg-runtime/src/lib.rs rust/crates/sift-pg-agg-plan/src/lib.rs rust/crates/sift-pg-table/src/lib.rs; do
 			[[ lifecycle =~ $(areas_regex "$f") && lifecycle =~ $(areas_fast_regex "$f") ]] ||
 				{ echo "FAIL: areas: $f must select lifecycle"; bad=1; }
 		done
@@ -157,20 +157,20 @@ if [[ $MODE == --selftest ]]; then
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_JOBS ]] && n=$((n + 1)); done
 		(( n >= 20 )) || { echo "FAIL: the assertions family ASSERT_JOBS selects $n regression tests, want 20 or more"; bad=1; }
 		grep -qE "$ASSERT_MARK" "$REPO/postgres/rt/sql.c" || { echo "FAIL: postgres/rt/sql.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
-		# the fast tier: a source file runs the tests of its own area (src/agg: not the ones only the table area owns), a core file all of them
-		fast_agg=$(areas_fast_regex src/agg/exec.c) fast_core=$(areas_fast_regex src/core/ops.c)
-		fast_fsm=$(areas_fast_regex src/core/f2/fsm/reclaim.c)
+		# the fast tier: a source file runs the tests of its own area (agg: not the ones only the table area owns), a core file all of them
+		fast_agg=$(areas_fast_regex rust/crates/sift-pg-agg-exec/src/lib.rs) fast_core=$(areas_fast_regex postgres/rt/session.c)
+		fast_fsm=$(areas_fast_regex rust/crates/sift-f2-fsm/src/lib.rs)
 		for id in isolation-1 installcheck-col/scope_churn_wa installcheck-col/compact_wa_and_lookup_carry; do
-			[[ $id =~ $fast_fsm ]] || { echo "FAIL: areas: src/core/f2/fsm/reclaim.c does not select the fast job $id"; bad=1; }
+			[[ $id =~ $fast_fsm ]] || { echo "FAIL: areas: rust/crates/sift-f2-fsm/src/lib.rs does not select the fast job $id"; bad=1; }
 		done
 		plan_of quick 18
 		while read -r id _; do
 			[[ $id == installcheck-* ]] || continue
-			[[ $id =~ $fast_core ]] || { echo "FAIL: areas: src/core/ops.c does not select the fast job $id"; bad=1; }
-			[[ $id =~ ${GROUP[tbl]} && ! $id =~ ${GROUP[agg]} && ! $id =~ ${GROUP[col]} && $id =~ $fast_agg ]] && { echo "FAIL: areas: a src/agg file selects the table-only fast job $id"; bad=1; }
-			[[ $id =~ ${GROUP[agg]} && ! $id =~ $fast_agg ]] && { echo "FAIL: areas: a src/agg file does not select the agg fast job $id"; bad=1; }
+			[[ $id =~ $fast_core ]] || { echo "FAIL: areas: postgres/rt/session.c does not select the fast job $id"; bad=1; }
+			[[ $id =~ ${GROUP[tbl]} && ! $id =~ ${GROUP[agg]} && ! $id =~ ${GROUP[col]} && $id =~ $fast_agg ]] && { echo "FAIL: areas: an agg file selects the table-only fast job $id"; bad=1; }
+			[[ $id =~ ${GROUP[agg]} && ! $id =~ $fast_agg ]] && { echo "FAIL: areas: an agg file does not select the agg fast job $id"; bad=1; }
 		done <<<"$PLAN_OUT"
-		for f in src/core/ops.c "$REPO"/sql/*.sql "$REPO"/sql/[0-9]*/*.sql; do
+		for f in postgres/rt/session.c "$REPO"/sql/*.sql "$REPO"/sql/[0-9]*/*.sql; do
 			f=${f#"$REPO"/}
 			_areas_regex_into "$f"
 			[[ $_AREA_OUT == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
@@ -543,8 +543,8 @@ if [[ $MODE == --selftest ]]; then
 		# not in the scratch directory and the shard of the run that calls this: a shard may select no job and still builds, in the directory it removes first and at its end
 		out=$(env -u SIFT_CI_TMP -u SIFT_CI_SHARD SIFT_CI_JOBS='^none$' "$0" quick 2>&1) && { echo "FAIL: ci.sh exits 0 when no job is selected"; bad=1; }
 		[[ $out == *'no test job selected'* ]] || { echo "FAIL: ci.sh does not say that no job is selected: $out"; bad=1; }
-		aff_gh=("docs/ANALYTICS.md false" "docs/ARCHITECTURE.md false" "src/agg/exec.c true" "bench/scaling/scaling.py true")
-		aff_ls=("src/core/sift.h 1" "src/col/f1/scan/gorder.c 0")
+		aff_gh=("docs/ANALYTICS.md false" "docs/ARCHITECTURE.md false" "rust/crates/sift-pg-agg-exec/src/lib.rs true" "bench/scaling/run.py true")
+		aff_ls=("include/core/sift.h 1" "rust/crates/sift-pg-f1/src/lib.rs 0")
 		pids=()
 		for i in "${!aff_gh[@]}"; do "$0" affected --github --files ${aff_gh[i]% *} >"$ST/aff.gh.$i" & pids+=($!); done
 		for i in "${!aff_ls[@]}"; do "$0" affected --list --files ${aff_ls[i]% *} >"$ST/aff.ls.$i" & pids+=($!); done

@@ -64,8 +64,6 @@ extern const struct {
 	HeapTuple (*sift_table_option_values_trg_rs)(FunctionCallInfo fcinfo);
 	void (*sift_table_options_rs)(FunctionCallInfo fcinfo, Oid relid);
 } sift_fn_tbl_12_am_leaf;
-#define sift_rs_tbl_slot_values (sift_fn_tbl_12_am_leaf.sift_rs_tbl_slot_values)
-#define sift_rs_tbl_slot_values_free (sift_fn_tbl_12_am_leaf.sift_rs_tbl_slot_values_free)
 #define sift_tbl_paths_trg_rs (sift_fn_tbl_12_am_leaf.sift_tbl_paths_trg_rs)
 #define sift_tblref_in_rs (sift_fn_tbl_12_am_leaf.sift_tblref_in_rs)
 #define sift_table_option_values_trg_rs (sift_fn_tbl_12_am_leaf.sift_table_option_values_trg_rs)
@@ -129,8 +127,6 @@ const SiftTableFormatOps *sift_tbl_ops(Relation rel) { return sift_pg_relation_c
 const TableAmRoutine *sift_tbl_routine(void) { return &sift_tbl_methods; }
 bool sift_tbl_is_table(Relation rel) { return rel->rd_tableam == &sift_tbl_methods; }
 const char *sift_pg_tbl_rel_name(Relation rel) { return RelationGetRelationName(rel); }
-Datum *sift_tbl_slot_values(TupleDesc desc, TupleTableSlot *slot) { return sift_rs_tbl_slot_values(desc, slot); }
-void sift_tbl_slot_values_free(TupleDesc desc, TupleTableSlot *slot, Datum *values) { sift_rs_tbl_slot_values_free(desc, slot, values); }
 #define R_TAM(r) (sift_tbl_ops(r)->tam)
 #define S_TAM(s) (((SiftTblScanHeader *) (s))->ops->tam)
 #define F_TAM(d) (((SiftTblFetchHeader *) (d))->ops->tam)

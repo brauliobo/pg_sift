@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<101> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<100> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const core::ffi::c_void,
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const core::ffi::c_void,
     crate::map::dim::sift_agg_map_month_start_of_cell as *const core::ffi::c_void,
@@ -77,7 +77,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<101> = sift_pg_base::FnT
     crate::two::fill::derived::sift_rs_derived_list_close_validations as *const core::ffi::c_void,
     crate::two::fill::derived::sift_rs_derived_list_granule_current as *const core::ffi::c_void,
     crate::map::dim::jexpr::sift_rs_map_dim_open_rcol_expr as *const core::ffi::c_void,
-    crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair as *const core::ffi::c_void,
     crate::map::cover::sift_rs_map_preagg_try_granule as *const core::ffi::c_void,
     crate::proj::merge::sift_rs_proj_merge_advance as *const core::ffi::c_void,
     crate::proj::merge::sift_rs_proj_merge_push as *const core::ffi::c_void,

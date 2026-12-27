@@ -12,4 +12,4 @@ postgres/plan/maint/shmem.c	WaitLatch(MyLatch, i_1 < 0 ? (WL_LATCH_SET | WL_EXIT
 postgres/plan/maint/shmem.c	sift_worker_nap((long) i_1)	the stay window of the maintenance worker: it looks again every sift.maintenance_naptime/20 until the window ends
 postgres/rt/session.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) i0, (uint32) u0)	sift_wait / sift_nap host leaf: the one latch wait of named wait events
 postgres/rt/hooks.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
-postgres/am/table/catalog.c	sift_worker_nap(in_number);	the pause between the passes of a table worker (at most 20, ends after 3 idle passes)
+postgres/am/table/catalog.c	sift_worker_nap(in_number)	the pause between the passes of a table worker (at most 20, ends after 3 idle passes)

@@ -156,7 +156,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 cd "$(dirname "$0")/../.."
-mapfile -t files < <(git ls-files 'src/*.c' 'postgres/*.c' ':!src/core/cachebudget.c')
+mapfile -t files < <(git ls-files 'postgres/*.c')
 bad=$(check scripts/check/cache-budget.allow "${files[@]}")
 [[ -z $bad ]] || { echo "check-cache-budget:"; echo "$bad"; exit 1; }
 echo "check-cache-budget: ok, ${#files[@]} files"

@@ -4,9 +4,13 @@
 #   scripts/check/threads.sh [--selftest]
 cd "$(git rev-parse --show-toplevel)" || exit 1
 check() { # ROOT: prints a line for each thread created outside the pool
-	git -C "$1" grep -nE '(^|[^[:alnum:]_])(pthread_create|thrd_create|std::thread)\(?' -- 'src/*.c' 'src/*.h' ':!src/core/par/pool.c' ':!src/*_test.c' ':!src/*/*_test.c' ':!src/*/test.c' ':!src/*/test_*' ':!src/*/test/*' |
+	git -C "$1" grep -nE '(^|[^[:alnum:]_])(pthread_create|thrd_create|std::thread)\(?' -- 'src/*.c' 'src/*.h' 'include/*.h' 'postgres/*.c' 'postgres/*.h' ':!src/core/par/pool.c' ':!src/*_test.c' ':!src/*/*_test.c' ':!src/*/test.c' ':!src/*/test_*' ':!src/*/test/*' ':!postgres/*_test.c' ':!postgres/test/*' |
 		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' | while IFS=: read -r f n text; do
 			echo "$f:$n: a thread outside the pool:$text  (make the work an operator of core/par/ffi.h on the pool of core/par/ffi.h)"
+		done
+	git -C "$1" grep -nE '(^|[^[:alnum:]_])(std::thread::(spawn|Builder)|thread::(spawn|Builder))\b' -- 'rust/crates/*/src/*.rs' ':!rust/crates/sift-pg-runtime/src/csys/par_pool.rs' ':!rust/crates/*/src/*_test.rs' ':!rust/crates/*/src/*/test.rs' ':!rust/crates/*/src/*/test/*' |
+		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' | while IFS=: read -r f n text; do
+			echo "$f:$n: a thread outside the pool:$text  (make the work an operator on the shared parallel pool)"
 		done
 }
 if [[ ${1:-} == --selftest ]]; then

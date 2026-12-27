@@ -29,7 +29,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 cd "$(git rev-parse --show-toplevel)"
-mapfile -t files < <(git ls-files 'src/agg/order/*.[ch]' 'src/agg/cost/*.[ch]' | grep -vE '^src/agg/cost/(normal|cte)\.c$')
+mapfile -t files < <(git ls-files 'rust/crates/sift-pg-agg-plan/src/plan/order/*.rs' 'rust/crates/sift-pg-agg-plan/src/plan/cost/*.rs' 'rust/crates/sift-cost/src/*.rs' | grep -vE '^rust/crates/sift-pg-agg-plan/src/plan/cost/(normal|cte)')
 mapfile -t hits < <(violations "${files[@]}")
 (( ${#hits[@]} == 0 )) || {
 	printf '%s\n' "${hits[@]}"

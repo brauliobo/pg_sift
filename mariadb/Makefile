@@ -33,7 +33,7 @@ LIBS    = -lm -lpthread -ldl
 # what the UDFs take from the server process (isa-check: nothing else may stay undefined)
 SERVER_SYMBOLS = my_printf_error mysql_real_data_home sql_service_handler
 
-HOSTC    := $(addprefix sqhost/,host container mb spool regex regex_parse regex_exec stubs rs_host bm25_host core_util_host)
+HOSTC    := $(addprefix sqhost/,core container mb spool regex regex_parse regex_exec stubs rs bm25 core_util)
 OWN      := store stubs rs_store
 GLUE     := engine docs persist delta query feed merge cfg_check
 UDFOBJS  := $(addprefix $(OUT)/,udf.o udf_host.o udf_query.o udf_drain.o)
@@ -45,7 +45,7 @@ $(OUT)/%.o: $(HERE)/host/%.c | $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # the memory, error and string vocabulary of the SQLite host, its regular expression engine and its stubs, as they are
-$(OUT)/sqhost/rs_host.o: $(SQHOST)/rs_host.c | $(OUT)
+$(OUT)/sqhost/rs.o: $(SQHOST)/rs.c | $(OUT)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DSIFT_RS_EXTERNAL_STORE -c -o $@ $<
 

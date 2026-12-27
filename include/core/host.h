@@ -31,7 +31,7 @@
 #define SIFT_HOST_H
 #define SIFT_INTERNAL __attribute__((visibility("hidden")))
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-#include <host.h>				/* the host's own, on -I: a quoted name would find this file first */
+#include <core.h>				/* the host's own, on -I: a quoted name would find this file first */
 #else							/* PostgreSQL */
 #include "postgres.h"
 #include "access/genam.h"
