@@ -31,7 +31,7 @@
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
 
-SiftFfiFrame *sift_ffi_top = NULL;
+_Thread_local SiftFfiFrame *sift_ffi_top = NULL;
 
 SiftFfiFrame **
 sift_ffi_frame_slot(void)

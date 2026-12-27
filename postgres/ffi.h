@@ -16,7 +16,7 @@ typedef struct SiftFfiFrame
 	ErrorData  *saved_err;		/* CopyErrorData() from caught host callback */
 	Relation	rel;			/* active Relation for SIFT_DAMAGE_*, or NULL */
 } SiftFfiFrame;
-extern SiftFfiFrame *sift_ffi_top;
+extern _Thread_local SiftFfiFrame *sift_ffi_top;
 extern void sift_ffi_bind_backend(void);
 extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);
@@ -64,7 +64,6 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 		SIFT_PG_TRY_QUIET();											\
 		{
 #define SIFT_HOST_CATCH()												\
-			sift_ffi_top = _sift_saved_top;								\
 		}																\
 		SIFT_PG_CATCH_QUIET();											\
 		{																\

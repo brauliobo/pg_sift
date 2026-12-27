@@ -18,7 +18,7 @@
 #include "core/runtime.h"
 #include "core/span.h"
 
-SiftFfiFrame *sift_ffi_top = NULL;
+_Thread_local SiftFfiFrame *sift_ffi_top = NULL;
 
 void sift_ffi_bind_backend(void) {
 }
