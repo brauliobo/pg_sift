@@ -3,6 +3,7 @@
  * primitives for Format 2 tables and thin SIFT_TESTING SQL trampolines.
  */
 #include "postgres.h"
+#include "commands/cluster.h"
 #include "access/detoast.h"
 #include "access/relation.h"
 #include "access/subtrans.h"

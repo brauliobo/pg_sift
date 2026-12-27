@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs leaf allocations follow PG query/DDL/cache context lifetime */
 #include "postgres.h"
+#include "parser/parser.h"
 #include "core/bounds.h"
 
 #include <ctype.h>
