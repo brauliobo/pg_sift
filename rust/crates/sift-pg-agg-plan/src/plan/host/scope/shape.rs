@@ -434,7 +434,12 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 58 => a.u[0] = invoke::call!(sift_text_bytes_equal, bool_u32, a.u[2])?,
                 59 => a.u[0] = u64::from(crate::plan::node::datum::type_native(a.u[2] as u32)?),
-                _ => a.u[0] = invoke::call!(sift_agg_key_generic, bool_ptr_ptr, p0, p1)?,
+                60 => a.u[0] = invoke::call!(sift_agg_key_generic, bool_ptr_ptr, p0, p1)?,
+                action => {
+                    return Err(SiftError::invariant(format!(
+                        "sift planner: no action {action}"
+                    )));
+                }
             }
         }
         _ => return Ok(false),

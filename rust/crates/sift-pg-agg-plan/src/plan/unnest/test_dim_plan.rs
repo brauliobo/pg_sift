@@ -10,6 +10,7 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
+use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
@@ -96,15 +97,12 @@ fn test_dim_cte_source(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *mut c_void,
 ) -> Result<*mut sift_abi::HostPlannerInfo, SiftError> {
-    let mut cr = requests::PlanAction::default();
-    cr.arg0 = root.cast();
-    cr.arg1 = rte;
-    let source = cr.execute(32)?.arg0;
+    let source = cte_root_rs(root, rte.cast());
     if source.is_null() {
         return Ok(ptr::null_mut());
     }
     let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = source;
+    pr.arg0 = source.cast();
     let parse = pr.execute()?.arg0;
     if parse.is_null() {
         return Ok(ptr::null_mut());
@@ -117,7 +115,7 @@ fn test_dim_cte_source(
     }
     let jt = node_inspect(qn.ptrs[0])?;
     if list_len(jt.ptrs[0])? == 1 && cte_semi_key_rtr(list_nth(jt.ptrs[0], 0)?)? > 0 {
-        Ok(source.cast())
+        Ok(source)
     } else {
         Ok(ptr::null_mut())
     }
