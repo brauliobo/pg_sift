@@ -11,9 +11,7 @@ use sift_cost::star::plan::star_hoist_pick_dim;
 use sift_host::SiftError;
 
 use crate::hooks::pg_op;
-use crate::plan::s1::host::{
-    S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_pg_call, s1_tree_mut,
-};
+use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_pg_call};
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
@@ -50,14 +48,14 @@ fn hoist_subplan(sp: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
         c.subparams
             .push(s1_ast_6(16, [sp, 0, 0, 0, 0, 0], 5, i)?[0] as i32);
     }
-    let out = s1_tree_mut(sp, 178, (c as *mut HoistCtx) as usize as u64, 5)?;
+    let out = crate::plan::cte::tree::mutate_expr(sp, &mut |x| hoist_node(x, c))?;
     c.subparams.truncate(pl);
     Ok(out)
 }
 
-pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
-    if n == 0 || !c.ok {
-        return Ok(0);
+fn hoist_node(n: u64, c: &mut HoistCtx) -> Result<Option<u64>, SiftError> {
+    if !c.ok {
+        return Ok(Some(0));
     }
     match pg_op(9, n, 0, 0)? {
         STAR_TAG_ALT_SUBPLAN => {
@@ -65,13 +63,13 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
             for i in 0..(pg_op(1, sps, 0, 0)? as i64) {
                 let sp = pg_op(2, sps, 0, i)?;
                 if s1_ast_6(16, [c.root, sp, 0, 0, 0, 0], 4, 1)?[0] != 0 {
-                    return hoist_subplan(pg_op(4, sp, 0, 0)?, c);
+                    return Ok(Some(hoist_subplan(pg_op(4, sp, 0, 0)?, c)?));
                 }
             }
             c.ok = false;
-            Ok(0)
+            Ok(Some(0))
         }
-        STAR_TAG_SUBPLAN => hoist_subplan(n, c),
+        STAR_TAG_SUBPLAN => Ok(Some(hoist_subplan(n, c)?)),
         TAG_PARAM => {
             let pp = pg_op(19, n, 0, 0)?;
             let kind = pp & 0xff;
@@ -83,10 +81,10 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
                 kind == 1 && s1_ast_6(16, [c.root, n, 0, 0, 0, 0], 4, 0)?[0] != 0,
             );
             if ok {
-                pg_op(4, n, 0, 0)
+                Ok(Some(pg_op(4, n, 0, 0)?))
             } else {
                 c.ok = false;
-                Ok(0)
+                Ok(Some(0))
             }
         }
         TAG_VAR => {
@@ -94,10 +92,10 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
             let att = ((vp >> 16) & 0xffff) as i16;
             let ls = (vp >> 32) & 0xffff;
             if ls == 0 && att > 0 {
-                pg_op(4, n, 0, 0)
+                Ok(Some(pg_op(4, n, 0, 0)?))
             } else {
                 c.ok = false;
-                Ok(0)
+                Ok(Some(0))
             }
         }
         TAG_SUBLINK
@@ -109,20 +107,26 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
         | TAG_NEXTVALUE
         | STAR_TAG_QUERY => {
             c.ok = false;
-            Ok(0)
+            Ok(Some(0))
         }
-        _ => s1_tree_mut(n, 178, (c as *mut HoistCtx) as usize as u64, 5),
+        _ => Ok(None),
     }
 }
 
-pub fn dim_nulling_step(n: u64, dim_rel: u64) -> Result<u64, SiftError> {
-    if n == 0 {
+pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
+    if n == 0 || !c.ok {
         return Ok(0);
     }
-    if pg_op(9, n, 0, 0)? == TAG_VAR {
-        return Ok(s1_ast_6(40, [0, n, dim_rel, 0, 0, 0], 10, 2)?[0]);
-    }
-    s1_tree_mut(n, 178, dim_rel, 6)
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| hoist_node(x, c))
+}
+
+pub fn dim_nulling_step(n: u64, dim_rel: u64) -> Result<u64, SiftError> {
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        if pg_op(9, x, 0, 0)? == TAG_VAR {
+            return Ok(Some(s1_ast_6(40, [0, x, dim_rel, 0, 0, 0], 10, 2)?[0]));
+        }
+        Ok(None)
+    })
 }
 
 fn dim_expr_strict_on_nulls(n: u64) -> Result<bool, SiftError> {

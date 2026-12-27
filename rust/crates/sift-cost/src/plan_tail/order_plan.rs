@@ -68,19 +68,19 @@ fn strip_nulling<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Error> {
     if n == 0 {
         return Ok(0);
     }
-    match h.tag(n)? {
+    h.mutate_expr(n, &mut |x| match h.tag(x)? {
         PT_TAG_VAR => {
-            let v = h.copy_obj(n)?;
+            let v = h.copy_obj(x)?;
             h.set_var_nulling(v, 0)?;
-            Ok(v)
+            Ok(Some(v))
         }
         PT_TAG_PHV => {
-            let ph = mutate_kids(h, n, 0, |k| strip_nulling(h, k))?;
+            let ph = mutate_kids(h, x, 0, |k| strip_nulling(h, k))?;
             h.set_phv_clear_nulling(ph)?;
-            Ok(ph)
+            Ok(Some(ph))
         }
-        _ => mutate_kids(h, n, 0, |k| strip_nulling(h, k)),
-    }
+        _ => Ok(None),
+    })
 }
 
 fn bare<H: PlanTailHost>(h: &H, e: u64) -> Result<u64, H::Error> {

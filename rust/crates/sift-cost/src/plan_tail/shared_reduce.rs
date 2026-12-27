@@ -787,9 +787,10 @@ fn shared_reduce_walk<H: PlanTailHost>(h: &H, n: u64, changed: &mut bool) -> Res
             Ok(())
         }
         _ => {
-            for k in h.walk_children(n, 0, 0)? {
+            let _ = h.visit_children(n, 0, 0, &mut |k| {
                 shared_reduce_walk(h, k, changed)?;
-            }
+                Ok(false)
+            })?;
             Ok(())
         }
     }

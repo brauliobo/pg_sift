@@ -16,7 +16,7 @@ use sift_planner::hybrid_scan::{hybrid_btree_op, hybrid_key_set_scale};
 
 use crate::guard::opt_slice;
 use crate::hooks::{pg_children_iter, pg_node_list, pg_op};
-use crate::plan::s1::host::{s1_ast_6, s1_exec_6, s1_exec_q, s1_special_vars, s1_tree_mut};
+use crate::plan::s1::host::{s1_ast_6, s1_exec_6, s1_exec_q, s1_special_vars};
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValUnion, SiftColValue};
 
 use crate::plan::hybrid::bitmask::{hybrid_eval_string_core, hybrid_iin_elem_class_core};
@@ -92,29 +92,34 @@ pub fn map_var_step(node: u64, ctx: u64) -> Result<u64, SiftError> {
     }
     // SAFETY: `ctx` points to live `VarMapCtx` on caller stack.
     let m = unsafe { &*(ctx as usize as *const VarMapCtx<'_>) };
-    if pg_op(9, node, 0, 0)? == TAG_VAR {
-        let vp = pg_op(10, node, 0, 0)?;
-        if (vp & 0xffff) == m.index_var16 {
-            let idx = (((vp >> 16) & 0xffff) as i16 - 1) as i64;
-            let te = pg_op(2, m.tlist, 0, idx)?;
-            let v = pg_op(18, te, 0, 0)?;
-            let vatt = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16;
-            let att = match m.att_map {
-                Some(mp) => mp[idx as usize],
-                None => vatt,
-            };
-            if att < 0 {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift: a column of a qual of the hybrid scan is not in its store".into(),
-                });
+    crate::plan::cte::tree::mutate_expr(node, &mut |x| {
+        if pg_op(9, x, 0, 0)? == TAG_VAR {
+            let vp = pg_op(10, x, 0, 0)?;
+            if (vp & 0xffff) == m.index_var16 {
+                let idx = (((vp >> 16) & 0xffff) as i16 - 1) as i64;
+                let te = pg_op(2, m.tlist, 0, idx)?;
+                let v = pg_op(18, te, 0, 0)?;
+                let vatt = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16;
+                let att = match m.att_map {
+                    Some(mp) => mp[idx as usize],
+                    None => vatt,
+                };
+                if att < 0 {
+                    return Err(SiftError::InvalidParam {
+                        msg: "sift: a column of a qual of the hybrid scan is not in its store"
+                            .into(),
+                    });
+                }
+                let vt = pg_op(6, v, 0, 0)?;
+                let vtm = pg_op(6, v, 0, 1)? as i32 as i64;
+                let vc = pg_op(6, v, 0, 2)?;
+                return Ok(Some(
+                    s1_ast_6(101, [m.target_varno, vt, vc, 0, 0, 0], i64::from(att), vtm)?[0],
+                ));
             }
-            let vt = pg_op(6, v, 0, 0)?;
-            let vtm = pg_op(6, v, 0, 1)? as i32 as i64;
-            let vc = pg_op(6, v, 0, 2)?;
-            return Ok(s1_ast_6(101, [m.target_varno, vt, vc, 0, 0, 0], i64::from(att), vtm)?[0]);
         }
-    }
-    s1_tree_mut(node, 242, ctx, 0)
+        Ok(None)
+    })
 }
 
 fn ext_init(

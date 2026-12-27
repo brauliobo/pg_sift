@@ -116,6 +116,21 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             read::null_row(a),
             0,
         ],
+        1 | 2 => get_query_rte(op, u2p(a) as *const c_void, b),
+        19 => [
+            pl_sc(read::sublink_type(a)),
+            read::sublink_test(a),
+            read::sublink_select(a),
+            read::sublink_location(a),
+        ],
+        23 => [
+            pl_jc(read::join_type(a)) | (read::join_index(a) << 32),
+            read::join_left(a),
+            read::join_right(a),
+            read::join_quals(a),
+        ],
+        24 => [read::from_list(a), read::from_quals(a), 0, 0],
+        25 => [read::range_index(a), 0, 0, 0],
         28 => [
             read::tle_expr(a),
             read::tle_resno(a),
@@ -130,16 +145,6 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
 fn node_get_rest(op: u32, a: u64, b: u64) -> [u64; 4] {
     let p = u2p(a) as *const c_void;
     match op {
-        1 | 2 => get_query_rte(op, p, b),
-        19 => {
-            let [st, te, ss, loc] = [
-                read::sublink_type(a),
-                read::sublink_test(a),
-                read::sublink_select(a),
-                read::sublink_location(a),
-            ];
-            [pl_sc(st), te, ss, loc]
-        }
         20 => match b {
             1 => {
                 let [at, ds, or, lvl, kd, st, va, da] = [
@@ -175,21 +180,6 @@ fn node_get_rest(op: u32, a: u64, b: u64) -> [u64; 4] {
                 read::agg_filter(a),
             ],
         },
-        23 => {
-            let [jt, rti, l, r, q] = [
-                read::join_type(a),
-                read::join_index(a),
-                read::join_left(a),
-                read::join_right(a),
-                read::join_quals(a),
-            ];
-            [pl_jc(jt) | (rti << 32), l, r, q]
-        }
-        24 => {
-            let [fl, q] = [read::from_list(a), read::from_quals(a)];
-            [fl, q, 0, 0]
-        }
-        25 => [read::range_index(a), 0, 0, 0],
         26 => {
             if b == 1 {
                 let [tm, co, gc] = fd_batch(

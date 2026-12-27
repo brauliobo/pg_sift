@@ -25,14 +25,7 @@ fn outer_var_walker<H: PlanTailHost>(h: &H, n: u64, depth: u32) -> Result<bool, 
             }
             Ok(false)
         }
-        _ => {
-            for k in h.walk_children(n, 0, 1)? {
-                if outer_var_walker(h, k, depth)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        _ => h.visit_children(n, 0, 1, &mut |k| outer_var_walker(h, k, depth)),
     }
 }
 
@@ -51,14 +44,7 @@ fn cte_ref_walker<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> {
             }
             Ok(false)
         }
-        _ => {
-            for k in h.walk_children(n, 0, 1)? {
-                if cte_ref_walker(h, k)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        _ => h.visit_children(n, 0, 1, &mut |k| cte_ref_walker(h, k)),
     }
 }
 
@@ -388,9 +374,10 @@ fn lineage_walk<H: PlanTailHost>(
             if !ctes.is_empty() {
                 *changed |= drop_restated_slice(h, node, ctes, level + 1)?;
             }
-            for k in h.walk_children(node, 0, 1)? {
+            let _ = h.visit_children(node, 0, 1, &mut |k| {
                 lineage_walk(h, k, ctes, level, changed)?;
-            }
+                Ok(false)
+            })?;
             Ok(())
         }
         PT_TAG_QUERY => {
@@ -416,9 +403,10 @@ fn lineage_walk<H: PlanTailHost>(
             Ok(())
         }
         _ => {
-            for k in h.walk_children(node, 0, 1)? {
+            let _ = h.visit_children(node, 0, 1, &mut |k| {
                 lineage_walk(h, k, ctes, level, changed)?;
-            }
+                Ok(false)
+            })?;
             Ok(())
         }
     }

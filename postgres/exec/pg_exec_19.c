@@ -167,9 +167,17 @@ static bool collect_expr_fields(Node *n, ChildBuf *b) {
 				collect_child_cb(child, b);
 			collect_child_cb((Node *) ((WindowFunc *) n)->aggfilter, b);
 			return true;
+		case T_RestrictInfo:
+			collect_child_cb((Node *) ((RestrictInfo *) n)->clause, b);
+			return true;
 		case T_RangeTblRef:
 		case T_SortGroupClause:
 		case T_CaseTestExpr:
+		case T_CoerceToDomainValue:
+		case T_SetToDefault:
+		case T_CurrentOfExpr:
+		case T_SQLValueFunction:
+		case T_NextValueExpr:
 			return true;
 		default:
 			return false;

@@ -14,7 +14,6 @@ use sift_host::SiftError;
 
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_config_from_options;
-use crate::bm25::sift_agg_materialize_inner;
 use crate::bm25::sift_agg_path_has_sift_op;
 use crate::bm25::sift_agg_rels_have_index;
 use crate::bm25::sift_damage_caught;
@@ -497,26 +496,13 @@ pub(super) struct JoinSources {
     pub scored: *mut sift_abi::PgList,
     pub op_rels: *mut c_void,
 }
-pub(super) fn join_sources(
-    root: *mut sift_abi::HostPlannerInfo,
-    join: *mut c_void,
-    outer: *mut sift_abi::HostRelOptInfo,
-    inner: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
-    kind: i64,
-) -> Result<JoinSources, SiftError> {
-    let mut result: JoinSources = Default::default();
-    let (rt, jr, o, i, jt, ex) = (root, join, outer, inner, kind as c_int, extra);
-    pg_try(|| {
-        sift_agg_materialize_inner(rt, jr, o, i, jt, ex);
-        host::semi_paths(rt, jr, o, i, ex, i64::from(jt));
-    })?;
-    let js = ensure_join_sources(rt)?;
-
-    result.scored = js.scored;
-    result.op_rels = js.op_rels;
-    result.aggregate = js.aggregate;
-    Ok(result)
+pub(super) fn join_sources(root: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources, SiftError> {
+    let js = ensure_join_sources(root)?;
+    Ok(JoinSources {
+        scored: js.scored,
+        op_rels: js.op_rels,
+        aggregate: js.aggregate,
+    })
 }
 
 #[derive(Default)]

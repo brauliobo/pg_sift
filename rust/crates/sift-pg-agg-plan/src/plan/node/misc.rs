@@ -430,6 +430,39 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn builtin_fid_raises_slice(
+    fid: u32,
+    args: *mut c_void,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut c_void,
+    rtable: *mut PgList,
+    queries_slice: &[u64],
+    ignore_bc_trunc: bool,
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        ptr::null_mut(),
+        Some(queries_slice),
+        ignore_bc_trunc,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn builtin_fid_raises_impl(
     fid: u32,
     args: *mut c_void,
@@ -442,6 +475,39 @@ pub(crate) fn builtin_fid_raises_impl(
     quals: *mut c_void,
     rtable: *mut PgList,
     queries: *mut PgList,
+    ignore_bc_trunc: bool,
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        queries,
+        None,
+        ignore_bc_trunc,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn builtin_fid_raises_core(
+    fid: u32,
+    args: *mut c_void,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut c_void,
+    rtable: *mut PgList,
+    queries: *mut PgList,
+    queries_slice: Option<&[u64]>,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     let e = lookup_builtin_proc(fid)?;
@@ -503,6 +569,13 @@ pub(crate) fn builtin_fid_raises_impl(
     if e.cls == BUILTIN_ALWAYS_RAISES {
         return Ok(true);
     }
+    let queries_ptr = match queries_slice {
+        Some(sl) if !sl.is_empty() => {
+            crate::hooks::pg_node_list(sl, false)? as usize as *mut c_void
+        }
+        Some(_) => ptr::null_mut(),
+        None => queries.cast(),
+    };
     let mut qa = ca::Procedure::default();
     qa.oid1 = fid;
     qa.oid3 = result;
@@ -510,7 +583,7 @@ pub(crate) fn builtin_fid_raises_impl(
     qa.arg0 = args;
     qa.arg1 = quals;
     qa.arg2 = rtable.cast();
-    qa.arg3 = queries.cast();
+    qa.arg3 = queries_ptr;
     qa.flag2 = true;
     qa.flag4 = ignore_bc_trunc;
     qa.execute()?;

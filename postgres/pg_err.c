@@ -311,7 +311,6 @@ sift_host_alloc(HostMemCtx *cx, HostMemTracker *tracker,
 	SiftMemTracker *t = (SiftMemTracker *) tracker;
 	int			flags = MCXT_ALLOC_NO_OOM | (zero ? MCXT_ALLOC_ZERO : 0);
 	void	   *ptr = NULL;
-	SiftStatus	st;
 
 	if (!host_alloc_check_limits(t, bytes, false, err))
 		return NULL;
@@ -322,17 +321,12 @@ sift_host_alloc(HostMemCtx *cx, HostMemTracker *tracker,
 		return NULL;
 	}
 
-	SIFT_HOST_TRY(err, st)
-	{
-		if (align > MAXIMUM_ALIGNOF)
-			ptr = MemoryContextAllocAligned(mcx, bytes, align, flags);
-		else
-			ptr = MemoryContextAllocExtended(mcx, bytes, flags);
-	}
-	SIFT_HOST_CATCH();
+	/* MCXT_ALLOC_NO_OOM + bytes <= MaxAllocSize guarantees no PG ereport. */
+	if (align > MAXIMUM_ALIGNOF)
+		ptr = MemoryContextAllocAligned(mcx, bytes, align, flags);
+	else
+		ptr = MemoryContextAllocExtended(mcx, bytes, flags);
 
-	if (st != SIFT_STATUS_OK)
-		return NULL;
 	if (ptr == NULL)
 		errbuf_set(err, SIFT_STATUS_ERR_OOM, "out of memory", NULL,
 				   "Raise work_mem or reduce concurrent query memory.");

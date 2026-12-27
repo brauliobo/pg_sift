@@ -26,31 +26,13 @@ use crate::plan::abi::rewrite::{
     SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ARM_TOPN,
     SIFT_AGG_ELEM_PRESENT, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
 };
-use crate::plan::bridge::pg::bms_add_member;
-use crate::plan::bridge::pg::bms_copy;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::bms_is_subset;
-use crate::plan::bridge::pg::bms_make_singleton;
-use crate::plan::bridge::pg::bms_next_member;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_oid;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::palloc;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pg::{
+    bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton,
+    bms_next_member, copy_object, expr_kids, expr_type_mod_coll, lappend, lappend_oid, list_len,
+    list_nth, list_to_vec, make_tlist_entry, make_var, palloc, run_pg, tag_of, tlist_add,
+};
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::SAGG_OUT_KEY;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -565,17 +547,12 @@ pub(crate) fn ph_below_join(n: u64) -> bool {
 }
 
 pub(crate) fn below_join_strip_mut(n: u64) -> Result<u64, SiftError> {
-    if n == 0 {
-        return Ok(0);
-    }
-    if ph_below_join(n) {
-        return below_join_strip_mut(node_get(38, n, 0)[0]);
-    }
-    let mut kids = expr_kids(n, true)?;
-    for k in kids.remaining() {
-        *k = below_join_strip_mut(*k)?;
-    }
-    expr_replace_kids(n, kids.remaining())
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        if ph_below_join(x) {
+            return Ok(Some(below_join_strip_mut(node_get(38, x, 0)[0])?));
+        }
+        Ok(None)
+    })
 }
 
 fn nonstrict_below_join_walk(n: u64) -> Result<bool, SiftError> {

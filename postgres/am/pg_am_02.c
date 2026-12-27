@@ -194,7 +194,12 @@ static Oid *oids_from_list(List *lst, int *n_out) {
 	return arr;
 }
 static int gord_strcmp(const char *a, uint32 la, const char *b, uint32 lb, uint32 collid) { return varstr_cmp(a, (int) la, b, (int) lb, (Oid) collid); }
-static void default_class_inval(Datum a pg_attribute_unused(), int c pg_attribute_unused(), uint32 h pg_attribute_unused()) { sift_rs_col_default_class_inval(); }
+static int8 col_offers_cache = -1;
+static void default_class_inval(Datum a pg_attribute_unused(), int c pg_attribute_unused(), uint32 h pg_attribute_unused())
+{
+	col_offers_cache = -1;
+	sift_rs_col_default_class_inval();
+}
 static void track_inval_cb(Datum a pg_attribute_unused(), int c pg_attribute_unused(), uint32 h pg_attribute_unused()) { sift_rs_col_track_bump_gen(); }
 static void track_subxact_cb(SubXactEvent ev, SubTransactionId s pg_attribute_unused(), SubTransactionId p pg_attribute_unused(), void *a pg_attribute_unused()) {
 	(void) (ev == SUBXACT_EVENT_ABORT_SUB ? (sift_rs_col_track_bump_gen(), 0) : 0);
@@ -890,10 +895,16 @@ static CompareType col_translatestrategy(StrategyNumber s, Oid f pg_attribute_un
 static StrategyNumber col_translatecmptype(CompareType c, Oid f pg_attribute_unused()) { return sift_rs_col_translatecmptype((int) c); }
 #endif
 Datum sift_col_handler(PG_FUNCTION_ARGS) {
+	static bool fns_ready = false;
+	static void *fns[11];
 	IndexAmRoutine *am = sift_am_routine(COL_STRAT_ARRAY_OVERLAP, 1, true);
-	void *fns[11];
 	bool offers = false;
-	sift_rs_col_am_fns(fns);
+
+	if (unlikely(!fns_ready))
+	{
+		sift_rs_col_am_fns(fns);
+		fns_ready = true;
+	}
 	(void) ((am->ambuild = fns[0]), (am->ambuildempty = fns[1]), (am->aminsert = fns[2]),
 			(am->ambulkdelete = fns[3]), (am->amvacuumcleanup = fns[4]), (am->amcostestimate = fns[5]),
 			(am->amoptions = fns[6]), (am->ambuildphasename = fns[7]), (am->amvalidate = fns[8]),
@@ -902,7 +913,15 @@ Datum sift_col_handler(PG_FUNCTION_ARGS) {
 			(am->ammarkpos = route_ammarkpos), (am->amrestrpos = route_amrestrpos),
 			(am->amendscan = route_amendscan),
 			(am->amsearcharray = am->amsearchnulls = am->amcaninclude = am->amcanunique = true));
-	SIFT_RS_CALL(NULL, sift_rs_col_offers_order(creating_extension, &offers, &_sift_eb));
+	if (creating_extension)
+		offers = false;
+	else if (likely(col_offers_cache >= 0))
+		offers = col_offers_cache != 0;
+	else
+	{
+		SIFT_RS_CALL(NULL, sift_rs_col_offers_order(creating_extension, &offers, &_sift_eb));
+		col_offers_cache = offers ? 1 : 0;
+	}
 	am->amcanorder = offers;
 #if PG_VERSION_NUM >= 180000
 	(void) ((am->amconsistentordering = offers), (am->amtranslatestrategy = col_translatestrategy), (am->amtranslatecmptype = col_translatecmptype));

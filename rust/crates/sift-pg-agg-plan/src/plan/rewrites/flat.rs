@@ -102,24 +102,28 @@ fn empty_agg_mutator(n: u64, ok: &mut bool) -> Result<u64, SiftError> {
     if n == 0 || !*ok {
         return Ok(0);
     }
-    if tag_of(n) == TAG_AGGREF {
-        let k = agg_empty_kind_rs(n)?;
-        if k == 1 {
-            let a0 = node_get(20, n, 0);
-            return make_null_const((a0[0] >> 32) as u32, -1, a0[1] as u32);
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        if !*ok {
+            return Ok(Some(0));
         }
-        if k == 2 {
-            return make_int8_const(0);
+        if tag_of(x) == TAG_AGGREF {
+            let k = agg_empty_kind_rs(x)?;
+            if k == 1 {
+                let a0 = node_get(20, x, 0);
+                return Ok(Some(make_null_const(
+                    (a0[0] >> 32) as u32,
+                    -1,
+                    a0[1] as u32,
+                )?));
+            }
+            if k == 2 {
+                return Ok(Some(make_int8_const(0)?));
+            }
+            *ok = false;
+            return Ok(Some(x));
         }
-        *ok = false;
-        return Ok(n);
-    }
-    let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
-    for k in kids {
-        nkids.push(empty_agg_mutator(k, ok)?);
-    }
-    expr_replace_kids(n, &nkids)
+        Ok(None)
+    })
 }
 
 fn lateral_empty_defaults(s: u64) -> Result<(u64, bool, bool), SiftError> {

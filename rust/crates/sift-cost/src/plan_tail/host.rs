@@ -188,6 +188,38 @@ pub trait PlanTailHost {
     fn inspect_tag(&self, node: u64, mode: u64) -> Result<(u64, u64), Self::Error>;
     fn read_query(&self, q: u64, part: i32) -> Result<[u64; 4], Self::Error>;
     fn read_rte(&self, rte: u64, part: i32) -> Result<[u64; 4], Self::Error>;
+    fn mutate_expr(
+        &self,
+        node: u64,
+        f: &mut dyn FnMut(u64) -> Result<Option<u64>, Self::Error>,
+    ) -> Result<u64, Self::Error> {
+        if node == 0 {
+            return Ok(0);
+        }
+        if let Some(repl) = f(node)? {
+            return Ok(repl);
+        }
+        let kids: Vec<u64> = self.walk_children(node, 1, 0)?.collect();
+        let mut out = Vec::with_capacity(kids.len());
+        for k in kids {
+            out.push(self.mutate_expr(k, f)?);
+        }
+        self.mutate_children(node, &out)
+    }
+    fn visit_children(
+        &self,
+        a: u64,
+        d: i32,
+        b: u64,
+        f: &mut dyn FnMut(u64) -> Result<bool, Self::Error>,
+    ) -> Result<bool, Self::Error> {
+        for k in self.walk_children(a, d, b)? {
+            if f(k)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     fn walk_children(
         &self,
         node: u64,

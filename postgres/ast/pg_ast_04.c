@@ -115,20 +115,17 @@ static uint64 ile_make_expression(uint64 arg1, uint64 arg2, uint64 arg3, uint64 
 					 : ((P(RestrictInfo, arg2)->is_pushed_down = arg3 != 0),
 						(P(RestrictInfo, arg2)->pseudoconstant = arg4 != 0), 0);
 }
-SiftStatus sift_ile_append(List *arg0, void *arg1, uint64 *out, SiftErrBuf *err) {
-	SiftStatus status;
 
-	if (arg0 != NIL && arg0->type == T_List && arg0->length < arg0->max_length) {
-		arg0->elements[arg0->length++].ptr_value = arg1;
-		out[0] = U(arg0);
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, status)
-	{
-		out[0] = (U(lappend(arg0, arg1)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
+extern SiftStatus sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err);
+extern SiftStatus sift_ile_append(List *arg0, void *arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_append(List *arg0, void *arg1, uint64 *out, SiftErrBuf *err)
+{
+	List	   *res = NIL;
+	SiftStatus	st = sift_ap_append(arg0, arg1, &res, err);
+
+	out[0] = U(res);
+	return st;
 }
 SiftStatus sift_ile_append_int(List *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) {
 	SiftStatus status;
@@ -278,8 +275,13 @@ SiftStatus sift_ile_parameter(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3
 SiftStatus sift_ile_expression(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) {
 	SiftStatus status;
 
-	if (arg1 == 4 && !stack_is_too_deep()) {
-		out[0] = 0;
+	if ((arg1 == 0 && P(OpExpr, arg0)->opfuncid != InvalidOid) ||
+		(arg1 == 1 && P(ScalarArrayOpExpr, arg0)->opfuncid != InvalidOid) ||
+		(arg1 == 11 && arg0 == 0) || (arg1 == 4 && !stack_is_too_deep()))
+	{
+		out[0] = arg1 == 0 ? p4(out, P(OpExpr, arg0)->opfuncid, P(OpExpr, arg0)->opresulttype, P(OpExpr, arg0)->opcollid, P(OpExpr, arg0)->inputcollid)
+			: arg1 == 1 ? p3(out, P(ScalarArrayOpExpr, arg0)->opfuncid, P(ScalarArrayOpExpr, arg0)->inputcollid, U(P(ScalarArrayOpExpr, arg0)->args))
+			: 0;
 		return SIFT_STATUS_OK;
 	}
 	if (arg1 >= 5 && arg1 != 11 && arg1 != 12 && arg1 != 13) {

@@ -176,8 +176,7 @@ static int32 ap_jpi_code(JsonPathItemType jt) {
 							   : 0;
 }
 
-AP_PG_CALL(sift_ap_expression_info, (const Node *node, ApExpressionInfo *out, SiftErrBuf *err),
-	*out = (ApExpressionInfo) {exprType(node), exprCollation(node), exprInputCollation(node), exprTypmod(node)})
+/* `sift_ap_expression_info` and `sift_ap_lookup_procedure` live in `agg_plan_pg_ast/fast.c`. */
 
 AP_PG_CALL(sift_ap_type_layout, (Oid oid, ApTypeLayout *out, SiftErrBuf *err), int16 len;
 bool byval;
@@ -339,21 +338,6 @@ AP_PG_CALL(sift_ap_column_default, (void *rel, int64 attno, void **out, SiftErrB
 AP_PG_CALL(sift_ap_attribute_number, (uint64 oid, void *name, uint64 *out, SiftErrBuf *err),
 	*out=(int64)get_attnum(oid,name))
 
-AP_PG_CALL(sift_ap_lookup_procedure, (uint64 oid, ApProcedure *out, SiftErrBuf *err),
-		   HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
-		   Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
-
-		   *out = pf ? (ApProcedure){1,
-									 (pf->proisstrict ? 1ULL : 0ULL) |
-										 (pf->provolatile == PROVOLATILE_IMMUTABLE ? 2ULL : 0ULL) |
-										 (pf->prolang == SQLlanguageId ? 4ULL : 0ULL) |
-										 (pf->pronamespace == PG_CATALOG_NAMESPACE ? 8ULL : 0ULL) |
-										 (pf->proleakproof ? 16ULL : 0ULL) |
-										 (sift_agg_jsonb_srf_want_type(oid) != NULL ? 32ULL : 0ULL),
-									 pf->pronamespace, sift_catalog()->json_build_object_func,
-									 strcmp(NameStr(pf->proname), "generate_series") == 0}
-					 : (ApProcedure){0, 0, 0, sift_catalog()->json_build_object_func};
-		   if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
 AP_PG_CALL(sift_ap_lookup_aggregate, (uint64 oid, void *root, ApAggregate *out, SiftErrBuf *err),
 	HeapTuple tp = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(oid));
 	if (HeapTupleIsValid(tp)) {

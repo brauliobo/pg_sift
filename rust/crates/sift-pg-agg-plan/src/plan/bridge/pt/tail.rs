@@ -19,6 +19,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn mutate_children(&self, node: u64, kids: &[u64]) -> Result<u64, SiftError> {
         expr_replace_kids(node, kids)
     }
+    fn mutate_expr(
+        &self,
+        node: u64,
+        f: &mut dyn FnMut(u64) -> Result<Option<u64>, SiftError>,
+    ) -> Result<u64, SiftError> {
+        crate::plan::cte::tree::mutate_expr(node, &mut |x| f(x))
+    }
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
         let mut n = a;
         if b == 1 || b == 4 {
@@ -70,6 +77,33 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             d == 1,
             flags as u64,
         )
+    }
+    fn visit_children(
+        &self,
+        a: u64,
+        d: i32,
+        b: u64,
+        f: &mut dyn FnMut(u64) -> Result<bool, Self::Error>,
+    ) -> Result<bool, Self::Error> {
+        if a == 0 {
+            return Ok(false);
+        }
+        if d != 2 && b != 0 && crate::plan::host::rewrite::throwing::is_const_list(a) {
+            return Ok(false);
+        }
+        if d == 0 {
+            if let Some(hit) =
+                crate::plan::host::client::try_visit_expr_children(a, false, |c| f(c))?
+            {
+                return Ok(hit);
+            }
+        }
+        for k in self.walk_children(a, d, b)? {
+            if f(k)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn build_bool(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(pg_try(28, &[a, b, 0, 0, 1])?[0])
@@ -229,9 +263,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(pg_try(86, &[1, a & 0xFFFF_FFFF, a >> 32, b, c])?[0])
     }
     fn expr_check_int(&self) -> Result<(), Self::Error> {
-        Ok({
-            let _ = pg_try(96, &[])?;
-        })
+        if !pg::stack_ok() {
+            pg::ast_check_stack()?;
+        }
+        Ok(())
     }
     fn expr_coll_det(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64::from(coll_det(a as u32)?))

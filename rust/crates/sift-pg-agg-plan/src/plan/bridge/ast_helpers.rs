@@ -23,30 +23,12 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_VAR as TAG_VAR, SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR,
     TAG_GROUPING_FUNC, TAG_SETOP, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
 };
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_union;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_arg_list;
-use crate::plan::bridge::pg::make_from_expr;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_rtr;
-use crate::plan::bridge::pg::query_kids;
-use crate::plan::bridge::pg::query_replace_kids;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::rte_kids;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::pg::{
+    bms_is_empty, bms_union, copy_object, expr_type_mod_coll, lappend, list_len, list_make1,
+    list_make1_oid, list_nth, list_to_vec, make_arg_list, make_from_expr, make_null_const,
+    make_rtr, rt_fetch, rte_kids, run_pg, tag_of,
+};
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -371,28 +353,26 @@ where
     if n == 0 {
         return Ok(0);
     }
-    let t = tag_of(n);
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| mut_var_or_query_step(x, depth, on_var))
+}
+
+fn mut_var_or_query_step<F>(x: u64, depth: &mut i32, on_var: &F) -> Result<Option<u64>, SiftError>
+where
+    F: Fn(u64, i32) -> Result<Option<u64>, SiftError>,
+{
+    let t = tag_of(x);
     if t == TAG_VAR {
-        if let Some(repl) = on_var(n, *depth)? {
-            return Ok(repl);
-        }
+        return on_var(x, *depth);
     }
-    if t != TAG_QUERY {
-        let kids = expr_kids(n, true)?;
-        let mut nkids = Vec::with_capacity(kids.len());
-        for k in kids {
-            nkids.push(mut_tree_with_depth(k, depth, on_var)?);
-        }
-        return expr_replace_kids(n, &nkids);
+    if t == TAG_QUERY {
+        *depth += 1;
+        let res = crate::plan::cte::tree::mutate_query(x, 0, &mut |c| {
+            mut_var_or_query_step(c, depth, on_var)
+        });
+        *depth -= 1;
+        return Ok(Some(res?));
     }
-    *depth += 1;
-    let kids = query_kids(n, true, 0)?;
-    let mut nkids = Vec::with_capacity(kids.len());
-    for k in kids {
-        nkids.push(mut_tree_with_depth(k, depth, on_var)?);
-    }
-    *depth -= 1;
-    query_replace_kids(n, &nkids, 0)
+    Ok(None)
 }
 
 pub fn tree_any<F>(n: u64, qtw_flags: i32, pred: &F) -> Result<bool, SiftError>
@@ -406,17 +386,24 @@ where
     if pred(n, t) {
         return Ok(true);
     }
-    let kids = if t == TAG_QUERY {
-        query_kids(n, false, qtw_flags)?
-    } else {
-        expr_kids(n, false)?
-    };
-    for k in kids {
-        if tree_any(k, qtw_flags, pred)? {
-            return Ok(true);
+    let mut visit = |x: u64| -> Result<crate::plan::cte::tree::WalkCtrl, SiftError> {
+        let xt = tag_of(x);
+        if pred(x, xt) {
+            return Ok(crate::plan::cte::tree::WalkCtrl::Stop);
         }
+        if xt == TAG_QUERY && x != n {
+            if tree_any(x, qtw_flags, pred)? {
+                return Ok(crate::plan::cte::tree::WalkCtrl::Stop);
+            }
+            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
+        }
+        Ok(crate::plan::cte::tree::WalkCtrl::Recurse)
+    };
+    if t == TAG_QUERY {
+        crate::plan::cte::tree::walk_query(n, qtw_flags as u64, false, &mut visit)
+    } else {
+        crate::plan::cte::tree::walk_expr(n, false, &mut visit)
     }
-    Ok(false)
 }
 pub fn group_exprs_ptr(q: u64) -> Result<u64, SiftError> {
     if q == 0 {
@@ -443,12 +430,9 @@ pub fn add_nulling_relids_impl(q: u64, target_rti: u32, added: u64) -> Result<()
         Ok(Some(v))
     };
     let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_CTE_SUBQUERIES;
-    let kids = query_kids(q, true, flags)?;
-    let mut nkids = Vec::with_capacity(kids.len());
-    for k in kids {
-        nkids.push(mut_tree_with_depth(k, &mut depth, &on_var)?);
-    }
-    let _ = query_replace_kids(q, &nkids, flags)?;
+    let _ = crate::plan::cte::tree::mutate_query(q, flags as u64, &mut |x| {
+        mut_var_or_query_step(x, &mut depth, &on_var)
+    })?;
     Ok(())
 }
 

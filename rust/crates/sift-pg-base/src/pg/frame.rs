@@ -34,6 +34,30 @@ unsafe extern "C" {
     pub fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
 }
 
+/// Initializes only the 24-byte header and leading NUL bytes in-place,
+/// avoiding a 1,304-byte stack copy on every `pg_rs_call_raw` / `pg_result_raw`.
+#[inline(always)]
+fn init_err_header(
+    slot: &mut core::mem::MaybeUninit<sift_abi::SiftErrBufUninit>,
+) -> *mut SiftErrBuf {
+    let base = slot.as_mut_ptr();
+    // SAFETY: `base` points to valid, aligned stack storage for `SiftErrBufUninit`.
+    unsafe {
+        core::ptr::addr_of_mut!((*base).status).write(SiftStatus::Ok as u32);
+        core::ptr::addr_of_mut!((*base).arg0).write(0);
+        core::ptr::addr_of_mut!((*base).arg1).write(0);
+        core::ptr::addr_of_mut!((*base).msg_len).write(0);
+        core::ptr::addr_of_mut!((*base).detail_len).write(0);
+        core::ptr::addr_of_mut!((*base).hint_len).write(0);
+        core::ptr::addr_of_mut!((*base).msg).cast::<u8>().write(0);
+        core::ptr::addr_of_mut!((*base).detail)
+            .cast::<u8>()
+            .write(0);
+        core::ptr::addr_of_mut!((*base).hint).cast::<u8>().write(0);
+    }
+    base.cast::<SiftErrBuf>()
+}
+
 #[inline(never)]
 unsafe fn pg_rs_call_raw(
     rel: *mut HostRel,
@@ -41,18 +65,19 @@ unsafe fn pg_rs_call_raw(
     call: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
 ) {
     let mut frame = CSiftFfiFrame::empty();
-    let mut eb = SiftErrBuf::uninit_header();
+    let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
+    let eb_ptr = init_err_header(&mut eb_slot);
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`.
     let st = unsafe {
         sift_ffi_frame_push(&mut frame, rel);
-        let st = call(data, eb.as_mut_ptr());
+        let st = call(data, eb_ptr);
         sift_ffi_frame_pop(&mut frame);
         st
     };
     if st != SiftStatus::Ok {
         // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges
         // and only reads initialized header/NUL-terminated string fields of `eb`.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, eb.as_mut_ptr()) };
+        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, eb_ptr) };
     }
 }
 
@@ -63,17 +88,18 @@ unsafe fn pg_result_raw(
     call: unsafe fn(*mut c_void) -> Result<(), sift_host::SiftError>,
 ) {
     let mut frame = CSiftFfiFrame::empty();
-    let mut eb = SiftErrBuf::uninit_header();
+    let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
+    let eb_ptr = init_err_header(&mut eb_slot);
     // SAFETY: pushes frame, catches panics/errors into header-init `SiftErrBuf`, pops, then raises.
     let st = unsafe {
         sift_ffi_frame_push(&mut frame, rel);
-        let st = crate::guard::run_ffi_raw(eb.as_mut_ptr(), data, call);
+        let st = crate::guard::run_ffi_raw(eb_ptr, data, call);
         sift_ffi_frame_pop(&mut frame);
         st
     };
     if st != SiftStatus::Ok {
         // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, eb.as_mut_ptr()) };
+        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, eb_ptr) };
     }
 }
 

@@ -562,11 +562,35 @@ SiftStatus sift_ile_switch(MemoryContextData *arg0, uint64 *out) {
 SiftStatus
 sift_ile_alloc(MemoryContext ctx, uint64 size, bool zero, uint64 *out, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(
-		out[0] =
-			U(MemoryContextAllocExtended(ctx ? ctx : CurrentMemoryContext, size, zero ? MCXT_ALLOC_ZERO : 0));
-	); }
-SiftStatus sift_ile_free(void *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = ((pfree(arg0), 0))); }
+	SiftStatus	status;
+	MemoryContext mcx = ctx ? ctx : CurrentMemoryContext;
+
+	if (likely(size <= MaxAllocSize))
+	{
+		void	   *p = sift_host_alloc((HostMemCtx *) mcx, NULL, size, 0, zero, err);
+
+		if (likely(p != NULL))
+		{
+			out[0] = U(p);
+			return SIFT_STATUS_OK;
+		}
+	}
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = U(MemoryContextAllocExtended(mcx, size, zero ? MCXT_ALLOC_ZERO : 0));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+SiftStatus
+sift_ile_free(void *arg0, uint64 *out, SiftErrBuf *err)
+{
+	(void) err;
+	pfree(arg0);
+	out[0] = 0;
+	return SIFT_STATUS_OK;
+}
 SiftStatus sift_ile_owned(uint64 arg0, void *arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((
 			arg3 != 0 ? ((P(SiftRsOwned, arg0)->ptr = NULL), 0)

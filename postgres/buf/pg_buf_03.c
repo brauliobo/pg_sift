@@ -261,7 +261,40 @@ PG_LEAF(SiftStatus sift_pdl_pg_make_range_table(uint64 u0, void **out_p0, SiftEr
 		(*out_p0) = list_make1(rte);)
 PG_LEAF(SiftStatus sift_pdl_pg_eval_const_expressions(void *p0, void **out, SiftErrBuf *error), *out = eval_const_expressions(NULL, p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_fix_opfuncids(void *p0, SiftErrBuf *error), fix_opfuncids(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = equal(p0, p1);)
+extern SiftStatus sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error);
+SiftStatus
+sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error)
+{
+	SiftStatus	st;
+
+	if (p0 == p1)
+	{
+		*out_u0 = 1;
+		return SIFT_STATUS_OK;
+	}
+	if (p0 == NULL || p1 == NULL || nodeTag(p0) != nodeTag(p1))
+	{
+		*out_u0 = 0;
+		return SIFT_STATUS_OK;
+	}
+	if (IsA(p0, Var))
+	{
+		const Var  *a = (const Var *) p0;
+		const Var  *b = (const Var *) p1;
+
+		*out_u0 = (a->varno == b->varno && a->varattno == b->varattno && a->vartype == b->vartype &&
+				   a->vartypmod == b->vartypmod && a->varcollid == b->varcollid &&
+				   a->varlevelsup == b->varlevelsup && bms_equal(a->varnullingrels, b->varnullingrels));
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(error, st)
+	{
+		*out_u0 = equal(p0, p1);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+extern uint64 sift_pdl_pg_strip_relabel(void *p0);
 uint64 sift_pdl_pg_strip_relabel(void *p0) { return (uintptr_t) sift_strip_relabel(p0); }
 uint64 sift_pdl_pg_strip_relabel_const(void *p0) { return (uintptr_t) sift_strip_relabel_const(p0); }
 uint64 sift_pdl_pg_is_notclause(void *p0) { return is_notclause(p0); }

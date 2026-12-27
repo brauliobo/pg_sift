@@ -212,8 +212,28 @@ SiftStatus sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err) {
 	SIFT_HOST_CATCH();
 	return st;
 }
-NODE_CALL(sift_ast_base_type(Oid id, uint64 *out, SiftErrBuf *err),
-    getBaseType(id))
+extern SiftStatus sift_ast_base_type(Oid id, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_base_type(Oid id, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (id == BOOLOID || id == INT8OID || id == INT2OID || id == INT4OID ||
+		id == TEXTOID || id == OIDOID || id == FLOAT4OID || id == FLOAT8OID ||
+		id == VARCHAROID || id == BPCHAROID || id == BYTEAOID || id == NAMEOID ||
+		id == DATEOID || id == TIMESTAMPOID || id == TIMESTAMPTZOID ||
+		id == INTERVALOID || id == NUMERICOID || id == UUIDOID || id == JSONBOID)
+	{
+		*out = id;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = getBaseType(id);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_CALL(sift_ast_implicit(Expr *node, uint64 *out, SiftErrBuf *err),
     (node ? SIFT_U64_PTR(make_ands_implicit(node)) : 0))
 NODE_CALL(sift_ast_explicit(List *node, uint64 *out, SiftErrBuf *err),
@@ -222,37 +242,9 @@ NODE_CALL(sift_ast_conjunction(void *node, void *other, uint64 *out, SiftErrBuf 
     SIFT_U64_PTR(make_andclause(list_make2(node, other))))
 NODE_CALL(sift_ast_clauses(Node *node, uint64 *out, SiftErrBuf *err),
     (node == 0 ? 0 : SIFT_U64_PTR(IsA(node, BoolExpr) && ((BoolExpr *) node)->boolop == AND_EXPR ? ((BoolExpr *) node)->args : list_make1(node))))
-extern SiftStatus sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err);
-SiftStatus
-sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err)
-{
-	SiftStatus st;
+/* `sift_ast_volatile` and `sift_ast_mutable` live in `postgres/ast/fast.c`. */
 
-	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param)) {
-		*out = 0;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = contain_volatile_functions(node);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-SiftStatus sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err) {
-	SiftStatus st;
-
-	if (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param)) {
-		*out = 0;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = contain_mutable_functions(node);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+extern SiftStatus sift_ast_subplans(Node *node, uint64 *out, SiftErrBuf *err);
 SiftStatus sift_ast_subplans(Node *node, uint64 *out, SiftErrBuf *err) {
 	SiftStatus st;
 

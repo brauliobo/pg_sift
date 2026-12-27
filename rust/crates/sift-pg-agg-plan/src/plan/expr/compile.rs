@@ -28,9 +28,7 @@ use crate::plan::expr::coalesce::{
     sift_rs_has_float_sum_avg_native, sift_rs_pgexpr_derive_end, sift_rs_val_cache_init_fields,
 };
 use crate::plan::expr::numeric::sift_rs_vn_derive;
-use crate::plan::s1::host::{
-    S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_exec_6, s1_exec_q, s1_tree_mut,
-};
+use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_exec_6, s1_exec_q};
 use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
 
 use crate::plan::consts::SIFT_AGG_PGX_RELID_WORD as SIFT_AGG_PGX_RELID;
@@ -389,46 +387,44 @@ pub fn pgexpr_renumber(e: u64, relid: u64, elem_relid: u64, vars: u64) -> Result
 }
 
 fn renum_step(n: u64, ctx: &RenumCtx) -> Result<u64, SiftError> {
-    if n == 0 {
-        return Ok(0);
-    }
-    if pg_op(9, n, 0, 0)? == TAG_VAR {
-        let vp = pg_op(10, n, 0, 0)?;
-        let vno = (vp & 0xffff) as u32;
-        let vatt = ((vp >> 16) & 0xffff) as i16;
-        if vno == ctx.relid || (ctx.elem_relid != 0 && vno == ctx.elem_relid) {
-            let nv = pg_op(1, ctx.vars, 0, 0)? as i64;
-            for k in 0..nv {
-                let w = pg_op(2, ctx.vars, 0, k)?;
-                let wp = pg_op(10, w, 0, 0)?;
-                if (wp & 0xffff) as u32 == vno && ((wp >> 16) & 0xffff) as i16 == vatt {
-                    return Ok(s1_ast_q(19, n, SIFT_AGG_PGX_RELID, 0, 0, k + 1)?[0]);
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        if pg_op(9, x, 0, 0)? == TAG_VAR {
+            let vp = pg_op(10, x, 0, 0)?;
+            let vno = (vp & 0xffff) as u32;
+            let vatt = ((vp >> 16) & 0xffff) as i16;
+            if vno == ctx.relid || (ctx.elem_relid != 0 && vno == ctx.elem_relid) {
+                let nv = pg_op(1, ctx.vars, 0, 0)? as i64;
+                for k in 0..nv {
+                    let w = pg_op(2, ctx.vars, 0, k)?;
+                    let wp = pg_op(10, w, 0, 0)?;
+                    if (wp & 0xffff) as u32 == vno && ((wp >> 16) & 0xffff) as i16 == vatt {
+                        return Ok(Some(s1_ast_q(19, x, SIFT_AGG_PGX_RELID, 0, 0, k + 1)?[0]));
+                    }
                 }
+                return Err(SiftError::InvalidParam {
+                    msg: "a column of an expression of the aggregate scan is not among its inputs"
+                        .into(),
+                });
             }
-            return Err(SiftError::InvalidParam {
-                msg: "a column of an expression of the aggregate scan is not among its inputs"
-                    .into(),
-            });
         }
-    }
-    s1_tree_mut(n, 53, (ctx as *const RenumCtx) as usize as u64, 0)
+        Ok(None)
+    })
 }
 
 fn num_mut_step(n: u64, mode: i64) -> Result<u64, SiftError> {
-    if n == 0 {
-        return Ok(0);
-    }
-    if pg_op(9, n, 0, 0)? == TAG_AGGREF {
-        let r = if aggref_is_plain_var_or_star(n)? {
-            pg_op(4, n, 0, 0)?
-        } else {
-            expr_num_rewrite(mode as c_int, n, false)?
-        };
-        if r != 0 {
-            return Ok(r);
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        if pg_op(9, x, 0, 0)? == TAG_AGGREF {
+            let r = if aggref_is_plain_var_or_star(x)? {
+                pg_op(4, x, 0, 0)?
+            } else {
+                expr_num_rewrite(mode as c_int, x, false)?
+            };
+            if r != 0 {
+                return Ok(Some(r));
+            }
         }
-    }
-    s1_tree_mut(n, 49, 0, mode)
+        Ok(None)
+    })
 }
 
 fn vn_rewrite_aggs(expr: u64, rewrite: bool) -> Result<u64, SiftError> {

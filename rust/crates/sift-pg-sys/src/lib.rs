@@ -198,13 +198,20 @@ impl ApField {
         let p = base.wrapping_byte_add(self.offset as usize);
         // SAFETY: descriptor widths and offsets come from the host struct definition.
         unsafe {
+            if self.size == 8 {
+                return p.cast::<u64>().read_unaligned();
+            }
+            if self.size == 4 {
+                return if self.signed != 0 {
+                    p.cast::<i32>().read_unaligned() as u64
+                } else {
+                    p.cast::<u32>().read_unaligned() as u64
+                };
+            }
             match self.size {
                 1 => p.cast::<u8>().read() as u64,
                 2 if self.signed != 0 => p.cast::<i16>().read_unaligned() as u64,
                 2 => p.cast::<u16>().read_unaligned() as u64,
-                4 if self.signed != 0 => p.cast::<i32>().read_unaligned() as u64,
-                4 => p.cast::<u32>().read_unaligned() as u64,
-                8 => p.cast::<u64>().read_unaligned(),
                 _ => 0,
             }
         }

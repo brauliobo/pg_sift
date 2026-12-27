@@ -3,10 +3,10 @@
 
 #![cfg(feature = "host-pg")]
 
+pub use crate::plan::cte::tree_walk::WalkCtrl;
+use crate::plan::cte::tree_walk::{deep_mutate, deep_walk};
 use crate::plan::host::cte;
 use crate::plan::host::pg;
-use core::ffi::c_void;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_host::SiftError;
@@ -77,6 +77,14 @@ pub(crate) fn tree_children(
     mutate: bool,
     flags: u64,
 ) -> Result<TreeChildren, SiftError> {
+    if node == 0 {
+        return Ok(TreeChildren {
+            local: [0; 8],
+            wide: Vec::new(),
+            count: 0,
+            index: 0,
+        });
+    }
     let mut local = [0; 8];
     let mut wide = Vec::new();
     if !query {
@@ -101,9 +109,7 @@ pub(crate) fn tree_children(
                 buf,
             );
         }
-        let n = node as *mut _;
-        let ptr = buf.as_mut_ptr().cast();
-        let cap = buf.len();
+        let (n, ptr, cap) = (node as *mut _, buf.as_mut_ptr().cast(), buf.len());
         if query {
             pg::mutate_query_buffer(n, ptr, cap, false, flags as i32)
         } else {
@@ -111,7 +117,7 @@ pub(crate) fn tree_children(
         }
         .map(|n| n as usize)
     };
-    let count = if node == 0 { 0 } else { collect(&mut local)? };
+    let count = collect(&mut local)?;
     if count > local.len() {
         wide.resize(count, 0);
         collect(&mut wide)?;
@@ -158,6 +164,13 @@ where
     }
     let is_q = node_tags(node).1 == NK_QUERY;
     let nd = if is_q { depth + 1 } else { depth };
+    if !is_q {
+        if let Some(hit) = crate::plan::host::client::try_visit_expr_children(node, false, |c| {
+            walk_with_depth(c, nd, qtw_flags, f)
+        })? {
+            return Ok(hit);
+        }
+    }
     let flags = if is_q { qtw_flags } else { 0 };
     for c in walk_children(node, is_q, flags)? {
         if walk_with_depth(c, nd, qtw_flags, f)? {
@@ -165,91 +178,6 @@ where
         }
     }
     Ok(false)
-}
-
-/// Rebuilds `node` via PG's `expression_tree_mutator`/`query_tree_mutator` with `repls`.
-pub fn mut_apply(
-    node: u64,
-    is_query: bool,
-    qtw_flags: u64,
-    repls: &[u64],
-) -> Result<u64, SiftError> {
-    if node == 0 {
-        return Ok(0);
-    }
-    let buffer = repls.as_ptr().cast_mut().cast();
-    if is_query {
-        pg::mutate_query_buffer(node as *mut _, buffer, repls.len(), true, qtw_flags as i32)
-    } else {
-        pg::mutate_expr_buffer(node as *mut _, buffer, repls.len(), true)
-    }
-}
-
-/// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_ast.c`).
-#[repr(u32)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum WalkCtrl {
-    Recurse,
-    Skip,
-    Stop,
-}
-
-struct Visitor<'a, F> {
-    f: &'a mut F,
-    failed: Option<std::thread::Result<SiftError>>,
-}
-
-/// # Safety
-/// `cx` must be the `Visitor<F>` that `deep_walk` handed to the C walker.
-unsafe extern "C" fn visit<F>(node: *mut c_void, cx: *mut c_void) -> u32
-where
-    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
-{
-    // SAFETY: caller contract; the walker never re-enters the same `Visitor`.
-    let cx = unsafe { &mut *cx.cast::<Visitor<'_, F>>() };
-    let failed = match catch_unwind(AssertUnwindSafe(|| (cx.f)(node as usize as u64))) {
-        Ok(Ok(ctrl)) => return ctrl as u32,
-        Ok(Err(e)) => Ok(e),
-        Err(panic) => Err(panic),
-    };
-    cx.failed = Some(failed);
-    WalkCtrl::Stop as u32
-}
-
-/// Runs `f` over a tree in one `SIFT_HOST_TRY`, recursing in C; `true` when `f` answered `Stop`.
-fn deep_walk<F>(
-    node: u64,
-    flags: Option<i32>,
-    target: u64,
-    skip_const_list: bool,
-    f: &mut F,
-) -> Result<bool, SiftError>
-where
-    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
-{
-    if node == 0 {
-        return Ok(false);
-    }
-    let mut cx = Visitor { f, failed: None };
-    let callback = visit::<F> as *mut c_void;
-    let context = (&raw mut cx).cast();
-    let hit = if let Some(flags) = flags {
-        pg::deep_query(
-            node as *mut _,
-            callback,
-            context,
-            skip_const_list,
-            target,
-            flags,
-        )?
-    } else {
-        pg::deep_expr(node as *mut _, callback, context, skip_const_list, target)?
-    };
-    match cx.failed {
-        Some(Ok(e)) => Err(e),
-        Some(Err(panic)) => resume_unwind(panic),
-        None => Ok(hit != 0),
-    }
 }
 
 pub(crate) fn walk_tag_and_scopes(
@@ -286,37 +214,14 @@ pub fn mutate_expr<F>(node: u64, f: &mut F) -> Result<u64, SiftError>
 where
     F: FnMut(u64) -> Result<Option<u64>, SiftError>,
 {
-    if node == 0 {
-        return Ok(0);
-    }
-    if !crate::plan::host::pg::stack_ok() {
-        pg::ast_check_stack()?;
-    }
-    if let Some(repl) = f(node)? {
-        return Ok(repl);
-    }
-    let mut kids = tree_children(node, false, true, 0)?;
-    for c in kids.remaining() {
-        *c = mutate_expr(*c, f)?;
-    }
-    mut_apply(node, false, 0, kids.remaining())
+    deep_mutate(node, false, 0, f)
 }
 
 pub fn mutate_query<F>(q: u64, qtw_flags: u64, f: &mut F) -> Result<u64, SiftError>
 where
     F: FnMut(u64) -> Result<Option<u64>, SiftError>,
 {
-    if q == 0 {
-        return Ok(0);
-    }
-    if !crate::plan::host::pg::stack_ok() {
-        pg::ast_check_stack()?;
-    }
-    let mut kids = tree_children(q, true, true, qtw_flags)?;
-    for c in kids.remaining() {
-        *c = mutate_expr(*c, f)?;
-    }
-    mut_apply(q, true, qtw_flags, kids.remaining())
+    deep_mutate(q, true, qtw_flags as i32, f)
 }
 
 /// Walks a `PlannedStmt` in exact `sift_agg_stmt_walk` order.

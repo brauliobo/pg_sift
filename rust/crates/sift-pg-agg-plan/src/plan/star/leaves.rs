@@ -18,7 +18,7 @@ use crate::guard::opt_slice;
 use crate::hooks::{pg_bool, pg_op};
 use crate::plan::expr::lower::CSiftAggInput;
 use crate::plan::s1::host::{
-    S1Io, pg_list_op, s1_ast_6, s1_bms, s1_exec_6, s1_exec_q, s1_special_vars, s1_tree_mut,
+    S1Io, pg_list_op, s1_ast_6, s1_bms, s1_exec_6, s1_exec_q, s1_special_vars,
 };
 use sift_pg_agg_abi::vector::CSiftVec;
 
@@ -85,34 +85,39 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     if n == 0 || !c.ok {
         return Ok(0);
     }
-    if pg_op(9, n, 0, 0)? == TAG_VAR {
-        let vp = pg_op(10, n, 0, 0)?;
-        let vno = (vp & 0xffff) as u32;
-        let vatt = ((vp >> 16) & 0xffff) as i16;
-        let vls = ((vp >> 32) & 0xffff) as u32;
-        let itl_len = pg_op(1, c.indextlist, 0, 0)? as i32;
-        let (_, _, index_v) = s1_special_vars()?;
-        match leaves_ios_var_action(vno, vatt, vls, index_v & 0xffff, c.relid, itl_len) {
-            1 => return pg_op(4, n, 0, 0),
-            2 => {
-                let ite = pg_op(2, c.indextlist, 0, i64::from(vatt - 1))?;
-                let te = pg_op(18, ite, 0, 0)?;
-                if pg_op(9, te, 0, 0)? == TAG_VAR {
-                    let tvp = pg_op(10, te, 0, 0)?;
-                    let tvno = (tvp & 0xffff) as u32;
-                    let tvatt = ((tvp >> 16) & 0xffff) as i16;
-                    let tvls = ((tvp >> 32) & 0xffff) as u32;
-                    if leaves_ios_target_var_ok(tvno, tvls, tvatt, c.relid) {
-                        return pg_op(4, te, 0, 0);
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        if !c.ok {
+            return Ok(Some(0));
+        }
+        if pg_op(9, x, 0, 0)? == TAG_VAR {
+            let vp = pg_op(10, x, 0, 0)?;
+            let vno = (vp & 0xffff) as u32;
+            let vatt = ((vp >> 16) & 0xffff) as i16;
+            let vls = ((vp >> 32) & 0xffff) as u32;
+            let itl_len = pg_op(1, c.indextlist, 0, 0)? as i32;
+            let (_, _, index_v) = s1_special_vars()?;
+            match leaves_ios_var_action(vno, vatt, vls, index_v & 0xffff, c.relid, itl_len) {
+                1 => return Ok(Some(pg_op(4, x, 0, 0)?)),
+                2 => {
+                    let ite = pg_op(2, c.indextlist, 0, i64::from(vatt - 1))?;
+                    let te = pg_op(18, ite, 0, 0)?;
+                    if pg_op(9, te, 0, 0)? == TAG_VAR {
+                        let tvp = pg_op(10, te, 0, 0)?;
+                        let tvno = (tvp & 0xffff) as u32;
+                        let tvatt = ((tvp >> 16) & 0xffff) as i16;
+                        let tvls = ((tvp >> 32) & 0xffff) as u32;
+                        if leaves_ios_target_var_ok(tvno, tvls, tvatt, c.relid) {
+                            return Ok(Some(pg_op(4, te, 0, 0)?));
+                        }
                     }
                 }
+                _ => {}
             }
-            _ => {}
+            c.ok = false;
+            return Ok(Some(0));
         }
-        c.ok = false;
-        return Ok(0);
-    }
-    s1_tree_mut(n, 152, (c as *mut IosRwCtx) as usize as u64, 1)
+        Ok(None)
+    })
 }
 
 fn ios_rw_list(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<u64, SiftError> {

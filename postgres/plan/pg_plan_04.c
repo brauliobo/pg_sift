@@ -820,5 +820,43 @@ AP_PG_CALL(sift_ap_cte_predicate, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ap
 AP_PG_CALL(sift_ap_cte_columns, (SiftApArgs *a, SiftErrBuf *err), a->u[0] = ap_d_pl_cte_cols(a))
 AP_PG_CALL(sift_ap_cte_host, (SiftApArgs *a, SiftErrBuf *err), ap_d_pl_cte_host(a))
 AP_PG_CALL(sift_ap_scope_catalog, (SiftApArgs *a, SiftErrBuf *err), ap_d_scope_cat(a))
-AP_PG_CALL(sift_ap_star_plan, (SiftApArgs *a, SiftErrBuf *err), ap_d_s1_plan(a))
-AP_PG_CALL(sift_ap_plan_hooks, (SiftApArgs *a, SiftErrBuf *err), ap_d_pb_plan_refuse(a))
+SiftStatus
+sift_ap_star_plan(SiftApArgs *a, SiftErrBuf *err)
+{
+	SiftStatus	st;
+	uint64		sub = a->u[0];
+
+	if (sub == 4 ||
+		(sub == 1 && (a->p[1] == NULL || ((EState *) a->p[1])->es_param_exec_vals == NULL ||
+					  ((EState *) a->p[1])->es_param_exec_vals[((const Param *) a->p[0])->paramid].execPlan == NULL)) ||
+		(sub == 10 && a->i[0] != 8 && a->i[0] != 9 && a->i[0] != 10 && a->i[0] != 12) ||
+		(sub == 11 && a->i[0] != 0 && a->i[0] != 3 && a->i[0] != 6))
+	{
+		ap_d_s1_plan(a);
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		ap_d_s1_plan(a);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_ap_plan_hooks(SiftApArgs *a, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (a->u[0] == 2 || (a->u[0] > 3 && a->u[1] == 4))
+	{
+		ap_d_pb_plan_refuse(a);
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		ap_d_pb_plan_refuse(a);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}

@@ -6,6 +6,7 @@
 //! the C host (`sift_host_mem_note_rust_delta`).
 
 use core::alloc::{GlobalAlloc, Layout};
+use core::cell::Cell;
 use core::sync::atomic::{AtomicIsize, Ordering};
 use std::alloc::System;
 
@@ -14,16 +15,23 @@ const FLUSH_THRESHOLD: usize = 64 * 1024;
 static LIVE: AtomicIsize = AtomicIsize::new(0);
 static REPORTED: AtomicIsize = AtomicIsize::new(0);
 
+thread_local! {
+    static TL_DELTA: Cell<isize> = const { Cell::new(0) };
+}
+
 unsafe extern "C" {
     fn sift_host_mem_note_rust_delta(delta_bytes: i64);
 }
 
 #[cold]
 #[inline(never)]
-fn flush_delta(reported: isize, live: isize) {
-    if REPORTED
-        .compare_exchange(reported, live, Ordering::Relaxed, Ordering::Relaxed)
-        .is_ok()
+fn flush_tl(delta: isize) {
+    let reported = REPORTED.load(Ordering::Relaxed);
+    let live = LIVE.fetch_add(delta, Ordering::Relaxed).wrapping_add(delta);
+    if live.wrapping_sub(reported).unsigned_abs() >= FLUSH_THRESHOLD
+        && REPORTED
+            .compare_exchange(reported, live, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
     {
         // SAFETY: the host only records freed bytes and never longjmps.
         unsafe { sift_host_mem_note_rust_delta(live.wrapping_sub(reported) as i64) };
@@ -32,11 +40,15 @@ fn flush_delta(reported: isize, live: isize) {
 
 #[inline(always)]
 fn record_delta(delta: isize) {
-    let reported = REPORTED.load(Ordering::Relaxed);
-    let live = LIVE.fetch_add(delta, Ordering::Relaxed).wrapping_add(delta);
-    if live.wrapping_sub(reported).unsigned_abs() >= FLUSH_THRESHOLD {
-        flush_delta(reported, live);
-    }
+    let _ = TL_DELTA.try_with(|c| {
+        let next = c.get().wrapping_add(delta);
+        if next.unsigned_abs() >= FLUSH_THRESHOLD {
+            c.set(0);
+            flush_tl(next);
+        } else {
+            c.set(next);
+        }
+    });
 }
 
 /// Global allocator installed in `libsift_rs.a`.
@@ -46,7 +58,8 @@ pub struct SiftSystemAlloc;
 impl SiftSystemAlloc {
     #[inline]
     pub fn live_bytes() -> isize {
-        LIVE.load(Ordering::Relaxed)
+        let tl = TL_DELTA.try_with(Cell::get).unwrap_or(0);
+        LIVE.load(Ordering::Relaxed).wrapping_add(tl)
     }
 }
 

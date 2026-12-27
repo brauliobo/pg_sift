@@ -282,7 +282,8 @@ extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf 
 extern SiftStatus sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr_children(Node *node, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr(Node *node, void *callback, void *context, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_deep_expr(Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_deep_expr_children(Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_deep_mutate(Node *node, bool is_query, int flags, void *callback, void *context, Node **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raw_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_query_buffer(Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_walk_query_children(Query *node, int flags, List **out, SiftErrBuf *err);

@@ -667,8 +667,33 @@ SiftStatus sift_pg_plan_memory_context_switch_to_24_1(void *p_0, void *p_1, void
 		MemoryContext old = MemoryContextSwitchTo(((EState *) p_0)->es_query_cxt);
 		((SiftAggFuseReg *) p_1)->arms = lappend(((SiftAggFuseReg *) p_1)->arms, p_2);
 		MemoryContextSwitchTo(old);
-	); }
-SiftStatus sift_pg_plan_equal(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = equal(p_0, p_1)); }
+	);
+}
+SiftStatus
+sift_pg_plan_equal(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err)
+{
+	if (p_0 == p_1)
+	{
+		*u_0 = 1;
+		return SIFT_STATUS_OK;
+	}
+	if (p_0 == NULL || p_1 == NULL || nodeTag(p_0) != nodeTag(p_1))
+	{
+		*u_0 = 0;
+		return SIFT_STATUS_OK;
+	}
+	if (IsA(p_0, Var))
+	{
+		const Var  *a = (const Var *) p_0;
+		const Var  *b = (const Var *) p_1;
+
+		*u_0 = (a->varno == b->varno && a->varattno == b->varattno && a->vartype == b->vartype &&
+				a->vartypmod == b->vartypmod && a->varcollid == b->varcollid &&
+				a->varlevelsup == b->varlevelsup && bms_equal(a->varnullingrels, b->varnullingrels));
+		return SIFT_STATUS_OK;
+	}
+	SIFT_LEAF_TRY((*u_0) = equal(p_0, p_1));
+}
 SiftStatus sift_pg_plan_may_union(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (((const SiftAggFuseArm *) p_0)->may_union == NULL || ((const SiftAggFuseArm *) p_0)->may_union(p_0, p_1))); }
 SiftStatus sift_pg_plan_agg_fuse_gates_fit(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_fuse_gates_fit(p_0)); }
 SiftStatus sift_pg_plan_arm_mask(void *p_0, void *p_1, void *p_2, void *p_3, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((const SiftAggFuseOps *) p_0)->arm_mask(p_1, (int) i_1, p_2, p_3)); }

@@ -788,16 +788,31 @@ AP_PG_CALL(sift_ap_disabled_nodes, (void *path, uint64 *out, SiftErrBuf *err),
 	*out=(uint32)sift_pg_path_disabled_nodes(path))
 AP_PG_CALL(sift_ap_compare_disabled, (void *lhs, void *rhs, ApDisabled *out, SiftErrBuf *err),
 	out->more=sift_pg_path_more_disabled(lhs,rhs);out->less=sift_pg_path_less_disabled(lhs,rhs))
-AP_PG_CALL(sift_ap_set_disabled, (void *path, int64 count, SiftErrBuf *err),
-	sift_pg_path_set_disabled_nodes(path,count))
-AP_PG_CALL(sift_ap_outer_first, (void *path, uint64 *out, SiftErrBuf *err),
-	*out=sift_agg_join_hash_outer_first(path))
-AP_PG_CALL(sift_ap_sorts_outer, (void *path, uint64 *out, SiftErrBuf *err),
-	*out=sift_agg_join_merge_sorts_outer(path))
-AP_PG_CALL(sift_ap_allow_materialize, (void *extra, uint64 *out, SiftErrBuf *err),
-	*out=sift_nestloop_materialize_allowed((const JoinPathExtraData *) extra))
-AP_PG_CALL(sift_ap_unique_subpath, (void *path, void **out, SiftErrBuf *err),
-	*out=sift_is_sorted_unique_path(path)?((const SiftSortedUniquePath *)path)->subpath:NULL)
+SiftStatus sift_ap_set_disabled(void *path, int64 count, SiftErrBuf *err) {
+	(void) err;
+	sift_pg_path_set_disabled_nodes(path, count);
+	return SIFT_STATUS_OK;
+}
+SiftStatus sift_ap_outer_first(void *path, uint64 *out, SiftErrBuf *err) {
+	(void) err;
+	*out = sift_agg_join_hash_outer_first(path);
+	return SIFT_STATUS_OK;
+}
+SiftStatus sift_ap_sorts_outer(void *path, uint64 *out, SiftErrBuf *err) {
+	(void) err;
+	*out = sift_agg_join_merge_sorts_outer(path);
+	return SIFT_STATUS_OK;
+}
+SiftStatus sift_ap_allow_materialize(void *extra, uint64 *out, SiftErrBuf *err) {
+	(void) err;
+	*out = sift_nestloop_materialize_allowed((const JoinPathExtraData *) extra);
+	return SIFT_STATUS_OK;
+}
+SiftStatus sift_ap_unique_subpath(void *path, void **out, SiftErrBuf *err) {
+	(void) err;
+	*out = sift_is_sorted_unique_path(path) ? ((const SiftSortedUniquePath *) path)->subpath : NULL;
+	return SIFT_STATUS_OK;
+}
 SiftStatus
 sift_ap_join_type(uint64 kind, uint64 *out, SiftErrBuf *err)
 {

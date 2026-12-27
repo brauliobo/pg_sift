@@ -17,22 +17,37 @@
 
 static inline bool sift_agg_guc_independent_in_type(Oid t) { return sift_agg_guc_independent_io_type(t) || t == FLOAT4OID || t == FLOAT8OID; }
 
+static struct
+{
+	Oid			opf;
+	uint64		gen;
+	bool		user;
+} ile_fam_memo[16];
+static SiftCatMemo ile_fam_ring = SIFT_CATMEMO_SYSCACHES(AMOPSTRATEGY, AMPROCNUM, OPFAMILYOID, OPEROID);
+
+static bool
+ile_family_of_user_cached(Oid opf, bool *out)
+{
+	const uint64 gen = sift_catmemo_begin(&ile_fam_ring);
+	int			slot = (int) (opf & 15);
+
+	if (ile_fam_memo[slot].opf == opf && ile_fam_memo[slot].gen == gen)
+	{
+		*out = ile_fam_memo[slot].user;
+		return true;
+	}
+	return false;
+}
+
 static bool
 ile_family_of_user(Oid opf)
 {
-	static struct
-	{
-		Oid opf;
-		uint64 gen;
-		bool user;
-	} memo[16];
-	static SiftCatMemo ring = SIFT_CATMEMO_SYSCACHES(AMOPSTRATEGY, AMPROCNUM, OPFAMILYOID, OPEROID);
-	const uint64 gen = sift_catmemo_begin(&ring);
+	const uint64 gen = sift_catmemo_begin(&ile_fam_ring);
 	HeapTuple ft;
 	bool bt, user = false;
 	for (int i = 0; i < 16; i++)
-		if (memo[i].opf == opf && memo[i].gen == gen)
-			return memo[i].user;
+		if (ile_fam_memo[i].opf == opf && ile_fam_memo[i].gen == gen)
+			return ile_fam_memo[i].user;
 	ft = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf)),
 	bt = HeapTupleIsValid(ft) && ((Form_pg_opfamily)GETSTRUCT(ft))->opfmethod == BTREE_AM_OID;
 	if (HeapTupleIsValid(ft))
@@ -48,8 +63,8 @@ ile_family_of_user(Oid opf)
 			user = ((Form_pg_amproc)GETSTRUCT(&procs->members[i]->tuple))->amproc >= FirstNormalObjectId;
 		ReleaseSysCacheList(ops), ReleaseSysCacheList(procs);
 	}
-	if (sift_catmemo_valid(&ring, gen))
-		memo[SIFT_CATMEMO_SLOT(ring, 16)] = (typeof(memo[0])){opf, gen, user};
+	if (sift_catmemo_valid(&ile_fam_ring, gen))
+		ile_fam_memo[opf & 15] = (typeof(ile_fam_memo[0])){opf, gen, user};
 	return user;
 }
 static List * ile_sql_body_queries(FuncExpr *call) {
@@ -100,17 +115,45 @@ SiftStatus sift_ile_family(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEA
 SiftStatus sift_ile_family_contains(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (op_in_opfamily((Oid)arg0, (Oid)arg1))); }
 SiftStatus sift_ile_relkind(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (get_rel_relkind((Oid)arg0))); }
 SiftStatus sift_ile_width(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = ((uint64)(int64)get_attavgwidth((Oid)arg0, (AttrNumber)arg1))); }
-SiftStatus sift_ile_catalog(uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] =
-			(p3(out, sift_catalog()->am, sift_catalog()->col_am, sift_catalog()->json_build_object_func));
-	); }
+SiftStatus
+sift_ile_catalog(uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	status;
 
-SiftStatus sift_ile_store(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] = ((arg0 == 0   ? sift_store_ops_any()
-				   : arg0 == 1 ? sift_db_has_extension()
-				   : arg0 == 2 ? U(sift_store_ops_for_oid((Oid)arg1, arg2 != 0))
-							   : U(sift_store_order_ops((Oid)arg1, arg2 != 0))));
-	); }
+	if (sift_catalog_state != SIFT_CATALOG_UNKNOWN)
+	{
+		const SiftCatalog *cat = sift_catalog();
+
+		out[0] = p3(out, cat->am, cat->col_am, cat->json_build_object_func);
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = p3(out, sift_catalog()->am, sift_catalog()->col_am, sift_catalog()->json_build_object_func);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+SiftStatus
+sift_ile_store(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	status;
+
+	if (arg0 != 1)
+	{
+		out[0] = (arg0 == 0 ? sift_store_ops_any()
+				  : arg0 == 2 ? U(sift_store_ops_for_oid((Oid) arg1, arg2 != 0))
+							  : U(sift_store_order_ops((Oid) arg1, arg2 != 0)));
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = sift_db_has_extension();
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
 
 SiftStatus sift_ile_guc(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((arg0 == 0   ? sift_agg_guc_independent_io_type((Oid)arg1)
@@ -127,52 +170,7 @@ SiftStatus sift_ile_atttype(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *e
 			(get_atttypetypmodcoll((Oid)arg0, (AttrNumber)arg1, &a, &m, &b), p3(out, a, (uint64)(int64)m, b));
 	); }
 
-SiftStatus sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) {
-	SiftStatus status;
-	Oid		   oid = (Oid) arg1;
-
-	if (arg0 == 7) {
-		out[0] = IsPolymorphicType(oid);
-		return SIFT_STATUS_OK;
-	}
-	if (oid == BOOLOID || oid == INT8OID || oid == INT2OID || oid == INT4OID ||
-		oid == TEXTOID || oid == OIDOID || oid == FLOAT4OID || oid == FLOAT8OID ||
-		oid == VARCHAROID || oid == DATEOID || oid == TIMESTAMPOID ||
-		oid == TIMESTAMPTZOID || oid == INTERVALOID || oid == NUMERICOID ||
-		oid == UUIDOID || oid == JSONBOID)
-	{
-		if (arg0 == 0) {
-			out[0] = (uint64) (uint8) TYPTYPE_BASE;
-			return SIFT_STATUS_OK;
-		}
-		if (arg0 == 3 || arg0 == 4 || arg0 == 5) {
-			out[0] = 0;
-			return SIFT_STATUS_OK;
-		}
-		if (arg0 == 6 && oid != JSONBOID) {
-			out[0] = InvalidOid;
-			return SIFT_STATUS_OK;
-		}
-		if (arg0 >= 8) {
-			out[0] = oid;
-			return SIFT_STATUS_OK;
-		}
-	}
-	SIFT_HOST_TRY(err, status)
-	{
-		Oid a = InvalidOid;
-		out[0] = ((arg0 == 0   ? (uint64)(uint8)get_typtype(oid)
-				   : arg0 == 1 ? get_range_subtype(oid)
-				   : arg0 == 2 ? get_multirange_range(oid)
-				   : arg0 == 3 ? type_is_range(oid)
-				   : arg0 == 4 ? type_is_multirange(oid)
-				   : arg0 == 5 ? type_is_array_domain(oid)
-				   : arg0 == 6 ? get_typsubscript(oid, &a)
-							   : sift_base_type(oid)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
+/* `sift_ile_type_info` lives in `postgres/ast/fast.c`. */
 SiftStatus sift_ile_type_cache(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		TypeCacheEntry *tc =
 			lookup_type_cache((Oid)arg0, TYPECACHE_BTREE_OPFAMILY | TYPECACHE_CMP_PROC | TYPECACHE_HASH_PROC |
@@ -335,26 +333,83 @@ sift_ile_relation(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf
 						  : U(relation_open((Oid)arg1, (LOCKMODE)arg2)));
 	); }
 
-SiftStatus sift_ile_catalog_check(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) {
-	SiftStatus status;
+typedef struct IleProcCache
+{
+	Oid			oid;
+	uint8		vol;
+	uint8		retset;
+	Oid			rettype;
+} IleProcCache;
+static IleProcCache ile_proc_cache[256];
+
+SiftStatus
+sift_ile_catalog_check(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	status;
+	Oid			oid = (Oid) arg1;
+
+	if (arg0 == 3)
+	{
+		bool		hit = false;
+
+		if (ile_family_of_user_cached(oid, &hit))
+		{
+			out[0] = hit;
+			return SIFT_STATUS_OK;
+		}
+	}
+	if (arg0 >= 4 && oid != InvalidOid && oid < FirstNormalObjectId)
+	{
+		IleProcCache *c = &ile_proc_cache[oid & 255];
+
+		if (c->oid == oid)
+		{
+			out[0] = arg0 == 4 ? c->vol : arg0 == 5 ? c->retset : c->rettype;
+			return SIFT_STATUS_OK;
+		}
+		SIFT_HOST_TRY(err, status)
+		{
+			char		v = func_volatile(oid);
+
+			c->vol = v == PROVOLATILE_IMMUTABLE ? 0 : v == PROVOLATILE_STABLE ? 1 : 2;
+			c->retset = (uint8) get_func_retset(oid);
+			c->rettype = get_func_rettype(oid);
+			c->oid = oid;
+			out[0] = arg0 == 4 ? c->vol : arg0 == 5 ? c->retset : c->rettype;
+		}
+		SIFT_HOST_CATCH();
+		return status;
+	}
 	SIFT_HOST_TRY(err, status)
 	{
-		out[0] = ((arg0 == 3   ? ile_family_of_user((Oid)arg1)
-				   : arg0 == 4 ? (func_volatile((Oid)arg1) == PROVOLATILE_IMMUTABLE ? 0
-								  : func_volatile((Oid)arg1) == PROVOLATILE_STABLE	? 1
-																					: 2)
-				   : arg0 == 5 ? get_func_retset((Oid)arg1)
-							   : get_func_rettype((Oid)arg1)));
+		out[0] = ((arg0 == 3   ? ile_family_of_user(oid)
+				   : arg0 == 4 ? (func_volatile(oid) == PROVOLATILE_IMMUTABLE ? 0
+								  : func_volatile(oid) == PROVOLATILE_STABLE ? 1 : 2)
+				   : arg0 == 5 ? get_func_retset(oid)
+							   : get_func_rettype(oid)));
 	}
 	SIFT_HOST_CATCH();
 	return status;
 }
 SiftStatus sift_ile_children(uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(has_subclass((Oid)arg1) ? find_all_inheritors((Oid)arg1, AccessShareLock, NULL) : NIL))); }
-SiftStatus sift_ile_rls(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] = ((arg0 == 0   ? (uint64)check_enable_rls((Oid)arg1, (Oid)arg2, true)
-				   : arg0 == 1 ? getRTEPermissionInfo(P(List, arg1), P(RangeTblEntry, arg2))->checkAsUser
-							   : ExecCheckPermissions(P(List, arg1), P(List, arg2), false)));
-	); }
+SiftStatus
+sift_ile_rls(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	status;
+
+	if (arg0 == 1)
+	{
+		out[0] = getRTEPermissionInfo(P(List, arg1), P(RangeTblEntry, arg2))->checkAsUser;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = (arg0 == 0 ? (uint64) check_enable_rls((Oid) arg1, (Oid) arg2, true)
+							: ExecCheckPermissions(P(List, arg1), P(List, arg2), false));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
 
 SiftStatus sift_ile_setting(uint64 arg0, uint64 arg1, List *arg2, const Query *arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((arg0 == 0   ? (GetConfigOption(P(const char, arg1), true, false) != NULL &&

@@ -428,92 +428,81 @@ fn mutate_distinct_key<H: PlanTailHost>(
     if n == 0 {
         return Ok(0);
     }
-    h.check_interrupts()?;
-    if h.tag(n)? == PT_TAG_AGGREF {
-        let a1 = h.read_aggref(n)?;
-        let a2 = h.read_aggref2(n)?;
-        let fnoid = a1[0] & 0xFFFF_FFFF;
-        let aggtype = a1[0] >> 32;
-        let flags = a2[3];
-        let fnk = h.expr_func_name_kind(fnoid)?;
-        let is_count_any = fnk[0] == PT_FN_COUNT
-            && fnk[1] == PT_OID_PG_CATALOG
-            && aggtype == PT_OID_INT8
-            && ((flags >> 24) & 1) == 0;
-        if (flags & 0xFFFF) == 0
-            && is_count_any
-            && ((flags >> 25) & 1) == 0
-            && ((flags >> 16) & 0xFF) == 0
-            && a2[2] == 0
-            && h.list_len(a1[2])? == 1
-            && h.list_len(a2[1])? == 1
-        {
-            let te = h.tle_info(h.list_nth(a1[2], 0)?)?;
-            let dsgc = h.read_sgc(h.list_nth(a2[1], 0)?)?;
-            let mut gexpr = 0u64;
-            if te.ressortgroupref != 0
-                && dsgc[0] as u32 == te.ressortgroupref
-                && dsgc[1] != PT_OID_INVALID
-                && te.expr != 0
-                && !h.is_volatile(te.expr)?
-                && !h.has_sublink(te.expr)?
-                && h.expr_ret_set(te.expr)? == 0
+    h.mutate_expr(n, &mut |x| {
+        if h.tag(x)? == PT_TAG_AGGREF {
+            let a1 = h.read_aggref(x)?;
+            let a2 = h.read_aggref2(x)?;
+            let fnoid = a1[0] & 0xFFFF_FFFF;
+            let aggtype = a1[0] >> 32;
+            let flags = a2[3];
+            let fnk = h.expr_func_name_kind(fnoid)?;
+            let is_count_any = fnk[0] == PT_FN_COUNT
+                && fnk[1] == PT_OID_PG_CATALOG
+                && aggtype == PT_OID_INT8
+                && ((flags >> 24) & 1) == 0;
+            if (flags & 0xFFFF) == 0
+                && is_count_any
+                && ((flags >> 25) & 1) == 0
+                && ((flags >> 16) & 0xFF) == 0
+                && a2[2] == 0
+                && h.list_len(a1[2])? == 1
+                && h.list_len(a2[1])? == 1
             {
-                let ac = h.expr_type_info(te.expr)?.2;
-                let ab = h.strip_relabel(h.expr_ungroup(q, te.expr)?, 4)?.1;
-                for &sgc in group_clause {
-                    let si = h.read_sgc(sgc)?;
-                    let mut in_all = true;
-                    if has_gsets {
-                        for &set in sets {
-                            if !h.list_member_int(set, si[0] as i32)? {
-                                in_all = false;
+                let te = h.tle_info(h.list_nth(a1[2], 0)?)?;
+                let dsgc = h.read_sgc(h.list_nth(a2[1], 0)?)?;
+                let mut gexpr = 0u64;
+                if te.ressortgroupref != 0
+                    && dsgc[0] as u32 == te.ressortgroupref
+                    && dsgc[1] != PT_OID_INVALID
+                    && te.expr != 0
+                    && !h.is_volatile(te.expr)?
+                    && !h.has_sublink(te.expr)?
+                    && h.expr_ret_set(te.expr)? == 0
+                {
+                    let ac = h.expr_type_info(te.expr)?.2;
+                    let ab = h.strip_relabel(h.expr_ungroup(q, te.expr)?, 4)?.1;
+                    for &sgc in group_clause {
+                        let si = h.read_sgc(sgc)?;
+                        let mut in_all = true;
+                        if has_gsets {
+                            for &set in sets {
+                                if !h.list_member_int(set, si[0] as i32)? {
+                                    in_all = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if !in_all || si[1] == PT_OID_INVALID || si[1] != dsgc[1] {
+                            continue;
+                        }
+                        let ge = h.expr_sgc_expr(sgc, tlist)?;
+                        if ge != 0 && h.expr_type_info(ge)?.2 == ac {
+                            let gb = h.strip_relabel(h.expr_ungroup(q, ge)?, 4)?.1;
+                            if h.equal(ab, gb)? {
+                                gexpr = ge;
                                 break;
                             }
                         }
                     }
-                    if !in_all || si[1] == PT_OID_INVALID || si[1] != dsgc[1] {
-                        continue;
-                    }
-                    let ge = h.expr_sgc_expr(sgc, tlist)?;
-                    if ge != 0 && h.expr_type_info(ge)?.2 == ac {
-                        let gb = h.strip_relabel(h.expr_ungroup(q, ge)?, 4)?.1;
-                        if h.equal(ab, gb)? {
-                            gexpr = ge;
-                            break;
-                        }
-                    }
+                }
+                if gexpr != 0 {
+                    *changed = true;
+                    return Ok(Some(
+                        h.ext(
+                            PHK_EXT_OP,
+                            x,
+                            gexpr,
+                            0,
+                            PathHookOp::DistKeyBuild as i32,
+                            &[],
+                            &[],
+                        )?[0],
+                    ));
                 }
             }
-            if gexpr != 0 {
-                *changed = true;
-                return Ok(h.ext(
-                    PHK_EXT_OP,
-                    n,
-                    gexpr,
-                    0,
-                    PathHookOp::DistKeyBuild as i32,
-                    &[],
-                    &[],
-                )?[0]);
-            }
         }
-    }
-    let kids = h.walk_children(n, 1, 0)?;
-    let mut out = Vec::with_capacity(kids.len());
-    for k in kids {
-        out.push(mutate_distinct_key(
-            h,
-            q,
-            group_clause,
-            tlist,
-            has_gsets,
-            sets,
-            k,
-            changed,
-        )?);
-    }
-    h.mutate_children(n, &out)
+        Ok(None)
+    })
 }
 
 fn walk_distinct_keys<H: PlanTailHost>(h: &H, n: u64, found: &mut bool) -> Result<(), H::Error> {
@@ -524,9 +513,10 @@ fn walk_distinct_keys<H: PlanTailHost>(h: &H, n: u64, found: &mut bool) -> Resul
     if h.tag(n)? == PT_TAG_QUERY {
         *found |= run_distinct_key_presence(h, n)?;
     } else {
-        for k in h.walk_children(n, 0, 1)? {
+        let _ = h.visit_children(n, 0, 1, &mut |k| {
             walk_distinct_keys(h, k, found)?;
-        }
+            Ok(false)
+        })?;
     }
     Ok(())
 }

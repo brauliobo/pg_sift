@@ -446,25 +446,23 @@ impl RaiseHost for IleSafetyHost {
         scope: CallScope<'_>,
         walk: &RaiseWalk,
     ) -> Result<bool, SiftError> {
-        let queries = pg_node_list(scope.queries, false)?;
         let rtable = match scope.queries.last() {
             Some(&q) => pg_op(21, q, 0, 0)?,
             None => 0,
         };
-        let fl = u64::from(call.unfolded)
-            | (u64::from(walk.flags.unrun) << 1)
-            | (u64::from(walk.flags.unplanned) << 2)
-            | (u64::from(walk.flags.ignore_bc_trunc) << 3)
-            | ((walk.in_body as i32 as u32 as u64) << 32);
-        native::raises_bool(
-            u64::from(call.fid),
+        crate::plan::node::misc::builtin_fid_raises_slice(
+            call.fid,
             call.args as *mut _,
-            u64::from(call.result),
-            u64::from(call.input_collation),
-            fl,
+            call.result,
+            call.input_collation,
+            call.unfolded,
+            walk.in_body as i32,
+            walk.flags.unrun,
+            walk.flags.unplanned,
             scope.quals as *mut _,
             rtable as *mut _,
-            queries as *mut _,
+            scope.queries,
+            walk.flags.ignore_bc_trunc,
         )
     }
     fn volatility(&self, fid: u32) -> Result<Volatility, SiftError> {

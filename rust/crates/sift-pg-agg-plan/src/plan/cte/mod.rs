@@ -50,6 +50,7 @@ pub mod scan;
 pub mod scope;
 #[cfg(feature = "host-pg")]
 pub mod tree;
+pub(crate) mod tree_walk;
 pub mod trial;
 #[cfg(feature = "host-pg")]
 pub mod window;

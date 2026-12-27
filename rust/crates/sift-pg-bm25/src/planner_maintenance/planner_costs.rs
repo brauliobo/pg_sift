@@ -15,6 +15,7 @@ use crate::analyze_api::sift_analyzer_config_set_synthetic;
 use crate::bm25::sift_agg_asof_paths;
 use crate::bm25::sift_agg_fetch_cost;
 use crate::bm25::sift_agg_join_paths;
+use crate::bm25::sift_agg_materialize_inner;
 use crate::bm25::sift_agg_path_has_sift_op;
 use crate::bm25::sift_agg_rels_have_index;
 use crate::bm25::sift_agg_subquery_ordered;
@@ -364,6 +365,8 @@ pub(super) fn join_agg_paths(
         aggregate,
     );
     pg_try(|| unsafe {
+        sift_agg_materialize_inner(rt, jr, ore, ire, jt, ex);
+        host::semi_paths(rt, jr, ore, ire, ex, i64::from(jt));
         let jinf = host::join_paths(jr, ore, ire);
         let (jr_relids, ore_lat, ire_lat, ore_cheap, ire_cheap) = (
             jinf.relids,

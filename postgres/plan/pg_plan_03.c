@@ -865,6 +865,22 @@ AP_PG_CALL(sift_ap_bigint_overflow, (SiftErrBuf *err),
 )
 
 AP_PG_CALL(sift_ap_scope_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_scope_exec(a))
-AP_PG_CALL(sift_ap_join_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_join_exec(a))
+SiftStatus
+sift_ap_join_exec(SiftApArgs *a, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (a->u[0] == 18 && sift_catalog_state != SIFT_CATALOG_UNKNOWN)
+	{
+		ap_e_join_exec(a);
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		ap_e_join_exec(a);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 AP_PG_CALL(sift_ap_star_build, (SiftApArgs *a, SiftErrBuf *err), ap_e_s1_gen(a))
 AP_PG_CALL(sift_ap_star_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_s1_exec(a))

@@ -252,16 +252,13 @@ pub(crate) fn set_join_pathlist(
     jointype: i32,
     extra: *mut c_void,
 ) -> Result<(), SiftError> {
-    let js = hook_dispatch::join_sources(
-        root,
-        joinrel.cast(),
-        outerrel,
-        innerrel,
-        extra,
-        i64::from(jointype),
-    )?;
+    let js = hook_dispatch::join_sources(root)?;
     let scored = js.scored;
-    let no_scores = join_scores(root, joinrel, scored)?.is_null();
+    let no_scores = if scored.is_null() {
+        true
+    } else {
+        join_scores(root, joinrel, scored)?.is_null()
+    };
     planner_costs::join_agg_paths(
         root,
         joinrel.cast(),
