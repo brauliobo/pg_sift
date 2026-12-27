@@ -365,7 +365,7 @@ unsafe fn load_snap(
         } else if keep_card {
             let p_mut = prev.cast_mut();
             let mut acts = empty_actions();
-            let mut lst: CPlanViewState = unsafe { zeroed() };
+            let mut lst = CPlanViewState::default();
             let mut more = false;
             let cache_cx = CACHE.with(|c| c.borrow().cache_cx);
             let nact = unsafe {
@@ -461,7 +461,7 @@ pub(super) unsafe fn build_snap(
     env: &F2CacheEnv,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     let cold = s.is_null();
-    let mut st: CPlanViewState = unsafe { zeroed() };
+    let mut st = CPlanViewState::default();
     if cold {
         let old = unsafe { sift_f2s3_chk_mcxt_switch(mcxt) };
         let mut cx = ptr::null_mut();

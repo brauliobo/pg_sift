@@ -20,7 +20,7 @@ pub(super) use crate::f2::preagg::part_helpers::{
     part_buf_append as sift_part_buf_append, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_patch_points as sift_preagg_patch_points, sift_host_stat_add as sift_stat_add,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
@@ -154,14 +154,7 @@ pub(super) unsafe fn sift_granule_strs(
 }
 pub(super) use crate::f2::preagg::common::MemoryContextMemAllocated;
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const c_char,
-) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_mem_allocset_create(parent, name) }
-}
+pub(crate) use crate::host::sift_mem_allocset_create;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_preagg_sketch_read_try(

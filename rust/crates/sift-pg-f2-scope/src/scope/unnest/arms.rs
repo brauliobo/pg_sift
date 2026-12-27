@@ -606,7 +606,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                 crate::try_status!(unsafe { unnest_batch_inner(ui, &out_b, err) });
             }
         }
-        let zero: CUnPullStats = unsafe { core::mem::zeroed() };
+        let zero = CUnPullStats::default();
         unsafe { count_grans(&*u_arr.add(first_shared as usize), &zero) };
         crate::try_status!(unsafe { sift_r3_rs_pull_end(pull, err) });
     }

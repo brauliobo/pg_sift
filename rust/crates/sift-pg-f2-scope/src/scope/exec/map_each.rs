@@ -742,8 +742,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     let mut emitted = false;
     for g in 0..ngroups {
         let mut syn_leaf = SiftScopeLeafAggC::default();
-        // SAFETY: zeroed synthetic cube populated below.
-        let mut syn: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut syn = SiftScopeCubeAccC::default();
         syn.leaf = &raw mut syn_leaf;
         let mut use_attno = i32::from(info.map_slots[grp_rep[g] as usize]);
         let mut nslots_in_g = 0i32;

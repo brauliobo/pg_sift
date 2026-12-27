@@ -25,7 +25,6 @@ use super::mf_io::{
 };
 use super::pg_io::CSiftXlog;
 use super::{CSiftPartTailView, core_f2_dsm_rt};
-use crate::f2::manifest::tail_xlog::CSiftXlPartTailSet;
 use crate::guard::write_err_buf;
 
 use crate::f2::manifest::common::{
@@ -557,14 +556,7 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
         }
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_write_part_tail_xlog_try(
-    rel: *mut HostRel,
-    buf: i32,
-    rec: *const CSiftXlPartTailSet,
-) -> Result<(), SiftError> {
-    unsafe { super::vm_xlog_rt::part_tail_write_xlog_inner(rel, buf, rec) }
-}
+pub(crate) use super::vm_xlog_rt::part_tail_write_xlog_inner as sift_mf_pg_write_part_tail_xlog_try;
 pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
     rel: *mut HostRel,
     part_id: u32,

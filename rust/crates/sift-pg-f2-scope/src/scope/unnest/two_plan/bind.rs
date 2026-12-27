@@ -10,7 +10,6 @@ use crate::f2::scope::unnest::two_plan::{
     StreamArm, StreamPlan, same_expr_nodes, sift_star_lazy_same, sift_star_lazy_same_pay,
     t_pg_node_pred, t_pg_same_resid, two_stream_date_key,
 };
-use crate::f2::scope::unnest::two_stream_core::sift_rs_two_stream_build_rollup_dag;
 use crate::host::agg_col_same;
 use crate::host::sift_star_dense_next;
 use crate::host::sift_star_probe_key;
@@ -18,6 +17,7 @@ use crate::shared::CSiftAggExt;
 use crate::shared::CSiftAggPipe;
 use crate::shared::CSiftAggSpec;
 use crate::shared::CSiftStarDim;
+use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 
 struct SameColCtx<'a> {
@@ -695,22 +695,12 @@ pub(crate) unsafe fn two_stream_bind_inner(
         km[a] = plan.arms[a].key_mask;
         nn[a] = plan.arms[a].notnull;
     }
-    let mut nroots = 0i32;
-    let mut nchildren = 0i32;
-    unsafe {
-        sift_rs_two_stream_build_rollup_dag(
-            km.as_ptr(),
-            nn.as_ptr(),
-            narms as i32,
-            plan.rollup_parent.as_mut_ptr(),
-            plan.roots.as_mut_ptr(),
-            plan.children.as_mut_ptr(),
-            &mut nroots,
-            &mut nchildren,
-        );
-    }
-    plan.nroots = nroots.max(0) as usize;
-    plan.nchildren = nchildren.max(0) as usize;
+    let dag = build_rollup_dag(&km[..narms], &nn[..narms]);
+    plan.rollup_parent[..narms].copy_from_slice(&dag.rollup_parent[..narms]);
+    plan.roots[..dag.nroots].copy_from_slice(&dag.roots[..dag.nroots]);
+    plan.children[..dag.nchildren].copy_from_slice(&dag.children[..dag.nchildren]);
+    plan.nroots = dag.nroots;
+    plan.nchildren = dag.nchildren;
     *ok_out = true;
     SiftStatus::Ok
 }

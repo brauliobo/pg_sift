@@ -95,8 +95,7 @@ pub(super) unsafe fn verify_run(
     col: &SiftCPaggColC,
     keys: *const u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut r: SiftCRunC = unsafe { core::mem::zeroed() };
+    let mut r = SiftCRunC::default();
     let mut at = 0u64;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_run_impl`.
     if !unsafe { cseg_run_impl(seg, c, u, &mut r, &mut at)? } {

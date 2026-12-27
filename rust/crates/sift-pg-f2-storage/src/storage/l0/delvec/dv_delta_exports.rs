@@ -12,50 +12,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_dvd_gran_union(
-    g: *mut CDvGran,
-    t: *const CDvGran,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        dvd_gran_union_impl(unsafe { &mut *g }, unsafe { &*t })
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_dvd_read_tail(
-    dv: *mut CDv,
-    bytes: *const c_char,
-    from: u32,
-    len: u32,
-    granule_rows: *const u16,
-    ngranules: u32,
-    ops: *const CDvOps,
-    out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let why = dvd_read_tail_impl(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *dv },
-            bytes,
-            from,
-            len,
-            granule_rows,
-            ngranules,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*ops },
-        )?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_why = why };
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dvd_deserialize(
     bytes: *const c_char,
     len: u32,

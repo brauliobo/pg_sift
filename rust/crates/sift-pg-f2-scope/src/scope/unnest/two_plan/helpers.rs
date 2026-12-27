@@ -20,8 +20,8 @@ use crate::f2::scope::unnest::two_plan::spine::{
 use crate::f2::scope::unnest::two_plan::{
     StreamOuterPlan, StreamPlan, sift_agg_genkeys_datum, t_pg_detoast_str,
 };
-use crate::f2::scope::unnest::two_stream_core::sift_two_stream_outer_int_type;
 use crate::host::sift_clause_eval;
+use sift_f2_agg::unnest::two_stream_exec::is_outer_int_type;
 
 use crate::host::sift_par_pool_start;
 use crate::host::sift_par_pool_threads;
@@ -162,7 +162,7 @@ pub(crate) unsafe fn two_outer_fill_outputs(
             let t = unsafe { (*base.key.add(k)).typid };
             let is_n = ((kv >> k) & 1) == 0;
             out.nulls[i] = is_n;
-            if !is_n && sift_two_stream_outer_int_type(t) {
+            if !is_n && is_outer_int_type(t) {
                 let w = if !dw.is_null() {
                     unsafe { *dw.add(k) }
                 } else {

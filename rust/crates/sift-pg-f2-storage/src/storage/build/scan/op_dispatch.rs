@@ -93,20 +93,9 @@ pub unsafe fn sift_part_dict_load(
     (unsafe { crate::host::sift_part_dict_load(rel.cast(), part, col, kind) }).cast()
 }
 
-#[inline]
-pub(crate) unsafe fn sift_dict_pred_prepare(
-    p: *const c_void,
-    n: u32,
-    off: *const u32,
-    bytes: *const c_char,
-) -> *mut c_void {
-    unsafe { crate::host::sift_dict_pred_prepare(p, n, off, bytes) }
-}
+pub(crate) use crate::host::sift_dict_pred_prepare;
 
-#[inline]
-pub(crate) unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void {
-    unsafe { crate::host::sift_fsst_pred_prepare(fsst, p) }
-}
+pub(crate) use crate::host::sift_fsst_pred_prepare;
 
 #[inline]
 pub(super) unsafe fn sift_lazy_granule_load(

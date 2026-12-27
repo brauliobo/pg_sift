@@ -105,7 +105,7 @@ pub(super) unsafe fn v3_can_skip(
     if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
         return Ok(false);
     }
-    let mut p0: CScopePartitionV3 = unsafe { core::mem::zeroed() };
+    let mut p0 = CScopePartitionV3::default();
     crate::check_status(unsafe {
         sift_f2b_hook_bytes_read(
             (&raw const old.part_dir).cast(),
@@ -422,7 +422,7 @@ pub(super) unsafe fn read_v3_run_at(
     idx: u64,
     err: *mut SiftErrBuf,
 ) -> Result<CScopeGenerationRunV3, SiftStatus> {
-    let mut rn: CScopeGenerationRunV3 = unsafe { core::mem::zeroed() };
+    let mut rn = CScopeGenerationRunV3::default();
     let rs = unsafe {
         sift_f2b_hook_bytes_read(
             (&raw const m.part_dir).cast(),
@@ -448,7 +448,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr };
     let m = unsafe { &*p.lazy_old };
-    let mut sp: CScopePartitionV3 = unsafe { core::mem::zeroed() };
+    let mut sp = CScopePartitionV3::default();
     let mut fnd = false;
     for pi in 0..m.root_v3.npartitions {
         if fnd {

@@ -458,25 +458,19 @@ pub unsafe fn sift_r3_saux_skip_write_section(
             if n == 0 {
                 return SiftStatus::Ok;
             }
-            let st = sift_r3_saux_part_buf_reserve(out, n, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, err));
             core::ptr::copy_nonoverlapping(src, (*out).data.add((*out).len as usize), n as usize);
             (*out).len += n;
             SiftStatus::Ok
         };
-        let st = append(h.cast(), core::mem::size_of::<CSkipIndexHeader>() as u64);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = append(
+        sift_pg_base::try_status!(append(
+            h.cast(),
+            core::mem::size_of::<CSkipIndexHeader>() as u64
+        ));
+        sift_pg_base::try_status!(append(
             desc.cast(),
             (kept.max(0) as u64) * (core::mem::size_of::<CSkipColDesc>() as u64),
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let st = append((*body).data, (*body).len);
         sift_r3_saux_part_buf_free(body);
         st

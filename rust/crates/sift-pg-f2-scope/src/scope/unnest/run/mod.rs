@@ -705,8 +705,7 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
 /// # Safety
 /// `u` and `err` must be valid.
 pub(crate) unsafe fn unnest_pull_end_inner(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: POD zero init.
-    let zero: CUnPullStats = unsafe { core::mem::zeroed() };
+    let zero = CUnPullStats::default();
     unsafe { count_grans(u, &zero) };
     // SAFETY: direct Rust `sift_r3_rs_pull_end`.
     unsafe { sift_r3_rs_pull_end(u.pull, err) }

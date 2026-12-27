@@ -281,7 +281,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
     let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
     unsafe { sift_col_delta_recs_init_hdrs(&mut recs, first, end) };
     let mut rec = ptr::null();
-    let mut h: SiftColDeltaEntryHdr = unsafe { zeroed() };
+    let mut h = SiftColDeltaEntryHdr::default();
     let mut seq = (depth as u64) << 32;
     while unsafe { sift_col_delta_recs_next(&mut recs, &mut rec, &mut h) } {
         let mut mv = CSiftColDeltaMove::default();

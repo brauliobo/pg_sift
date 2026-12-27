@@ -207,11 +207,7 @@ use crate::f2::preagg::common::{
 
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 
-#[inline]
-pub(crate) unsafe fn sift_meta_is_f2(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_meta_is_f2(rel) }
-}
+pub(crate) use crate::host::sift_meta_is_f2;
 
 use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
 

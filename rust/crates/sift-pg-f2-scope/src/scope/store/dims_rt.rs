@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             scan.samples += 1;
         }
         let g = unsafe { (*s_ptr).phys_first + if sample == 0 { 0 } else { (*s_ptr).ng - 1 } };
-        let mut gd: CSiftGranuleDesc = unsafe { core::mem::zeroed() };
+        let mut gd = CSiftGranuleDesc::default();
         let mut rec = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_w4_slot_granule_cols(p_ptr, s_ptr, g, want.as_ptr(), &mut gd, &mut rec, err)
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
             want[r.pphys as usize] = true;
         }
         let g = unsafe { (*r.s).phys_first + off };
-        let mut gd: CSiftGranuleDesc = unsafe { core::mem::zeroed() };
+        let mut gd = CSiftGranuleDesc::default();
         let mut rec = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_pg_w4_slot_granule_cols(r.p, r.s, g, want.as_ptr(), &mut gd, &mut rec, err)
@@ -413,10 +413,14 @@ pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p_ptr: *mut CScopeParts, leaf: 
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
                 let mut phys = -1i32;
-                let rs = sift_pg_slot_phys_direct(p_ptr, s.cast(), leaf, true, &mut phys, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_pg_slot_phys_direct(
+                    p_ptr,
+                    s.cast(),
+                    leaf,
+                    true,
+                    &mut phys,
+                    eb
+                ));
                 let mut ex = false;
                 if phys >= 0 {
                     crate::try_status!(sift_pg_slot_leaf_exact(p_ptr, s.cast(), phys, &mut ex, eb));

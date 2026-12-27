@@ -1,7 +1,7 @@
 //! Shared C-ABI mirrors, PG leaf externs, RAII guards, and pure-Rust internal state
 //! (`MfCreated`, `MfChange`, `MfTree`) for Format 2 Manifest runtime (`mf_rt_*`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
@@ -38,16 +38,6 @@ pub const SIFT_SCOPE_ORD_MAX: u16 = 65534;
 pub use crate::f2::manifest::common::{SIFT_PART_TAIL_VER, SIFT_WALK_EAGER};
 pub use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_PART_FLAG_PACKED_SLOT};
 pub const ZERO_BOUND: BoundBytes = [0u8; 40];
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CBlkVec {
-    pub v: *mut u32,
-    pub n: c_int,
-    pub max: c_int,
-    pub staged: *mut c_void,
-    pub pending: u32,
-}
 
 pub use crate::f2::storage::abi::structs::CSiftManifestRead;
 impl Default for CSiftManifestRead {

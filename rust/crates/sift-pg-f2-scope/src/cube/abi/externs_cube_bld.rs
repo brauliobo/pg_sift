@@ -358,11 +358,12 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         if p.is_null() {
             return set_err(err, SiftStatus::ErrOom, "pcw_pools palloc failed");
         }
-        let st_cb =
-            crate::host::sift_host_mcxt_register_cb(own_cx, pcw_pools_reset_cb, p.cast(), err);
-        if st_cb != SiftStatus::Ok {
-            return st_cb;
-        }
+        crate::try_status!(crate::host::sift_host_mcxt_register_cb(
+            own_cx,
+            pcw_pools_reset_cb,
+            p.cast(),
+            err
+        ));
         crate::try_status!(crate::f2::cube::pool::sift_rs_f2a_scpool_init(
             &raw mut (*p).blob_pool,
             own_cx,

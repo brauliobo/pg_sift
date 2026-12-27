@@ -114,7 +114,7 @@ pub unsafe fn key_months(
     err: *mut SiftErrBuf,
 ) -> Result<Vec<i32>, SiftStatus> {
     let sv = unsafe { scope_view(sc) };
-    let mut zero: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut zero = SiftScopeL2RootC::default();
     zero.scope_key = key;
     let r_ptr = if root.is_null() { &zero } else { root };
     let mut all = unsafe { scope_months_live_vec(sv.meta, r_ptr, sv.entity, err)? };
@@ -281,7 +281,7 @@ unsafe fn read_year_stored_into(
     acc: &mut AccGuard,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut c = SiftScopeCubeAccC::default();
     let mut got = false;
     crate::check_status(if is_excl {
         unsafe {
@@ -413,7 +413,7 @@ where
                 }
             }
             if sv.has_added_cube() {
-                let mut ac: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+                let mut ac = SiftScopeCubeAccC::default();
                 let mut agot = false;
                 let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
                 crate::check_status(unsafe {
@@ -441,7 +441,7 @@ where
                 if w.ranged && (mo < w.first || mo > w.last) {
                     continue;
                 }
-                let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+                let mut c = SiftScopeCubeAccC::default();
                 let has = if w.ranged && !month_is_whole(w, mo) {
                     let mend = scope_month_end(mo);
                     if w.hi_max && mend == i64::MAX {
@@ -487,7 +487,7 @@ where
     if w.ranged || unsafe { known_timed(sc, root, key, q.unfiltered_excl, err)? } {
         return Ok(true);
     }
-    let mut all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut all = SiftScopeCubeAccC::default();
     let mut exact = true;
     q.month = SIFT_SCOPE_NO_MONTH;
     let has = unsafe { scope_key_cube(sc, key, &q, &mut all, &mut exact, err)? };

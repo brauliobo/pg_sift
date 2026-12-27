@@ -82,11 +82,14 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
         let mut missing_tid = 0u64;
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                let rs =
-                    sift_pg_w5a_href_rows(p.rel, p.snap, want_tids.as_ptr(), cnt as u32, rb, eb);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                crate::try_status!(sift_pg_w5a_href_rows(
+                    p.rel,
+                    p.snap,
+                    want_tids.as_ptr(),
+                    cnt as u32,
+                    rb,
+                    eb
+                ));
                 let rb_tid = *rb.byte_add(24).cast::<*const u64>();
                 if !sift_rs_f2b_match_slab_tids(
                     want_tids.as_ptr(),

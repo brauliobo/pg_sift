@@ -141,7 +141,7 @@ fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
 }
 
 unsafe fn put_cube(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32) {
-    let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut c = SiftScopeCubeAccC::default();
     if !unsafe { sift_scope_key_cube(m, r, month, &mut c) } {
         return;
     }
@@ -194,7 +194,7 @@ unsafe fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &Si
 }
 
 unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
-    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut rbuf = SiftScopeL2RootC::default();
     let r = unsafe { &*sift_scope_root_at(m, k, &mut rbuf) };
     let mut v3_months = ptr::null_mut();
     let nm = if (r.flags & SIFT_L2_PART_LOCAL) != 0 {
@@ -219,7 +219,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         let mid = if !v3_months.is_null() {
             unsafe { *v3_months.add(i) }
         } else {
-            let mut cell: SiftScopeMonthCellC = unsafe { core::mem::zeroed() };
+            let mut cell = SiftScopeMonthCellC::default();
             let off = unsafe { sift_f2a_l2_month_dir_off(r) }
                 + (i * size_of::<SiftScopeMonthCellC>()) as u64;
             unsafe {
@@ -233,7 +233,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             cell.month_id
         };
         unsafe { put_cube(d, m, r, mid) };
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         if unsafe { sift_scope_key_year_cube(m, k, sift_scope_year_of(mid), true, &mut c) } {
             unsafe {
                 sift_scube_write(d, &c);
@@ -245,7 +245,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         unsafe { crate::c_host::sift_host_free(v3_months) };
     }
     if m.hdr.time_leaf >= 0 {
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         if unsafe {
             sift_scope_key_dayrange_cube(
                 core::ptr::from_ref(m).cast(),
@@ -441,8 +441,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         }
     }
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
-    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-    let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut rbuf = SiftScopeL2RootC::default();
+    let mut cube = SiftScopeCubeAccC::default();
     let root =
         if unsafe { sift_scope_storage_open(storage_ptr.cast(), 0, (&raw mut meta).cast(), 0) } {
             unsafe { sift_scope_l2_find(&meta, 1, &mut rbuf) }
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
     let _ = unsafe { sift_scope_key_refs(&meta, root, refs.as_mut_ptr()) };
     let (mut slice_rows, mut slice_sum) = (0u64, 0i64);
     for i in 0..nrefs as usize {
-        let mut slice: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut slice = SiftScopeCubeAccC::default();
         if refs[i].slice_id == u32::MAX
             || !unsafe { sift_scope_slice_cube(&meta, refs[i].slice_id, &mut slice) }
         {
@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         slice_sum += unsafe { (*slice.leaf).sum.lo as i64 };
         unsafe { sift_scube_free(&mut slice) };
     }
-    let mut rings: SiftScopeTopKDescC = unsafe { core::mem::zeroed() };
+    let mut rings = SiftScopeTopKDescC::default();
     if meta.ntopk_rings > 1 {
         unsafe {
             ptr::copy_nonoverlapping(
@@ -675,7 +675,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
     }
     let mut part_local = 0u64;
     for k in 0..meta.hdr.nkeys {
-        let mut scratch: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut scratch = SiftScopeL2RootC::default();
         let r = unsafe { sift_scope_root_at(m_ptr, k, &mut scratch) };
         if !r.is_null() && (unsafe { (*r).flags } & SIFT_L2_PART_LOCAL) != 0 {
             part_local += 1;

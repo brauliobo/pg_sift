@@ -377,10 +377,6 @@ pub unsafe extern "C" fn sift_conn_resolve(heap: *mut HostRel, index: *mut HostR
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(0, heap, index)) };
 }
 
-pub unsafe fn sift_conn_start(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_result(index, || sift_rs_conn_lifecycle(1, heap, index)) };
-}
-
 pub unsafe fn sift_conn_alter(index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(2, ptr::null_mut(), index)) };
 }

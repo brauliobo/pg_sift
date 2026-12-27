@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     let mut sm = 0i64;
     let mut res = false;
     if old.pair_ckpt_v2.len > 0 {
-        let mut hd: SiftPairCkptV2HdrC = unsafe { core::mem::zeroed() };
+        let mut hd = SiftPairCkptV2HdrC::default();
         let mut got_hd = false;
         crate::try_status!(unsafe {
             sift_rs_f2a_pck2_read_hdr(&old.pair_ckpt_v2, &mut hd, &mut got_hd, err)
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 return rs;
             }
             let live_nmem = unsafe { (*d.live).nmembers };
-            let mut sp: SiftScopeMemberSpanC = unsafe { core::mem::zeroed() };
+            let mut sp = SiftScopeMemberSpanC::default();
             let w = if pos < live_nmem {
                 let rs = unsafe { sift_rs_f2a_spm_member_at(d.live, pos, &mut sp, err) };
                 if rs != SiftStatus::Ok {

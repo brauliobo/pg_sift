@@ -301,8 +301,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     if tv.l0_head == INVALID_BLOCK_NUMBER {
         return Ok(SqlRet::Null);
     }
-    // SAFETY: `CChainStamp` is POD.
-    let mut walked: CChainStamp = unsafe { zeroed() };
+    let mut walked = CChainStamp::default();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -323,8 +322,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         // SAFETY: `sift_r3_l0_hot_test_draining` returns `SiftStatus`.
         unsafe { sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining) }?;
     }
-    // SAFETY: `CChainStamp` is POD.
-    let mut sealed: CChainStamp = unsafe { zeroed() };
+    let mut sealed = CChainStamp::default();
     if draining != INVALID_BLOCK_NUMBER {
         // SAFETY: `sift_r3_l0_dir_stamp` returns `SiftStatus`.
         unsafe { sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed)) }?;

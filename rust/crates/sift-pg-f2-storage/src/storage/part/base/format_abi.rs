@@ -412,12 +412,11 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
 ) -> SiftStatus {
     let mut img = [0u8; BLCKSZ];
     // SAFETY: reads `from` block into `img` and validates page header.
-    let st = unsafe { sift_r3_pf_blk_copy_try(rel, from, img.as_mut_ptr().cast(), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(unsafe {
+        sift_r3_pf_blk_copy_try(rel, from, img.as_mut_ptr().cast(), err)
+    });
     // SAFETY: validates `img` against expected type/gen/part_id.
-    let st = unsafe {
+    sift_pg_base::try_status!(unsafe {
         sift_r3_pf_page_expect_try(
             rel,
             img.as_ptr().cast(),
@@ -427,19 +426,13 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
             part_id,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut fresh = false;
     let mut dst = core::ptr::null_mut();
     // SAFETY: obtains destination page pointer in bulk writer `bw`.
-    let st = unsafe {
+    sift_pg_base::try_status!(unsafe {
         sift_r3_pf_bulk_page_try(bw, core::ptr::null_mut(), to, &mut fresh, &mut dst, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: `dst` points to a writable 8 KiB page slot in `bw`.
     unsafe { opt_slice_mut(dst.cast::<u8>(), BLCKSZ).copy_from_slice(&img) };
     SiftStatus::Ok

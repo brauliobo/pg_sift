@@ -1,14 +1,11 @@
 //! Split companion module for `core_f1_store_abi.rs`.
 
-use crate::store::fl_ops::{
-    freelist_walk_rs, store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
-    store_removable_rs,
-};
+use crate::store::fl_ops::{freelist_walk_rs, store_free_stats_rs, store_removable_rs};
 use crate::store::host::{InspectRuntime, StoreCallback, StoreWal};
 use crate::store::store_ops::prelude::*;
 use crate::store::store_ops::{
     CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr,
-    inval_mapping_rs, lock_meta_rs, meta_ptr, meta_update_rs,
+    lock_meta_rs, meta_ptr, meta_update_rs,
 };
 use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
@@ -40,10 +37,6 @@ pub unsafe fn sift_wal_flush_inserted() {
             a.call(eb)
         });
     }
-}
-
-pub unsafe fn invalidate_mapping(index: *mut sift_abi::HostRel) {
-    unsafe { pg_rs_call(index, |eb| inval_mapping_rs(index, eb)) };
 }
 
 pub(crate) unsafe fn dir_pin_rs(
@@ -254,18 +247,6 @@ pub unsafe extern "C" fn sift_store_free_stats(index: *mut sift_abi::HostRel) ->
     }
 }
 
-pub unsafe fn sift_store_free_below(
-    index: *mut sift_abi::HostRel,
-    limit: u32,
-    min_run: u32,
-) -> i64 {
-    unsafe {
-        pg_rs_call_out(index, 0i64, |out, eb| {
-            store_free_below_rs(index, limit, min_run, out, eb)
-        })
-    }
-}
-
 pub unsafe fn sift_store_space_exclusive(index: *mut sift_abi::HostRel, on: bool) {
     let _ = index;
     space_exclusive.store(on, Ordering::Relaxed);
@@ -277,14 +258,6 @@ pub unsafe fn sift_store_space_exclusive(index: *mut sift_abi::HostRel, on: bool
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_removable(index: *mut sift_abi::HostRel, xid: u64) -> bool {
     store_removable_rs(index, xid)
-}
-
-pub unsafe fn sift_store_free_profile(index: *mut sift_abi::HostRel, min_run: u32) -> *mut c_void {
-    unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            store_free_profile_rs(index, min_run, out, eb)
-        })
-    }
 }
 
 #[cfg(feature = "testing")]

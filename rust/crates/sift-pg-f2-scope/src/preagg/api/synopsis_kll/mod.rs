@@ -87,11 +87,7 @@ use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 
 use crate::f2::preagg::api::am_bridge::sift_col_meta_read;
 
-#[inline]
-pub(crate) unsafe fn sift_horizon_read_guard(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_horizon_read_guard(rel) }
-}
+pub(crate) use crate::host::sift_horizon_read_guard;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

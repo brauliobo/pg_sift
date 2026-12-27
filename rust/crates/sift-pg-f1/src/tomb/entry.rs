@@ -20,22 +20,21 @@ use crate::tomb::abi::{
     CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombMemo, CSiftTombWalk,
 };
 use crate::tomb::iter::{
-    sift_rs_f1_dv_next, sift_rs_f1_tomb_each_begin, sift_rs_f1_tomb_each_next,
-    sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next, sift_rs_f1_tomb_walk_begin,
-    sift_rs_f1_tomb_walk_next, sift_rs_f1_tomb_walk_next_rec,
+    sift_rs_f1_tomb_each_begin, sift_rs_f1_tomb_each_next, sift_rs_f1_tomb_key_begin,
+    sift_rs_f1_tomb_key_next, sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next,
+    sift_rs_f1_tomb_walk_next_rec,
 };
 use crate::tomb::journal::{
     CSiftLaneIter, sift_rs_f1_lane_bulkdelete, sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
 };
 use crate::tomb::runtime::{
-    sift_rs_f1_tomb_any, sift_rs_f1_tomb_find, sift_rs_f1_tomb_flatten,
-    sift_rs_f1_tomb_hot_offsets, sift_rs_f1_tomb_hot_pred, sift_rs_f1_tomb_sync,
-    sift_rs_f1_tomb_sync_hdr,
+    sift_rs_f1_tomb_any, sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_offsets,
+    sift_rs_f1_tomb_hot_pred, sift_rs_f1_tomb_sync, sift_rs_f1_tomb_sync_hdr,
 };
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::verdict::{
-    sift_rs_f1_tomb_deleted_blocks, sift_rs_f1_tomb_deleted_in, sift_rs_f1_tomb_deleted_offsets,
-    sift_rs_f1_tomb_deletes, sift_rs_f1_tomb_verdict, sift_rs_f1_xid_state,
+    sift_rs_f1_tomb_deleted_offsets, sift_rs_f1_tomb_deletes, sift_rs_f1_tomb_verdict,
+    sift_rs_f1_xid_state,
 };
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -292,19 +291,6 @@ pub unsafe extern "C" fn sift_lane_blocks(
     }
 }
 
-pub unsafe fn sift_blocks_to_extents(
-    blks: *mut u32,
-    nb: c_int,
-    header: u32,
-    n: *mut c_int,
-) -> *mut CSiftExtent {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |e| {
-            sift_rs_f1_blocks_to_extents(blks, nb, header, n, e)
-        })
-    }
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_extents(
     index: *mut sift_abi::HostRel,
@@ -341,10 +327,6 @@ pub unsafe extern "C" fn sift_lane_verify(
 }
 
 /* ---- F1 Tombstone & Journal entrypoints ---- */
-
-pub unsafe fn tomb_flatten(t: *mut CSiftTombLog) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_flatten(t)) };
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
@@ -444,36 +426,6 @@ pub unsafe fn sift_tomb_deletes(snap: *mut sift_abi::HostSnap, e: *const CSiftTo
     }
 }
 
-pub unsafe fn sift_tomb_deleted_blocks(
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    first: u32,
-    nblocks: u32,
-    mask: *mut u64,
-    memo: *mut CSiftTombMemo,
-) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_tomb_deleted_blocks(t, snap, first, nblocks, mask, memo, out)
-        })
-    }
-}
-
-pub unsafe fn sift_tomb_deleted_in(
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    first: u32,
-    nblocks: u32,
-    pages: *const u64,
-    memo: *mut CSiftTombMemo,
-) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_tomb_deleted_in(t, snap, first, nblocks, pages, memo, out)
-        })
-    }
-}
-
 pub unsafe fn sift_tomb_deleted_offsets(
     rel: *mut sift_abi::HostRel,
     t: *const CSiftTombLog,
@@ -557,14 +509,6 @@ pub unsafe extern "C" fn sift_tomb_each_next(
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null(), |out| {
             sift_rs_f1_tomb_each_next(e, n, out)
-        })
-    }
-}
-
-pub unsafe fn sift_dv_next(w: *mut CSiftTombKeyWalk, r: *mut c_void) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
-            sift_rs_f1_dv_next(w, r, out)
         })
     }
 }

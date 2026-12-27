@@ -533,14 +533,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_scope_build_em_live`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_em_live(b: *const crate::cube::abi::RustScopeBuild) -> bool {
-    // SAFETY: delegates directly to `build_run::sift_rs_f2a_scope_build_em_live`.
-    unsafe { crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live(b) }
-}
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live as sift_scope_build_em_live;
 
 /// Direct C-ABI entrypoint `sift_scope_build_end`.
 ///
@@ -584,26 +577,6 @@ pub(crate) unsafe fn sift_scope_build_on_granule(
     };
 }
 
-/// Direct C-ABI entrypoint `sift_scope_build_reports_granule`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_reports_granule(
-    b: *const crate::cube::abi::RustScopeBuild,
-    gidx: u32,
-) -> bool {
-    // SAFETY: delegates directly to `build_run::sift_rs_f2a_scope_build_reports_granule`.
-    unsafe { crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule(b, gidx) }
-}
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule as sift_scope_build_reports_granule;
 
-/// Direct C-ABI entrypoint `sift_scope_build_ring_order`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_ring_order(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    order: *const c_void,
-) {
-    // SAFETY: delegates directly to `build::sift_rs_f2a_scope_build_ring_order`.
-    unsafe { crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order(b, order) }
-}
+pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order as sift_scope_build_ring_order;

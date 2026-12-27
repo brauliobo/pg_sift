@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
         let pm: *const SiftScopePairMapC = if pass == 0 { base } else { edits };
         let nm = unsafe { (*pm).nmembers };
         for i in 0..nm {
-            let mut sp: SiftScopeMemberSpanC = unsafe { core::mem::zeroed() };
+            let mut sp = SiftScopeMemberSpanC::default();
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::try_status!(sift_host_check_interrupts(eb));

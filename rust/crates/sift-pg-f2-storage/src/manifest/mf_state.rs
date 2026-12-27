@@ -23,7 +23,7 @@ use super::mf_io::*;
 use super::pg_io::{
     BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name,
 };
-use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
+use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
 
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
 
@@ -418,30 +418,6 @@ pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, Si
     let p: *mut T = unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, huge)?.cast() };
     unsafe { sift_pg_base::guard::write_slice(p, items.as_ref()) };
     Ok(p)
-}
-
-/// Direct C-ABI export replacing `sift_mf_blk_add` (used by `src/col/f2/f2d_root_pg.c`).
-///
-/// # Safety
-/// `b` must be a valid writable `BlkVec`.
-pub(crate) unsafe fn sift_mf_blk_add(b: *mut CBlkVec, blk: u32) {
-    super::pg_io::pg_call_res(ptr::null_mut(), || {
-        let v = unsafe { &mut *b };
-        if v.n == v.max {
-            let nmax = (v.max * 2).max(16);
-            let bytes = (nmax as usize) * size_of::<u32>();
-            let p: *mut u32 = if v.v.is_null() {
-                unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, false)?.cast() }
-            } else {
-                unsafe { try_realloc(v.v.cast(), bytes, false)?.cast() }
-            };
-            v.v = p;
-            v.max = nmax;
-        }
-        unsafe { *v.v.add(v.n as usize) = blk };
-        v.n += 1;
-        Ok(())
-    });
 }
 
 /// RAII guard for `SiftManifestPublish` lock.

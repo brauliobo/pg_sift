@@ -365,7 +365,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             };
                             let _ = unsafe { rw.call(err) };
                             for i in 0..r.total as usize {
-                                let mut row: CSiftF2MemberRow = unsafe { zeroed() };
+                                let mut row = CSiftF2MemberRow::default();
                                 let mut rd = leaf::custom_scan_pg::SpoolBudget::new(
                                     3,
                                     r.rows,

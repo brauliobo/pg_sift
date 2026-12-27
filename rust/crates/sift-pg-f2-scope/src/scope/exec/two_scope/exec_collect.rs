@@ -361,7 +361,7 @@ unsafe fn collect_dim_groups(
             ret = Err(s);
             break;
         }
-        let mut ec: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut ec = SiftScopeCubeAccC::default();
         let got = match unsafe {
             scope_entity_month_cube(
                 sv.meta,
@@ -483,7 +483,7 @@ unsafe fn collect_flat_group(
         let ids = unsafe { crate::guard::opt_slice(ids_p, n as usize) };
         for &eid in ids {
             check_interrupts(err)?;
-            let mut ec: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut ec = SiftScopeCubeAccC::default();
             if !unsafe {
                 scope_entity_month_cube(
                     sv.meta,
@@ -529,7 +529,7 @@ unsafe fn collect_span_cube(
     unsafe { f2s_pg_phase_visit(PV_TWO_SPAN) };
     let desc = make_collect_desc(tp, period_row, month_bucket);
     unsafe { pg_mcxt_reset(tp.scratch) };
-    let mut acc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut acc = SiftScopeCubeAccC::default();
     let mut have = false;
     for &sp in spans {
         let w = if tp.cfg.time_leaf >= 0 {
@@ -546,7 +546,7 @@ unsafe fn collect_span_cube(
             }
             return Ok(false);
         }
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         let mut inexact = false;
         let has = match unsafe { read_cube(sc, root, key, *q, &w, &mut c, &mut inexact, err) } {
             Ok(h) => h,

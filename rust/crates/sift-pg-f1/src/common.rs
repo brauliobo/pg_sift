@@ -13,6 +13,25 @@ use sift_host::SiftError;
 
 #[cfg(feature = "host-pg")]
 #[inline]
+pub(crate) fn append_bitmap(dst: &mut [u64], at: u32, src: &[u64], bits: u32) {
+    let shift = at % 64;
+    let tail = bits % 64;
+    let dst = &mut dst[at as usize / 64..];
+    for (i, &word) in src.iter().enumerate() {
+        let value = if tail != 0 && i + 1 == src.len() {
+            word & ((1 << tail) - 1)
+        } else {
+            word
+        };
+        dst[i] |= value << shift;
+        if shift != 0 {
+            dst[i + 1] |= value >> (64 - shift);
+        }
+    }
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
 pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
     SiftError::CorruptData {
         msg: msg.into(),

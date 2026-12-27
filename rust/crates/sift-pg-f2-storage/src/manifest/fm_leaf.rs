@@ -840,10 +840,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
             }
             let mut la = pg_leaf!(Cf2TryRelation; p0: rel);
             la.b1 = true;
-            let st = la.call(err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(la.call(err));
             if la.b0 {
                 break;
             }
@@ -853,10 +850,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 break;
             }
             let mut wa = Cf2WaitTail { b0: foreground };
-            let st2 = wa.call(err);
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            sift_pg_base::try_status!(wa.call(err));
         }
         if !out.lock_skipped && !out.standby_skipped {
             out.standby_skipped = crate::host::sift_maint_standby_blocks_tail();

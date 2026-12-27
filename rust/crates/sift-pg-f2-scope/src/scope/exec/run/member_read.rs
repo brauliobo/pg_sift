@@ -266,7 +266,7 @@ where
         ..SiftScopeShapeC::default()
     };
     *keys_read = keys_read.wrapping_add(1);
-    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut rbuf = SiftScopeL2RootC::default();
     let r = unsafe { scope_l2_find(sv.meta, key, &mut rbuf, err)? };
     let mut delta = MemberDeltaBuf::default();
     let mut nruns = 0u32;
@@ -296,7 +296,7 @@ where
             unfiltered_excl: incl_excl && (meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
             ..CSiftScopeQueryNeeds::default()
         };
-        let mut base_all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut base_all = SiftScopeCubeAccC::default();
         let mut got = false;
         crate::check_status(unsafe {
             crate::f2::cube::delta::sift_rs_f2a_scope_key_gross_cube(
@@ -583,7 +583,7 @@ where
                 } else {
                     SIFT_SCOPE_NO_MONTH
                 };
-                let mut acc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+                let mut acc = SiftScopeCubeAccC::default();
                 let gc = if delta.gone_all.is_empty() {
                     ptr::null()
                 } else {
@@ -662,7 +662,7 @@ where
                     }
                     let gm = unsafe { smonth_find_at(&delta.gone_months, mi, mo) };
                     let ac = unsafe { smonth_find_at(&delta.added_months, mi, mo) };
-                    let mut acc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+                    let mut acc = SiftScopeCubeAccC::default();
                     unsafe {
                         load_member_cube_with_delta(
                             sv.meta, eid, mo, mo, incl_excl, em_sh, &qn, gm, ac, &mut acc, inexact,
@@ -682,7 +682,7 @@ where
                     unsafe { scube_free(&mut acc) };
                 }
                 if !*inexact && !w.ranged {
-                    let mut all_c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+                    let mut all_c = SiftScopeCubeAccC::default();
                     let has_all = unsafe {
                         scope_entity_month_cube(
                             sv.meta,
@@ -760,7 +760,7 @@ pub unsafe fn read_ent_cube(
         unsafe { scube_init(ec, shape, err)? };
     }
     if !sv.gone.is_null() {
-        let mut gone: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut gone = SiftScopeCubeAccC::default();
         unsafe { scube_init(&mut gone, (*ec).shape, err)? };
         let st = unsafe {
             f2s_pg_entity_op(

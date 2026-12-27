@@ -596,7 +596,7 @@ unsafe fn route_want_slots(
         all.dedup();
         let mut refs = [unsafe { core::mem::zeroed::<SiftScopeGranRefC>() }; SIFT_SCOPE_L1_CAP];
         for &hk in &all {
-            let mut sc_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+            let mut sc_buf = SiftScopeL2RootC::default();
             let mut r_ptr = ptr::null();
             crate::check_status(unsafe {
                 sift_rs_f2a_scope_l2_find_ord(
@@ -613,7 +613,7 @@ unsafe fn route_want_slots(
             }
             let r = unsafe { &*r_ptr };
             for ni in 0..r.l1_count {
-                let mut nd_buf: SiftScopeL1NodeC = unsafe { core::mem::zeroed() };
+                let mut nd_buf = SiftScopeL1NodeC::default();
                 crate::check_status(unsafe {
                     sift_f2a_scope_node_at(p.meta, r.l1_first + ni, &mut nd_buf, err)
                 })?;

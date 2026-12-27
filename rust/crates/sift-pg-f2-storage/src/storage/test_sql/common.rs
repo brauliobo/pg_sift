@@ -237,8 +237,7 @@ pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
     let mut c = F2tCall::default().p(0, rel);
     host_call(79, &mut c)?;
     let info = rel_info(rel, false)?;
-    // SAFETY: `CSiftFsmStats` is a POD struct.
-    let mut out: CSiftFsmStats = unsafe { zeroed() };
+    let mut out = CSiftFsmStats::default();
     // SAFETY: `rel` is an open relation; `sift_rs_fsm_check` returns `SiftStatus`.
     unsafe {
         sift_rs_fsm_check(

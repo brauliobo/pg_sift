@@ -525,7 +525,7 @@ pub(super) unsafe fn refresh_one(
         publication_cost: 0,
     };
     let mut old: SiftScopeMetaC = unsafe { core::mem::zeroed() };
-    let mut out_ref: CSiftManifestScopeRef = unsafe { core::mem::zeroed() };
+    let mut out_ref = CSiftManifestScopeRef::default();
     let mut cfg: CScopeCfgFull = unsafe { ptr::read(base) };
     if !unsafe { sift_f2s_buildable(heap, rel, store.cast(), base, mr, snap) } {
         return out_ref;

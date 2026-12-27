@@ -281,8 +281,7 @@ pub fn sql_f2_bulk_extent(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 
 pub fn sql_f2_tail_shrink(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    // SAFETY: `CSiftTailShrinkResult` is POD.
-    let mut r: CSiftTailShrinkResult = unsafe { zeroed() };
+    let mut r = CSiftTailShrinkResult::default();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {

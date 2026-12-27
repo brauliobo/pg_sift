@@ -147,10 +147,7 @@ unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx)
     (unsafe { crate::host::sift_col_rel_private(rel, cx) }).cast_const()
 }
 
-#[inline]
-pub(crate) unsafe fn sift_col_track_on(rel: *mut HostRel) -> bool {
-    unsafe { crate::host::sift_col_track_on(rel) }
-}
+pub(crate) use crate::host::sift_col_track_on;
 
 pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut c_void) -> usize {
     if ptr.is_null() {

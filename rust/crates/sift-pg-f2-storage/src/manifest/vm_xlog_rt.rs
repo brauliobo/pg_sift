@@ -625,10 +625,7 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
     unsafe {
         let is_idx = which == 0;
         let mut oa = pg_leaf!(Cf2OpenRelation; b0: is_idx, n0: relid);
-        let st = oa.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(oa.call(err));
         let rel = oa.p0;
         let res = match which {
             0 => {

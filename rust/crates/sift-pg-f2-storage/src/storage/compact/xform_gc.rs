@@ -447,10 +447,8 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
     unsafe { *applied_out = false };
 
     let mut moved = false;
-    // SAFETY: POD zero-init.
-    let mut old_ref: CSiftManifestScopeRef = unsafe { zeroed() };
-    // SAFETY: POD zero-init.
-    let mut new_ref: CSiftManifestScopeRef = unsafe { zeroed() };
+    let mut old_ref = CSiftManifestScopeRef::default();
+    let mut new_ref = CSiftManifestScopeRef::default();
     // SAFETY: POD zero-init.
     let mut mv: CSiftPartMove = unsafe { zeroed() };
     let mut old_root_ext: Vec<CExtent> = Vec::new();

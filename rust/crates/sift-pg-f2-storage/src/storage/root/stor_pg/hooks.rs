@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::agg::SIFT_CELL_STR;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, JSONBOID};
+use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
@@ -17,15 +17,11 @@ use crate::f2::manifest::col_delta_diff::{
 use crate::f2::manifest::fsm_rt_release::release_inner;
 use crate::f2::manifest::mf_io::CSiftStructRead;
 use crate::f2::manifest::mf_rt_read::{struct_read_end_inner, struct_read_push_inner};
-use crate::f2::manifest::mf_state::sift_mf_blk_add;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftF2Rel;
-use crate::f2::storage::build::du_pg::{
-    buf_page_and_blk, res_to_status, reset_mcxt, unit_to_status,
-};
+use crate::f2::storage::build::du_pg::{buf_page_and_blk, reset_mcxt, unit_to_status};
 use crate::f2::storage::meta::plan::sift_col_meta_plan_put_page;
-use crate::f2::storage::part::preferred::sift_part_take_preferred_page;
 use crate::f2::storage::root::rel::rel::sift_f2_row;
 use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op, st_op_res, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
@@ -285,27 +281,6 @@ pub unsafe fn sift_f2d_prefetch_blocks_try(
         .ptrs((rel, blks.cast_mut()))
         .with_u32s([n]);
     unsafe { st_op(1, &mut r, err) }
-}
-
-pub unsafe fn sift_f2d_mf_alloc_meta_try(
-    rel: *mut HostRel,
-    created: *mut c_void,
-    blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<u32, SiftError> {
-        let mut blk: u32 = INVALID_BLOCK_NUMBER;
-        if !unsafe { sift_part_take_preferred_page(rel, &mut blk) } {
-            blk = crate::f2::manifest::fsm_rt_release::alloc_meta_page_top_inner(rel)?;
-        }
-        unsafe { sift_mf_blk_add(created.cast(), blk) };
-        Ok(blk)
-    })();
-    let (v, st) = unsafe { res_to_status(res, err) };
-    if let Some(b) = v {
-        unsafe { *blk_out = b };
-    }
-    st
 }
 
 pub unsafe fn sift_f2d_mf_write_image_try(

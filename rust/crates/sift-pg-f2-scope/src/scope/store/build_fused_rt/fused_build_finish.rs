@@ -291,7 +291,7 @@ pub(super) unsafe fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopePart
                 if !ok {
                     break;
                 }
-                let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+                let mut pe = SiftScopePartMapEntryC::default();
                 let e = unsafe { &*scope_part_at(&m, j, &mut pe) };
                 sg[nseen] = e.part_gen;
                 sn[nseen] = e.ngranules;

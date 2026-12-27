@@ -624,8 +624,8 @@ unsafe extern "C" fn copy_summary(arg: *mut c_void, off: u64, len: u64, out: *mu
 /// Replaces `sift_f2_scope_move` (`src/col/f2/scope/build.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i32) {
-    let mut expect: CSiftManifestScopeRef = unsafe { core::mem::zeroed() };
-    let mut moved_ref: CSiftManifestScopeRef = unsafe { core::mem::zeroed() };
+    let mut expect = CSiftManifestScopeRef::default();
+    let mut moved_ref = CSiftManifestScopeRef::default();
     let mut moved = false;
     unsafe { pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb)) };
     if unsafe { load_live_ref(rel, ord, &mut expect) } {
@@ -713,7 +713,7 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
     to: *const c_void,
     nto: i32,
 ) -> bool {
-    let mut cur: CSiftManifestScopeRef = unsafe { core::mem::zeroed() };
+    let mut cur = CSiftManifestScopeRef::default();
     let mut mv: CPartMove = unsafe { core::mem::zeroed() };
     let mut moved = false;
     unsafe { pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb)) };

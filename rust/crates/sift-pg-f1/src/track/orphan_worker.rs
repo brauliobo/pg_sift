@@ -6,7 +6,6 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
@@ -249,14 +248,6 @@ pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut Ho
     }
 }
 
-pub unsafe fn sift_col_track_install(heap: *mut HostRel, index: *mut HostRel, concurrent: bool) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            crate::track::track::sift_rs_col_track_install(heap, index, concurrent)
-        });
-    }
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_rebaseline(
     index: *mut HostRel,
@@ -320,30 +311,7 @@ pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut HostRel) {
     }
 }
 
-pub unsafe fn sift_col_track_own(log: *const HostF1Log) -> bool {
-    unsafe { crate::track::track::sift_rs_col_track_own(log) }
-}
-
-pub unsafe fn sift_col_track_ok_log(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    log: *mut HostF1Log,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            crate::track::track::sift_rs_col_track_ok_log(index, heap, snap, log, o)
-        })
-    }
-}
-
-pub unsafe fn sift_col_track_incomplete(index: *mut HostRel) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            crate::track::track::sift_rs_col_track_incomplete(index, o)
-        })
-    }
-}
+pub use crate::track::track::sift_rs_col_track_own as sift_col_track_own;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInfo) -> usize {

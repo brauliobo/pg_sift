@@ -501,10 +501,8 @@ unsafe fn colw_prune_impl(
         if !is_set {
             continue;
         }
-        // SAFETY: zero-init `SiftCZoneC`.
-        let mut z0: SiftCZoneC = unsafe { core::mem::zeroed() };
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        let mut z1: SiftCZoneC = unsafe { core::mem::zeroed() };
+        let mut z0 = SiftCZoneC::default();
+        let mut z1 = SiftCZoneC::default();
         // SAFETY: `seg`, `z0`, `z1` are valid.
         unsafe { host_result!(cseg_zone_try(seg, p.col, u, &mut z0)) }?;
         // SAFETY: `seg`, `z1` are valid.

@@ -208,30 +208,6 @@ unsafe fn col_index_meta_impl(
     Ok(meta)
 }
 
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_gorder_chunks(
-    index: *mut HostRel,
-    leaf: c_int,
-    flags: u32,
-    complete_only: bool,
-) -> f64 {
-    let mut out = 0.0;
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            out = col_gorder_chunks_impl(index, leaf, flags, complete_only)?;
-            Ok(())
-        });
-    }
-    out
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_pre_stats(index: *mut HostRel, scope: bool) -> *const c_void {
-    unsafe { cache_value(|| col_pre_stats_impl(index, scope)) }
-}
-
 /// Public C entrypoint `sift_col_leaf_stats`.
 ///
 /// # Safety
@@ -263,29 +239,6 @@ pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *co
     }
 }
 
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_leaf_stats_zones(
-    index: *mut HostRel,
-    scope: bool,
-    ls: *mut *const SiftColLeafStatsC,
-    z: *mut *const c_void,
-) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            let (ls0, z0, ls1, z1) = leaf_cache_entry(index, ptr::null())?;
-            let (l, zp) = if scope { (ls1, z1) } else { (ls0, z0) };
-            if !ls.is_null() {
-                *ls = l;
-            }
-            if !z.is_null() {
-                *z = zp;
-            }
-            Ok(())
-        });
-    }
-}
-
 /// Public C entrypoint `sift_col_index_meta`.
 ///
 /// # Safety
@@ -313,33 +266,6 @@ pub unsafe fn col_leaf_fold_check_impl(
         let _ = col_pre_stats_impl(index, false)?;
         Ok((n, n, true))
     }
-}
-
-/// Public C entrypoint `sift_col_leaf_fold_check` (testing builds only).
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[cfg(feature = "testing")]
-pub unsafe fn sift_col_leaf_fold_check(
-    index: *mut HostRel,
-    inc_out: *mut c_int,
-    full_out: *mut c_int,
-) -> bool {
-    let mut same = false;
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            let (inc, full, ok) = col_leaf_fold_check_impl(index)?;
-            if !inc_out.is_null() {
-                *inc_out = inc;
-            }
-            if !full_out.is_null() {
-                *full_out = full;
-            }
-            same = ok;
-            Ok(())
-        });
-    }
-    same
 }
 
 unsafe fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {

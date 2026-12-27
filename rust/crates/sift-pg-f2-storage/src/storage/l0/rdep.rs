@@ -10,7 +10,7 @@ use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS,
     SIFT_RDEP_ENC_SINGLETON, SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, encode_composite_key,
-    rdep_i64_key, varint_get, varint_put,
+    rdep_i64_key, varint_put,
 };
 
 use crate::c_host::sift_host_free;
@@ -57,61 +57,6 @@ const fn varint_size(mut v: u64) -> u64 {
         n += 1;
     }
     n
-}
-
-/// # Safety
-/// `dst` must hold at least 10 writable bytes.
-pub unsafe fn sift_varint_put(dst: *mut u8, v: u64) -> u32 {
-    crate::host::f2c_phase_visit(35);
-    if dst.is_null() {
-        return 0;
-    }
-    let mut tmp = Vec::with_capacity(10);
-    let n = varint_put(&mut tmp, v);
-    // SAFETY: caller guarantees `dst` has room for up to 10 bytes.
-    unsafe { ptr::copy_nonoverlapping(tmp.as_ptr(), dst, n) };
-    n as u32
-}
-
-/// # Safety
-/// `p` must point to a valid pointer into `[*p .. end)`; `out` must be a valid writable `u64`.
-pub unsafe fn sift_varint_get(p: *mut *const u8, end: *const u8, out: *mut u64) -> bool {
-    crate::host::f2c_phase_visit(36);
-    if p.is_null() || end.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `*p <= end` within one allocation.
-    let cur = unsafe { *p };
-    if cur.is_null() || cur >= end {
-        return false;
-    }
-    // SAFETY: `cur < end` in the same allocation.
-    let avail = unsafe { end.offset_from(cur) as usize };
-    // SAFETY: `cur` holds `avail` readable bytes.
-    let buf = unsafe { slice::from_raw_parts(cur, avail) };
-    let mut pos = 0usize;
-    if let Some(v) = varint_get(buf, &mut pos) {
-        // SAFETY: `pos <= avail`, so `cur.add(pos) <= end`; `out` is writable.
-        unsafe {
-            *p = cur.add(pos);
-            *out = v;
-        }
-        true
-    } else {
-        let mut adv = 0usize;
-        let mut shift = 0u32;
-        while adv < avail && shift < 64 {
-            let b = buf[adv];
-            adv += 1;
-            if (shift == 63 && b > 1) || (b & 0x80) == 0 {
-                break;
-            }
-            shift += 7;
-        }
-        // SAFETY: `adv <= avail`.
-        unsafe { *p = cur.add(adv) };
-        false
-    }
 }
 
 #[inline]

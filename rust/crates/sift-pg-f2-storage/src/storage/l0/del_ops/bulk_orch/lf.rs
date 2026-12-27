@@ -64,7 +64,7 @@ pub(super) unsafe fn lf_attempt(
     let mut pend_pages = ptr::null_mut();
     let mut npend_pages = 0;
     let mut settled = INVALID_BLOCK_NUMBER;
-    let mut snap: CPendDelSnap = unsafe { zeroed() };
+    let mut snap = CPendDelSnap::default();
 
     if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
         let mut ready = false;
@@ -258,7 +258,7 @@ pub(super) unsafe fn lf_attempt(
             break;
         }
         if work[p].orig_stream_len != 0 {
-            let mut st_dv: CChainStamp = unsafe { zeroed() };
+            let mut st_dv = CChainStamp::default();
             unsafe { sift_r3_dv_stamp(rel, (*parts.add(p)).dv_blk, &mut st_dv) }?;
             if st_dv.pages != work[p].orig_stream_len {
                 raced = true;

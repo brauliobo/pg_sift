@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
     } else {
         0
     };
-    let mut key: CSiftSlabCacheKey = unsafe { core::mem::zeroed() };
+    let mut key = CSiftSlabCacheKey::default();
     let (mut settled, mut settled_after) = (false, 0u64);
     if can_cache {
         let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());

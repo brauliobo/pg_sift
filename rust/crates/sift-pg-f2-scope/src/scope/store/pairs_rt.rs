@@ -527,7 +527,7 @@ unsafe fn object_pairs_in_rdr(
                             unsafe { sift_host_free(fl_raw) };
                             return rs;
                         }
-                        let mut sp: SiftScopeMemberSpanC = unsafe { core::mem::zeroed() };
+                        let mut sp = SiftScopeMemberSpanC::default();
                         let rs = unsafe { sift_rs_f2a_spm_member_at(opm, i, &mut sp, err) };
                         if rs != SiftStatus::Ok {
                             unsafe { sift_host_free(fl_raw) };

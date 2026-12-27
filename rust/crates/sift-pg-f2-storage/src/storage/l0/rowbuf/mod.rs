@@ -358,10 +358,9 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
 ) -> SiftStatus {
     let mut d = 0u64;
     // SAFETY: `sift_r3_rs_num64_datum` runs under `SIFT_HOST_TRY`.
-    let st = unsafe { crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(unsafe {
+        crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err)
+    });
     let p = d as usize as *const u8;
     // SAFETY: `p` is a valid inline PG numeric varlena allocated by `sift_r3_rs_num64_datum`.
     let len = unsafe {

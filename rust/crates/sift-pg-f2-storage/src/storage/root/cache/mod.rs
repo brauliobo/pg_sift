@@ -211,7 +211,7 @@ fn empty_actions() -> [CPlanCtxAction; SIFT_PLAN_ACT_BATCH] {
 
 unsafe fn lifecycle_step(s: *mut CSiftPlanSnapshot, id: u64, retire: bool) -> bool {
     let mut acts = empty_actions();
-    let mut st: CPlanViewState = unsafe { zeroed() };
+    let mut st = CPlanViewState::default();
     let mut deleted = false;
     let mut flag = false;
     let mut more = false;
@@ -368,7 +368,7 @@ pub(crate) unsafe fn pin_snap(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     let id = unsafe { ensure_lifecycle(s) };
-    let mut st: CPlanViewState = unsafe { zeroed() };
+    let mut st = CPlanViewState::default();
     if unsafe { sift_rs_plan_cache_pin(id, &mut st) } {
         unsafe { sync_lifecycle(s, &st) };
     }
@@ -400,7 +400,7 @@ pub unsafe fn sift_plan_card_replace(
 ) {
     let id = unsafe { ensure_lifecycle(s) };
     let mut acts = empty_actions();
-    let mut st: CPlanViewState = unsafe { zeroed() };
+    let mut st = CPlanViewState::default();
     let mut more = false;
     let n = unsafe {
         sift_rs_plan_cache_replace_card(

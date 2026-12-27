@@ -59,13 +59,7 @@ unsafe extern "C" {
     pub(crate) fn sift_f2s_phase_visit(id: u32);
 }
 
-#[inline]
-pub(crate) unsafe fn sift_col_meta_read(
-    rel: *mut HostRel,
-) -> sift_f2_manifest::wire::SiftColMetaPageData {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_col_meta_read(rel) }
-}
+pub(crate) use crate::host::sift_col_meta_read;
 
 /// Executes a closure statically verified to have zero `Drop` glue inside
 /// `SIFT_HOST_TRY`/`SIFT_HOST_CATCH` so any nested PG `ereport(ERROR)` is

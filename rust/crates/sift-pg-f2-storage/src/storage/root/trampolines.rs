@@ -10,8 +10,8 @@ use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_part::tid::TidHashHdr;
 
 use crate::f2::storage::abi::base::{
-    CColDef, CColPred, CColPromo, CCrcSecInput, CDictEnc, CDictPredCache, CExtent, CGranuleDesc,
-    CPackedSlot, CPartBuf, CPartDesc, CRangeZone, CSecDirEntry, CVariantExcSummary,
+    CColDef, CColPred, CColPromo, CDictEnc, CDictPredCache, CExtent, CGranuleDesc, CPackedSlot,
+    CPartBuf, CPartDesc, CRangeZone, CSecDirEntry, CVariantExcSummary,
 };
 use crate::f2::storage::common::pg_rs_call_out;
 
@@ -30,8 +30,7 @@ use crate::f2::storage::part::preferred::{
 };
 use crate::f2::storage::part::sec_comp::{
     CSecBlockDir, sift_rs_part_blocked_decompress_all, sift_rs_part_blocked_dir_open,
-    sift_rs_part_decoded_size, sift_rs_part_decompress_section, sift_rs_part_prepare_sections,
-    sift_rs_part_publish_caps,
+    sift_rs_part_decoded_size, sift_rs_part_decompress_section,
 };
 use crate::f2::storage::part::skip_build::sift_rs_skip_build;
 use crate::f2::storage::part::skip_probe::{
@@ -361,39 +360,6 @@ pub unsafe extern "C" fn sift_part_decompress_section(
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_part_decompress_section(sec, stored, cx, len, out)
         })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_part_prepare_sections`.
-pub unsafe fn sift_part_prepare_sections(
-    secs: *mut CCrcSecInput,
-    nsec: c_int,
-    hdr_ver: u16,
-    fmt21_flags: *mut u32,
-    req_compat_out: *mut u64,
-) -> *mut HostMemCtx {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
-            sift_rs_part_prepare_sections(secs, nsec, hdr_ver, fmt21_flags, req_compat_out, out)
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_publish_caps`.
-pub unsafe fn sift_part_publish_caps(
-    rel: *mut HostRel,
-    hdr_ver: u16,
-    fmt21_flags: u32,
-    req_compat: u64,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat)
-        });
     }
 }
 

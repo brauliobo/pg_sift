@@ -155,7 +155,7 @@ unsafe fn excl_time_never_null(
     if key_ord == u32::MAX {
         return Ok(true);
     }
-    let mut ex: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut ex = SiftScopeCubeAccC::default();
     if !unsafe {
         scope_excl_cube_checked(sv.meta, key_ord, SIFT_SCOPE_NO_MONTH, false, &mut ex, err)?
     } {
@@ -175,7 +175,7 @@ unsafe fn excl_time_never_null(
             if in_years >= ex_rows {
                 break;
             }
-            let mut yc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut yc = SiftScopeCubeAccC::default();
             if unsafe { scope_excl_cube_checked(sv.meta, key_ord, yr, true, &mut yc, err)? } {
                 in_years = in_years.wrapping_add(yc.row_count);
                 unsafe { scube_free(&mut yc) };
@@ -202,7 +202,7 @@ unsafe fn excl_time_never_null(
                 break;
             }
             let mo = unsafe { *em.add(i) };
-            let mut mc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut mc = SiftScopeCubeAccC::default();
             let got =
                 match unsafe { scope_excl_cube_checked(sv.meta, key_ord, mo, false, &mut mc, err) }
                 {
@@ -300,7 +300,7 @@ unsafe fn time_never_null(
     let all = if stored {
         unsafe { (*root).row_count }
     } else {
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         let mut exact = false;
         if !unsafe { scope_key_cube(sc, key, &q, &mut c, &mut exact, err)? } {
             return Ok(exact);
@@ -316,7 +316,7 @@ unsafe fn time_never_null(
             break;
         }
         q.month = mo;
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         let got = if stored {
             let mut h = false;
             crate::check_status(unsafe {
@@ -357,7 +357,7 @@ unsafe fn topn_collect_key(
     err: *mut SiftErrBuf,
 ) -> Result<Option<Vec<TopRowC>>, SiftStatus> {
     let sv = unsafe { scope_view(sc) };
-    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut rbuf = SiftScopeL2RootC::default();
     let root = unsafe { scope_l2_find(sv.meta, key, &mut rbuf, err)? };
     let edited = sv.nchanged > 0;
     let want = if edited { sp.limit * 2 } else { sp.limit } as u32;

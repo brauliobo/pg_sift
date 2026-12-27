@@ -5,45 +5,10 @@ use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::read_tomb_head;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC,
-    SIFT_TOMB_PAGE_INIT, f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs, tomb_corrupt_rs,
-    tomb_ents_ptr, tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
+    SIFT_TOMB_PAGE_INIT, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
-use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
-
-pub unsafe fn tomb_table_count(
-    rel: *mut sift_abi::HostRel,
-    e: *const CSiftSegEntry,
-    t: *const CSiftTombLog,
-    n: *mut u64,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            f1lt_tomb_table_count_rs(rel, e, t, n, ok, eb)
-        })
-    }
-}
-
-pub unsafe fn tomb_read_page(
-    rel: *mut sift_abi::HostRel,
-    generation: u64,
-    blk: u32,
-    from: u32,
-    published: bool,
-    remaining: u64,
-    read: *mut CSiftTombPageRead,
-) {
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            f1lt_read_tomb_page_rs(rel, generation, blk, from, published, remaining, read, eb)
-        });
-    }
-}
-
-pub unsafe fn tomb_journal_dir_init_page(p: *mut u8, v2: bool) {
-    tomb_jdir_init_page_rs(p, v2);
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_init(
@@ -289,19 +254,6 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
         }
         UnlockReleaseBuffer(b);
         st
-    }
-}
-
-pub unsafe fn sift_tomb_peek_keys(
-    rel: *mut sift_abi::HostRel,
-    dir: *const CSiftDirSnapshot,
-    k: *mut CSiftTombKeys,
-    nentries: *mut u64,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(rel, false, |cov, eb| {
-            tomb_peek_keys_rs(rel, dir, k, nentries, cov, eb)
-        })
     }
 }
 

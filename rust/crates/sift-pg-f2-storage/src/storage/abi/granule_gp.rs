@@ -431,18 +431,7 @@ pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
 pub use crate::codec_policy::sift_cc_policy_default;
 pub use crate::f2::storage::codec::granule_float::{sift_alp_npatch, sift_f8_est_alp};
 
-/// # Safety
-/// Caller upholds `sift_colz_decompress` invariants.
-#[inline]
-pub unsafe fn sift_colz_decompress(
-    alg: c_int,
-    src: *const c_void,
-    src_len: usize,
-    dst: *mut c_void,
-    dst_len: usize,
-) -> bool {
-    unsafe { crate::host::sift_colz_decompress(alg, src, src_len, dst, dst_len) }
-}
+pub use crate::host::sift_colz_decompress;
 
 /// # Safety
 /// Caller upholds `sift_f2_undecided` invariants.

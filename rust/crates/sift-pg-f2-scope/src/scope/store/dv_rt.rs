@@ -534,7 +534,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     if p.meta.is_null() {
         return SiftStatus::Ok;
     }
-    let mut sc: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut sc = SiftScopeL2RootC::default();
     let mut r = ptr::null();
     let st = unsafe {
         sift_rs_f2a_scope_l2_find_ord(p.meta, key, &mut sc, ptr::null_mut(), &mut r, err)
@@ -610,7 +610,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
                     return SiftStatus::ErrOom;
                 }
                 for i in 0..m_nkeys {
-                    let mut sc: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+                    let mut sc = SiftScopeL2RootC::default();
                     crate::try_status!(unsafe { sift_f2a_scope_root_at(p.meta, i, &mut sc, err) });
                     unsafe { *b.add(i as usize) = sc.scope_key };
                 }

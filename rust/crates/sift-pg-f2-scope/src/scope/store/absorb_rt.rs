@@ -523,11 +523,9 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
             continue;
         }
         // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
-        let rs =
-            unsafe { decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        crate::try_status!(unsafe {
+            decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits, err)
+        });
         if p.moved.is_null() {
             let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
             let mv = unsafe {

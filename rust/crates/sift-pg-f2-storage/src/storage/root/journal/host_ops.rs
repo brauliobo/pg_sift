@@ -446,10 +446,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
 ) -> SiftStatus {
     unsafe {
         let mut heap = ptr::null_mut();
-        let st = sift_jrnl_heap_open(heap_oid, &mut heap, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(sift_jrnl_heap_open(heap_oid, &mut heap, err));
         let res = (|| -> Result<(), SiftStatus> {
             let (oids, noids) = collect_index_oids(heap.cast(), err)?;
             for i in 0..noids {
@@ -671,17 +668,14 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         sift_f2s3_jrnl_test_add(1, 1);
         let mut tup_buf = [0u64; 8];
         let mut buf = 0;
-        let st = sift_jrnl_fetch(
+        sift_pg_base::try_status!(sift_jrnl_fetch(
             heap,
             heap_tid,
             tup_buf.as_mut_ptr().cast(),
             &mut buf,
             fetch_ok_out,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let mut out_st = SiftStatus::Ok;
         if *fetch_ok_out {
             for i in start_i..nspecs {

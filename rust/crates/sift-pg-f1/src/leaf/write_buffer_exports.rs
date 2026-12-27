@@ -4,55 +4,19 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 
-use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::core::xstamp::SiftXWaitC;
 use crate::table::col::api::SiftColSchema;
-use crate::wbuf::arena::{
-    sift_rs_cwbuf_arena_asked_back, sift_rs_cwbuf_arena_drop, sift_rs_cwbuf_arena_forget,
-    sift_rs_cwbuf_arena_gc, sift_rs_wbuf_arena_full, sift_rs_wbuf_arena_put,
-};
-use crate::wbuf::batches::sift_rs_cwbuf_inserted_since;
-use crate::wbuf::core_wbuf::{
-    sift_rs_cwbuf_append, sift_rs_cwbuf_invalidate_plans, sift_rs_wbuf_encode_row,
-};
-use crate::wbuf::lookup::{sift_rs_cwbuf_bulkdelete, sift_rs_cwbuf_pages, sift_rs_cwbuf_summary};
+use crate::wbuf::arena::sift_rs_cwbuf_arena_gc;
+use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
+use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use crate::wbuf::pending::{
-    sift_rs_cwbuf_flag_sealed, sift_rs_cwbuf_flush, sift_rs_cwbuf_pend, sift_rs_cwbuf_pending,
-    sift_rs_cwbuf_rotate, sift_rs_cwbuf_seal, sift_rs_cwbuf_seal_vacuum, sift_rs_wbuf_count_rows,
+    sift_rs_cwbuf_flush, sift_rs_cwbuf_pend, sift_rs_cwbuf_pending, sift_rs_cwbuf_rotate,
+    sift_rs_cwbuf_seal, sift_rs_cwbuf_seal_vacuum,
 };
-use crate::wbuf::stream::{
-    sift_rs_cwbuf_stream_close, sift_rs_cwbuf_stream_next, sift_rs_cwbuf_stream_open,
-    sift_rs_cwbuf_stream_rewind,
-};
-use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC, StringInfoDataC};
-use sift_pg_base::pg::frame::pg_rs_call;
-
-pub unsafe fn sift_cwbuf_invalidate_plans(heapoid: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cwbuf_invalidate_plans(heapoid, eb)
-        })
-    };
-}
-
-pub unsafe fn wbuf_encode_row(
-    buf: *mut StringInfoDataC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
-    jnull: *mut u32,
-) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0u32, |o| {
-            sift_rs_wbuf_encode_row(buf, schema, row, jnull, o)
-        })
-    }
-}
+use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_append(
@@ -66,70 +30,6 @@ pub unsafe extern "C" fn sift_cwbuf_append(
     unsafe {
         pg_result_out(index, false, |o| {
             sift_rs_cwbuf_append(index, h, schema, row, xmin, is_ref, o)
-        })
-    }
-}
-
-pub unsafe fn sift_cwbuf_stream_rewind(s: *mut c_void) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_cwbuf_stream_rewind(s.cast())
-        })
-    };
-}
-
-pub unsafe fn sift_cwbuf_stream_next(s: *mut c_void, b: *mut SiftColBatchC) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_cwbuf_stream_next(s.cast(), b, o)
-        })
-    }
-}
-
-pub unsafe fn sift_cwbuf_stream_open(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    schema: *const SiftColSchema,
-    stamp: *mut SiftXWaitC,
-) -> *mut c_void {
-    let mut o = ptr::null_mut();
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            sift_rs_cwbuf_stream_open(index, entry, schema, stamp, &mut o)
-        });
-    }
-    o.cast()
-}
-
-pub unsafe fn sift_cwbuf_stream_close(s: *mut c_void) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cwbuf_stream_close(s.cast()))
-    };
-}
-
-pub unsafe fn sift_cwbuf_bulkdelete(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    _schema: *const SiftColSchema,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    stats: *mut c_void,
-) -> i64 {
-    unsafe {
-        pg_rs_call_out(index, 0i64, |out, eb| {
-            sift_rs_cwbuf_bulkdelete(index, entry, cb, cbstate, stats, out, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_cwbuf_pages(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    n: *mut c_int,
-) -> *mut c_void {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |o| {
-            sift_rs_cwbuf_pages(index, entry, n, o)
         })
     }
 }
@@ -176,18 +76,6 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
     }
 }
 
-pub unsafe fn wbuf_count_rows(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    first_only: bool,
-) -> u64 {
-    unsafe {
-        pg_result_out(index, 0u64, |o| {
-            sift_rs_wbuf_count_rows(index, entry, first_only, o)
-        })
-    }
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
     unsafe {
@@ -203,70 +91,6 @@ pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
-}
-
-pub unsafe fn sift_cwbuf_flag_sealed(index: *mut HostRel, entry: *const SiftSegEntryC) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_cwbuf_flag_sealed(index, entry, eb)) };
-}
-
-pub unsafe fn sift_cwbuf_inserted_since(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    schema: *const SiftColSchema,
-    x: u32,
-) -> u64 {
-    unsafe {
-        pg_result_out(index, 0u64, |o| {
-            sift_rs_cwbuf_inserted_since(index, entry, schema, x, o)
-        })
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn wbuf_arena_put(
-    index: *mut HostRel,
-    seg_gen: u64,
-    tid: *const CItemPointerData,
-    xmin: u32,
-    vals: *const u8,
-    len: usize,
-    limit: usize,
-) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |o| {
-            sift_rs_wbuf_arena_put(index, seg_gen, tid, xmin, vals, len, limit, o)
-        })
-    }
-}
-
-pub unsafe fn wbuf_arena_full(index: *mut HostRel, seg_gen: u64, limit: usize) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, false, |o| {
-            sift_rs_wbuf_arena_full(index, seg_gen, limit, o)
-        })
-    }
-}
-
-pub unsafe fn sift_cwbuf_arena_asked_back(index: *mut HostRel) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, false, |o| {
-            sift_rs_cwbuf_arena_asked_back(index, o)
-        })
-    }
-}
-
-pub unsafe fn sift_cwbuf_arena_drop(index: *mut HostRel, seg_gen: u64) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || sift_rs_cwbuf_arena_drop(index, seg_gen))
-    };
-}
-
-pub unsafe fn sift_cwbuf_arena_forget(indexoid: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cwbuf_arena_forget(indexoid, eb)
-        })
-    };
 }
 
 #[unsafe(no_mangle)]

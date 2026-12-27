@@ -14,7 +14,7 @@ use crate::f2::storage::l0::rowbuf::cluster_run::{
     sift_r3_granule_key_range, sift_r3_rowbuf_cluster_ex,
 };
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CClusterGate, CCodeMap, CColRemap, CGranuleKeyRange, CPartSpec, CRowBuf, CRowVer,
+    CCell, CCodeMap, CColRemap, CGranuleKeyRange, CPartSpec, CRowBuf, CRowVer,
 };
 
 /// # Safety
@@ -224,22 +224,6 @@ pub unsafe extern "C" fn sift_rowbuf_cluster(
                 ptr::null_mut(),
                 m,
             )
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_rowbuf_cluster_gated`.
-pub unsafe fn sift_rowbuf_cluster_gated(
-    rb: *mut CRowBuf,
-    spec: *const CPartSpec,
-    tier: c_int,
-    gate: *mut CClusterGate,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |m| {
-            sift_r3_rowbuf_cluster_ex(rb, spec, tier, gate, ptr::null(), false, ptr::null_mut(), m)
         })
     }
 }

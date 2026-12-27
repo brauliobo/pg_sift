@@ -231,7 +231,7 @@ pub(crate) use pg_ops::{
     ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit,
     ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, ordm_register_release_try, scan_opaque,
 };
-pub(crate) use pg_ord_hooks::{add_ordered_paths_pg_try, scan_init_pg};
+pub(crate) use pg_ord_hooks::scan_init_pg;
 pub(crate) use pg_scan_itup::{
     amcanreturn_pg_try, emit_tuple_pg_try, fill_batch_itup_pg_try, returns_str_pg,
     scan_begin_pg_try, tbm_add_tuples_try, tomb_hides_pg_try,

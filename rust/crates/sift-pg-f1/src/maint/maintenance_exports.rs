@@ -15,9 +15,8 @@ use crate::maint::merge_driver::sift_rs_maint_wbuf_read_due_idx;
 use crate::maint::merge_exec::{MergeSliceC, sift_rs_maint_merge_segments};
 use crate::maint::merge_step::sift_rs_col_merge_switch_idx;
 use crate::maint::ops::{
-    sift_rs_col_adopt_partitions, sift_rs_col_build_merge, sift_rs_col_f1_track_step,
-    sift_rs_col_maint_sql, sift_rs_col_maint_worker, sift_rs_col_stats,
-    sift_rs_scope_stamp_concurrent,
+    sift_rs_col_adopt_partitions, sift_rs_col_f1_track_step, sift_rs_col_maint_sql,
+    sift_rs_col_maint_worker, sift_rs_col_stats, sift_rs_scope_stamp_concurrent,
 };
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -173,14 +172,6 @@ pub unsafe fn sift_col_adopt_partitions(index: *mut HostRel) -> bool {
             sift_rs_col_adopt_partitions(index, o)
         })
     }
-}
-
-pub unsafe fn sift_col_build_merge(index: *mut HostRel, gap: u32, gapn: u32, workers: c_int) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_col_build_merge(index, gap, gapn, workers)
-        })
-    };
 }
 
 #[unsafe(no_mangle)]

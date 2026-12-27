@@ -277,7 +277,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                         r = unsafe { *v3i.next.add(r as usize) };
                     }
                 } else {
-                    let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+                    let mut pe = SiftScopePartMapEntryC::default();
                     crate::try_status!(unsafe {
                         sift_f2a_scope_part_at(old_ptr, at, &mut pe, err)
                     });

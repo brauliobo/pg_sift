@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
     let mut meta: SiftColMetaPageData = unsafe { core::mem::zeroed() };
     let mut header: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
     let mut root: CDerivedRecord = unsafe { core::mem::zeroed() };
-    let mut got: CSiftManifestScopeRef = unsafe { core::mem::zeroed() };
+    let mut got = CSiftManifestScopeRef::default();
     let mut found = false;
     let mut ok = false;
     unsafe {

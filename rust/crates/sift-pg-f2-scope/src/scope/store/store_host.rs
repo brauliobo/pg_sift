@@ -44,7 +44,7 @@ use core::ffi::{c_char, c_void};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMemberSpanC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
+    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
     SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC,
     SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at,
     sift_f2a_scope_root_at, sift_f2a_scope_write,

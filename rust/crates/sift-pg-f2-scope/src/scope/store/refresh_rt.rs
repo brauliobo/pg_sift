@@ -627,7 +627,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         let gen_id = if v3f {
             unsafe { (*v3p.runs.add(e as usize)).part_gen }
         } else {
-            let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+            let mut pe = SiftScopePartMapEntryC::default();
             crate::try_status!(unsafe { sift_f2a_scope_part_at(old_ptr, e, &mut pe, err) });
             pe.part_gen
         };

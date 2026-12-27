@@ -14,8 +14,8 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_OID;
-use sift_abi::{HostRel, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopePairMapC;
@@ -240,11 +240,9 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
     };
     unsafe {
         pg_rs_call(index, |eb| {
-            let s1 =
-                sift_pg_w5b_rel_index(heap, index, spec, &mut rel, &mut m0, &mut k0, &mut b0, eb);
-            if s1 != SiftStatus::Ok {
-                return s1;
-            }
+            crate::try_status!(sift_pg_w5b_rel_index(
+                heap, index, spec, &mut rel, &mut m0, &mut k0, &mut b0, eb
+            ));
             crate::try_status!(sift_pg_w5b_check_pair_types(
                 rel,
                 m0,
@@ -841,11 +839,9 @@ unsafe fn open_two_hops(
     // SAFETY: resolves hop 1 and hop 2 relations and index OIDs via `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            let s1 =
-                sift_pg_w5b_hop_index(heap, index, spec, 1, joined, &mut g1, &mut k1, &mut b1, eb);
-            if s1 != SiftStatus::Ok {
-                return s1;
-            }
+            crate::try_status!(sift_pg_w5b_hop_index(
+                heap, index, spec, 1, joined, &mut g1, &mut k1, &mut b1, eb
+            ));
             sift_pg_w5b_hop_index(heap, index, spec, 2, via, &mut g2, &mut m2, &mut b2, eb)
         });
     }

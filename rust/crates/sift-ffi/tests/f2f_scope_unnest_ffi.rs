@@ -8,6 +8,9 @@ use sift_f2_agg::two_scope::{
     AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_BOP_GE, STWO_BOP_LT, ScopeMonthWindowC,
     TwoScopeAccPlanC, USECS_PER_DAY,
 };
+use sift_f2_agg::unnest::two_stream_exec::{
+    build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
+};
 use sift_pg_f2_scope::scope::exec::core::{
     SiftScopeDimSetC, sift_f2_scope_dim_set_match, sift_rs_scope_bin_band_rows,
     sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find, sift_rs_scope_lc_table_drop,
@@ -29,10 +32,7 @@ use sift_pg_f2_scope::scope::unnest::core::{
     sift_rs_xtest_new,
 };
 use sift_pg_f2_scope::scope::unnest::two_stream_core::{
-    sift_rs_two_stream_build_rollup_dag, sift_rs_two_stream_par_arm_cap,
-    sift_rs_two_stream_spine_ht_insert, sift_rs_two_stream_spine_ht_probe,
-    sift_rs_unnest_dict_scatter_keep, sift_two_stream_outer_fixed_type,
-    sift_two_stream_outer_int_type,
+    sift_rs_two_stream_par_arm_cap, sift_rs_unnest_dict_scatter_keep,
 };
 use sift_pg_f2_storage::storage::cube::core::{
     SiftCI128A8, SiftScopeGroupBinsC, SiftScopeLeafAggC,
@@ -300,48 +300,19 @@ fn ffi_unnest_core_and_two_stream() {
         sift_rs_xtest_drop(xt);
     }
 
-    assert!(sift_two_stream_outer_int_type(23));
-    assert!(sift_two_stream_outer_fixed_type(1082));
+    assert!(is_outer_int_type(23));
+    assert!(is_outer_fixed_type(1082));
     assert_eq!(sift_rs_two_stream_par_arm_cap(1_000_000, 2, 64, 512), 512);
     let mut ht = [0u32; 8];
     let jk = [42i64];
     let jv = [1u32];
-    // SAFETY: valid slices.
-    unsafe {
-        sift_rs_two_stream_spine_ht_insert(ht.as_mut_ptr(), 7, jk.as_ptr(), 1, 1, 0);
-        assert_eq!(
-            sift_rs_two_stream_spine_ht_probe(
-                ht.as_ptr(),
-                7,
-                jk.as_ptr(),
-                jv.as_ptr(),
-                1,
-                1,
-                jk.as_ptr(),
-                1
-            ),
-            0
-        );
-    }
-    let mut rp = [0i8; 2];
-    let mut roots = [0u8; 2];
-    let mut children = [0u8; 2];
-    let mut nr = 0;
-    let mut nc = 0;
-    // SAFETY: valid buffers.
-    unsafe {
-        sift_rs_two_stream_build_rollup_dag(
-            [0b11, 0b01].as_ptr(),
-            [0, 0].as_ptr(),
-            2,
-            rp.as_mut_ptr(),
-            roots.as_mut_ptr(),
-            children.as_mut_ptr(),
-            &mut nr,
-            &mut nc,
-        );
-    }
-    assert_eq!((nr, nc, rp[0], rp[1]), (1, 1, -1, 0));
+    spine_ht_insert(&mut ht, 7, &jk, 1, 0);
+    assert_eq!(spine_ht_probe(&ht, 7, &jk, &jv, 1, &jk, 1), 0);
+    let dag = build_rollup_dag(&[0b11, 0b01], &[0, 0]);
+    assert_eq!(
+        (dag.nroots, dag.nchildren, &dag.rollup_parent[..2]),
+        (1, 1, &[-1, 0][..])
+    );
     let mut bk = [0u64; 1];
     // SAFETY: valid slices.
     unsafe {

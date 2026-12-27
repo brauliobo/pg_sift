@@ -58,7 +58,7 @@ unsafe fn merge_added_cube_opt(
     if sc.entity.added_cube.is_null() {
         return SiftStatus::Ok;
     }
-    let mut a: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut a = SiftScopeCubeAccC::default();
     let mut has_a = false;
     let st = unsafe {
         sift_pg_call_added_cube(
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
     let sc = unsafe { &*sc_ptr };
     let sh = unsafe { (*(*sc.entity.arg).sc).shape };
     crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr, sh, err) });
-    let mut s_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut s_buf = SiftScopeL2RootC::default();
     let mut r = ptr::null();
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r, err)
@@ -370,8 +370,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
     if sc.nchanged != 0 {
         return SiftStatus::Ok;
     }
-    let mut s_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-    let mut fb: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut s_buf = SiftScopeL2RootC::default();
+    let mut fb = SiftScopeL2RootC::default();
     fb.scope_key = key;
     let mut r = ptr::null();
     crate::try_status!(unsafe {
@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
     let m = &sc.meta;
     let m_v: *const crate::cube::abi::SiftScopeMetaC = (&raw const sc.meta);
     let need_c: SiftScopeNeedMaskC = unsafe { ptr::read((&raw const need).cast()) };
-    let mut ex: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut ex = SiftScopeCubeAccC::default();
     let (mut hv, mut ge) = (false, false);
     let st = if kind == 0 {
         let s1 = unsafe {

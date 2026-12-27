@@ -4,7 +4,6 @@
 use crate::host::pg_hash::PgHash;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
@@ -139,7 +138,7 @@ pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
     index: *mut HostRel,
     new_tid: *const c_void,
 ) -> bool {
-    let mut loc: CRelFileLocator = unsafe { zeroed() };
+    let mut loc = CRelFileLocator::default();
     let mut tid = 0u64;
     let mut cid = 0u32;
     unsafe { sift_f2s3_trk_take_info(index, new_tid, &mut loc, &mut tid, &mut cid) };
@@ -167,7 +166,7 @@ pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_tid: *const c_void) {
     let mut on = false;
-    let mut loc: CRelFileLocator = unsafe { zeroed() };
+    let mut loc = CRelFileLocator::default();
     let mut tid = 0u64;
     let mut subid = 0u32;
     let mut cid = 0u32;

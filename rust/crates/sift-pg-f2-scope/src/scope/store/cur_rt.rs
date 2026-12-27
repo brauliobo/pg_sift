@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_f2s_meta_map(m: *const SiftScopeMetaC, gm: *mut CGenMa
     let np = unsafe { (*m).hdr.nparts };
     unsafe { sift_f2s_gen_map_init(gm, np) };
     for e in 0..np {
-        let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+        let mut pe = SiftScopePartMapEntryC::default();
         let part = unsafe { sift_scope_part_at(m, e, &mut pe) };
         let pg = unsafe { (*part).part_gen };
         let mut have = 0u32;

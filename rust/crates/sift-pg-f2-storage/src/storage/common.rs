@@ -377,11 +377,7 @@ pub fn check_interrupts() -> Result<(), SiftError> {
 
 /// Returns the active PostgreSQL `CurrentMemoryContext` via the preagg core host bridge.
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    // SAFETY: delegates to `preagg_core::sift_f2c_current_mem_ctx`.
-    unsafe { crate::host::sift_f2c_current_mem_ctx() }
-}
+pub use crate::host::sift_f2c_current_mem_ctx;
 
 /// Direct Rust call to `sift_part_open_desc` avoiding self-FFI.
 #[cfg(feature = "host-pg")]

@@ -382,8 +382,7 @@ unsafe fn check_sections(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    // SAFETY: `CKeySpec` is POD.
-    let mut km: CKeySpec = unsafe { zeroed() };
+    let mut km = CKeySpec::default();
     // SAFETY: `sift_f2_part_key_spec` is non-throwing Rust.
     let has_km = unsafe { sift_f2_part_key_spec(core::ptr::from_ref(spec), &mut km) };
     let ap = CSiftAuxPart {
@@ -535,8 +534,7 @@ pub(crate) unsafe fn check_part_impl(
         )?
     }
     .cast::<u32>();
-    // SAFETY: `CKeySpec` and `SiftKeyMarksC` are POD.
-    let mut km_spec: CKeySpec = unsafe { zeroed() };
+    let mut km_spec = CKeySpec::default();
     // SAFETY: `SiftKeyMarksC` is POD.
     let mut marks: SiftKeyMarksC = unsafe { zeroed() };
     let mut has_marks = false;
@@ -594,8 +592,7 @@ pub(crate) unsafe fn check_part_impl(
             let want = pg_alloc_cur(want_n, false)?;
             // SAFETY: fills `want[0..want_n]` with `1` (`true`).
             unsafe { ptr::write_bytes(want, 1, want_n) };
-            // SAFETY: `CGranuleDesc` and `CGranuleView` are POD.
-            let mut gd: CGranuleDesc = unsafe { zeroed() };
+            let mut gd = CGranuleDesc::default();
             // SAFETY: `CGranuleView` is POD.
             let mut gv: CGranuleView = unsafe { zeroed() };
             let mut tids = ptr::null_mut();

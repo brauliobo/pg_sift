@@ -316,14 +316,6 @@ unsafe fn aminsert_impl(
     Ok(())
 }
 
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_batch_hook() {
-    unsafe {
-        pg_result(ptr::null_mut(), || batch_hook_impl());
-    }
-}
-
 /// Public C entrypoint `sift_col_f1_flush_held`.
 ///
 /// # Safety

@@ -146,10 +146,7 @@ impl Drop for TierCacheHost {
     }
 }
 
-#[inline]
-pub(crate) unsafe fn kill(pid: c_int, sig: c_int) -> c_int {
-    unsafe { crate::pg::externs::kill(pid, sig) }
-}
+pub(crate) use crate::pg::externs::kill;
 
 pub(crate) fn c_dir_str(dir: &[c_char; 480]) -> String {
     let bytes: Vec<u8> = dir

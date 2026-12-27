@@ -624,10 +624,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
         unsafe { sift_r3_stg_cdi_changed(st) };
         SiftStatus::Ok
     };
-    let rc = flush_once(err);
-    if rc != SiftStatus::Ok {
-        return rc;
-    }
+    sift_pg_base::try_status!(flush_once(err));
     if !st_host_stage(st).is_null() {
         let ev = if at_end {
             SIFT_STAGE_FLUSH_AT_END
@@ -639,10 +636,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
             return rc;
         }
         if unsafe { *st_nparts_mut(st) } > 0 {
-            let rc = flush_once(err);
-            if rc != SiftStatus::Ok {
-                return rc;
-            }
+            sift_pg_base::try_status!(flush_once(err));
         }
     }
     unsafe { sift_r3_sf_on_stage_written_try(rel, err) }

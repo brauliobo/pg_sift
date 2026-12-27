@@ -132,8 +132,7 @@ pub unsafe fn sift_rs_scope_read_months(
                 return SiftStatus::Ok;
             }
         }
-        // SAFETY: populated by `pg_scope_window_month_cube`.
-        let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut cube = SiftScopeCubeAccC::default();
         let mut got = false;
         // SAFETY: reads window month cube under `SIFT_HOST_TRY`.
         let st = unsafe {
@@ -170,8 +169,7 @@ pub unsafe fn sift_rs_scope_read_months(
         *ok_out = true;
         return SiftStatus::Ok;
     }
-    // SAFETY: populated by `pg_scope_key_cube_all`.
-    let mut all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut all = SiftScopeCubeAccC::default();
     let mut exact = false;
     let mut got = false;
     // SAFETY: reads full-key cube with `SIFT_SCOPE_NO_MONTH` under `SIFT_HOST_TRY`.
@@ -235,8 +233,7 @@ pub unsafe fn sift_rs_scope_read_merged(
     *merged_keys = 0;
     // SAFETY: `flat_need` is pure read-only check.
     let flat = unsafe { flat_need(q) };
-    // SAFETY: initialized when `any` becomes true.
-    let mut all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut all = SiftScopeCubeAccC::default();
     let mut any = false;
     let mut i = 0u32;
     let mut j = 0u32;
@@ -291,8 +288,7 @@ pub unsafe fn sift_rs_scope_read_merged(
             (k, false)
         };
         *keys_read = keys_read.wrapping_add(1);
-        // SAFETY: populated by `pg_scope_read_cube_cb`.
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         let mut got = false;
         let root_ptr = if has_root {
             scratch.as_ptr().cast::<c_void>()

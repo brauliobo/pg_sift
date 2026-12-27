@@ -6,169 +6,27 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 
-use crate::abi::ws::{
-    SiftCHeadEntC, SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC, SiftF1RangeC,
-    SiftF1ScanC, SiftParPlanC, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC,
-    SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcSelC, SiftSrcUnitAggC,
-    SiftSrcVecC,
-};
-use crate::core::SiftColBatchC;
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftF1RangeC, SiftParPlanC};
 use crate::core::ctest::SiftColPredC;
-use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::SiftColPruneC;
-use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::reader::meta::{sift_rs_f1_idx_scope_stats, sift_rs_src_def_leaf};
-use crate::reader::unit::{
-    sift_rs_f1_seg_hist, sift_rs_f1_unit_agg, sift_rs_f1_unit_head, sift_rs_f1_unit_hist,
-    sift_rs_f1_unit_presence, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
-};
+use crate::core::store_card::SiftSrcStatsC;
+use crate::reader::meta::sift_rs_f1_idx_scope_stats;
 use crate::scan::ColUnitC;
-use crate::scan::filter::{
-    sift_rs_col_filter, sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_vet,
-};
+use crate::scan::filter::sift_rs_col_filter;
 use crate::scan::point_scope::{
-    sift_rs_col_wbuf_lookup, sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_key_pairs,
-    sift_rs_scope_members,
+    sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_members,
 };
-use crate::scan::read::ops::{
-    sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows,
-    sift_rs_col_read_text, sift_rs_col_row_tids, sift_rs_col_tids, sift_rs_col_unit_dict_match,
-    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index, sift_rs_col_unit_index_find,
-};
-use crate::scan::source::ops::{
-    sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_check_access, sift_rs_col_close,
-    sift_rs_col_current, sift_rs_col_next, sift_rs_col_open, sift_rs_col_open_table,
-    sift_rs_col_rescan, sift_rs_col_sel_all,
-};
-use crate::scan::unit::seg::{
-    sift_rs_col_hf_open, sift_rs_col_unit_allvisible, sift_rs_segments_pin,
-    sift_rs_unit_pages_allvisible,
-};
-use crate::scan::view_mem::{sift_rs_col_dv_open, sift_rs_scan_view_load};
-use crate::scan::{SiftColGroupPredC, SiftColVisibilityC};
+use crate::scan::read::ops::sift_rs_col_read;
+use crate::scan::source::ops::{sift_rs_col_begin_zones, sift_rs_col_rescan};
+use crate::scan::unit::seg::sift_rs_unit_pages_allvisible;
 use crate::store_ops::batch::sift_rs_f1_src_fetch;
-use crate::store_ops::member::SiftF1MemberC;
-use crate::store_ops::member::{
-    sift_rs_f1_member_doc, sift_rs_f1_member_raise, sift_rs_f1_member_value_leaf,
-};
 use crate::store_ops::open::sift_rs_f1_open_reader;
 use crate::store_ops::par::sift_rs_f1_par_plan;
 use crate::store_ops::prune::sift_rs_f1_source_range;
-use crate::store_ops::sel::{
-    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
-    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
-    sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed,
-};
-use crate::store_ops::sift_rs_f1_att_typid;
-use crate::store_ops::widescan::{
-    sift_rs_col_read_lanes, sift_rs_colw_ovf_rows, sift_rs_colw_sel_copy, sift_rs_colw_test,
-};
-use crate::store_ops::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::dict::SiftColValueC;
-use sift_abi::ffi::CSiftScopePair;
+use crate::store_ops::widescan::{sift_rs_colw_ovf_rows, sift_rs_colw_sel_copy};
 use sift_pg_base::pg::frame::pg_rs_call;
-
-pub unsafe fn sift_srcsel_unit(
-    a: *mut SiftSrcSelC,
-    cu: *const SiftColUnitC,
-    nrow: *mut u32,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_srcsel_unit(a, cu, nrow, o)
-        })
-    }
-}
-
-pub unsafe fn sift_srcsel_read(
-    a: *mut SiftSrcSelC,
-    cu: *const SiftColUnitC,
-    col: c_int,
-    vec: *mut SiftColVecC,
-) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_srcsel_read(a, cu, col, vec)) };
-}
-
-pub unsafe fn sift_srcsel_live(a: *mut SiftSrcSelC, cu: *const SiftColUnitC, bits: *mut u64) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_srcsel_live(a, cu, bits)) };
-}
-
-pub unsafe fn sift_srcsel_vet_needed(cu: *const SiftColUnitC) -> bool {
-    unsafe { pg_result_out(ptr::null_mut(), false, |o| sift_rs_srcsel_vet_needed(cu, o)) }
-}
-
-pub unsafe fn sift_srcsel_vet(
-    a: *mut SiftSrcSelC,
-    src: *mut crate::abi::src::SiftColSourceC,
-    cu: *const SiftColUnitC,
-    bits: *mut u64,
-) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_srcsel_vet(a, src, cu, bits)) };
-}
-
-pub unsafe fn sift_srcsel_leaf_buf(cxt: *mut HostMemCtx, b: *mut SiftSrcLeafBufC, n: usize) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_srcsel_leaf_buf(cxt, b, n)) };
-}
-
-pub unsafe fn sift_srcsel_fill(
-    a: *mut SiftSrcSelC,
-    l: *const SiftSrcLeafC,
-    v: *const SiftColVecC,
-    buf: *const SiftSrcBufC,
-    dict: *mut SiftSrcDictC,
-    vec: *mut SiftSrcVecC,
-) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_srcsel_fill(a, l, v, buf, dict, vec)
-        })
-    };
-}
-
-pub unsafe fn sift_srcsel_ords(a: *const SiftSrcSelC, rows: *const u32, n: c_int) -> *mut u32 {
-    unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_srcsel_ords(a, rows, n, o)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_srcsel_read_lane(
-    a: *mut SiftSrcSelC,
-    cu: *const SiftColUnitC,
-    col: c_int,
-    l: *const SiftSrcLeafC,
-    buf: *const SiftSrcBufC,
-    dict: *mut SiftSrcDictC,
-    vec: *mut SiftSrcVecC,
-) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_srcsel_read_lane(a, cu, col, l, buf, dict, vec)
-        })
-    };
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_srcsel_filter_types(
-    a: *mut SiftSrcSelC,
-    cs: *mut crate::abi::src::SiftColSourceC,
-    cu: *const SiftColUnitC,
-    col: c_int,
-    typid: u32,
-    astext: bool,
-    types: u32,
-    bits: *mut u64,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_srcsel_filter_types(a, cs, cu, col, typid, astext, types, bits, o)
-        })
-    }
-}
 
 pub unsafe fn sift_colw_sel_copy(
     unit: *const SiftColUnitC,
@@ -179,36 +37,6 @@ pub unsafe fn sift_colw_sel_copy(
             sift_rs_colw_sel_copy(unit, base, o)
         })
     }
-}
-
-pub unsafe fn sift_col_read_lanes(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    sel: *const SiftColSelC,
-    vecs: *mut SiftColVecC,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_col_read_lanes(unit, col, sel, vecs)
-        })
-    };
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_colw_test(
-    def: *const SiftColDef,
-    typid: u32,
-    op: c_int,
-    nvals: c_int,
-    vals: *const usize,
-    isnull: *const bool,
-    mcxt: *mut HostMemCtx,
-    t: *mut SiftColWTestC,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_rs_colw_test(def, typid, op, nvals, vals, isnull, mcxt, t)
-        })
-    };
 }
 
 pub unsafe fn sift_colw_ovf_rows(
@@ -224,127 +52,6 @@ pub unsafe fn sift_colw_ovf_rows(
     };
 }
 
-pub unsafe fn sift_f1_unit_rows(unit: *mut SiftColUnitC) -> c_int {
-    unsafe { pg_result_out(ptr::null_mut(), -1, |o| sift_rs_f1_unit_rows(unit, o)) }
-}
-
-pub unsafe fn sift_f1_unit_head(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    desc: bool,
-    want: u32,
-    out: *mut SiftCHeadEntC,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_unit_head(unit, col, desc, want, out, o)
-        })
-    }
-}
-
-pub unsafe fn sift_f1_unit_agg(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    def: *const SiftColDef,
-    agg: *mut SiftSrcUnitAggC,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_unit_agg(unit, col, def, agg, o)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_f1_unit_hist(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    def: *const SiftColDef,
-    mcxt: *mut HostMemCtx,
-    col_of_leaf: *const c_int,
-    leaf_of_col: *const c_int,
-    need: *const SiftSrcRollupNeedC,
-    hdict: *mut SiftSrcDictC,
-    h: *mut SiftSrcHistC,
-) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_unit_hist(
-                unit,
-                col,
-                def,
-                mcxt,
-                col_of_leaf,
-                leaf_of_col,
-                need,
-                hdict,
-                h,
-                o,
-            )
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_f1_unit_rollup(
-    unit: *const SiftColUnitC,
-    list: c_int,
-    mcxt: *mut HostMemCtx,
-    col_of_leaf: *const c_int,
-    leaf_of_col: *const c_int,
-    need: *const SiftSrcRollupNeedC,
-    rdict: *mut SiftSrcDictC,
-    r: *mut SiftSrcRollupC,
-) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_unit_rollup(
-                unit,
-                list,
-                mcxt,
-                col_of_leaf,
-                leaf_of_col,
-                need,
-                rdict,
-                r,
-                o,
-            )
-        })
-    }
-}
-
-pub unsafe fn sift_f1_unit_presence(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    mcxt: *mut HostMemCtx,
-    p: *mut SiftSrcPresenceC,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_unit_presence(unit, col, mcxt, p, o)
-        })
-    }
-}
-
-pub unsafe fn sift_f1_seg_hist(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    leaf_of_col: *const c_int,
-    h: *mut SiftSrcHistC,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_seg_hist(unit, col, leaf_of_col, h, o)
-        })
-    }
-}
-
-pub unsafe fn sift_src_def_leaf(
-    cols: *const SiftColDef,
-    i: c_int,
-    desc: *const c_void,
-    l: *mut SiftSrcLeafC,
-) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_src_def_leaf(cols, i, desc, l)) };
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(
     index: *mut HostRel,
@@ -353,35 +60,6 @@ pub unsafe extern "C" fn sift_f1_idx_scope_stats(
     unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
 }
 
-pub unsafe fn scan_view_load(
-    s: *mut c_void,
-    h: *mut c_void,
-    v: *const c_void,
-    k: *const SiftKeyRangeC,
-) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_scan_view_load(s, h.cast(), v, k, o)
-        })
-    }
-}
-
-pub unsafe fn col_dv_open(s: *mut c_void) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_dv_open(s)) };
-}
-
-pub unsafe fn sift_col_wbuf_lookup(
-    s: *mut crate::abi::src::SiftColSourceC,
-    p: *const SiftColPredC,
-    mcxt: *mut HostMemCtx,
-    n: *mut u32,
-) -> *mut CItemPointerData {
-    unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_col_wbuf_lookup(s, p, mcxt, n, o)
-        })
-    }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_columns(
     i: *mut c_void,
@@ -431,31 +109,7 @@ pub unsafe extern "C" fn sift_scope_members(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_scope_key_pairs(
-    h: *mut c_void,
-    i: *mut c_void,
-    kn: *const c_char,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    sn: *mut sift_abi::HostSnap,
-    k: *const i64,
-    nk: c_int,
-    n: *mut u32,
-) -> *mut CSiftScopePair {
-    unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            sift_rs_scope_key_pairs(h.cast(), i.cast(), kn, km, sn, k, nk, n, o)
-        })
-    }
-}
 
-pub unsafe fn segments_pin(s: *mut crate::abi::src::SiftColSourceC, f: u32) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_segments_pin(s, f, eb)) };
-}
-
-pub unsafe fn col_hf_open(s: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_hf_open(s, eb)) };
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
     unsafe {
@@ -465,13 +119,6 @@ pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
     }
 }
 
-pub unsafe fn sift_col_unit_exact(u: *const SiftColUnitC) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_unit_allvisible(u, o, eb)
-        })
-    }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_read(
     u: *const SiftColUnitC,
@@ -480,106 +127,6 @@ pub unsafe extern "C" fn sift_col_read(
     v: *mut SiftColVecC,
 ) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_read(u, c, s, v, eb)) };
-}
-
-pub unsafe fn sift_col_unit_dict_match(
-    u: *const SiftColUnitC,
-    c: c_int,
-    op: c_int,
-    v: *const SiftColValueC,
-    lut: *mut u64,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_unit_dict_match(u, c, op, v, lut, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_unit_filter_inline_text(
-    u: *const SiftColUnitC,
-    c: c_int,
-    op: c_int,
-    v: *const SiftColValueC,
-    neg: bool,
-    bits: *mut u64,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_unit_filter_inline_text(u, c, op, v, neg, bits, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_read_text(
-    u: *const SiftColUnitC,
-    c: c_int,
-    s: *const SiftColSelC,
-    v: *mut SiftColVecC,
-) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_read_text(u, c, s, v, eb)) };
-}
-
-pub unsafe fn sift_col_leaf_windowed(u: *const SiftColUnitC, c: c_int) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_leaf_windowed(u, c, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_read_rows(
-    u: *const SiftColUnitC,
-    c: c_int,
-    lo: u32,
-    m: u32,
-    v: *mut SiftColVecC,
-    cx: *mut HostMemCtx,
-) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_read_rows(u, c, lo, m, v, cx, eb)
-        })
-    };
-}
-
-pub unsafe fn sift_col_lane_n(u: *const SiftColUnitC, c: c_int) -> u32 {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u32, |o, eb| {
-            sift_rs_col_lane_n(u, c, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_row_tids(
-    u: *const SiftColUnitC,
-    o: *const u32,
-    n: u32,
-    t: *mut CItemPointerData,
-) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_row_tids(u, o, n, t, eb)) };
-}
-
-pub unsafe fn sift_col_tids(
-    u: *const SiftColUnitC,
-    s: *const SiftColSelC,
-    t: *mut CItemPointerData,
-) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_tids(u, s, t, eb)) };
-}
-
-pub unsafe fn sift_col_unit_index(u: *const SiftColUnitC) -> *mut c_void {
-    let mut o = ptr::null_mut();
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_unit_index(u, &mut o, eb)) };
-    o.cast()
-}
-
-pub unsafe fn sift_col_unit_index_find(ix: *const c_void, sb: u32, k: u64) -> u32 {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), u32::MAX, |o, eb| {
-            sift_rs_col_unit_index_find(ix.cast(), sb, k, o, eb)
-        })
-    }
 }
 
 pub unsafe fn sift_col_filter(
@@ -595,109 +142,11 @@ pub unsafe fn sift_col_filter(
     }
 }
 
-pub unsafe fn sift_col_filter_points(
-    u: *const SiftColUnitC,
-    p: *const SiftColPredC,
-    n: c_int,
-    s: *mut SiftColSelC,
-    used: *mut bool,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_filter_points(u, p, n, s, used, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_filter_group(
-    u: *const SiftColUnitC,
-    gp: *const SiftColGroupPredC,
-    s: *mut SiftColSelC,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_filter_group(u, gp, s, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_vet(u: *const SiftColUnitC, s: *mut SiftColSelC) -> bool {
-    unsafe { pg_rs_call_out(ptr::null_mut(), false, |o, eb| sift_rs_col_vet(u, s, o, eb)) }
-}
-
-pub unsafe fn sift_col_check_access(h: *mut c_void, f: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_check_access(h.cast(), f, eb)
-        })
-    };
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_col_open_table(
-    rel: *mut HostRel,
-    sc: *const SiftColSchema,
-    d: *mut c_void,
-    l: *const *const SiftColSchema,
-    v: *const SiftColVisibilityC,
-    hs: u32,
-    mc: *mut HostMemCtx,
-) -> *mut c_void {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_rs_col_open_table(rel, sc, d, l, v, hs, mc, o, eb)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_col_open(
-    h: *mut c_void,
-    i: *mut c_void,
-    sn: *mut sift_abi::HostSnap,
-    mc: *mut HostMemCtx,
-    f: u32,
-    v: *const c_void,
-    k: *const SiftKeyRangeC,
-) -> *mut crate::abi::src::SiftColSourceC {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_rs_col_open(
-                h.cast(),
-                i.cast(),
-                sn,
-                mc,
-                f,
-                v,
-                k,
-                core::ptr::from_mut(o).cast(),
-                eb,
-            )
-        })
-    }
-}
-
-pub unsafe fn sift_col_close(s: *mut crate::abi::src::SiftColSourceC) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_close(s.cast(), eb)) };
-}
-
-pub unsafe fn sift_col_current(s: *mut crate::abi::src::SiftColSourceC) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_current(s, o, eb)
-        })
-    }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe { pg_rs_call_out(ptr::null_mut(), false, |o, eb| sift_rs_col_rescan(s, o, eb)) }
 }
 
-pub unsafe fn sift_col_add_batches(
-    s: *mut crate::abi::src::SiftColSourceC,
-    b: *const *mut SiftColBatchC,
-    n: c_int,
-) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_add_batches(s, b, n, eb)) };
-}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_begin_zones(
     s: *mut crate::abi::src::SiftColSourceC,
@@ -725,17 +174,6 @@ pub unsafe extern "C" fn sift_col_begin(
     unsafe { sift_col_begin_zones(s, p, np, ptr::null(), 0, lo, hi) };
 }
 
-pub unsafe fn sift_col_next(s: *mut crate::abi::src::SiftColSourceC, u: *mut SiftColUnitC) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_next(s.cast(), u, o, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_col_sel_all(u: *const SiftColUnitC, sel: *mut SiftColSelC) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_sel_all(u, sel, eb)) };
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_source_range(
     base: *mut c_void,
@@ -749,37 +187,6 @@ pub unsafe extern "C" fn sift_f1_source_range(
     };
 }
 
-pub unsafe fn sift_f1_member_value_leaf(
-    lay: *const SiftSrcLayoutC,
-    att: c_int,
-    path: *const c_void,
-) -> c_int {
-    unsafe {
-        pg_result_out(ptr::null_mut(), -1, |o| {
-            sift_rs_f1_member_value_leaf(lay, att, path, o)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_f1_member_doc(
-    m: *const SiftF1MemberC,
-    doc: usize,
-    cx: *mut HostMemCtx,
-    data: *mut c_void,
-    n: u32,
-    raises: *mut u64,
-    has_raises: *mut bool,
-) -> bool {
-    unsafe {
-        pg_result_out(ptr::null_mut(), false, |o| {
-            sift_rs_f1_member_doc(m, doc, cx, data, n, raises, has_raises, o)
-        })
-    }
-}
-
-pub unsafe fn sift_f1_member_raise(m: *const SiftF1MemberC, doc: usize, cx: *mut HostMemCtx) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_member_raise(m, doc, cx)) };
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,
@@ -791,30 +198,6 @@ pub unsafe extern "C" fn sift_f1_par_plan(
     unsafe { pg_result(index, || sift_rs_f1_par_plan(heap, index, snap, cx, out)) };
 }
 
-pub unsafe fn sift_f1_key_scan(
-    index: *mut HostRel,
-    keys: *const c_void,
-    nkeys: c_int,
-    spec: *const c_void,
-) -> SiftF1ScanC {
-    unsafe {
-        pg_result_out(index, core::mem::zeroed(), |r| {
-            sift_rs_f1_key_scan(index, keys, nkeys, spec, r)
-        })
-    }
-}
-
-pub unsafe fn sift_f1_star_prunes(
-    index: *mut HostRel,
-    star: *const c_void,
-    scan: *mut SiftF1ScanC,
-) {
-    unsafe { pg_result(index, || sift_rs_f1_star_prunes(index, star, scan)) };
-}
-
-pub unsafe fn sift_f1_att_typid(lay: *const SiftSrcLayoutC, att: c_int) -> u32 {
-    unsafe { pg_result_out(ptr::null_mut(), 0u32, |o| sift_rs_f1_att_typid(lay, att, o)) }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fetch(
     base: *mut c_void,

@@ -162,10 +162,9 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
         *out_nwide = 0;
         let mut buf = INVALID_BUFFER;
         let mut page = ptr::null_mut();
-        let st = sift_f2_pg_blk_read_try(rel, l0_head, 1, &mut buf, &mut page, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(sift_f2_pg_blk_read_try(
+            rel, l0_head, 1, &mut buf, &mut page, err
+        ));
         let mut pg = [0u8; SIFT_RS_BLCKSZ];
         ptr::copy_nonoverlapping(page, pg.as_mut_ptr(), SIFT_RS_BLCKSZ);
         UnlockReleaseBuffer(buf);
@@ -212,10 +211,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(Cf2Ledger; p1: meta.cast_mut(), p0: rel);
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         let blocks = a.p2.cast::<u32>();
         let nblocks = a.i0.max(0) as usize;
         let records = a.p3.cast::<SiftPartDesc>();
@@ -387,10 +383,7 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_extend_gap_and_run_try(
         *out_fresh_n = 0;
         let mut a = pg_leaf!(Cf2Smgr; p0: rel);
         a.n3 = 0;
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         let mut eof = a.n2;
         let mut res = SiftStatus::Ok;
         if eof < start {
@@ -472,21 +465,12 @@ pub(crate) unsafe fn sift_f2r_pg_ext_lock_zero_try(
         *out_eof = 0;
         let mut a = pg_leaf!(Cf2Smgr; p0: rel);
         a.n3 = 0;
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         let mut la = pg_leaf!(Cf2Smgr; p0: rel, n0: hw);
         la.n3 = 2;
-        let st2 = la.call(err);
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        sift_pg_base::try_status!(la.call(err));
         let eof = la.n2;
-        let st3 = sift_f2r_pg_test_disk_full_try(eof + want, err);
-        if st3 != SiftStatus::Ok {
-            return st3;
-        }
+        sift_pg_base::try_status!(sift_f2r_pg_test_disk_full_try(eof + want, err));
         let mut ea = pg_leaf!(Cf2Smgr; p0: rel, n1: want, n0: eof);
         ea.n3 = 1;
         let st4 = ea.call(err);
@@ -695,10 +679,7 @@ pub(crate) unsafe fn sift_f2r_pg_blk_new_raw_try(
     unsafe {
         *out_buf = INVALID_BUFFER;
         let mut na = pg_leaf!(Cf2Blocks; p0: rel, b0: true);
-        let st_n = na.call(err);
-        if st_n != SiftStatus::Ok {
-            return st_n;
-        }
+        sift_pg_base::try_status!(na.call(err));
         if blk < na.n0 {
             let mut a = Cf2StreamNext::default();
             a.p1 = rel.cast();
@@ -760,10 +741,7 @@ pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
         let mut a = Cf2StreamNext::default();
         a.p1 = rel.cast();
         a.n0 = 0;
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         let buf = a.i0 as i32;
         let got = sift_blk_share_now(buf);
         if got {

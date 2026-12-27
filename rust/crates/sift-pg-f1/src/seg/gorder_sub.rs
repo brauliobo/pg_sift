@@ -109,8 +109,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
     unsafe { sift_r3_sr_point(seg) };
     // SAFETY: reads `SIFT_CGORD_HDR` bytes into `raw`.
     unsafe { seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw) }?;
-    // SAFETY: zero-init `SiftCGOrdHdrC` and parse header.
-    let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
+    let mut h = SiftCGOrdHdrC::default();
     // SAFETY: `seg.schema` is valid.
     let ncols = unsafe { (*(*seg).schema).ncols };
     // SAFETY: `sift_cgord_head` is a Rust FFI helper.
@@ -208,8 +207,7 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
         }?;
         one.as_ptr()
     };
-    // SAFETY: zero-init `SiftCGOrdDirC` and decode entry.
-    let mut d: SiftCGOrdDirC = unsafe { core::mem::zeroed() };
+    let mut d = SiftCGOrdDirC::default();
     // SAFETY: `sift_cgord_dirent` is a Rust FFI helper.
     if !unsafe { sift_cgord_dirent(ent_ptr, &gr.hdr, gr.bytes, c, &mut d) } {
         return Err(seg_corrupt(format!(

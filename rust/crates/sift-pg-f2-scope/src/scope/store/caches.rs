@@ -146,11 +146,7 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
 
 pub use crate::host::sift_r3_cache_delete_context as sift_cache_delete_context;
 
-#[inline]
-pub unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
-    // SAFETY: `cx` is a valid PG `MemoryContext`.
-    unsafe { crate::host::sift_cache_cx_bytes(cx) }
-}
+pub use crate::host::sift_cache_cx_bytes;
 
 pub use crate::host::sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes;
 

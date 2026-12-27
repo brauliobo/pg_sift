@@ -370,7 +370,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
     unsafe {
         let mut vals = [core::mem::zeroed::<CColValueWire>(); sift_abi::format::SIFT_KEY_ORDER_MAX];
         let mut c = 0;
-        let st = leaf::f2r_key_values(
+        sift_pg_base::try_status!(leaf::f2r_key_values(
             r,
             f.cast_mut().cast(),
             vals.as_mut_ptr().cast(),
@@ -379,10 +379,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
             isnull,
             &mut c,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let nkey = (*f).nkey as usize;
         for k in 0..nkey {
             let col = (*f).key_cols[k] as usize;
@@ -418,7 +415,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
 ) -> SiftStatus {
     unsafe {
         let mut c = leaf::RootMakeRow::default();
-        let st = leaf::f2r_make_row(
+        sift_pg_base::try_status!(leaf::f2r_make_row(
             index,
             f.cast(),
             rowcxt,
@@ -428,10 +425,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
             writing,
             &mut c,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let row_vals: *const CColValueWire = c.vals.cast();
         let row_elems: *const *const CColValueWire = c.elems.cast();
         let schema = c.schema;
@@ -462,7 +456,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                     docs.resize(a + 1, core::ptr::null_mut());
                 }
                 let mut kc = leaf::RootJsonKey::default();
-                let st2 = leaf::f2r_root_key(
+                sift_pg_base::try_status!(leaf::f2r_root_key(
                     rowcxt,
                     c.detoasted.cast(),
                     a as i32,
@@ -471,10 +465,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                     (*(*f).key_len.add(k)) as u32,
                     &mut kc,
                     err,
-                );
-                if st2 != SiftStatus::Ok {
-                    return st2;
-                }
+                ));
                 docs[a] = kc.doc;
                 if kc.found {
                     cell.tag = sift_abi::col::SIFT_COLTAG_ROOTKEY;
@@ -562,10 +553,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
         let rb = &mut *row_b.cast::<crate::f2::storage::l0::ops::CL0Bounds>();
         *rb = core::mem::zeroed();
         let mut c0 = leaf::RootBoundsSpec::default();
-        let st = leaf::f2r_bounds_spec(index, &mut c0, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(leaf::f2r_bounds_spec(index, &mut c0, err));
         let f: *const CSiftF2Rel = c0.f.cast();
         let nsort = c0.nsort;
         let key_sig = c0.key_sig;
@@ -578,7 +566,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
                 continue;
             }
             let mut c1 = leaf::RootTimeValue::default();
-            let st1 = leaf::f2r_time_value(
+            sift_pg_base::try_status!(leaf::f2r_time_value(
                 index,
                 heap,
                 tup,
@@ -589,10 +577,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
                 from_tuple,
                 &mut c1,
                 err,
-            );
-            if st1 != SiftStatus::Ok {
-                return st1;
-            }
+            ));
             if c1.expression {
                 return SiftStatus::Ok;
             }

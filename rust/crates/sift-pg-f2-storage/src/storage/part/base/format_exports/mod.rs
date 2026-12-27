@@ -162,19 +162,6 @@ pub unsafe fn sift_r3_part_write_header_page(
     )
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_part_write_version`.
-pub unsafe fn sift_part_write_version(p_0: *mut sift_abi::HostRel, p_1: u32) -> u16 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
-            sift_r3_part_write_version(p_0, p_1, out)
-        })
-    }
-}
-
 pub unsafe fn sift_r3_part_write_version(
     rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,

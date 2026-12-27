@@ -52,12 +52,10 @@ use crate::f2::storage::root::stor_pg::{
 };
 use crate::f2::storage::store::store_open_impl;
 use crate::host::sift_gpu_dead_count;
-use crate::host::{
-    CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView, CSiftGpuIn, CSiftGpuZoneCmp,
-};
+use crate::host::{CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView};
 
 use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
-use sift_pg_agg_exec::gpu::scan_api::SIFT_GPU_ZONE_TESTS;
+use sift_pg_agg_exec::gpu::scan_api::CSiftGpuQueryFull;
 
 use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
@@ -73,17 +71,6 @@ const VM_BLOCKS_PER_BYTE: u32 = 4;
 const VM_BLOCKS_PER_PAGE: u32 = (VISIBILITY_MAP_BYTES as u32) * VM_BLOCKS_PER_BYTE;
 const VM_WORD_BLOCKS: u32 = 32;
 const VM_VISIBLE_BITS: u64 = 0x5555_5555_5555_5555;
-
-// Verified `SiftGpuQuery` offsets
-const Q_REL: usize = 0;
-const Q_HEAP: usize = 8;
-const Q_SNAP: usize = 96;
-const Q_NCOLS: usize = 112;
-const Q_LEAF: usize = 116;
-const Q_NIN: usize = 208;
-const Q_IN: usize = 216;
-const Q_NZONE: usize = 224;
-const Q_ZONE: usize = 232;
 
 #[repr(C)]
 struct KeyPrune {
@@ -102,7 +89,7 @@ struct HeapVm {
 
 #[repr(C)]
 struct PlanWalk {
-    q: *const u8,
+    q: *const CSiftGpuQueryFull,
     store: *mut sift_pg_table::types::CSiftF2Store,
     view: *const c_void,
     vm: HeapVm,
@@ -128,43 +115,6 @@ fn col_op_of(cmp: c_int) -> c_int {
     }
 }
 
-#[inline]
-unsafe fn q_rel(q: *const u8) -> *mut c_void {
-    unsafe { *q.add(Q_REL).cast() }
-}
-#[inline]
-unsafe fn q_heap(q: *const u8) -> *mut c_void {
-    unsafe { *q.add(Q_HEAP).cast() }
-}
-#[inline]
-unsafe fn q_snap(q: *const u8) -> *mut c_void {
-    unsafe { *q.add(Q_SNAP).cast() }
-}
-#[inline]
-unsafe fn q_ncols(q: *const u8) -> c_int {
-    unsafe { *q.add(Q_NCOLS).cast() }
-}
-#[inline]
-unsafe fn q_leaf(q: *const u8, c: usize) -> c_int {
-    unsafe { *q.add(Q_LEAF).cast::<c_int>().add(c) }
-}
-#[inline]
-unsafe fn q_nin(q: *const u8) -> c_int {
-    unsafe { *q.add(Q_NIN).cast() }
-}
-#[inline]
-unsafe fn q_in(q: *const u8) -> *const CSiftGpuIn {
-    unsafe { *q.add(Q_IN).cast() }
-}
-#[inline]
-unsafe fn q_nzone(q: *const u8) -> c_int {
-    unsafe { *q.add(Q_NZONE).cast() }
-}
-#[inline]
-unsafe fn q_zone(q: *const u8) -> *const CSiftGpuZoneCmp {
-    unsafe { q.add(Q_ZONE).cast() }
-}
-
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8]);
     r.p[1] = si;
@@ -175,9 +125,10 @@ pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
 }
 
 pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQueryView) {
-    let q = q_raw.cast::<u8>();
-    let rel = unsafe { q_rel(q) };
-    let Ok(store) = store_open_impl(rel.cast()) else {
+    // SAFETY: the planner passes a live SiftGpuQuery for this call.
+    let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
+    let rel = q.rel;
+    let Ok(store) = store_open_impl(rel) else {
         unsafe { ptr::write_bytes(out, 0, 1) };
         return;
     };
@@ -186,25 +137,24 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
     let hints = s0.p[4].cast::<u8>();
     let o = unsafe { &mut *out };
     unsafe { ptr::write_bytes(o, 0, 1) };
-    o.rel = rel.cast();
-    o.heap = unsafe { q_heap(q).cast() };
+    o.rel = rel;
+    o.heap = q.heap;
     o.store = store.cast();
-    o.snap = unsafe { q_snap(q).cast() };
-    unsafe { sift_f2d_rel_locator(rel.cast(), (&raw mut o.loc)) };
-    o.ncols = unsafe { q_ncols(q) };
+    o.snap = q.snap;
+    // SAFETY: the open relation supplies the locator and the output owns its storage.
+    unsafe { sift_f2d_rel_locator(rel, &raw mut o.loc) };
+    o.ncols = q.ncols;
     for c in 0..o.ncols as usize {
-        let l = unsafe { q_leaf(q, c) };
+        let l = q.leaf[c];
         o.leaf[c] = l;
         o.kinds[c] = unsafe { *kinds.add(l as usize) };
         o.hints[c] = unsafe { *hints.add(l as usize) };
     }
-    o.nin = unsafe { q_nin(q) };
-    o.in_arr = unsafe { q_in(q) };
-    o.nzone = unsafe { q_nzone(q) };
-    let z = unsafe { q_zone(q) };
-    for i in 0..(o.nzone as usize).min(SIFT_GPU_ZONE_TESTS) {
-        o.zone[i] = unsafe { *z.add(i) };
-    }
+    o.nin = q.nin;
+    o.in_arr = q.r#in;
+    o.nzone = q.nzone;
+    let nz = (o.nzone as usize).min(o.zone.len());
+    o.zone[..nz].copy_from_slice(&q.zone[..nz]);
     o.ops = unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().p[1] };
 }
 
@@ -266,9 +216,10 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(plan_cx) };
     let res = (|| -> Result<(), SiftError> {
-        let q = q_raw.cast::<u8>();
-        let rel = unsafe { q_rel(q) };
-        let store = store_open_impl(rel.cast())?;
+        // SAFETY: the planner passes a live SiftGpuQuery for this call.
+        let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
+        let rel = q.rel;
+        let store = store_open_impl(rel)?;
         let s0 = unsafe { stor_store_info(store, 0) };
         let kp =
             unsafe { stor_mcxt_alloc_zero(plan_cx, size_of::<KeyPrune>())? }.cast::<KeyPrune>();
@@ -276,19 +227,15 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             .with_i32s([7])
             .ptrs((store, unsafe { ptr::addr_of_mut!((*kp).f) }));
         unsafe { st_op_res(6, &mut fr)? };
-        let nz = unsafe { q_nzone(q) } as usize;
-        let nin = unsafe { q_nin(q) } as usize;
+        let nz = q.nzone as usize;
+        let nin = q.nin as usize;
         let mut preds: Vec<CColPred> = Vec::with_capacity(nz + nin + 1);
         let mut zvals: Vec<CColValue> = vec![unsafe { core::mem::zeroed() }; nz + 1];
         let mut in_vecs: Vec<Vec<CColValue>> = Vec::new();
-        let zarr = unsafe { q_zone(q) };
-        for (i, &zi) in unsafe { sift_pg_base::guard::opt_slice(zarr, nz) }
-            .iter()
-            .enumerate()
-        {
+        for (i, zi) in q.zone[..nz].iter().enumerate() {
             zvals[i].v_bits = zi.val as u64;
             preds.push(CColPred {
-                col: unsafe { q_leaf(q, zi.col as usize) },
+                col: q.leaf[zi.col as usize],
                 op: col_op_of(zi.op),
                 nvals: 1,
                 _pad0: 0,
@@ -298,19 +245,21 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 _pad1: [0; 3],
             });
         }
-        let iarr = unsafe { q_in(q) };
-        for &ii in unsafe { sift_pg_base::guard::opt_slice(iarr, nin) } {
+        // SAFETY: the query owns nin IN predicates and their n-element value arrays.
+        for &ii in unsafe { sift_pg_base::guard::opt_slice(q.r#in, nin) } {
             if ii.negate {
                 continue;
             }
             let mut iv = vec![unsafe { core::mem::zeroed::<CColValue>() }; ii.n as usize];
-            for j in 0..ii.n as usize {
-                iv[j].v_bits = (unsafe { *ii.vals.add(j) }) as u64;
+            // SAFETY: the planner stores n values for this predicate.
+            let values = unsafe { sift_pg_base::guard::opt_slice(ii.vals, iv.len()) };
+            for (dst, &value) in iv.iter_mut().zip(values) {
+                dst.v_bits = value as u64;
             }
             let ptr_v = iv.as_ptr();
             in_vecs.push(iv);
             preds.push(CColPred {
-                col: unsafe { q_leaf(q, ii.col as usize) },
+                col: q.leaf[ii.col as usize],
                 op: SIFT_COLOP_IN as c_int,
                 nvals: ii.n as c_int,
                 _pad0: 0,
@@ -365,8 +314,10 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
 ) -> SiftStatus {
     unsafe { *vet_out = false };
     let res = (|| -> Result<(), SiftError> {
-        let rel = unsafe { q_rel(q_raw.cast()) };
-        let store = store_open_impl(rel.cast())?;
+        // SAFETY: the planner passes a live SiftGpuQuery for this call.
+        let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
+        let rel = q.rel;
+        let store = store_open_impl(rel)?;
         let s0 = unsafe { stor_store_info(store, 0) };
         if s0.i32s[7] != 0 {
             let mut meta = [0u8; 384];
@@ -459,11 +410,12 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(plan_cx) };
     let res = (|| -> Result<(), SiftError> {
-        let q = q_raw.cast::<u8>();
-        let rel = unsafe { q_rel(q) };
-        let snap = unsafe { q_snap(q) };
+        // SAFETY: the planner passes a live SiftGpuQuery for this call.
+        let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
+        let rel = q.rel;
+        let snap = q.snap;
         let w = unsafe { stor_mcxt_alloc_zero(plan_cx, size_of::<PlanWalk>())? }.cast::<PlanWalk>();
-        let store = store_open_impl(rel.cast())?;
+        let store = store_open_impl(rel)?;
         let mut pr = SiftF2StorReq::default().with_i32s([8, 0]).ptrs((rel, mcxt));
         unsafe { st_op_res(6, &mut pr)? };
         let mut view = pr.p[2];
@@ -486,7 +438,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         }
         if vet {
             unsafe {
-                (*w).vm.heap = q_heap(q).cast();
+                (*w).vm.heap = q.heap;
                 (*w).vm.mvcc = si.i32s[2] != 0;
             }
             let mut vr = SiftF2StorReq::default()
@@ -496,11 +448,10 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             unsafe { st_op_res(6, &mut vr)? };
         }
         let mut bloom = 0u64;
-        for c in 0..unsafe { q_ncols(q) } as usize {
+        for &leaf in &q.leaf[..q.ncols as usize] {
             let att = unsafe {
                 crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_store_delta_attnum(
-                    store,
-                    q_leaf(q, c),
+                    store, leaf,
                 )
             };
             let mut br = SiftF2StorReq::default().with_i32s([8, 10, i32::from(att)]);
@@ -539,9 +490,11 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
     let tv = unsafe { plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW) };
     let part_id = unsafe { *e.cast::<u64>() };
     let pd_head = u32::from_ne_bytes(unsafe { *(tv.add(48).cast::<[u8; 4]>()) });
+    // SAFETY: the walk borrows its query for the lifetime of the plan.
+    let q = unsafe { &*w.q };
     let mut pr = SiftF2StorReq::default()
-        .with_i32s([3, i32::from(!unsafe { q_heap(w.q) }.is_null())])
-        .ptrs((unsafe { q_rel(w.q) }, unsafe { q_snap(w.q) }))
+        .with_i32s([3, i32::from(!q.heap.is_null())])
+        .ptrs((q.rel, q.snap))
         .with_u64s([part_id])
         .with_u32s([pd_head]);
     let st = unsafe { st_op(6, &mut pr, err) };
@@ -618,8 +571,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
     unsafe { sift_r3_mcxt_switch(plan_cx) };
     let res = (|| -> Result<(), SiftError> {
         let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
-        let q = w.q;
-        let rel = unsafe { q_rel(q) };
+        // SAFETY: the walk borrows its query for the lifetime of the plan.
+        let q = unsafe { &*w.q };
+        let rel = q.rel;
         let idx = part_idx as usize;
         let e = unsafe { plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY) };
         let tv = unsafe { plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW) };
@@ -650,8 +604,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 return Ok(());
             }
         }
-        let pin =
-            unsafe { sift_f2_pin_hold(sift_f2_pin_open(rel.cast(), w.store, d, part_id as u32)) };
+        // SAFETY: the walk keeps the store and part descriptor live until the pin is held.
+        let pin = unsafe { sift_f2_pin_hold(sift_f2_pin_open(rel, w.store, d, part_id as u32)) };
         let pp = CPinPtr(pin.cast());
         let part = unsafe { pp.part() };
         let ng = part_ngranules(part.cast());
@@ -659,7 +613,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         let mut ok = true;
         if has_cd {
             let mut bloom = w.att_bloom;
-            if (!w.cur_pdel.is_null() || w.has_vm) && !unsafe { q_heap(q) }.is_null() {
+            if (!w.cur_pdel.is_null() || w.has_vm) && !q.heap.is_null() {
                 let mut br =
                     SiftF2StorReq::default().with_i32s([8, 10, i32::from(SIFT_CD_ATT_TID_REMAP)]);
                 unsafe { st_fast(2, &mut br) };
@@ -667,7 +621,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             }
             let mut cr = SiftF2StorReq::default()
                 .with_i32s([4])
-                .ptrs((rel, e.cast_mut(), tv.cast_mut(), unsafe { q_snap(q) }))
+                .ptrs((rel, e.cast_mut(), tv.cast_mut(), q.snap))
                 .with_u64s([unsafe { pp.part_gen() }, plan_manifest_ver(w.view), bloom])
                 .with_u32s([ng]);
             unsafe { st_op_res(6, &mut cr)? };
@@ -682,12 +636,12 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         let kinds = s0.p[3].cast::<i32>();
         let hints = s0.p[4].cast::<u8>();
         let (map, o) = unsafe { (*pin.byte_add(512).cast::<*const u8>(), &mut *out) };
-        let ncols = unsafe { q_ncols(q) } as usize;
+        let ncols = q.ncols as usize;
         for c in 0..ncols {
             if !ok {
                 break;
             }
-            let l = unsafe { q_leaf(q, c) };
+            let l = q.leaf[c];
             let text = sift_gpu_dict_leaf_ok(unsafe { *kinds.add(l as usize) }, unsafe {
                 *hints.add(l as usize)
             });
@@ -856,7 +810,9 @@ pub unsafe fn sift_r3_gpu_part_spans(
         *nspans_out = 0;
     }
     let res = (|| -> Result<(), SiftError> {
-        let rel = unsafe { q_rel(q_raw.cast()) };
+        // SAFETY: the planner passes a live SiftGpuQuery for this call.
+        let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
+        let rel = q.rel;
         let kp = unsafe { &*kp_p.cast::<KeyPrune>() };
         let mut sp = [0u8; 136];
         let n = unsafe {

@@ -511,7 +511,7 @@ pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut HostRel, loc_out: *mut C
     let _ = unsafe { super::pg_reads::sift_f2s_pg_rel_locator_copy(rel.cast(), loc_out.cast()) };
 }
 pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
-    let mut loc: CRelFileLocator = unsafe { core::mem::zeroed() };
+    let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy(rel, &mut loc) };
     loc
 }

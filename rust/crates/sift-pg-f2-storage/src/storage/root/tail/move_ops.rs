@@ -124,8 +124,7 @@ unsafe fn find_part(
 }
 
 unsafe fn dv_stamp_try(rel: *mut HostRel, blk: u32) -> Result<CChainStamp, SiftError> {
-    // SAFETY: `CChainStamp` is POD.
-    let mut stamp: CChainStamp = unsafe { zeroed() };
+    let mut stamp = CChainStamp::default();
     // SAFETY: `sift_r3_dv_stamp` returns `SiftStatus` without longjmping.
     unsafe { sift_r3_dv_stamp(rel, blk, &mut stamp) }?;
     Ok(stamp)

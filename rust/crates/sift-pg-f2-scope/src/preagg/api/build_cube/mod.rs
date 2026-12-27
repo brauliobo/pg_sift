@@ -21,14 +21,6 @@ unsafe fn sift_derived_list_stamps_current(
 use crate::host::sift_maint_step_lock_waiter;
 
 use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
-#[inline]
-pub(crate) unsafe fn sift_part_view_section(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::shared::CSecDirEntry,
-) -> *const c_void {
-    unsafe { crate::host::sift_part_view_section(rel, part, sec) }
-}
 use crate::f2::preagg::api::build_cd::sift_dv_read;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part_helpers::{
@@ -46,6 +38,7 @@ use crate::host::sift_derived_list_set_deps_out;
 use crate::host::sift_derived_list_used;
 use crate::host::sift_dv_granule;
 use crate::host::sift_dv_granule_equal;
+pub(crate) use crate::host::sift_part_view_section;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

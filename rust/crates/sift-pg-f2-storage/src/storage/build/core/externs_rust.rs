@@ -235,16 +235,7 @@ pub(crate) unsafe extern "C" fn sift_r3_bs_agg_totals_finish_try(
     }
     SiftStatus::Ok
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_bs_granule_xid_bounds(
-    xmin: *const u32,
-    cnt: c_int,
-    gi: *mut CGranuleIn,
-) {
-    unsafe {
-        crate::f2::storage::granule::part::sift_granule_xid_bounds(xmin, cnt, gi);
-    }
-}
+pub(crate) use crate::f2::storage::granule::part::sift_granule_xid_bounds as sift_r3_bs_granule_xid_bounds;
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_range_zone_types_try(
     rel: *mut HostRel,

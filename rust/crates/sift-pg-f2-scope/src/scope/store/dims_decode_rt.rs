@@ -398,11 +398,13 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     let mut lens = vec![0i64; nr.max(1) as usize];
                     let mut lnl = vec![false; nr.max(1) as usize];
                     let mut eoff = vec![0u32; (nr as usize) + 1];
-                    let rs =
-                        sift_pg_granule_ints(v, pphys, lens.as_mut_ptr(), lnl.as_mut_ptr(), eb);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    crate::try_status!(sift_pg_granule_ints(
+                        v,
+                        pphys,
+                        lens.as_mut_ptr(),
+                        lnl.as_mut_ptr(),
+                        eb
+                    ));
                     let rs = sift_rs_f2b_list_elem_offsets(
                         lens.as_ptr(),
                         lnl.as_ptr(),

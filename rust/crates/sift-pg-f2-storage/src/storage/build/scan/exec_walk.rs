@@ -468,7 +468,7 @@ pub(crate) unsafe fn walk_units_impl(
         } {
             break;
         }
-        let mut win: CF2TimeWin = unsafe { zeroed() };
+        let mut win = CF2TimeWin::default();
         if !unsafe { sift_f2_select_entry(e, tv, info.keys_ptr, info.time_ptr.cast(), &mut win) } {
             continue;
         }

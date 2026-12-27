@@ -1,7 +1,7 @@
 //! Rust implementations of Compact and Xform PG leaves replacing ~420 LOC of
 //! `src/host_pg/f2_compact_pg.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
@@ -43,13 +43,7 @@ use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 
 use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_col_meta_read;
 
-#[inline]
-pub unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-) -> *mut c_void {
-    unsafe { crate::host::sift_mem_allocset_create(parent, name) }
-}
+pub use crate::host::sift_mem_allocset_create;
 
 unsafe extern "C" fn hyb_cdict_free(arg: *mut c_void) {
     // SAFETY: `arg` points to a PG-allocated `HybCdictCb`.

@@ -23,8 +23,6 @@ pub use sift_abi::format::SIFT_BOUND_BYTES;
 #[cfg(feature = "host-pg")]
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-#[cfg(feature = "host-pg")]
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
 pub use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
@@ -309,16 +307,10 @@ unsafe extern "C" {
 pub use crate::pg::externs::sift_pg_raise_status;
 
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_host_pg_mcxt_delete(cx, err) }
-}
+pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_host_pg_mcxt_reset(cx, err) }
-}
+pub use crate::pg::externs::sift_host_pg_mcxt_reset;
 
 #[cfg(feature = "host-pg")]
 #[inline]

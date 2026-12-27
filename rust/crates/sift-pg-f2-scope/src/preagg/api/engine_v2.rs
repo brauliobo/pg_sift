@@ -8,19 +8,12 @@ pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_set_canc
 use sift_pg_base::pg::frame::pg_result;
 
 pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
-#[inline]
-pub(crate) unsafe fn sift_part_section_length(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::shared::CSecDirEntry,
-) -> u64 {
-    unsafe { crate::host::sift_part_section_length(rel, part, sec) }
-}
 pub(super) use crate::f2::preagg::part_helpers::{
     part_buf_reserve as sift_part_buf_reserve, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_budget_add_granule as sift_preagg_budget_add_granule,
     sift_host_stat_add as sift_stat_add,
 };
+pub(crate) use crate::host::sift_part_section_length;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 

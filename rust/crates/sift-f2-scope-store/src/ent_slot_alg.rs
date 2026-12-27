@@ -261,37 +261,30 @@ const fn maxalign8(x: usize) -> usize {
     (x + 7) & !7
 }
 
-/// Propagates `SIFT_CHUNK_ELEMS` group dependencies into `want`, then plans aligned byte ranges
-/// for chunks that are wanted, not yet resident (`has_chunk[c] == false`), and non-empty.
+/// Propagate group dependencies, then lay out nonresident chunks at aligned offsets.
 pub fn plan_chunk_project(
     base_off: u64,
-    chunk_off: &[u32],
-    chunk_len: &[u32],
-    chunk_flags: &[u16],
-    has_chunk: &[bool],
+    chunks: impl Iterator<Item = (u32, u32, u16, bool)> + Clone,
     want: &mut [bool],
 ) -> (Vec<ChunkProjectRange>, usize) {
-    let nchunks = chunk_off.len();
-    for c in 1..nchunks {
-        let fl = chunk_flags[c];
-        let group = usize::from(fl >> SIFT_CHUNK_GROUP_SHIFT);
-        if want[c - 1] && (fl & SIFT_CHUNK_ELEMS) != 0 && group + 1 < nchunks {
+    for (index, (_, _, flags, _)) in chunks.clone().enumerate() {
+        let group = usize::from(flags >> SIFT_CHUNK_GROUP_SHIFT);
+        if want[index] && flags & SIFT_CHUNK_ELEMS != 0 && group < want.len() {
             want[group] = true;
         }
     }
     let mut ranges = Vec::new();
     let mut bytes = 0usize;
-    for c in 1..nchunks {
-        if !want[c - 1] || has_chunk[c] || chunk_len[c] == 0 {
-            continue;
+    for (index, (off, len, _, resident)) in chunks.enumerate() {
+        if want[index] && !resident && len != 0 {
+            ranges.push(ChunkProjectRange {
+                chunk_idx: index as u32 + 1,
+                off: base_off + u64::from(off),
+                len,
+                dst_off: bytes,
+            });
+            bytes = maxalign8(bytes + len as usize);
         }
-        ranges.push(ChunkProjectRange {
-            chunk_idx: c as u32,
-            off: base_off + u64::from(chunk_off[c]),
-            len: chunk_len[c],
-            dst_off: bytes,
-        });
-        bytes = maxalign8(bytes + chunk_len[c] as usize);
     }
     (ranges, bytes)
 }

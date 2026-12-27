@@ -73,10 +73,9 @@ pub(crate) unsafe fn sift_r3_l0h_slab_is_href_try(
 ) -> SiftStatus {
     let mut buf = HostBuf::INVALID;
     // SAFETY: reads `blk` under `SIFT_HOST_TRY` and releases before returning.
-    let st = unsafe { sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, &mut buf, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(unsafe {
+        sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, &mut buf, err)
+    });
     // SAFETY: `buf.page` is a valid pinned 8 KiB page; `out` is writable.
     unsafe {
         *out = sift_f2_l0::l0_wire::slab_page_is_href(&*buf.page.cast::<[u8; SIFT_RS_BLCKSZ]>());
@@ -95,10 +94,9 @@ pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
 ) -> SiftStatus {
     let mut buf = HostBuf::INVALID;
     // SAFETY: reads `tail` under `SIFT_HOST_TRY` and releases before returning.
-    let st = unsafe { sift_host_buf_read(rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(unsafe {
+        sift_host_buf_read(rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, err)
+    });
     // SAFETY: `buf.page` is a valid pinned 8 KiB page.
     let page = unsafe { &*buf.page.cast::<[u8; SIFT_RS_BLCKSZ]>() };
     // SAFETY: `buf.page` is a valid pinned 8 KiB page for `sift_l0_page_is_dir`.

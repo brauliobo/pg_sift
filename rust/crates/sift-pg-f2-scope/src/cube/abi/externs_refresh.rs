@@ -347,10 +347,7 @@ pub unsafe fn sift_f2a_bld_run_init_pg(
 ) -> SiftStatus {
     unsafe {
         let b = &mut *vb;
-        let st = b.key_index.init(b.acc_cx, 128, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(b.key_index.init(b.acc_cx, 128, err));
         let mut a = SiftF2aPgArgs::new(
             &[2],
             &[

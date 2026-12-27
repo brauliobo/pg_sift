@@ -63,10 +63,7 @@ use crate::f2::consts::{
     SEC_VERS, SEC_ZONES,
 };
 
-#[inline]
-pub unsafe fn sift_manifest_new_gen(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
-    unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, n) }
-}
+pub use crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen;
 
 #[inline]
 unsafe fn sift_part_add_tstride_section(

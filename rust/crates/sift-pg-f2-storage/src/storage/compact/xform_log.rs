@@ -387,8 +387,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
 
     // SAFETY: POD zero-init.
     let mut prev: CSiftTransformRootView = unsafe { zeroed() };
-    // SAFETY: POD zero-init.
-    let mut old_ref: CSiftManifestScopeRef = unsafe { zeroed() };
+    let mut old_ref = CSiftManifestScopeRef::default();
     let mut old_ext = ptr::null_mut();
     let mut nold_ext: c_int = 0;
     let mut found_ref = false;

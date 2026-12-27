@@ -308,7 +308,7 @@ pub(super) unsafe fn pick_rings(
         {
             continue;
         }
-        let mut c: SiftScopeRingCandC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeRingCandC::default();
         c.leaf = i as i16;
         c.kind = kind as u8;
         c.nrows = sh.nrows;

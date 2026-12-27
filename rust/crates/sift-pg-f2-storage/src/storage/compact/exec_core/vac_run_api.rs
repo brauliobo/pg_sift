@@ -239,10 +239,7 @@ pub use crate::f2::storage::compact::exec_core::vac_maint_api::sift_f2_scoped;
 
 pub use crate::f2::storage::compact::exec_core::drop_api::sift_f2_scope_refresh;
 
-#[inline]
-pub unsafe fn sift_f2_scope_refresh_merged(rel: *mut HostRel) -> c_int {
-    unsafe { crate::host::sift_f2_scope_refresh_merged(rel) }
-}
+pub use crate::host::sift_f2_scope_refresh_merged;
 
 pub use crate::f2::storage::compact::exec_core::vac_maint_api::sift_f2_scope_request_refresh;
 

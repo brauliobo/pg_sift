@@ -3,9 +3,9 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
+use sift_abi::HostPlannerInfo;
 
-use crate::amscan::{add_ordered_paths_pg_try, scan_init_pg};
+use crate::amscan::scan_init_pg;
 use crate::core::store_card::SiftColZonesC;
 use crate::scan::{
     SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MIN_KEYS,
@@ -590,17 +590,6 @@ pub unsafe fn sift_rs_col_amcostestimate(
         *pages = (kept * inp.index_pages).max(1.0);
     }
     Ok(())
-}
-
-/// # Safety
-/// Pointers must be valid for the call.
-pub unsafe fn sift_rs_col_add_ordered_paths(
-    root: *mut HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Delegates to PG path builder hook.
-    unsafe { add_ordered_paths_pg_try(root, rel, err) }
 }
 
 /// # Safety

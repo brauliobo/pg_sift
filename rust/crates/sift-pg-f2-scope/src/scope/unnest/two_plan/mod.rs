@@ -32,7 +32,6 @@ use crate::shared::CSiftAggSpec;
 use crate::shared::CSiftClause;
 use crate::shared::CSiftStarDim;
 use crate::shared::CSiftStrView;
-use crate::shared::CSiftVec;
 
 pub use crate::f2::scope::common::{
     STREAM_MAX_AGGS, STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL,
@@ -190,22 +189,9 @@ unsafe extern "C" {
     pub fn get_typbyval(typid: u32) -> bool;
 }
 
-#[inline]
-pub unsafe fn sift_star_lazy_same(a: *const c_void, b: *const c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_star_lazy_same(a, b) }
-}
+pub use crate::host::sift_star_lazy_same;
 
-#[inline]
-pub unsafe fn sift_star_lazy_same_pay(
-    a: *const c_void,
-    ap: c_int,
-    b: *const c_void,
-    bp: c_int,
-) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_star_lazy_same_pay(a, ap, b, bp) }
-}
+pub use crate::host::sift_star_lazy_same_pay;
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_is(codes: *const c_void, k: c_int) -> bool {
@@ -219,11 +205,7 @@ pub unsafe fn sift_agg_genkeys_datum(codes: *const c_void, k: c_int, code: i64) 
     unsafe { crate::host::sift_agg_genkeys_datum(codes.cast(), k, code) }
 }
 
-#[inline]
-pub unsafe fn sift_agg_native_datum(v: *const CSiftVec, r: u16, typid: u32, scale: c_int) -> usize {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_native_datum(v, r, typid, scale) }
-}
+pub use crate::host::sift_agg_native_datum;
 
 #[inline]
 pub unsafe fn sift_agg_star_close(star: *mut c_void) {

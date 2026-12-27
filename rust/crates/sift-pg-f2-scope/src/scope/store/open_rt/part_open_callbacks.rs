@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     let o = unsafe { &mut *o_ptr };
     let e = unsafe { sift_f2s_entity(o.p) };
     let kv = unsafe { *o.keys.add(key as usize) };
-    let mut r_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut r_buf = SiftScopeL2RootC::default();
     let r = unsafe { sift_scope_l2_find(&(*o.sc).meta, kv, &mut r_buf) };
     let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
     unsafe {
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
         }
     }
     for i in 0..m.hdr.nparts {
-        let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+        let mut pe = SiftScopePartMapEntryC::default();
         let ep = unsafe { sift_scope_part_at(m, i, &mut pe) };
         unsafe { *named.add(i as usize) = (*ep).part_gen };
     }
@@ -511,7 +511,7 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
     let meta = meta_ptr;
-    let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+    let mut pe = SiftScopePartMapEntryC::default();
     let e = unsafe { sift_scope_part_at(meta, entry, &mut pe) };
     if !*mask_ready {
         unsafe {
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_f2b_np_add(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let meta = meta_ptr;
-    let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+    let mut pe = SiftScopePartMapEntryC::default();
     let e = unsafe { sift_scope_part_at(meta, entry, &mut pe) };
     let pd = if !rdesc.is_null() {
         rdesc.cast()

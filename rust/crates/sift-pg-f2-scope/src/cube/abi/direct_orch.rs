@@ -566,11 +566,9 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         let pe = unsafe { *j.parts.add(i) };
         let mut pb = 0u32;
         // SAFETY: adds owned part directly in Rust.
-        let st =
-            unsafe { add_part_owned_at(b, pe.part_gen, pe.ngranules, j.part_ids, i, &mut pb, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            add_part_owned_at(b, pe.part_gen, pe.ngranules, j.part_ids, i, &mut pb, err)
+        });
         if pb != pe.base_granule_idx {
             return set_err(
                 err,
@@ -693,11 +691,9 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         }
         let mut pb = 0u32;
         // SAFETY: adds part directly in Rust.
-        let st =
-            unsafe { add_part_owned_at(b, pe.part_gen, pe.ngranules, part_ids, i, &mut pb, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            add_part_owned_at(b, pe.part_gen, pe.ngranules, part_ids, i, &mut pb, err)
+        });
         if !part_phys_first.is_null() {
             // SAFETY: sets physical-first directly in Rust.
             unsafe {

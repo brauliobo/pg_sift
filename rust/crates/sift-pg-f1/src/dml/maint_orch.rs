@@ -159,21 +159,6 @@ pub unsafe fn sift_tbl_promote(
     unsafe { tbl_pg_val(rel, || promote_rs(rel, st, oldest, vacuum)) }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_settle`.
-///
-/// # Safety
-/// `rel` and `st` must be valid pointers.
-pub unsafe fn sift_tbl_settle(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-    oldest: u32,
-    wait: bool,
-    steps: c_int,
-) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { tbl_pg_val(rel, || settle_rs(rel, st, oldest, wait, steps)) }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_bulk_load_pending`.
 pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
     let ld = sift_rs_f1_load_reg_find(relid);

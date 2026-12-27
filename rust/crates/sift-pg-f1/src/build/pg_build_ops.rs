@@ -29,10 +29,8 @@ use crate::build::pg_build_spill::{
     colb_segs_room, price_cb_impl, sample_cb_impl, spill_fits_raw, spill_run,
 };
 use crate::build::pg_choices_par::sift_colb_peak_note;
-use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
-use crate::build::run::{
-    sift_rs_col_ambuild, sift_rs_col_ambuildphasename, sift_rs_colb_budget, sift_rs_colb_segs_bound,
-};
+use crate::build::ranges::sift_rs_colb_init_meta;
+use crate::build::run::{sift_rs_col_ambuild, sift_rs_col_ambuildphasename};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -679,31 +677,6 @@ pub unsafe extern "C" fn sift_col_ambuild(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, true)) };
-}
-
-pub unsafe fn sift_colb_init_meta(index: *mut HostRel) {
-    unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, false)) };
-}
-
-pub unsafe fn sift_colb_publish(
-    index: *mut HostRel,
-    segs: *mut SiftSegEntry,
-    nsegs: c_int,
-    stamped: bool,
-) {
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_colb_publish(index, segs, nsegs, stamped)
-        });
-    }
-}
-
-pub unsafe fn sift_colb_budget(nslots: c_int) -> usize {
-    unsafe { sift_rs_colb_budget(nslots) }
-}
-
-pub unsafe fn sift_colb_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
-    unsafe { sift_rs_colb_segs_bound(index, nsbs) }
 }
 
 /// Public C entrypoint `sift_scope_refuse`.

@@ -559,7 +559,7 @@ unsafe extern "C" fn collect_summary_gens_cb(
     let sm = unsafe { &*sm_ptr };
     let set = unsafe { &mut *arg.cast::<HashSet<u64>>() };
     for i in 0..sm.hdr.nparts {
-        let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+        let mut pe = SiftScopePartMapEntryC::default();
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
                 sift_f2a_scope_part_at(sm_ptr, i, &mut pe, eb)

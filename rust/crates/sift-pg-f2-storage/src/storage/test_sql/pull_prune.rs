@@ -669,8 +669,7 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     let mut eidx = [0u32; VEC_LEN];
     let mut seen = [0u32; VEC_LEN];
     let mut unused = [0u64; VEC_WORDS];
-    // SAFETY: `CSiftUnnestCursor` is POD.
-    let mut cur: CSiftUnnestCursor = unsafe { zeroed() };
+    let mut cur = CSiftUnnestCursor::default();
     // SAFETY: `sift_unnest_done` / `sift_unnest_expand` are pure Rust.
     while !unsafe { sift_unnest_done(uin, &cur) } {
         let m = unsafe {

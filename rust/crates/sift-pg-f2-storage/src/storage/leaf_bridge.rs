@@ -327,10 +327,7 @@ pub const A_SYSCACHE_OP: u32 = 42; // w[0]: 0=hist_span_days, 1=att_notnull_sett
 
 // ---- Ergonomic universal helpers ----
 
-#[inline]
-pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::mcxt_current() }
-}
+pub use sift_pg_base::pg::mcxt_current as pg_mcxt_current;
 
 #[inline]
 pub unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {

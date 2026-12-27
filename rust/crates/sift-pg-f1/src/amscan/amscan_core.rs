@@ -548,26 +548,6 @@ pub unsafe fn sift_rs_col_amrestrpos(
     }
 }
 
-/// # Safety
-/// Pointers must be valid for the call.
-pub unsafe fn sift_rs_col_amgetbitmap(
-    scan: *mut sift_abi::HostIndexScan,
-    tbm: *mut c_void,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Delegates to errctx-wrapped PG hook calling `sift_rs_col_getbitmap_inner`.
-    unsafe { crate::amscan::amscan_core::sift_rs_col_getbitmap_inner(scan, tbm, out, err) }
-}
+pub use crate::amscan::amscan_core::sift_rs_col_getbitmap_inner as sift_rs_col_amgetbitmap;
 
-/// # Safety
-/// Pointers must be valid for the call.
-pub unsafe fn sift_rs_col_amgettuple(
-    scan: *mut sift_abi::HostIndexScan,
-    dir: c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Delegates to errctx-wrapped PG hook calling `sift_rs_col_gettuple_inner`.
-    unsafe { crate::amscan::amscan_core::sift_rs_col_gettuple_inner(scan, dir, out, err) }
-}
+pub use crate::amscan::amscan_core::sift_rs_col_gettuple_inner as sift_rs_col_amgettuple;

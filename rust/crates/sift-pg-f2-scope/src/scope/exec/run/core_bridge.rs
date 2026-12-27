@@ -330,7 +330,7 @@ pub unsafe fn meta_topk_in_reach_impl(
     let max_req = topk_reach_max_req(want);
     for i in 0..(nkeys.max(0) as usize) {
         let key = unsafe { *keys.add(i) };
-        let mut scratch: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut scratch = SiftScopeL2RootC::default();
         let r = unsafe { scope_l2_find(meta, key, &mut scratch, err)? };
         if r.is_null() {
             continue;
@@ -381,7 +381,7 @@ pub unsafe fn meta_topk_in_reach_impl(
             if b.month_id < hi_month {
                 break;
             }
-            let mut mc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut mc = SiftScopeCubeAccC::default();
             let mut has = false;
             crate::check_status(unsafe {
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(

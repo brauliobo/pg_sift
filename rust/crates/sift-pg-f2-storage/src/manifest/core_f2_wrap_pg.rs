@@ -340,10 +340,7 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
         *out_vac = false;
         *out_stby_lag = 0;
         let mut a = pg_leaf!(Cf2Horizon; p0: rel);
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         let mut h = a.u0;
         crate::host::sift_f2s_bridge_attach();
         let mut self_fence = sift_pg_core::sys::common::CFullTransactionId { value: 0 };
@@ -355,10 +352,7 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
         *out_vac = vac;
         if sift_f2_pg_standby_streams() {
             let mut sa = pg_leaf!(Cf2Horizon; p0: rel, b0: true);
-            let st2 = sa.call(err);
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            sift_pg_base::try_status!(sa.call(err));
             *out_stby_lag = sa.u0;
         }
         SiftStatus::Ok
@@ -593,10 +587,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
         *out_ok = false;
         *out_why = ptr::null();
         let mut meta = SiftColMetaPageData::default();
-        let st = sift_f2_pg_col_meta_read_try(rel, &mut meta, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(sift_f2_pg_col_meta_read_try(rel, &mut meta, err));
         if meta_cap >= core::mem::size_of::<SiftColMetaPageData>() {
             ptr::copy_nonoverlapping(
                 (&raw const meta).cast::<u8>(),

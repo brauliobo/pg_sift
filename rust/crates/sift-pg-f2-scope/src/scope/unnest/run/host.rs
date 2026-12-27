@@ -22,18 +22,15 @@ pub(crate) use crate::f2::scope::leaf::unnest_scan::{
 };
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, PgList, SiftErrBuf};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
 use crate::shared::CSiftAggAccIn;
-use crate::shared::CSiftAggExt;
 use crate::shared::CSiftAggGroup;
 use crate::shared::CSiftAggPipe;
 use crate::shared::CSiftAggPipeGate;
 use crate::shared::CSiftAggSpec;
 use crate::shared::CSiftAggStrIn;
-use crate::shared::CSiftAggXElem;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 pub(crate) use crate::host::sift_agg_pgexpr_item;
 
@@ -91,31 +88,11 @@ pub unsafe fn sift_agg_star_add_key_filters(star: *mut c_void, n: u32) {
     unsafe { crate::host::sift_agg_star_add_key_filters(star.cast(), n) }
 }
 
-#[inline]
-pub unsafe fn sift_agg_elem_eval_cols(eev: *const c_void) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_elem_eval_cols(eev) }
-}
+pub use crate::host::sift_agg_elem_eval_cols;
 
-#[inline]
-pub unsafe fn sift_agg_elem_eval_pg(eev: *const c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_elem_eval_pg(eev) }
-}
+pub use crate::host::sift_agg_elem_eval_pg;
 
-#[inline]
-pub unsafe fn sift_f2_agg_dict_resolve_cached(
-    cd: *mut *const CSiftGranuleDict,
-    cg: *mut u64,
-    cc: *mut u32,
-    d: *const CSiftGranuleDict,
-    gen_id: u64,
-    k: *const c_char,
-    kl: u32,
-) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_f2_agg_dict_resolve_cached(cd, cg, cc, d, gen_id, k, kl) }
-}
+pub use crate::host::sift_f2_agg_dict_resolve_cached;
 
 #[inline]
 pub unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
@@ -135,11 +112,7 @@ pub unsafe fn sift_agg_scope_router(spec: *const CSiftAggSpec) -> *const c_void 
     unsafe { crate::host::sift_agg_scope_router(spec.cast()) }
 }
 
-#[inline]
-pub unsafe fn sift_agg_unnest_path_bounds(x: *const CSiftAggExt) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_unnest_path_bounds(x) }
-}
+pub use crate::host::sift_agg_unnest_path_bounds;
 
 #[inline]
 pub unsafe fn sift_f2_def_top_key(
@@ -157,23 +130,11 @@ pub fn sift_text_bytes_equal(collid: u32) -> bool {
     crate::host::sift_text_bytes_equal(collid)
 }
 
-#[inline]
-pub unsafe fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_int) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_key_takes_nan(spec, i) }
-}
+pub use crate::host::sift_agg_key_takes_nan;
 
-#[inline]
-pub unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_key_generic(spec, c) }
-}
+pub use crate::host::sift_agg_key_generic;
 
-#[inline]
-pub unsafe fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: c_int) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_agg_elem_null_cast_raises(e, c) }
-}
+pub use crate::host::sift_agg_elem_null_cast_raises;
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
@@ -235,17 +196,7 @@ pub unsafe fn sift_f2agg_mcxt_create(
     unsafe { raw_f2agg_mcxt_create(parent, name, err) }
 }
 
-/// # Safety
-/// Caller must pass valid PG memory context and `List` pointers.
-#[inline]
-pub unsafe fn sift_r3_pg_list_append_in(
-    cx: *mut HostMemCtx,
-    list: *mut PgList,
-    elem: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> *mut PgList {
-    unsafe { crate::host::sift_r3_pg_list_append_in(cx, list, elem, err) }
-}
+pub use crate::host::sift_r3_pg_list_append_in;
 
 /// # Safety
 /// Caller must pass valid `SiftAggGroup`, key, string, and accumulator pointers.

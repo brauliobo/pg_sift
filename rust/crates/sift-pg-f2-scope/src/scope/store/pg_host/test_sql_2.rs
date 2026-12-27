@@ -88,9 +88,9 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
         unsafe { raise_err(ERRCODE_NO_DATA_FOUND, c"missing published scope".as_ptr()) };
     }
     for i in 0..meta.hdr.nkeys {
-        let mut buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut buf = SiftScopeL2RootC::default();
         let root = unsafe { scope_root_at(&meta, i, &mut buf) };
-        let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut cube = SiftScopeCubeAccC::default();
         if !unsafe { sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &mut cube) }
             || cube.shape.nmeas != 1
             || cube.shape.float_meas.w[0] != 0
@@ -317,9 +317,9 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
     }
     let sc_ref = unsafe { &*sc };
     for i in 0..sc_ref.meta.hdr.nkeys {
-        let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut rbuf = SiftScopeL2RootC::default();
         let root = unsafe { scope_root_at(&sc_ref.meta, i, &mut rbuf) };
-        let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut cube = SiftScopeCubeAccC::default();
         let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC = unsafe { core::mem::zeroed() };
         if !unsafe {
             crate::f2::cube::api_build::sift_scope_cube_live(
@@ -397,7 +397,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
     let key = unsafe { arg_i64(fcinfo, 4, 2) };
     let n = unsafe { arg_i64(fcinfo, 3, 3) as u32 };
     let sc_ref = unsafe { &*sc };
-    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+    let mut rbuf = SiftScopeL2RootC::default();
     let root = unsafe { sift_scope_l2_find(&sc_ref.meta, key, &mut rbuf) };
     let alloc_buf = |count: usize| -> *mut c_void {
         let mut out_p: *mut c_void = ptr::null_mut();

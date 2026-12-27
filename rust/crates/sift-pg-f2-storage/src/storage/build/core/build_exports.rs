@@ -554,10 +554,6 @@ pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     })
 }
 
-pub unsafe fn sift_f2_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
-    unsafe { sift_r3_f2_build_note_tiny(bs, tiny) };
-}
-
 pub unsafe fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

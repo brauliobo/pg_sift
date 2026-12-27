@@ -386,7 +386,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut gdesc: CGranuleDesc = unsafe { zeroed() };
+    let mut gdesc = CGranuleDesc::default();
     let st = unsafe {
         crate::f2::storage::granule::put::sift_rs_granule_encode(
             s.cast::<CStringInfoData>(),

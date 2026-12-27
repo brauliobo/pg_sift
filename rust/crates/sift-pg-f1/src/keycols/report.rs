@@ -76,8 +76,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
                 let seg = unsafe { cseg_open_impl(index, in_segs.add(i), cx)? };
                 // SAFETY: `seg` is valid and non-null per caller contract.
                 units += unsafe { (*seg).nsb };
-                // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-                let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };
+                let mut census = SiftCPaggCensusC::default();
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_pre_census`.
                 unsafe { sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census) }?;
                 for d in 0..(pagg.ndims as usize) {
@@ -260,8 +259,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                 // SAFETY: `seg` is valid and non-null per caller contract.
                 let (nsb, ncols) = unsafe { ((*seg).nsb, (*(*seg).schema).ncols as usize) };
                 units += nsb;
-                // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-                let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };
+                let mut census = SiftCPaggCensusC::default();
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_pre_census`.
                 unsafe { sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census) }?;
                 for d in 0..(spec.ndims as usize) {

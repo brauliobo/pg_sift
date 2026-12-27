@@ -684,12 +684,6 @@ pub(crate) unsafe fn conn_build_impl(
     Ok(())
 }
 
-pub unsafe fn sift_conn_build(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe {
-        pg_result(ptr::null_mut(), || conn_build_impl(heap, index));
-    }
-}
-
 /// Public C entrypoint `sift_conn_relation_oid`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_relation_oid(

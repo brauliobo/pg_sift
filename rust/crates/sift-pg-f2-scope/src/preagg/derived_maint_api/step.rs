@@ -1,26 +1,6 @@
 //! Direct Rust orchestration for `sift_derived_refresh`, `sift_derived_needs_refresh`,
 //! `sift_derived_wants_restart`, `sift_derived_step`, and `sift_derived_maintain` (`refresh.c`).
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_am::{
-    sift_derived_async_build, sift_derived_refresh_mode,
-};
-pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_quarantined;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
-    sift_host_derived_note_building, sift_host_derived_now_and_io, sift_host_derived_publish_hooks,
-    sift_host_derived_run_with_try,
-};
-#[inline]
-pub(crate) unsafe fn sift_host_derived_step_open(
-    indexoid: u32,
-    is_manual: bool,
-    out: *mut CStepOpen,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_step_open(
-            indexoid, is_manual, out,
-        )
-    }
-}
 pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_alloc_build, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
     sift_host_derived_build_guard_abort_quiet, sift_host_derived_build_guard_catch_finish,
@@ -49,9 +29,18 @@ pub(super) use crate::f2::preagg::derived_maintenance::{
     sift_host_derived_step_close, sift_host_derived_wants_restart_close,
     sift_host_derived_wants_restart_open,
 };
+pub(crate) use crate::f2::preagg::pdl_pg::derived_am::{
+    sift_derived_async_build, sift_derived_refresh_mode,
+};
+pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_quarantined;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_step_open;
 pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
     sift_host_derived_maintain_close, sift_host_derived_maintain_open,
     sift_host_derived_rel_nblocks, sift_host_derived_rel_oid, sift_host_derived_wal_bytes,
+};
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_note_building, sift_host_derived_now_and_io, sift_host_derived_publish_hooks,
+    sift_host_derived_run_with_try,
 };
 pub(crate) use crate::f2::scope::store::bridge_rt::{
     sift_f2s_bridge_build_begin, sift_f2s_bridge_build_end, sift_f2s_lineage_consumer_end,

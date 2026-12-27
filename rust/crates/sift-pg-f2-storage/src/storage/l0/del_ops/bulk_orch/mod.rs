@@ -461,7 +461,7 @@ unsafe fn stage_fold_pend(
     }
     ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
     if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
-        let mut pst: CChainStamp = unsafe { zeroed() };
+        let mut pst = CChainStamp::default();
         unsafe {
             sift_r3_pend_del_stamp(
                 rel,

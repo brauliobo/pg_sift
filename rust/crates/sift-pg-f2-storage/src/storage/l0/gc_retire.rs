@@ -313,24 +313,6 @@ pub unsafe fn sift_rs_uniq_filter_begin(
     Ok(())
 }
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_uniq_filter_add_cols`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_uniq_filter_add_cols`.
-pub unsafe fn sift_uniq_filter_add_cols(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: c_int,
-    p_3: u32,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || {
-            sift_rs_uniq_filter_add_cols(p_0, p_1, p_2, p_3)
-        })
-    };
-}
-
 pub unsafe fn sift_rs_uniq_filter_add_cols(
     b: *mut c_void,
     cols: *const c_void,

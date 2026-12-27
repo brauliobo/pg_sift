@@ -579,8 +579,7 @@ pub(crate) unsafe fn read_root_try(
     unsafe { *out = zeroed() };
     let mut meta_buf = [0u8; 512];
     let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
-    // SAFETY: POD zero-init.
-    let mut sref: CSiftManifestScopeRef = unsafe { zeroed() };
+    let mut sref = CSiftManifestScopeRef::default();
     let mut found_ref = false;
     // SAFETY: checks root cache first.
     if unsafe {

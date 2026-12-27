@@ -685,7 +685,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
     p.keys.block = u64::MAX;
     p.keys.tag.fill(u64::MAX);
     unsafe { *pm = pview(p) };
-    let mut sp: SiftScopeMemberSpanC = unsafe { core::mem::zeroed() };
+    let mut sp = SiftScopeMemberSpanC::default();
     while let Some((id, key)) = match spool_next_pair(pairs) {
         Ok(v) => v,
         Err(st) => return st,

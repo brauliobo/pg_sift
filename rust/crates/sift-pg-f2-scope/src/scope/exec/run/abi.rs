@@ -451,15 +451,6 @@ pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut ScopeAggD
 
 ///
 /// # Safety
-/// `sp_p` must be a valid `CScopeSpec` with `0 <= i < sp.ncols`.
-#[inline]
-pub unsafe fn read_col_at(sp_p: *const CScopeSpec, i: i32) -> i32 {
-    // SAFETY: `sp_p` and `i` are valid.
-    unsafe { *(*sp_p).col.add(i as usize) }
-}
-
-///
-/// # Safety
 /// `sp_p`, `sc_p`, `dx_p` must be valid pointers with `0 <= f < sp.ndim_filters`.
 pub unsafe fn read_dim_filter_desc(
     sp_p: *const CScopeSpec,

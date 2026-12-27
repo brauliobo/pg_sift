@@ -135,25 +135,6 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
     Ok(())
 }
 
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_zone_point(
-    segs_ptr: *const *mut SiftColSegmentC,
-    nseg: c_int,
-    c: c_int,
-    units: i64,
-    point_out: *mut f64,
-) -> bool {
-    let mut ok = false;
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            ok = col_zone_point_impl(segs_ptr, nseg, c, units, point_out)?;
-            Ok(())
-        });
-    }
-    ok
-}
-
 unsafe fn col_f1_clustering_impl(
     index: *mut HostRel,
     rsi: *mut c_void,
@@ -350,17 +331,4 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     };
     body_res?;
     Ok(out_name)
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_key_cut_note(index: *mut HostRel) -> *mut c_char {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            out = col_key_cut_note_impl(index)?;
-            Ok(())
-        });
-    }
-    out
 }

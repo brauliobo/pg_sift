@@ -15,9 +15,7 @@ use crate::dml::c_prims::{
 };
 #[cfg(feature = "testing")]
 use crate::dml::core_ops::close_wbuf_rs;
-use crate::dml::core_ops::{
-    append_rs, ensure_init_rs, fetch_lazy_rs, free_row_rs, rec_flag_rs, refresh_rs,
-};
+use crate::dml::core_ops::{append_rs, ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::{
     SIFT_TBL_OP_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver,
 };
@@ -98,16 +96,6 @@ fn slot_own_rs(sl: *mut sift_abi::HostSlot, p: *mut c_void) -> Result<(), SiftEr
     unsafe { *ss.owned.add(ss.nowned as usize) = p };
     ss.nowned += 1;
     Ok(())
-}
-
-pub unsafe fn sift_tbl_rec_flag(
-    rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
-    tid: *mut CItemPointerData,
-    set: u16,
-    clear: u16,
-) {
-    unsafe { tbl_pg_void(rel, || rec_flag_rs(rel, st, *tid, set, clear)) };
 }
 
 fn slot_lazy_drop(sl: *mut sift_abi::HostSlot) {

@@ -67,11 +67,7 @@ pub(super) use super::structs::{CScopeParts, CScopeSlot};
 
 pub(super) use crate::f2::consts::SIFT_GRANULE_STRIDES;
 
-#[inline]
-pub(crate) unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_scube_init(a, shape) }
-}
+pub(crate) use crate::f2::cube::api_io::sift_scube_init;
 
 #[inline]
 unsafe fn sift_scube_add_rows(

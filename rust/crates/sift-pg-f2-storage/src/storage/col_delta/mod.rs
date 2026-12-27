@@ -38,7 +38,7 @@ use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CColPred;
@@ -195,29 +195,12 @@ pub(crate) unsafe fn sift_col_delta_ops_make(
 
 pub use crate::f2::storage::common::check_interrupts;
 
-#[inline]
-pub unsafe fn sift_host_pg_mcxt_create_small(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    out_cx: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small`.
-    unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(parent, name, out_cx, err) }
-}
+pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small;
 
 pub(crate) use crate::pg::externs::sift_f2_inval_hits;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 
-#[inline]
-pub(crate) unsafe fn sift_r3_host_alloc_exact_cx(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    out_cx: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out_cx, err) }
-}
+pub(crate) use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 
 /// Runs a fallible closure under `pg_rs_call` + `guard::run_ffi`, dropping all Rust locals
 /// before any PostgreSQL error raise.

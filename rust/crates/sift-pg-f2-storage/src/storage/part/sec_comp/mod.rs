@@ -43,7 +43,6 @@ use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
 };
-use crate::ffi_guard;
 
 use crate::f2::consts::SIFT_PREAGG_MAGIC;
 const SIFT_PREAGG_VERSION: u16 = 5;
@@ -622,30 +621,6 @@ pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe { (*dir).hdr.raw_len }
     }
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_compress_sections`.
-pub unsafe fn sift_rs_part_compress_sections(
-    secs: *mut CCrcSecInput,
-    nsec: c_int,
-    allow_blocked: bool,
-    cx_out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let s = if nsec <= 0 || secs.is_null() {
-            &mut []
-        } else {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { slice::from_raw_parts_mut(secs, nsec as usize) }
-        };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let cx = unsafe { compress_sections_impl(s, allow_blocked, true)? };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *cx_out = cx };
-        Ok(())
-    })
 }
 
 mod blocked_sections;

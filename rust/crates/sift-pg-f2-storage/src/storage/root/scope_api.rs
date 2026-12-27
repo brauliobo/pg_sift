@@ -4,7 +4,7 @@
 //! prefix-int promotion, and OptStream v2 verification).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn sift_opt_stream_verify_v2(
     if pay_len == 0 {
         return true;
     }
-    let mut ft: COptStreamFooter = unsafe { zeroed() };
+    let mut ft = COptStreamFooter::default();
     let mut off = 0u64;
     unsafe {
         sift_opt_dir_read_footer(opt_dir, expect_magic, &mut ft)

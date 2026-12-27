@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     }
     let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
     let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
-    let mut hdr: CTidHashHdr = unsafe { core::mem::zeroed() };
+    let mut hdr = CTidHashHdr::default();
     for &tid in unsafe { sift_pg_base::guard::opt_slice(miss, nmiss as usize) } {
         let mut hits = ptr::null_mut();
         let mut nh = 0i32;
@@ -404,7 +404,7 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
             want[lf] = true;
         }
     }
-    let mut gd: CSiftGranuleDesc = unsafe { core::mem::zeroed() };
+    let mut gd = CSiftGranuleDesc::default();
     let st = unsafe {
         sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, v_buf.cast(), err)
     };

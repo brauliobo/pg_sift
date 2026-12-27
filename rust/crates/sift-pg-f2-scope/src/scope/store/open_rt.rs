@@ -397,9 +397,9 @@ pub(crate) unsafe fn sift_f2b_open_key_bins(
     *bins_base = false;
     let o = unsafe { &*o_ptr };
     let m = unsafe { &(*o.sc).meta };
-    let mut root: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-    let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
-    let mut need: SiftScopeNeedMaskC = unsafe { core::mem::zeroed() };
+    let mut root = SiftScopeL2RootC::default();
+    let mut cube = SiftScopeCubeAccC::default();
+    let mut need = SiftScopeNeedMaskC::default();
     need.dim_bins = true;
     let rptr = unsafe { sift_scope_root_at(m, key, &mut root) };
     if unsafe {

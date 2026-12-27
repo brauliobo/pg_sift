@@ -154,11 +154,7 @@ fn sift_maint_step_can_write_since(
     crate::host::sift_maint_step_can_write_since(budget, cost, count_write, started)
 }
 
-#[inline]
-pub(crate) unsafe fn sift_part_write_cost(rel: *mut HostRel, npages: u64, ninline: u32) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_part_write_cost(rel, npages, ninline) }
-}
+pub(crate) use crate::host::sift_part_write_cost;
 
 #[inline]
 pub(crate) fn sift_maint_objects(nbytes: u64) {

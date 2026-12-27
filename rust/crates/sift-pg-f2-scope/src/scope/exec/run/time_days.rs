@@ -93,7 +93,7 @@ where
     let mut all_rows = 0u64;
     let mut have_all = false;
     if !w.ranged || !w.has_lo || w.hi_max {
-        let mut all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut all = SiftScopeCubeAccC::default();
         let mut exact = true;
         q.month = SIFT_SCOPE_NO_MONTH;
         if !unsafe { scope_key_cube(sc, key, &q, &mut all, &mut exact, err)? } {
@@ -199,7 +199,7 @@ where
     let group_emit = grain == GRAIN_WEEK || sp.month_shifted;
     let mut day: Vec<SiftScopeCubeAccC> = vec![unsafe { core::mem::zeroed() }; 62];
     let mut has = [false; 62];
-    let mut pend_acc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut pend_acc = SiftScopeCubeAccC::default();
     let mut has_pend = false;
     let mut pend_datum: Datum = 0;
     let mut pend_bucket = 0i32;
@@ -262,7 +262,7 @@ where
             }
             let ds = scope_day_start(d);
             let de = scope_day_end(d);
-            let mut acc: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut acc = SiftScopeCubeAccC::default();
             let mut have = false;
             if w.ranged && (ds < c_lo || de > c_hi) {
                 match unsafe {
@@ -577,7 +577,7 @@ pub unsafe fn dist_check(
         check_interrupts(err)?;
         let mut hit = false;
         if dp.has_whole {
-            let mut ec: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut ec = SiftScopeCubeAccC::default();
             if unsafe {
                 scope_entity_month_cube(
                     sv.meta,

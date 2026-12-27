@@ -404,7 +404,7 @@ unsafe fn read_key(
 ) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     st.keys_read += 1;
-    let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut cube = SiftScopeCubeAccC::default();
     if unsafe { read_cube(sc, root, key, *q, w, &mut cube, &mut st.inexact, err)? } {
         let res = unsafe { add_row(st_ptr, &cube, key, 0, err) };
         unsafe { scube_free(&mut cube) };
@@ -585,7 +585,7 @@ pub unsafe fn read_summary(
                 Ok(ok)
             };
         }
-        let mut rollup: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut rollup = SiftScopeCubeAccC::default();
         let mut has_rollup = false;
         let ok = if keys.is_empty() {
             true
@@ -669,7 +669,7 @@ pub unsafe fn read_summary(
                     if !ok {
                         break;
                     }
-                    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+                    let mut rbuf = SiftScopeL2RootC::default();
                     let r = match unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err) } {
                         Ok(p) => p,
                         Err(s) => {
@@ -724,7 +724,7 @@ pub unsafe fn read_summary(
                     if !ok {
                         break;
                     }
-                    let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+                    let mut rbuf = SiftScopeL2RootC::default();
                     let r = match unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err) } {
                         Ok(p) => p,
                         Err(s) => {
@@ -782,7 +782,7 @@ pub unsafe fn read_summary(
         }
         let mut ok = true;
         for (i, &k) in keys.iter().enumerate() {
-            let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+            let mut rbuf = SiftScopeL2RootC::default();
             let root = unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err)? };
             if !st.kr_vals.is_null() {
                 let (kv, kn) = unsafe { (*st.kr_vals.add(i), *st.kr_nulls.add(i)) };
@@ -809,7 +809,7 @@ pub unsafe fn read_summary(
     let (mut i, mut j) = (0u32, 0usize);
     let mut ok = true;
     while i < n_meta || j < ak.len() {
-        let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut rbuf = SiftScopeL2RootC::default();
         let r = if i < n_meta {
             match unsafe { scope_root_at(sv.meta, i, &mut rbuf, err) } {
                 Ok(p) => p,

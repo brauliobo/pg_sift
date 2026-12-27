@@ -11,7 +11,7 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::bm::{
-    SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN,
+    SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SiftColSBRefC,
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
     sift_r3_si_init,
 };
@@ -38,27 +38,6 @@ use crate::table::col::runs::SiftCPaggColC;
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
 }
-
-#[inline]
-fn seg_bits_put_slice(dst: &mut [u64], at: u32, src: *const u64, n: u32) {
-    let sh = at % 64;
-    let base = (at / 64) as usize;
-    let mut i = 0u32;
-    while i * 64 < n {
-        // SAFETY: caller guarantees `src` covers `n` bits.
-        let mut v = unsafe { *src.add(i as usize) };
-        if (i + 1) * 64 > n && !n.is_multiple_of(64) {
-            v &= (1u64 << (n % 64)) - 1;
-        }
-        dst[base + (i as usize)] |= v << sh;
-        if sh != 0 {
-            dst[base + (i as usize) + 1] |= v >> (64 - sh);
-        }
-        i += 1;
-    }
-}
-
-/* ---------- verify_super.c ---------- */
 
 unsafe fn copy_super_blob(
     seg: *mut SiftColSegmentC,
@@ -163,13 +142,14 @@ unsafe fn verify_key_cube(
     seg: *mut SiftColSegmentC,
     k: u32,
     first: u32,
-    n: u32,
+    units: &[SiftColSBRefC],
+    defs: &[SiftColDef],
+    rows: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `seg.schema` are valid.
+    // SAFETY: the segment remains open throughout verification.
     let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and properly aligned per caller contract.
-    let sc = unsafe { &*s.schema };
-    let ncols = sc.ncols as usize;
+    let n = units.len() as u32;
+    let ncols = defs.len();
     // SAFETY: verifies merged part of key group cube against unit cubes.
     let cur = unsafe { sift_r3_mcxt_current() };
     // SAFETY: `seg` and `cur` are valid.
@@ -185,14 +165,9 @@ unsafe fn verify_key_cube(
         )?;
     }
 
-    // SAFETY: reads extra, rollup, days, sets blobs and flags.
-    let x = unsafe { copy_super_blob(seg, k, 1)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `copy_super_blob`.
-    let e = unsafe { copy_super_blob(seg, k, 2)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `copy_super_blob`.
-    let dc = unsafe { copy_super_blob(seg, k, 3)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `copy_super_blob`.
-    let ds = unsafe { copy_super_blob(seg, k, 4)? };
+    // SAFETY: the segment and group index are valid for all four blob kinds.
+    let read = |kind| unsafe { copy_super_blob(seg, k, kind) };
+    let (x, e, dc, ds) = (read(1)?, read(2)?, read(3)?, read(4)?);
 
     let (has_rollup, has_sets, dset_mask) = host_out(
         (false, false, 0u32),
@@ -283,11 +258,6 @@ unsafe fn verify_key_cube(
         need[scal as usize] = true;
     }
 
-    let mut rows = 0u32;
-    for i in 0..n {
-        // SAFETY: `first + i < s.nsb`.
-        rows += unsafe { (*s.sbdir.add((first + i) as usize)).nrows };
-    }
     let words = (rows as usize) / 64 + 2;
     let mut val_vecs: Vec<Vec<i64>> =
         alloc_needed_vecs(ncols, &need, (rows as usize) + SIFT_COL_PAD / 8);
@@ -296,10 +266,9 @@ unsafe fn verify_key_cube(
     let mut ready = [true; SIFT_COL_MAX_COLS];
 
     let mut at = 0u32;
-    for i in 0..n {
-        let u = first + i;
-        // SAFETY: `u < s.nsb`.
-        let nrows = unsafe { (*s.sbdir.add(u as usize)).nrows };
+    for (i, unit) in units.iter().enumerate() {
+        let u = first + i as u32;
+        let nrows = unit.nrows;
         let mut ulen = 0u32;
         // SAFETY: reads unit `u`.
         let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
@@ -311,7 +280,7 @@ unsafe fn verify_key_cube(
                 "Unit {u} of key group {k} does not parse."
             )));
         }
-        for c in 0..ncols {
+        for (c, def) in defs.iter().enumerate() {
             if !need[c] {
                 continue;
             }
@@ -328,16 +297,15 @@ unsafe fn verify_key_cube(
             }
             crate::guard::host_try(|eb| {
                 // SAFETY: decodes chunk into `val_vecs[c][at..]`.
-                unsafe { sift_r3_cchunk_decode(&ch, val_vecs[c].as_mut_ptr().add(at as usize), eb) }
+                unsafe { sift_r3_cchunk_decode(&ch, val_vecs[c][at as usize..].as_mut_ptr(), eb) }
             })?;
-            if !ch.nulls.is_null() {
-                seg_bits_put_slice(&mut null_vecs[c], at, ch.nulls, nrows);
+            let words = nrows.div_ceil(64) as usize;
+            for (dst, src) in [(&mut null_vecs[c], ch.nulls), (&mut ovf_vecs[c], ch.ovf)] {
+                // SAFETY: each non-null chunk bitmap covers the validated row count.
+                let bitmap = unsafe { sift_pg_base::guard::opt_slice(src, words) };
+                crate::common::append_bitmap(dst, at, bitmap, nrows);
             }
-            if !ch.ovf.is_null() {
-                seg_bits_put_slice(&mut ovf_vecs[c], at, ch.ovf, nrows);
-            }
-            // SAFETY: `c < ncols`.
-            let store = unsafe { (*sc.cols.add(c)).store };
+            let store = def.store;
             ready[c] = ready[c]
                 && store != crate::table::col::api::SIFT_COLS_VAR
                 && ch.enc != SIFT_COLENC_ISTR;
@@ -439,52 +407,28 @@ unsafe fn verify_key_cube(
     Ok(())
 }
 
-unsafe fn verify_key_units(
-    seg: *mut SiftColSegmentC,
+fn verify_key_units(
     k: u32,
     first: u32,
-    n: u32,
-) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `seg.schema` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
-    let mut key = -1i32;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        if (unsafe { (*(*s.schema).cols.add(c)).flags } & SIFT_COLD_SCOPE) != 0 {
-            key = c as i32;
-        }
-    }
-    if key < 0 {
-        return Err(seg_corrupt(
-            "The segment has key groups and no derived scope key.",
-        ));
-    }
-    // SAFETY: loads zone arrays for scope key leaf.
-    let z = unsafe { &*zone_arrays_impl(seg, key)? };
-    let mut z0_min = 0i64;
+    units: &[SiftColSBRefC],
+    nulls: &[u32],
+    mins: &[i64],
+    maxs: &[i64],
+) -> Result<u32, SiftError> {
     let mut rows = 0u64;
-    for i in 0..n {
-        let u = (first + i) as usize;
-        // SAFETY: `u < s.nsb`.
-        let (nn, mn, mx) = unsafe { (*z.nnull.add(u), *z.min.add(u), *z.max.add(u)) };
-        if i == 0 {
-            z0_min = mn;
-        }
-        if nn != 0 || mn != mx || mn != z0_min {
+    for (i, unit) in units.iter().enumerate() {
+        let u = first as usize + i;
+        if nulls[u] != 0 || mins[u] != maxs[u] || mins[u] != mins[first as usize] {
             return Err(seg_corrupt(format!(
-                "Unit {} of key group {k} does not hold the scope key of the group alone.",
-                first + i
+                "Unit {u} of key group {k} does not hold the scope key of the group alone."
             )));
         }
-        // SAFETY: `u < s.nsb`.
-        rows += u64::from(unsafe { (*s.sbdir.add(u)).nrows });
+        rows += u64::from(unit.nrows);
     }
     if rows > u64::from(SIFT_SUPER_KEY_ROWS) {
         return Err(seg_corrupt(format!("The key group {k} holds {rows} rows.")));
     }
-    Ok(())
+    Ok(rows as u32)
 }
 
 /// # Safety
@@ -516,8 +460,17 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
     let res = (|| -> Result<(), SiftError> {
         // SAFETY: `seg` and `seg.schema` are valid.
         let s = unsafe { &*seg };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*s.schema).ncols as usize };
+        // SAFETY: the open segment owns its schema, column definitions and unit directory.
+        let (defs, directory) = unsafe {
+            let schema = &*s.schema;
+            (
+                sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize),
+                sift_pg_base::guard::opt_slice(s.sbdir, s.nsb as usize),
+            )
+        };
+        let scope_key = defs
+            .iter()
+            .rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
         let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
         for u in 0..s.nsb {
             let mut ulen = 0u32;
@@ -551,9 +504,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             let n = sift_pg_base::guard::result_out(0u32, |output| unsafe {
                 sift_r3_cseg_super_range(seg, k, &mut first, output)
             })?;
-            for c in 0..ncols {
-                // SAFETY: `c < ncols`.
-                let def = unsafe { &*(*s.schema).cols.add(c) };
+            for (c, def) in defs.iter().enumerate() {
                 if !super_leaf_ok(def) {
                     continue;
                 }
@@ -596,11 +547,22 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                 }
             }
             if keyed {
-                // SAFETY: verifies scope key group units and cubes.
-                unsafe {
-                    verify_key_units(seg, k, first, n)?;
-                    verify_key_cube(seg, k, first, n)?;
-                }
+                let key = scope_key.ok_or_else(|| {
+                    seg_corrupt("The segment has key groups and no derived scope key.")
+                })?;
+                let units = &directory[first as usize..][..n as usize];
+                // SAFETY: the scope key is a schema column with one zone entry per unit.
+                let (nulls, mins, maxs) = unsafe {
+                    let z = &*zone_arrays_impl(seg, key as c_int)?;
+                    (
+                        sift_pg_base::guard::opt_slice(z.nnull, directory.len()),
+                        sift_pg_base::guard::opt_slice(z.min, directory.len()),
+                        sift_pg_base::guard::opt_slice(z.max, directory.len()),
+                    )
+                };
+                let rows = verify_key_units(k, first, units, nulls, mins, maxs)?;
+                // SAFETY: the group directory and schema belong to this segment.
+                unsafe { verify_key_cube(seg, k, first, units, defs, rows)? };
             } else {
                 // SAFETY: verifies superunit cube matches merged unit cubes.
                 unsafe {

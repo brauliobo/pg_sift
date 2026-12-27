@@ -52,13 +52,10 @@ unsafe extern "C" {
 }
 use crate::pg::externs::sift_tbl_is_table;
 
-#[inline]
-pub unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> c_int {
-    unsafe { crate::host::sift_f2_scope_refresh(rel) }
-}
 use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2v_drop_dsm_wide_fail, sift_f2v_drop_finish_stats, sift_f2v_drop_vm_note_eligible,
 };
+pub use crate::host::sift_f2_scope_refresh;
 
 use super::vac_pg_leaves::{
     sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor, sift_f2v_drop_reclaim_granule,

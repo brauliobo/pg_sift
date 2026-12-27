@@ -59,10 +59,7 @@ pub unsafe fn sift_derived_list_view_end(view: *mut c_void) {
     unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
 }
 
-#[inline]
-pub unsafe fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
-    unsafe { crate::host::sift_f2s_bridge_needed(rel) }
-}
+pub use crate::host::sift_f2s_bridge_needed;
 
 #[inline]
 pub unsafe fn sift_f2s_bridge_begin(
@@ -482,11 +479,4 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
 
 pub use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_exact_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe { crate::host::sift_mem_allocset_exact_create(parent, name) }
-}
+pub(crate) use crate::host::sift_mem_allocset_exact_create;

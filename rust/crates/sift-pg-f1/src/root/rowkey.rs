@@ -9,7 +9,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
 
 use sift_host::SiftError;
@@ -431,16 +430,6 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
     })
 }
 
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_repack_origin(rel: *mut sift_abi::HostRel) -> u32 {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), INVALID_OID, |oid, eb| {
-            sift_rs_col_repack_origin(rel, oid, eb)
-        })
-    }
-}
-
 /// Public C entrypoint `sift_col_row_key_check`.
 ///
 /// # Safety
@@ -465,27 +454,6 @@ pub unsafe extern "C" fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
             res
         });
     }
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_row_key_why(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    pk: *mut i16,
-) -> *const c_char {
-    let mut why = ptr::null();
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            let mut p = 0i16;
-            why = row_key_why_impl(heap, index, &mut p)?;
-            if !pk.is_null() {
-                *pk = p;
-            }
-            Ok(())
-        });
-    }
-    why
 }
 
 pub(crate) unsafe fn row_key_prepare_impl(
@@ -536,17 +504,6 @@ pub(crate) unsafe fn row_key_prepare_impl(
         let repack = repack_copy_impl(heap)?;
         rk_check_column_rs(heap, index, rk_cstr.as_ptr().cast(), true, repack)?;
         rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
-    }
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_row_key_prepare(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) {
-    unsafe {
-        pg_result(ptr::null_mut(), || row_key_prepare_impl(heap, index));
     }
 }
 

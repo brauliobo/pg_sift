@@ -753,13 +753,21 @@ fn dims_ent_slot_build_and_cur_bridge_state_machines() {
     );
     assert_eq!(&rep[..2], &[5, 9]);
     let mut want = [false, true];
-    let (ranges, total) = plan_chunk_project(
-        100,
-        &[0, 10, 30],
-        &[0, 12, 20],
-        &[0, 0, 32],
-        &[false, false, false],
-        &mut want,
+    let chunks = [(10, 12, 0, false), (30, 20, 32, false)];
+    let (ranges, total) = plan_chunk_project(100, chunks.into_iter(), &mut want);
+    assert_eq!(want, [true, true]);
+    assert_eq!(
+        (ranges[0].chunk_idx, ranges[0].off, ranges[0].dst_off),
+        (1, 110, 0)
+    );
+    assert_eq!(
+        (ranges[1].chunk_idx, ranges[1].off, ranges[1].dst_off),
+        (2, 130, 16)
+    );
+    let skips = [(10, 12, 0, true), (30, 0, 0, false)];
+    assert_eq!(
+        plan_chunk_project(100, skips.into_iter(), &mut want),
+        (vec![], 0)
     );
     assert_eq!(ranges.len(), 2);
     assert_eq!(total, 40);

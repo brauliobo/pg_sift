@@ -88,7 +88,6 @@ pub(crate) struct CPreaggCubesPrefix {
 pub(crate) use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 /// Exact C ABI mirror of `SiftGranuleHeader` (16 bytes, flexible `chunks[]` follows).
-pub(crate) use crate::shared::CGranuleHeader;
 
 /// Exact C ABI mirror of `SiftGranuleView` (64 bytes).
 pub(crate) use crate::shared::CGranuleView;

@@ -516,13 +516,7 @@ pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
 
 pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
 
-#[inline]
-pub(crate) unsafe fn sift_scope_build_em_live(
-    build: *const crate::cube::abi::RustScopeBuild,
-) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_core::sift_scope_build_em_live(build) }
-}
+pub(crate) use crate::f2::cube::api_core::sift_scope_build_em_live;
 
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;

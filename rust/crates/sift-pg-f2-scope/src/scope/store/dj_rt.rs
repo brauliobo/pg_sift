@@ -14,7 +14,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef, CSiftSecDirEntry};
+use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -55,11 +55,7 @@ pub(crate) unsafe fn sift_pg_mem_would_exceed(mem: *mut c_void, bytes: usize) ->
 
 pub(crate) use sift_fsm_note_orphans as sift_pg_unnamed_note_orphans;
 
-#[inline]
-pub(crate) unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_fsm_note_orphans(loc) }
-}
+pub(crate) use crate::host::sift_fsm_note_orphans;
 
 /* ---- delta_journal pure-Rust hooks ---- */
 

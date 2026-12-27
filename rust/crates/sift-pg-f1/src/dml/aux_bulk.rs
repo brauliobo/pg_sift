@@ -291,13 +291,6 @@ pub fn key_order_check_rs(
     Ok(buf.cast())
 }
 
-pub unsafe fn sift_tbl_key_order_check(
-    rel: *mut sift_abi::HostRel,
-    spec: *const c_char,
-) -> *mut c_char {
-    unsafe { tbl_pg_val(rel, || key_order_check_rs(rel, spec)) }
-}
-
 pub(crate) fn key_order_rs(
     rel: *mut sift_abi::HostRel,
     st: *const sift_abi::HostTableState,
@@ -429,10 +422,6 @@ pub fn key_order_notice_rs(
         Some(&detail),
         Some("VACUUM FULL sorts the table; the TIDs change and its indexes are rebuilt."),
     )
-}
-
-pub unsafe fn sift_tbl_key_order_notice(rel: *mut sift_abi::HostRel, spec: *const c_char) {
-    unsafe { tbl_pg_void(rel, || key_order_notice_rs(rel, spec)) };
 }
 
 pub(crate) fn key_order_vacuum_rs(

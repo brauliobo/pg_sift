@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_f2b_hook_ent_route_rewrite_hdr(
     if unsafe { (*old_sec).len } < size_of::<SiftEntRouteHeaderC>() as u64 {
         return SiftStatus::Ok;
     }
-    let mut h: SiftEntRouteHeaderC = unsafe { core::mem::zeroed() };
+    let mut h = SiftEntRouteHeaderC::default();
     crate::try_status!(unsafe {
         sift_f2b_hook_bytes_read(
             old_sec,
@@ -595,7 +595,7 @@ unsafe fn rewrite_l1_section(
     let mut refs = [unsafe { core::mem::zeroed::<SiftScopeGranRefC>() }; SIFT_SCOPE_L1_CAP];
     let mut status = SiftStatus::Ok;
     for k in 0..nn {
-        let mut nd: SiftScopeL1NodeC = unsafe { core::mem::zeroed() };
+        let mut nd = SiftScopeL1NodeC::default();
         status =
             unsafe { sift_f2a_scope_node_at(core::ptr::from_ref(old), k as u32, &mut nd, err) };
         if status != SiftStatus::Ok {

@@ -283,7 +283,7 @@ pub(super) fn fold_segments(
                 let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cx)? };
                 let step_res: Result<(), SiftError> = (|| {
                     if is_pre {
-                        let mut census: SiftCPaggCensusC = unsafe { core::mem::zeroed() };
+                        let mut census = SiftCPaggCensusC::default();
                         let minor = sift_col_format_minor.load(Ordering::Relaxed);
                         unsafe {
                             sift_rs_cseg_pre_census(

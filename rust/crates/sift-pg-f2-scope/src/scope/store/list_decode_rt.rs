@@ -391,17 +391,14 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
                         gdir = gd_p.cast();
                     }
                     let mut ok = false;
-                    let rs = sift_pg_w4_path_granule_exact(
+                    crate::try_status!(sift_pg_w4_path_granule_exact(
                         (*p_ptr).rel,
                         part.cast(),
                         gdir,
                         ex_e,
                         &mut ok,
                         eb,
-                    );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    ));
                     if !ok {
                         res = false;
                         return SiftStatus::Ok;

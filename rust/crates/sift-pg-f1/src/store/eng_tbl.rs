@@ -21,10 +21,6 @@ pub(crate) fn tbl_seg_load_rs(
     unsafe { a.call(err) }
 }
 
-pub unsafe fn sift_tbl_seg_load(rel: *mut sift_abi::HostRel, seg: *mut CSiftTblSeg) {
-    unsafe { pg_rs_call(rel, |eb| tbl_seg_load_rs(rel, &mut *seg, eb)) };
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_vblock_in(
     rel: *mut sift_abi::HostRel,
@@ -429,56 +425,6 @@ pub unsafe extern "C" fn sift_col_key_range(
     unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out) }
 }
 
-pub unsafe fn sift_f1_src_vet(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC) -> bool {
-    let (s, b) = unsafe { (&mut *s_ptr, &mut *b_ptr) };
-    let n = b.n.max(0) as usize;
-    let words = n.div_ceil(64);
-    let bit_words = (s.unit.nrow as usize).div_ceil(512).max(1) * 8;
-    let mut left = 0u64;
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let bits = sift_host_alloc(s.batch_cx, ptr::null_mut(), bit_words * 8, 8, true, eb)
-                .cast::<u64>();
-            if bits.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            let smask = s.mask.as_mut_ptr();
-            if b.mask != smask {
-                ptr::write_bytes(smask, 0xFF, words);
-                if (n & 63) != 0 {
-                    *smask.add(words - 1) = (1u64 << (n & 63)) - 1;
-                }
-                if !b.mask.is_null() {
-                    for w in 0..words {
-                        *smask.add(w) &= *b.mask.add(w);
-                    }
-                }
-                b.mask = smask;
-            }
-            let vf = s.vet_from.max(0) as usize;
-            for r in vf..n {
-                if ((*smask.add(r / 64) >> (r % 64)) & 1) != 0 {
-                    let ord = s.ords[r - vf] as usize;
-                    *bits.add(ord / 64) |= 1u64 << (ord % 64);
-                }
-            }
-            let mut va = pg_leaf!(StoreColumn; n0: 14, p0: s_ptr, p1: bits);
-            crate::try_status!(va.call(eb));
-            for r in vf..n {
-                let ord = s.ords[r - vf] as usize;
-                if ((*bits.add(ord / 64) >> (ord % 64)) & 1) == 0 {
-                    *smask.add(r / 64) &= !(1u64 << (r % 64));
-                }
-            }
-            for w in 0..words {
-                left |= *smask.add(w);
-            }
-            SiftStatus::Ok
-        });
-    }
-    left != 0
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const c_void) {
     let s = unsafe { &mut *s_ptr };
@@ -497,54 +443,6 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
     } else {
         s.hot = ptr::null_mut();
     }
-}
-
-pub unsafe fn sift_f1_src_bridge_narrow(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC) -> bool {
-    let (s, b) = unsafe { (&mut *s_ptr, &mut *b_ptr) };
-    let n = b.n.max(0) as usize;
-    let words = n.div_ceil(64);
-    let mut live = [u64::MAX; SIFT_VEC_WORDS];
-    if (n & 63) != 0 && words > 0 {
-        live[words - 1] = (1u64 << (n & 63)) - 1;
-    }
-    let mut root = [0u64; SIFT_VEC_LEN];
-    let mut keys_ptr = ptr::null();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 15, p0: s_ptr, p1: b.tag.cast_mut(), i0: i64::from(b.n), p3: root.as_mut_ptr());
-            let st = a.call(eb);
-            if st.is_ok() {
-                keys_ptr = a.p2.cast();
-            }
-            st
-        });
-    }
-    let kept = unsafe {
-        sift_tidbridge_probe_vec(
-            s.bridge.cast(),
-            keys_ptr,
-            live.as_ptr(),
-            i32::from(b.n),
-            s.kept.as_mut_ptr(),
-            s.score.as_mut_ptr(),
-        )
-    };
-    s.rows_bridge += kept as u64;
-    if kept == 0 {
-        return false;
-    }
-    if s.score_col >= 0 {
-        let sc = s.score_col as usize;
-        unsafe {
-            let dst = s.data[sc].cast::<f64>();
-            for r in 0..n {
-                *dst.add(r) = f64::from(s.score[r]);
-            }
-            ptr::copy_nonoverlapping(live.as_ptr(), s.valid[sc], words);
-        }
-    }
-    b.mask = s.kept.as_mut_ptr();
-    true
 }
 
 #[unsafe(no_mangle)]

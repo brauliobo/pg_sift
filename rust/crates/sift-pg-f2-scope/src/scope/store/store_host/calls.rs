@@ -67,11 +67,7 @@ pub(crate) fn sift_maint_aux_workers(delta: i32) {
     crate::host::sift_maint_aux_workers(delta)
 }
 
-#[inline]
-pub(crate) unsafe fn sift_par_barrier_init(b: *mut c_void) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_par_barrier_init(b) }
-}
+pub(crate) use crate::host::sift_par_barrier_init;
 
 #[inline]
 pub(crate) unsafe fn sift_par_barrier_arrive(m: *mut c_void, event: u32) -> bool {
@@ -91,29 +87,13 @@ pub(crate) unsafe fn sift_par_barrier_await(m: *mut c_void, n: i32, event: u32) 
     unsafe { crate::host::sift_par_barrier_await(m.cast(), n, event) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_par_wait(ldr: *mut sift_abi::HostParallelLeader) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_par_wait(ldr) }
-}
+pub(crate) use crate::host::sift_par_wait;
 
-#[inline]
-pub(crate) unsafe fn sift_par_end(ldr: *mut sift_abi::HostParallelLeader) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_par_end(ldr) }
-}
+pub(crate) use crate::host::sift_par_end;
 
-#[inline]
-pub(crate) unsafe fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_par_worker_begin(w, toc) }
-}
+pub(crate) use crate::host::sift_par_worker_begin;
 
-#[inline]
-pub(crate) unsafe fn sift_par_worker_end(w: *mut c_void) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_par_worker_end(w) }
-}
+pub(crate) use crate::host::sift_par_worker_end;
 
 #[inline]
 pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
@@ -148,34 +128,11 @@ pub(crate) unsafe fn sift_scope_build_ring_order(
     unsafe { crate::f2::cube::api_core::sift_scope_build_ring_order(b, ring_order.cast_const()) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_scope_build_add_part_owned(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    part_gen: u64,
-    ngranules: u32,
-    part_id: u64,
-) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::cube::api_core::sift_scope_build_add_part_owned(b, part_gen, ngranules, part_id)
-    }
-}
+pub(crate) use crate::f2::cube::api_core::sift_scope_build_add_part_owned;
 
-#[inline]
-pub(crate) unsafe fn sift_scope_build_on_granule(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_core::sift_scope_build_on_granule(b, src, gidx) }
-}
+pub(crate) use crate::f2::cube::api_core::sift_scope_build_on_granule;
 
-#[inline]
-pub(crate) unsafe fn sift_scope_inline_pool_cap(cap: u64) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_build::sift_scope_inline_pool_cap(cap) }
-}
+pub(crate) use crate::f2::cube::api_build::sift_scope_inline_pool_cap;
 
 #[inline]
 pub(crate) unsafe fn sift_topk_order_add(
@@ -188,20 +145,9 @@ pub(crate) unsafe fn sift_topk_order_add(
     unsafe { crate::f2::cube::api_io::sift_topk_order_add(order.cast(), cx.cast(), base, range) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_spm_member_at(
-    pm: *const SiftScopePairMapC,
-    i: u32,
-) -> SiftScopeMemberSpanC {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_spm_member_at(pm, i) }
-}
+pub(crate) use crate::f2::cube::api_io::sift_spm_member_at;
 
-#[inline]
-pub(crate) unsafe fn sift_spm_ordinal_at(pm: *const SiftScopePairMapC, idx: u64) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_spm_ordinal_at(pm, idx) }
-}
+pub(crate) use crate::f2::cube::api_io::sift_spm_ordinal_at;
 
 #[inline]
 pub(crate) unsafe fn sift_scope_par_merge_plan(
@@ -259,11 +205,7 @@ pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC, out: *mut c_
     unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const(), out.cast()) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_scope_write_flat(arg: *mut c_void, bytes: *const c_void, len: u64) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_build::sift_scope_write_flat(arg, bytes, len) }
-}
+pub(crate) use crate::f2::cube::api_build::sift_scope_write_flat;
 
 #[inline]
 pub(crate) unsafe extern "C" fn sift_scpool_write_cb(
@@ -403,33 +345,8 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_pck2_exact(sec: *const SiftScopeSectionC) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_core::sift_pck2_exact(sec) }
-}
+pub(crate) use crate::f2::cube::api_core::sift_pck2_exact;
 
-#[inline]
-pub(crate) unsafe fn sift_pck2_overlay_pairmap(
-    sec: *const SiftScopeSectionC,
-    edits: *mut SiftScopePairMapC,
-    changed: *const i64,
-    nchanged: u32,
-    nkeys: u32,
-) -> *mut SiftScopePairMapC {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::cube::api_core::sift_pck2_overlay_pairmap(sec, edits, changed, nchanged, nkeys)
-    }
-}
+pub(crate) use crate::f2::cube::api_core::sift_pck2_overlay_pairmap;
 
-#[inline]
-pub(crate) unsafe fn sift_scope_stream_range(
-    sw: *mut SiftScopeWriteC,
-    sec: *const SiftScopeSectionC,
-    off: u64,
-    len: u64,
-) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_build::sift_scope_stream_range(sw, sec, off, len) }
-}
+pub(crate) use crate::f2::cube::api_build::sift_scope_stream_range;

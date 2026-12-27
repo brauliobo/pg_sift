@@ -452,12 +452,9 @@ pub(crate) unsafe fn next_forced_blocker_impl(
     let mut tv = CPartTailViewBuf([0; 264]);
     let mut k: *const u8 = key_lo.cast_const();
     // SAFETY: locks partition via `sift_r3_l0_manifest_lock_part_try`.
-    let st = unsafe {
+    sift_pg_base::try_status!(unsafe {
         sift_r3_l0_manifest_lock_part_try(rel, part_id, &mut k, (&raw mut e).cast(), err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: reads `part_id`, copies `e.key_lo()`, reads tail under lock, releases lock unconditionally.
     unsafe {
         let pid = *part_id;

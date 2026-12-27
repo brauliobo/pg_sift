@@ -58,12 +58,9 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
 ) -> SiftStatus {
     let mut buf = sift_abi::HostBuf::INVALID;
     // SAFETY: reads `tail` under `SIFT_HOST_TRY` and releases before returning.
-    let st = unsafe {
+    sift_pg_base::try_status!(unsafe {
         crate::c_host::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: validates page header and extracts `chain_rows` from pinned 8 KiB page.
     let st_exp = unsafe {
         crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
@@ -268,28 +265,6 @@ pub unsafe fn sift_r3_href_resolve(
     }
     *out = hits;
     Ok(())
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_href_stage_values(
-    index: *mut HostRel,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    staged: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    next: *mut c_int,
-    budget: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        let rc =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0h_href_stage_values_try(index, rb, staged, next, budget, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
 }
 
 /// # Safety

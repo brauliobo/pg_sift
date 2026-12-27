@@ -316,14 +316,11 @@ pub(crate) unsafe fn curl_perform_batch_status(
 ) -> SiftStatus {
     let mut held = ptr::null_mut();
     // SAFETY: runs batch transfer in Rust without PG longjmp.
-    let st = unsafe {
+    sift_pg_base::try_status!(unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             sift_rs_curl_perform_batch(c, requests, n, tier_err, &mut held, rc_out)
         })
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if !held.is_null() {
         // SAFETY: frees `ErrorData` on non-longjmp path.
         unsafe { sift_curl_c_free_err(held) };
@@ -372,11 +369,9 @@ pub(crate) unsafe fn curl_perform_status(
         }
         if aborted {
             // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-            let ist =
-                unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err) };
-            if ist != SiftStatus::Ok {
-                return ist;
-            }
+            sift_pg_base::try_status!(unsafe {
+                crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
+            });
         }
         let cleanup = unsafe { (*r).cleanup };
         if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {

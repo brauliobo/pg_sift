@@ -339,25 +339,9 @@ pub(crate) fn sift_maint_step_lock_waiter() -> bool {
 
 pub(crate) use crate::f2::preagg::lookup_host_rs::sift_meta_is_f2;
 
-#[inline]
-pub(crate) unsafe fn sift_derived_part_hi_block(
-    p: *const sift_pg_col::host::types::CSiftPart,
-) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::preagg::derived_maint_api::tail::sift_derived_part_hi_block(p) }
-}
+pub(crate) use crate::f2::preagg::derived_maint_api::tail::sift_derived_part_hi_block;
 
-#[inline]
-pub(crate) unsafe fn sift_derived_part_touches_tail(
-    p: *const sift_pg_col::host::types::CSiftPart,
-    cut: u32,
-    pw_out: *mut u64,
-) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::preagg::derived_maint_api::tail::sift_derived_part_touches_tail(p, cut, pw_out)
-    }
-}
+pub(crate) use crate::f2::preagg::derived_maint_api::tail::sift_derived_part_touches_tail;
 
 #[inline]
 pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionEntry) {
@@ -365,14 +349,7 @@ pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionE
     unsafe { crate::host::sift_source_begin(c.cast(), e.cast()) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_scope_build_reports_granule(
-    b: *const crate::cube::abi::RustScopeBuild,
-    g: u32,
-) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_core::sift_scope_build_reports_granule(b, g) }
-}
+pub(crate) use crate::f2::cube::api_core::sift_scope_build_reports_granule;
 
 #[inline]
 pub(crate) fn extent_slots(version: u16, nchunks: u16) -> u32 {

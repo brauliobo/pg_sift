@@ -443,7 +443,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         publication_cost: 0,
     };
     let mut sref = CSiftManifestScopeRef::default();
-    let mut hdr: SiftDerivedLinkHeader = unsafe { core::mem::zeroed() };
+    let mut hdr = SiftDerivedLinkHeader::default();
     let (mut found, mut has_ref) = (false, false);
     crate::try_status!(unsafe {
         sift_pg_scope_am_ref_header(&storage, &mut sref, &mut hdr, &mut found, &mut has_ref, err)
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             }
             let mut mg = Vec::with_capacity(m.hdr.nparts as usize);
             for i in 0..m.hdr.nparts {
-                let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+                let mut pe = SiftScopePartMapEntryC::default();
                 status = unsafe { sift_f2a_scope_part_at((&raw const m), i, &mut pe, err) };
                 if status != SiftStatus::Ok {
                     break;

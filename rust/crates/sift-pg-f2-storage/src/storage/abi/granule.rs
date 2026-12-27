@@ -199,14 +199,7 @@ pub unsafe fn sift_promo_prefix_infer(
 
 pub use crate::host::sift_cc_close;
 
-/// Direct Rust forwarders to `sift-ffi` exports (avoids self-FFI `extern "C"`).
-///
-/// # Safety
-/// Callers uphold the target function's C-ABI pointer invariants.
-#[inline]
-pub unsafe fn sift_chunk_close(c: *mut CChunk) {
-    unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_close(c) }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_chunk_close;
 
 pub use crate::f2::storage::granule::dec::exports::sift_chunk_release_strs;
 

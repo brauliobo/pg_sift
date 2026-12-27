@@ -12,8 +12,7 @@ use crate::f2::scope::unnest::dict_map::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_stream_core::{
-    sift_rs_unnest_dict_gather_fixed, sift_rs_unnest_dict_resolve_todo,
-    sift_rs_unnest_dict_scatter_keep, sift_rs_unnest_fill_dense_mask,
+    gather_fixed, resolve_codes, sift_rs_unnest_dict_scatter_keep,
 };
 use crate::host::sift_f2rs_unnest_dict_pair_finish;
 use crate::host::sift_f2rs_unnest_dict_pair_lookup;
@@ -35,6 +34,7 @@ use crate::shared::CSiftVec;
 use sift_abi::agg::SVEC_DICT32;
 use sift_abi::agg::SVEC_I64;
 use sift_abi::agg::SVEC_STRVIEW;
+use sift_f2_agg::unnest::two_stream_exec::fill_dense_mask;
 
 /// # Safety
 /// `u`, `b`, `ev`, and `err` must be valid.
@@ -48,17 +48,18 @@ pub(crate) unsafe fn dict_begin_batch(
         return SiftStatus::Ok;
     }
     let dm = unsafe { &mut *u.dict_map.cast::<UnDictMapState>() };
-    let es = b.elem.cast::<CSiftF2ElemStream>();
-    if es.is_null()
-        || unsafe { (*es).child_type[0] != SVEC_DICT32 || (*es).child_dict[0].is_null() }
-    {
+    // SAFETY: the batch retains its optional element stream until the next batch.
+    let stream = unsafe { b.elem.cast::<CSiftF2ElemStream>().as_ref() };
+    let Some(es) =
+        stream.filter(|es| es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null())
+    else {
         dm.batch_active = false;
         return SiftStatus::Ok;
-    }
+    };
     dm.batch_active = true;
-    dm.dict = unsafe { (*es).child_dict[0] };
-    dm.codes = unsafe { (*es).child_data[0].cast::<u32>() };
-    dm.valid0 = unsafe { (*es).child_valid[0] };
+    dm.dict = es.child_dict[0];
+    dm.codes = es.child_data[0].cast();
+    dm.valid0 = es.child_valid[0];
     let mut ok = false;
     crate::try_status!(unsafe { use_dict_inner(u, dm, dm.dict, &mut ok, err) });
     if !ok {
@@ -298,7 +299,7 @@ unsafe fn resolve_2key_matches(
         let mut mk = [0u8; VEC_LEN * 32 + UN_VEC_PAD];
         let mut active = [0u64; VEC_WORDS];
         let mut mmatch = [0u32; VEC_LEN];
-        unsafe { sift_rs_unnest_fill_dense_mask(active.as_mut_ptr(), nuniq) };
+        fill_dense_mask(&mut active, nuniq as usize);
         for j in 0..(nuniq as usize) {
             ma[j] = uniq_attr[j];
             if dd.dim_kexpr.is_null() {
@@ -416,20 +417,17 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
     } else {
         ptr::null_mut()
     };
-    let mut elem0_all_valid = true;
-    let ntodo = unsafe {
-        sift_rs_unnest_dict_resolve_todo(
+    // SAFETY: the active batch owns the index and dictionary arrays and optional validity mask.
+    let (ntodo, elem0_all_valid) = unsafe {
+        resolve_codes(
             u.eidx,
-            m,
             dm.codes,
             dm.valid0,
-            u32::from(elem0.len),
-            dn,
-            dm.codes_out.as_mut_ptr(),
+            &mut dm.codes_out[..m as usize],
             e0_valid,
             dm.seen,
-            dm.todo.as_mut_ptr(),
-            &mut elem0_all_valid,
+            &mut dm.todo,
+            dn,
         )
     };
     if ntodo > 0 {
@@ -439,7 +437,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
     u.obs.n_active = m as u16;
     u.obs.all_active = true;
     u.obs.has_sel = false;
-    unsafe { sift_rs_unnest_fill_dense_mask(u.obs.mask.as_mut_ptr(), m) };
+    fill_dense_mask(&mut u.obs.mask, m as usize);
     for i in 0..(u.em.ncols as usize) {
         if dm.fact_need[i] {
             unsafe {
@@ -503,13 +501,13 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             let dr = dm.drv[k];
             let slot = dr.slot;
             let (odata, ovalid) = unsafe { (*u.em.out_data.add(slot), *u.em.out_valid.add(slot)) };
+            // SAFETY: the active derived column owns a value per code and a vector-sized mask.
             let av = unsafe {
-                sift_rs_unnest_dict_gather_fixed(
+                gather_fixed(
                     dr.data.cast::<u8>(),
                     dr.valid,
                     dn,
-                    dm.codes_out.as_ptr(),
-                    m,
+                    &dm.codes_out[..m as usize],
                     sift_gather_width(dr.vtype),
                     odata.cast::<u8>(),
                     ovalid,

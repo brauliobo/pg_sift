@@ -123,25 +123,21 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     unsafe {
         if (*part_p).is_null() {
             let pid = (*e.cast::<CSiftPartitionEntry>()).part_id as u32;
-            let st = sift_r3_part_open_desc(rel, d.cast(), pid, part_p, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(sift_r3_part_open_desc(rel, d.cast(), pid, part_p, err));
             let mut gdir = ptr::null_mut();
-            let st = sift_r3_part_granule_dir(rel, (*part_p).cast_const(), &mut gdir, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(sift_r3_part_granule_dir(
+                rel,
+                (*part_p).cast_const(),
+                &mut gdir,
+                err
+            ));
             *dir_p = gdir.cast();
         }
         let ng = (*(*part_p)).hdr.ngranules;
         let mut masks = ptr::null_mut();
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        sift_pg_base::try_status!(sift_pg_base::guard::run_ffi(err, || {
             sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)
-        });
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        }));
         (*masks_p, *out_ngranules) = (masks.cast(), ng);
     }
     SiftStatus::Ok

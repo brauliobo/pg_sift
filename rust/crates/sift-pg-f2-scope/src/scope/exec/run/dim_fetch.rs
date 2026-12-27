@@ -872,7 +872,7 @@ pub unsafe fn read_cube(
             unfiltered_excl: q.unfiltered_excl,
             ..CSiftScopeQueryNeeds::default()
         };
-        let mut all: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut all = SiftScopeCubeAccC::default();
         let mut exact = false;
         let got = unsafe { scope_key_cube(sc, key, &all_q, &mut all, &mut exact, err)? };
         *inexact |= !exact;
@@ -896,7 +896,7 @@ pub unsafe fn read_cube(
         }
     }
     let months = if (!w.has_lo || w.hi_max) && sv.nchanged == 0 {
-        let mut zero_root: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut zero_root = SiftScopeL2RootC::default();
         zero_root.scope_key = key;
         let r_ptr = if root.is_null() { &zero_root } else { root };
         Some(unsafe { super::pg_leaf::scope_months_live_vec(sv.meta, r_ptr, sv.entity, err)? })
@@ -917,7 +917,7 @@ pub unsafe fn read_cube(
         if m < first || m > last {
             continue;
         }
-        let mut c: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut c = SiftScopeCubeAccC::default();
         let dst = if any { &mut c } else { out };
         let got = match unsafe { window_month_cube(sc, key, q, w, m, dst, inexact, err) } {
             Ok(g) => g,

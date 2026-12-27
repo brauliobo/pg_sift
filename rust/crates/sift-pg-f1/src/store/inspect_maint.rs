@@ -8,7 +8,7 @@ use crate::store::space_relocation::{
     ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES,
     ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE,
     STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow, cut_say_relocated_rs,
-    cut_say_skipped_rs, cut_say_truncated_rs,
+    cut_say_truncated_rs,
 };
 use sift_pg_base::pg_leaf;
 
@@ -328,18 +328,4 @@ pub unsafe fn sift_cut_say_truncated(
 
 pub unsafe fn sift_cut_say_relocated(rel: *mut sift_abi::HostRel, elevel: c_int, bytes: u64) {
     cut_say_relocated_rs(rel, elevel, bytes);
-}
-
-pub unsafe fn sift_cut_say_skipped(
-    rel: *mut sift_abi::HostRel,
-    what: *const c_char,
-    elevel: c_int,
-    why: c_int,
-    blocks: i64,
-    waited: c_int,
-    more: i64,
-) -> u32 {
-    u32::from(cut_say_skipped_rs(
-        rel, what, elevel, why, blocks, waited, more,
-    ))
 }

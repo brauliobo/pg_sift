@@ -252,8 +252,7 @@ pub(super) fn for_each_ent_month_cube(
         }
         // SAFETY: resets scratch context.
         unsafe { crate::f2::scope::exec::run::pg_leaf::pg_mcxt_reset(scratch_cx) };
-        // SAFETY: populated by `pg_scope_read_ent_cube_impl`.
-        let mut ec: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut ec = SiftScopeCubeAccC::default();
         // SAFETY: reads entity cube under `SIFT_HOST_TRY`.
         let st = unsafe {
             pg_scope_read_ent_cube_impl(

@@ -5,16 +5,7 @@ use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
 
 use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
-#[inline]
-pub(crate) unsafe fn sift_compact_lineage_dict_map(
-    lin: *const CSiftCompactLineageView,
-    src_idx: u32,
-    leaf: u16,
-    unmapped: *mut bool,
-    ncodes: *mut u32,
-) -> *const u32 {
-    unsafe { crate::host::sift_compact_lineage_dict_map(lin, src_idx, leaf, unmapped, ncodes) }
-}
+pub(crate) use crate::host::sift_compact_lineage_dict_map;
 
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
 use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};

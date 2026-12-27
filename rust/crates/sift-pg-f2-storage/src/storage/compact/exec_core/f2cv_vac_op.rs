@@ -7,7 +7,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftManifestRead, CSiftPartitionEntry};
 #[cfg(feature = "testing")]
@@ -92,10 +91,7 @@ unsafe fn initStringInfo(si: *mut c_void) {
     unsafe { crate::pg::externs::initStringInfo(si) };
 }
 
-#[inline]
-pub unsafe fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
-    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel) }
-}
+pub use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
 
 #[inline]
 unsafe fn sift_put_cc_ints(

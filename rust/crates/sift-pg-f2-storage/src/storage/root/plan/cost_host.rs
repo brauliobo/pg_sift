@@ -69,10 +69,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut bc = leaf::RootPlannerIndexes::default();
-            let st = leaf::f2r_planner_indexes(root, rel.cast(), &mut bc, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(leaf::f2r_planner_indexes(root, rel.cast(), &mut bc, eb));
             crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.glob);
             let n = bc.count as usize;
             let list_ptr: *mut *mut c_void = bc.indexes;
@@ -101,10 +98,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut c = leaf::RootOrderedPaths::default();
-            let st = leaf::f2r_ordered_paths(rel.cast(), &mut c, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(leaf::f2r_ordered_paths(rel.cast(), &mut c, eb));
             let paths: *mut *mut c_void = c.paths;
             let npaths = c.npaths as usize;
             let rinfos = c.restrictions;
@@ -176,10 +170,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
             }
             if out_st == SiftStatus::Ok {
                 for np in added {
-                    let st = leaf::f2r_add_path(rel.cast(), np, eb);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    sift_pg_base::try_status!(leaf::f2r_add_path(rel.cast(), np, eb));
                 }
             }
             out_st
@@ -200,10 +191,7 @@ pub(super) unsafe fn cost_gather_rust(
 
         let mut c0 = leaf::RootCostInputs::default();
 
-        let st = leaf::f2r_cost_inputs(root, path, &mut c0, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(leaf::f2r_cost_inputs(root, path, &mut c0, err));
         let irel = c0.irel;
         *rel_out = irel.cast();
         crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.glob);
@@ -239,10 +227,7 @@ pub(super) unsafe fn cost_gather_rust(
 
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
-            let st = leaf::f2r_correlation(root.cast(), path, &mut cc, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(leaf::f2r_correlation(root.cast(), path, &mut cc, err));
             cc
         } else {
             0.0
@@ -255,10 +240,7 @@ pub(super) unsafe fn cost_gather_rust(
         let mut all_in_lists: Vec<*mut c_void> = Vec::new();
         for k in 0..index_ncols {
             let mut kc = leaf::RootColumnClauses::default();
-            let st = leaf::f2r_column_clauses(root.cast(), path, k, &mut kc, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(leaf::f2r_column_clauses(root.cast(), path, k, &mut kc, err));
             let nr = kc.count as usize;
             if nr == 0 {
                 continue;
@@ -308,16 +290,13 @@ pub(super) unsafe fn cost_gather_rust(
         }
         let in_lists_cost = if !all_in_lists.is_empty() {
             let mut estimate = 0.0;
-            let st = leaf::f2r_in_lists_cost(
+            sift_pg_base::try_status!(leaf::f2r_in_lists_cost(
                 path,
                 all_in_lists.as_ptr(),
                 all_in_lists.len() as i32,
                 &mut estimate,
                 err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
             estimate
         } else {
             0.0
@@ -410,10 +389,13 @@ pub(super) unsafe fn cost_gather_rust(
         // Scattered IN analysis on lead_col
         if nkey > 0 && lead_col >= 0 {
             let mut kc = leaf::RootColumnClauses::default();
-            let st = leaf::f2r_column_clauses(root.cast(), path, lead_col, &mut kc, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(leaf::f2r_column_clauses(
+                root.cast(),
+                path,
+                lead_col,
+                &mut kc,
+                err
+            ));
             let nr = kc.count as usize;
             let rinfos = kc.clauses;
             let fam = kc.family;
@@ -486,16 +468,13 @@ pub(super) unsafe fn cost_gather_rust(
             let mut val_off: c_int = 0;
             for arr in arrs {
                 let mut ac = leaf::RootArrayValues::default();
-                let st = leaf::f2r_array_values(
+                sift_pg_base::try_status!(leaf::f2r_array_values(
                     arr,
                     (&raw mut (*sin).list_vals[val_off as usize]),
                     256 - val_off,
                     &mut ac,
                     err,
-                );
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                ));
                 if ac.fits {
                     let nl = (*sin).nlists as usize;
                     (*sin).list_offs[nl] = val_off;

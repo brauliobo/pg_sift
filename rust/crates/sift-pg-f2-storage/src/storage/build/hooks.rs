@@ -8,13 +8,10 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
-    CDv, CDvGran, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
+    CDv, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
 };
 
-#[inline]
-pub(crate) unsafe fn sift_r3_host_read_next_fxid() -> u64 {
-    unsafe { crate::pg::externs::sift_r3_host_read_next_fxid() }
-}
+pub(crate) use crate::pg::externs::sift_r3_host_read_next_fxid;
 
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
@@ -351,10 +348,7 @@ pub unsafe fn sift_f2d_dv_read_try(
     st
 }
 
-#[inline]
-pub unsafe fn sift_f2d_dv_granule(dv: *const CDv, g: u32) -> *const CDvGran {
-    unsafe { crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule(dv, g) }
-}
+pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
 
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
 

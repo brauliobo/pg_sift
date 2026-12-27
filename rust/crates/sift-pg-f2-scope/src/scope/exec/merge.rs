@@ -472,8 +472,7 @@ fn emit_spilled(
     let mut cur_month: i32 = 0;
     let mut cur_nkeys: i64 = 0;
     let mut have = false;
-    // SAFETY: zero-initialized cube initialized via `pg_merge_scube_init` before use.
-    let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut cube = SiftScopeCubeAccC::default();
 
     loop {
         let mut k: Datum = 0;
@@ -515,8 +514,7 @@ fn emit_spilled(
                 size_of::<ScopeCubePayHdr>(),
             );
         }
-        // SAFETY: zeroed cube initialized immediately below.
-        let mut row_cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+        let mut row_cube = SiftScopeCubeAccC::default();
         // SAFETY: initializes `row_cube` under `SIFT_HOST_TRY`.
         let st = unsafe { pg_merge_scube_init(&mut row_cube, m.shape, err) };
         if st != SiftStatus::Ok {
@@ -676,8 +674,7 @@ fn build_row_cube(
     row: &MergeRow,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: initialized via `pg_merge_scube_init`.
-    let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+    let mut cube = SiftScopeCubeAccC::default();
     // SAFETY: initializes `cube` under `SIFT_HOST_TRY`.
     let st = unsafe { pg_merge_scube_init(&mut cube, shape, err) };
     if st != SiftStatus::Ok {

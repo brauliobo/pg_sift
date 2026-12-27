@@ -199,8 +199,7 @@ unsafe fn gord_plain_whole(ob: &OrdBlock) -> bool {
     if ob.nch == 0 {
         return false;
     }
-    // SAFETY: zero-init `SiftCGOrdHdrC` for `sift_cgord_head`.
-    let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
+    let mut h = SiftCGOrdHdrC::default();
     // SAFETY: `ob.tab.head.data` is valid.
     let ok = unsafe { sift_cgord_head(ob.tab.head.data.cast(), blob_len(&ob.tab), &mut h) };
     ok && h.vtotal == 0 && h.quant == 0 && h.gcol < 0 && h.strbytes == 0
@@ -298,8 +297,7 @@ unsafe fn build_order(
                     &mut a.ob[slot].tab,
                 );
             }
-            // SAFETY: checks header for compact quantization flag.
-            let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
+            let mut h = SiftCGOrdHdrC::default();
             // SAFETY: pointers and bounds validated by segment writer invariants.
             let is_compact = unsafe {
                 sift_cgord_head(
@@ -441,8 +439,7 @@ unsafe fn build_order(
                 );
                 sift_esrc_close(&mut src);
             }
-            // SAFETY: inspects header.
-            let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
+            let mut h = SiftCGOrdHdrC::default();
             // SAFETY: pointers and bounds validated by segment writer invariants.
             let has_hdr = unsafe {
                 sift_cgord_head(
@@ -465,8 +462,7 @@ unsafe fn build_order(
         }
     }
 
-    // SAFETY: checks seekable chunk flag in built header.
-    let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
+    let mut h = SiftCGOrdHdrC::default();
     // SAFETY: pointers and bounds validated by segment writer invariants.
     let has_seek = unsafe {
         sift_cgord_head(

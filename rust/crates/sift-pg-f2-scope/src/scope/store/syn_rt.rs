@@ -408,7 +408,7 @@ pub(crate) unsafe fn syn_collect(
         }
         let mut cnt = 0u32;
         for i in 0..meta.hdr.nkeys {
-            let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+            let mut rbuf = SiftScopeL2RootC::default();
             // SAFETY: reads root `i` via `f2a_cube_ffi`.
             let st_r = unsafe { sift_f2a_scope_root_at((&raw const meta), i, &mut rbuf, err) };
             if st_r != SiftStatus::Ok {

@@ -17,11 +17,10 @@ use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::cfg_api::sift_f2s_predicate_want;
-use super::cfg_structs::{CChunkRef, CGranuleHeader, CGranuleView, CScopeCfgFull};
+use super::cfg_structs::{CChunkRef, CGranuleView, CScopeCfgFull};
 use super::delta_api::sift_f2s_slot_dirty;
 use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
 use super::dims_ent_slot::sift_rs_f2b_slot_bisect;
-use super::dims_slot_ent::{sift_rs_f2b_plan_header_batch, sift_rs_f2b_slot_plan_project};
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
 use super::lineage_api::sift_f2s_lazy_slot_load;
 use super::list_meas_rt::CVariantExcSummary;
@@ -44,6 +43,8 @@ use super::state::{
 };
 use super::store_structs::{CGenMap, sift_pg_rel_locator_copy};
 use super::structs::{CScopeParts, CScopeSlot};
+use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
+use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
 
 use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
@@ -251,33 +252,29 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
     let end = (s.first + s.count).min(s.phys_first + s.ng);
     let room = unsafe { sift_pg_w5a_batch_room(p_ptr, SLOT_BATCH_MAX_BYTES) };
     let avail = (end - g).min(SLOT_BATCH_MAX_GRANS as u32);
-    let mut doffs = [0u64; SLOT_BATCH_MAX_GRANS];
-    let mut dlens = [0u32; SLOT_BATCH_MAX_GRANS];
-    let mut fits = [false; SLOT_BATCH_MAX_GRANS];
-    let mut ranges = [CByteRange::default(); SLOT_BATCH_MAX_GRANS];
-    let mut n = 0u32;
     Phase::ReadHeaders.visit();
-    for (i, di) in unsafe { sift_pg_base::guard::opt_slice(dir, avail as usize) }
-        .iter()
-        .enumerate()
-    {
-        doffs[i] = di.data_off;
-        dlens[i] = di.data_len;
-        fits[i] = unsafe { sift_pg_w5a_part_granule_fits(s.part, gs, di) };
-    }
-    let bad = unsafe {
-        sift_rs_f2b_plan_header_batch(
+    // SAFETY: avail is bounded by the remaining physical directory and batch capacity.
+    let (off, entries) = unsafe {
+        (
             (*gs).off,
-            hdrlen,
-            avail,
-            room,
-            doffs.as_ptr(),
-            dlens.as_ptr(),
-            fits.as_ptr(),
-            ranges.as_mut_ptr().cast(),
-            &mut n,
+            sift_pg_base::guard::opt_slice(dir, avail as usize),
         )
     };
+    let mut headers = [(0, 0, false); SLOT_BATCH_MAX_GRANS];
+    for (dst, di) in headers.iter_mut().zip(entries) {
+        // SAFETY: each descriptor belongs to the slot's granules section.
+        *dst = (di.data_off, di.data_len, unsafe {
+            sift_pg_w5a_part_granule_fits(s.part, gs, di)
+        });
+    }
+    let planned = plan_header_batch(off, hdrlen, entries.len(), room, &headers[..entries.len()]);
+    let mut ranges = [CByteRange::default(); SLOT_BATCH_MAX_GRANS];
+    let count = planned.map(|batch| {
+        for (dst, &(off, len, dst_off)) in ranges.iter_mut().zip(&batch) {
+            *dst = CByteRange { off, len, dst_off };
+        }
+        batch.len() as u32
+    });
     // SAFETY: resets batch header context and validates granule range offsets.
     unsafe {
         pg_rs_call(p.rel, |eb| {
@@ -287,25 +284,30 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
                 return SiftStatus::ErrHostPropagate;
             };
             crate::try_status!(sift_host_pg_mcxt_reset(cx, eb));
-            if bad >= 0 {
+            let Ok(n) = count else {
                 return sift_pg_w5a_corrupt(
                     p.rel,
                     c"Granule of the scope base lies outside its section.".as_ptr(),
                     eb,
                 );
-            }
+            };
             let mut hdrs = ptr::null_mut();
-            let rs =
-                sift_pg_w5a_batch_alloc(p_ptr, cx, (n as usize) * (hdrlen as usize), &mut hdrs, eb);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(sift_pg_w5a_batch_alloc(
+                p_ptr,
+                cx,
+                (n as usize) * (hdrlen as usize),
+                &mut hdrs,
+                eb
+            ));
             *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS) = hdrs;
-            let rs =
-                sift_pg_w5a_part_read_ranges(p.rel, s.part, ranges.as_ptr(), n as i32, hdrs, eb);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            crate::try_status!(sift_pg_w5a_part_read_ranges(
+                p.rel,
+                s.part,
+                ranges.as_ptr(),
+                n as i32,
+                hdrs,
+                eb
+            ));
             *parts_field::<i32>(p_ptr, OFF_PARTS_BATCH_SLOT) = s_ptr.offset_from(p.s) as i32;
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0) = g;
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G1) = g + n;
@@ -361,21 +363,29 @@ pub(crate) unsafe fn sift_f2s_project(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
-    v_ptr: *mut CGranuleView,
+    view: &mut CGranuleView,
     want: *mut bool,
 ) {
-    let (p, s, h_ptr) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>(), (*v_ptr).hdr) };
-    let nchunks = usize::from(unsafe { *h_ptr.byte_add(6).cast::<u16>() });
-    let chunks_hdr = unsafe { h_ptr.add(1).cast::<CChunkRef>() };
-    let gs = unsafe { sift_pg_w5a_part_section(s.part, SEC_GRANULES) };
-    let base = unsafe { (*gs).off + (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).data_off };
-    let mut coffs = vec![0u32; nchunks.max(1)];
-    let mut clens = vec![0u32; nchunks.max(1)];
-    let mut cflags = vec![0u16; nchunks.max(1)];
-    let mut have = vec![false; nchunks.max(1)];
-    let mut ranges = vec![CByteRange::default(); nchunks.max(1)];
-    let old_chunks = unsafe { *v_ptr.byte_add(24).cast::<*const *const c_char>() };
+    // SAFETY: the slot owns a validated header followed by nchunks chunk descriptors.
+    let (p, s, refs, want) = unsafe {
+        let n = usize::from((*view.hdr).nchunks);
+        (
+            &*p_ptr,
+            &*s_ptr.cast::<CScopeSlotFull>(),
+            core::slice::from_raw_parts(view.hdr.add(1).cast::<CChunkRef>(), n),
+            crate::guard::opt_slice_mut(want, n.saturating_sub(1)),
+        )
+    };
+    let nchunks = refs.len();
+    // SAFETY: g is in this slot's directory and its data offset is relative to SEC_GRANULES.
+    let base = unsafe {
+        (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off
+            + (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).data_off
+    };
+    // SAFETY: an existing projection stores one pointer per chunk.
+    let old = unsafe { crate::guard::opt_slice(view.chunks, nchunks) };
     Phase::Project.visit();
+    // SAFETY: the batch context owns the zeroed pointer array and each planned data range.
     unsafe {
         pg_rs_call(p.rel, |eb| {
             let chunks = crate::f2::scope::store::common::host_alloc_cur(
@@ -387,30 +397,25 @@ pub(crate) unsafe fn sift_f2s_project(
             if chunks.is_null() {
                 return SiftStatus::ErrOom;
             }
-            for c in 1..nchunks {
-                let cr = *chunks_hdr.add(c);
-                coffs[c] = *(&raw const cr).cast::<u32>();
-                clens[c] = *(&raw const cr).byte_add(4).cast::<u32>();
-                cflags[c] = cr.flags;
-                if !old_chunks.is_null() && !(*old_chunks.add(c)).is_null() {
-                    *chunks.add(c) = *old_chunks.add(c);
-                    have[c] = true;
-                }
+            let out = core::slice::from_raw_parts_mut(chunks, nchunks);
+            if !old.is_empty() {
+                out[1..].copy_from_slice(&old[1..]);
             }
-            let (mut n, mut bytes) = (0i32, 0usize);
-            sift_rs_f2b_slot_plan_project(
-                base,
-                nchunks as u32,
-                coffs.as_ptr(),
-                clens.as_ptr(),
-                cflags.as_ptr(),
-                have.as_ptr(),
-                want,
-                ranges.as_mut_ptr().cast(),
-                &mut n,
-                &mut bytes,
-            );
-            if n > 0 {
+            let columns = refs
+                .iter()
+                .zip(out.iter())
+                .skip(1)
+                .map(|(cr, ptr)| (cr.off, cr.len, cr.flags, !ptr.is_null()));
+            let (planned, bytes) = plan_chunk_project(base, columns, want);
+            if !planned.is_empty() {
+                let ranges: Vec<_> = planned
+                    .iter()
+                    .map(|r| CByteRange {
+                        off: r.off,
+                        len: r.len,
+                        dst_off: r.dst_off as u32,
+                    })
+                    .collect();
                 let cur_cx = super::pg_leaf::sift_host_current_mcxt();
                 let mut buf = ptr::null_mut();
                 crate::try_status!(sift_pg_w5a_batch_alloc(p_ptr, cur_cx, bytes, &mut buf, eb));
@@ -418,23 +423,18 @@ pub(crate) unsafe fn sift_f2s_project(
                     p.rel,
                     s.part,
                     ranges.as_ptr(),
-                    n,
+                    ranges.len() as i32,
                     buf,
                     eb
                 ));
-                let mut i = 0usize;
-                for c in 1..nchunks {
-                    if *want.add(c - 1) && (*chunks.add(c)).is_null() && clens[c] != 0 {
-                        *chunks.add(c) = buf.add(ranges[i].dst_off as usize);
-                        i += 1;
-                    }
+                for r in planned {
+                    out[r.chunk_idx as usize] = buf.add(r.dst_off);
                 }
             }
-            *v_ptr.byte_add(24).cast::<*const *const c_char>() = chunks;
+            view.chunks = chunks;
             SiftStatus::Ok
         });
     }
-    let _ = size_of::<CGranuleHeader>();
 }
 
 /// Replaces `sift_f2s_em_needed` (`src/col/f2/scope/slot.c`).

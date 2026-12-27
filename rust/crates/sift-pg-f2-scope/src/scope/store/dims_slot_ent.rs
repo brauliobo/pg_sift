@@ -10,10 +10,9 @@ use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::dims_slot_ent_exec::{
     DecodeSelInput, DimColMeta, EntColumns, check_single_day_time_zone, dim_needs_zones,
     dim_reads_leaf, ent_owns_count_mem, invert_nulls_to_excluded, mark_project_want_base,
-    plan_decode_sel, plan_header_batch, scan_ring_entries, scan_stride_entries,
-    select_granule_cube_rows, validate_explicit_dim_list,
+    plan_decode_sel, scan_ring_entries, scan_stride_entries, select_granule_cube_rows,
+    validate_explicit_dim_list,
 };
-use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
 use sift_f2_scope_store::over_exec::scale_time;
 use sift_host::SiftError;
 
@@ -47,8 +46,6 @@ pub struct DimColMetaFfi {
     pub absent: bool,
     pub pad0: [u8; 6],
 }
-
-pub use crate::f2::scope::store::common::CSiftByteRange;
 
 pub(super) fn to_dim_meta(c: &DimColMetaFfi) -> DimColMeta {
     DimColMeta {
@@ -140,91 +137,6 @@ pub(crate) fn sift_rs_f2b_single_day_time(
     *day_out = day;
     *month_out = month;
     true
-}
-
-/// Plans chunk projection byte ranges for `sift_f2s_project` (`slot.c`) using
-/// `sift_f2_scope_store::ent_slot_alg::plan_chunk_project`.
-///
-/// # Safety
-/// Slices must be valid for `nchunks` entries.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_slot_plan_project(
-    base_off: u64,
-    nchunks: u32,
-    chunk_offs: *const u32,
-    chunk_lens: *const u32,
-    chunk_flags: *const u16,
-    have_chunk: *const bool,
-    want: *mut bool,
-    ranges_out: *mut CSiftByteRange,
-    n_out: &mut i32,
-    bytes_out: &mut usize,
-) {
-    let nc = nchunks as usize;
-    // SAFETY: caller provides valid arrays for `nchunks` (and `nchunks - 1` for `want`).
-    let (offs, lens, flags, have, want_sl, ranges) = unsafe {
-        (
-            opt_slice(chunk_offs, nc),
-            opt_slice(chunk_lens, nc),
-            opt_slice(chunk_flags, nc),
-            opt_slice(have_chunk, nc),
-            opt_slice_mut(want, nc.saturating_sub(1)),
-            opt_slice_mut(ranges_out, nc),
-        )
-    };
-    let (planned, total_bytes) = plan_chunk_project(base_off, offs, lens, flags, have, want_sl);
-    for (dst, r) in ranges.iter_mut().zip(planned.iter()) {
-        *dst = CSiftByteRange {
-            off: r.off,
-            len: r.len,
-            dst_off: r.dst_off as u32,
-        };
-    }
-    *n_out = planned.len() as i32;
-    *bytes_out = total_bytes;
-}
-
-/// Plans batched granule-header read ranges (`read_headers` in `slot.c`).
-/// Returns `-1` on success, or the offending relative granule index if a granule fails `fits`.
-///
-/// # Safety
-/// Slices must be valid for `max_count` entries.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_plan_header_batch(
-    sec_off: u64,
-    hdrlen: u32,
-    max_count: u32,
-    room: usize,
-    data_offs: *const u64,
-    data_lens: *const u32,
-    fits: *const bool,
-    ranges_out: *mut CSiftByteRange,
-    n_out: &mut u32,
-) -> i32 {
-    let mc = max_count as usize;
-    // SAFETY: slices cover `max_count` entries.
-    let (doffs, dlens, fsl, rout) = unsafe {
-        (
-            opt_slice(data_offs, mc),
-            opt_slice(data_lens, mc),
-            opt_slice(fits, mc),
-            opt_slice_mut(ranges_out, mc),
-        )
-    };
-    let mut pairs = Vec::with_capacity(mc);
-    for i in 0..mc {
-        pairs.push((doffs[i], dlens[i], fsl[i]));
-    }
-    match plan_header_batch(sec_off, hdrlen, mc, room, &pairs) {
-        Ok(planned) => {
-            for (dst, &(off, len, dst_off)) in rout.iter_mut().zip(planned.iter()) {
-                *dst = CSiftByteRange { off, len, dst_off };
-            }
-            *n_out = planned.len() as u32;
-            -1
-        }
-        Err(bad_idx) => bad_idx as i32,
-    }
 }
 
 /// Marks `want[]` for base projection columns (`sift_f2s_project_want` in `ent.c`).

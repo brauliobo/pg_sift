@@ -591,8 +591,7 @@ pub unsafe fn sift_rs_cseg_verify(
         if want != 0 {
             let mut have = 0u32;
             for u in 0..s.nsb {
-                // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-                let mut r: SiftCRunC = unsafe { core::mem::zeroed() };
+                let mut r = SiftCRunC::default();
                 let mut at = 0u64;
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_run_impl`.
                 if unsafe { cseg_run_impl(seg, c as c_int, u, &mut r, &mut at)? } {

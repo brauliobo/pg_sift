@@ -327,7 +327,7 @@ pub(crate) unsafe fn rc_offer_impl(
             read,
         });
         if counted {
-            let mut acc: AggAccC = unsafe { core::mem::zeroed() };
+            let mut acc = AggAccC::default();
             acc.n = rows as i64;
             let mut rm = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: c.group, p2: ptr::from_ref(&acc).cast_mut(), u32s_0: 1);
             unsafe { rm.try_call()? };

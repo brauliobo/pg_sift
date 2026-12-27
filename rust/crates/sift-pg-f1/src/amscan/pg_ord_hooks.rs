@@ -12,7 +12,6 @@ use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::pg_rs_call;
 use crate::amscan::cost_ranges::sift_rs_col_amcostestimate;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::pg_cost_paths::{
@@ -682,17 +681,6 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
             sift_rs_col_amcostestimate(root, path, loop_count, startup, total, sel, corr, pages)
         });
         sift_errctx_pop(&mut ctx);
-    }
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_add_ordered_paths(root: *mut HostPlannerInfo, rel: *mut HostRel) {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            add_ordered_paths_pg_try(root, rel, eb)
-        });
     }
 }
 

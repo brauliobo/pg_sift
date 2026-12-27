@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     co: *mut *mut CSiftStrCell,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut gd: CSiftGranuleDesc = unsafe { core::mem::zeroed() };
+    let mut gd = CSiftGranuleDesc::default();
     let mut gv: CGranuleView = unsafe { core::mem::zeroed() };
     crate::try_status!(unsafe { sift_pg_granule_read_open(rel, pt, g, w, &mut gd, &mut gv, err) });
     let nr = usize::from(gd.nrows);

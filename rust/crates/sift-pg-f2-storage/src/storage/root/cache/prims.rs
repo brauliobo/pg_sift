@@ -236,12 +236,9 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
         let mut raw = ptr::null_mut();
-        let st = sift_pg_base::guard::run_ffi(err, || {
+        sift_pg_base::try_status!(sift_pg_base::guard::run_ffi(err, || {
             sift_f2s3_tail_mcxt_alloc_in_try((*s).cx.cast(), total, true, &mut raw)
-        });
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        }));
         let pa = raw.cast::<PlanPreaggHdr>();
         (*pa).part_gen = part_gen;
         (*pa).header_blk = header_blk;

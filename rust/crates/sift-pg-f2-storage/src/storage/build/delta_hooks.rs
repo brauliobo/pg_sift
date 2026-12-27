@@ -134,31 +134,25 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                 )
             }
         };
-        let st = try_join(
+        sift_pg_base::try_status!(try_join(
             n,
             &mut given,
             &mut ngiven,
             &mut result,
             &mut joined,
             &mut done,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         if !done && n > 2 {
             ngiven = 0;
             result = unsafe { zeroed() };
-            let st = try_join(
+            sift_pg_base::try_status!(try_join(
                 n - 1,
                 &mut given,
                 &mut ngiven,
                 &mut result,
                 &mut joined,
                 &mut done,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
             if done {
                 n -= 1;
             }

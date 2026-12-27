@@ -77,7 +77,7 @@ unsafe fn keep_rows(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe { sift_f2s3_slab_visit_keep() };
-    let mut loc: CRelFileLocator = unsafe { zeroed() };
+    let mut loc = CRelFileLocator::default();
     unsafe { sift_f2s3_slab_rel_loc(rel, &mut loc) };
     let key = SlabKey {
         spc_oid: loc.spc_oid,
@@ -101,7 +101,7 @@ unsafe fn keep_rows(
 }
 
 unsafe fn kept_rows(rel: *mut HostRel, d: &CSiftPartDesc, part_id: u64) -> *mut c_void {
-    let mut loc: CRelFileLocator = unsafe { zeroed() };
+    let mut loc = CRelFileLocator::default();
     unsafe { sift_f2s3_slab_rel_loc(rel, &mut loc) };
     let key = SlabKey {
         spc_oid: loc.spc_oid,

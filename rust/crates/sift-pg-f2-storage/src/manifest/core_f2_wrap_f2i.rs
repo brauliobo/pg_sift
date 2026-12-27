@@ -155,10 +155,7 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
         *out_tids = ptr::null_mut();
         *out_n = 0;
         let mut a = pg_leaf!(Cf2PendingLive; p0: rel, u0: part_id, n0: pd_head);
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         let recs = a.p1.cast::<u8>();
         let n = a.i0.max(0) as usize;
         let mut pa = pg_leaf!(Cf2Alloc; u0: (n.max(1) * 8) as u64);
@@ -283,10 +280,7 @@ unsafe fn part_dirty_granules_rs(
             let mut grows = Vec::new();
             if dr.dv_nblocks > 1 && !part.is_null() {
                 let mut ga = pg_leaf!(Cf2ReadSection; p1: part, p0: rel, b0: false);
-                let st = ga.call(err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(ga.call(err));
                 let dir = ga.p2.cast::<u8>();
                 grows.reserve(ng as usize);
                 // Verified via GCC probe: sizeof(SiftGranuleDesc) == 64, offsetof(nrows) == 12.
@@ -302,19 +296,13 @@ unsafe fn part_dirty_granules_rs(
             };
             da.p3 = bits.as_mut_ptr().cast();
             da.n0 = ng;
-            let st = da.call(err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(da.call(err));
         }
         if ng == 1 {
             bits[0] |= 1;
         } else if !part.is_null() {
             let mut sa = pg_leaf!(Cf2ReadSection; p1: part, p0: rel, b0: true);
-            let st = sa.call(err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(sa.call(err));
             let tix = sa.p2.cast::<u8>();
             // Verified via GCC probe: sizeof(SiftTidIndexEntry) == 24.
             if !tix.is_null() && sa.u0 == u64::from(ng) * 24 {
@@ -351,10 +339,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
         *out_stream_bytes = 0;
         *out_ngranules = 0;
         *out_dirty_granules = 0;
-        let st = a.call(err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(a.call(err));
         *out_secs = a.p3.cast();
         *out_nsec = a.i0 as i32;
         *out_stream_bytes = a.u0;

@@ -345,10 +345,10 @@ pub(crate) unsafe fn sift_f2s_stored_measures(
         return mm.entry[0].slot + mm.n;
     }
     if sc.path_meas.any() {
-        let zero_need: SiftScopeNeedMaskC = unsafe { core::mem::zeroed() };
+        let zero_need = SiftScopeNeedMaskC::default();
         for k in 0..meta.hdr.nkeys {
-            let mut root: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
-            let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
+            let mut root = SiftScopeL2RootC::default();
+            let mut cube = SiftScopeCubeAccC::default();
             let rptr = unsafe { sift_scope_root_at(meta_ptr, k, &mut root) };
             if !unsafe {
                 sift_scope_key_cube_mask(

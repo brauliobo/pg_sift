@@ -42,28 +42,6 @@ pub(crate) const fn super_x(merged: usize, extra: usize, rollup: bool, sets: u32
         | (if rollup { 1u64 << 63 } else { 0 })
 }
 
-#[inline]
-unsafe fn seg_bits_put(dst: *mut u64, at: u32, src: *const u64, n: u32) {
-    let sh = at % 64;
-    let base = (at / 64) as usize;
-    let mut i = 0u32;
-    while i * 64 < n {
-        // SAFETY: caller guarantees `src` covers `n` bits and `dst` has room for `at + n` bits + 1 word.
-        let mut v = unsafe { *src.add(i as usize) };
-        if (i + 1) * 64 > n && !n.is_multiple_of(64) {
-            v &= (1u64 << (n % 64)) - 1;
-        }
-        // SAFETY: within allocated words of `dst`.
-        unsafe {
-            *dst.add(base + i as usize) |= v << sh;
-            if sh != 0 {
-                *dst.add(base + i as usize + 1) |= v >> (64 - sh);
-            }
-        }
-        i += 1;
-    }
-}
-
 pub(crate) struct KeyGroups {
     pub cx: *mut HostMemCtx,
     pub spec: SiftCPaggSpecC,
@@ -697,7 +675,8 @@ pub(crate) unsafe fn segw_kg_add(
     let rows_off = g.rows as usize;
     for i in 0..g.nleaf {
         let c = &cols[g.leaf[i]];
-        // SAFETY: `i < g.nleaf` and `g.vals[i]` has room for `rows_off + nrows`.
+        // SAFETY: kg_begin allocated each leaf bitmap with two spare words and kg_room
+        // reserved the value range. Non-null input columns and masks cover nrows.
         unsafe {
             let rptr = g.ready.add(i);
             *rptr = *rptr && c.ready && c.n == nrows;
@@ -708,13 +687,15 @@ pub(crate) unsafe fn segw_kg_add(
             } else {
                 ptr::copy_nonoverlapping(c.key, vdst, nrows as usize);
             }
-            if !c.nulls.is_null() {
-                seg_bits_put(*g.nulls.add(i), g.rows, c.nulls, nrows);
-                *g.anynull.add(i) = true;
-            }
-            if !c.ovf.is_null() {
-                seg_bits_put(*g.ovf.add(i), g.rows, c.ovf, nrows);
-                *g.anyovf.add(i) = true;
+            for (bits, masks, present) in [(c.nulls, g.nulls, g.anynull), (c.ovf, g.ovf, g.anyovf)]
+            {
+                if !bits.is_null() {
+                    let src = core::slice::from_raw_parts(bits, nrows.div_ceil(64) as usize);
+                    let words = (rows_off + nrows as usize) / 64 + 2;
+                    let dst = core::slice::from_raw_parts_mut(*masks.add(i), words);
+                    crate::common::append_bitmap(dst, g.rows, src, nrows);
+                    *present.add(i) = true;
+                }
             }
         }
     }

@@ -57,7 +57,6 @@ pub(crate) mod prelude {
 }
 use self::prelude::*;
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn};
-use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_base::pg_leaf;
 
 pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
@@ -256,20 +255,6 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     }
     *ng_out = ng;
     SiftStatus::Ok
-}
-
-pub unsafe fn sift_dirpart_arrange(
-    index: *mut sift_abi::HostRel,
-    e: *const c_void,
-    segs: *mut CSiftSegEntry,
-    n: c_int,
-    parts: *mut *mut CSiftDirPart,
-) -> c_int {
-    unsafe {
-        pg_rs_call_out(index, 0, |ng, eb| {
-            dirpart_arrange_rs(index, e, segs, n, parts, ng, eb)
-        })
-    }
 }
 
 #[unsafe(no_mangle)]

@@ -637,7 +637,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     if let Err(e) = st {
         return super::run_eb(err, |_| e.status());
     }
-    let mut lch: CListCubeHdr = unsafe { core::mem::zeroed() };
+    let mut lch = CListCubeHdr::default();
     let mut lcg = [CListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
     if unsafe {
         sift_rs_slc_read_header(raw.as_ptr(), raw.len() as u64, &mut lch, lcg.as_mut_ptr())

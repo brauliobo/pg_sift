@@ -124,17 +124,11 @@ pub use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_par
 
 pub(crate) use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_manifest_read_range;
 
-#[inline]
-pub unsafe fn sift_f2_scoped(rel: *mut HostRel) -> bool {
-    unsafe { crate::host::sift_f2_scoped(rel) }
-}
+pub use crate::host::sift_f2_scoped;
 
 pub use crate::f2::storage::compact::exec_core::drop_api::sift_f2_scope_refresh;
 
-#[inline]
-pub unsafe fn sift_f2_scope_request_refresh(rel: *mut HostRel) -> bool {
-    unsafe { crate::host::sift_f2_scope_request_refresh(rel) }
-}
+pub use crate::host::sift_f2_scope_request_refresh;
 
 #[inline]
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {

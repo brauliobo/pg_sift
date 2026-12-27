@@ -160,11 +160,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     let mut bytes = 0u64;
     let mut ptr_c = ptr::null_mut();
     // SAFETY: reads `SEC_SCOPE_COW_DIR` bytes.
-    let st =
-        unsafe { sift_pg_part_read_sec(rel, root, SEC_SCOPE_COW_DIR, &mut bytes, &mut ptr_c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_pg_part_read_sec(rel, root, SEC_SCOPE_COW_DIR, &mut bytes, &mut ptr_c, err)
+    });
     // SAFETY: output pointers are writable.
     unsafe {
         *root_gen_out = root_gen;
@@ -656,7 +654,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 },
                             ];
                             let nrows = unsafe { (*old_part.cast::<PartHdrPrefix>()).nrows as u32 };
-                            let mut sref: CSiftManifestScopeRef = unsafe { core::mem::zeroed() };
+                            let mut sref = CSiftManifestScopeRef::default();
                             status = unsafe {
                                 sift_rs_f2b_write_sections(
                                     rel,

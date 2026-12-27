@@ -3,10 +3,9 @@
 use crate::lane::live::prelude::*;
 use crate::lane::live::{
     CSiftLive2Dead, CSiftLive2RegionRef, CSiftLiveBridge, LiveEdit, LiveEmit,
-    SIFT_LIVE2_BOUND_ENTRY_SIZE, SIFT_MAX_FIELDS, eb_msg, live_byte_kept_rs, live_byte_rs,
-    live_clear_rs, live_copy_rs, live_start, live2_bounds_header_rs, live2_bounds_off, live2_bytes,
-    live2_changed_pages_rs, live2_copy_into_edit, live2_dirty_start, live2_write_run_rs,
-    payload_page, payload_pages,
+    SIFT_LIVE2_BOUND_ENTRY_SIZE, SIFT_MAX_FIELDS, eb_msg, live_clear_rs, live_copy_rs, live_start,
+    live2_bounds_header_rs, live2_bounds_off, live2_bytes, live2_changed_pages_rs,
+    live2_copy_into_edit, live2_dirty_start, live2_write_run_rs, payload_page, payload_pages,
 };
 use crate::store::host::StoreLock;
 use sift_pg_base::pg_leaf;
@@ -22,24 +21,6 @@ pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
             })
         };
     }
-}
-
-pub unsafe fn sift_live_byte(l_ptr: *const CSiftLiveBridge, b: u64, buf: *mut i32) -> u8 {
-    let l = unsafe { *l_ptr };
-    let mut out = 0u8;
-    unsafe { pg_rs_call(l.index, |eb| live_byte_rs(&l, b, &mut *buf, &mut out, eb)) };
-    out
-}
-
-pub unsafe fn sift_live_byte_kept(l_ptr: *const CSiftLiveBridge, b: u64, pin: *mut i32) -> u8 {
-    let l = unsafe { *l_ptr };
-    let mut out = 0u8;
-    unsafe {
-        pg_rs_call(l.index, |eb| {
-            live_byte_kept_rs(&l, b, &mut *pin, &mut out, eb)
-        })
-    };
-    out
 }
 
 pub unsafe extern "C" fn sift_live_copy(

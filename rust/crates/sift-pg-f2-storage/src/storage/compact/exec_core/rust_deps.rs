@@ -155,41 +155,9 @@ pub unsafe fn sift_part_tail_read(
     unsafe { crate::f2::manifest::mf_rt_tail::sift_part_tail_read(rel, e.cast(), out) };
 }
 
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_f2_tail_relocate_ex(
-    rel: *mut sift_abi::HostRel,
-    store: *mut CSiftF2Store,
-    horizon: u64,
-    hot_cut: i64,
-    skip_scope: bool,
-    only_stale: bool,
-    pass_gen_floor: u64,
-    lock_skipped: *mut bool,
-) -> bool {
-    // SAFETY: forwards to canonical `f2_tail_ffi::sift_f2_tail_relocate_ex`.
-    unsafe {
-        crate::f2::storage::root::tail::sift_f2_tail_relocate_ex(
-            rel,
-            store,
-            horizon,
-            hot_cut,
-            skip_scope,
-            only_stale,
-            pass_gen_floor,
-            lock_skipped,
-        )
-    }
-}
+pub use crate::f2::storage::root::tail::sift_f2_tail_relocate_ex;
 
-#[inline]
-pub unsafe fn sift_f2_settled_manifest(
-    rel: *mut sift_abi::HostRel,
-    spec: *const CSiftPartSpec,
-) -> CSiftManifestRead {
-    // SAFETY: forwards to canonical `f2_root_dml_ffi::write::sift_f2_settled_manifest`.
-    unsafe { crate::f2::storage::root::dml::write::sift_f2_settled_manifest(rel, spec) }
-}
+pub use crate::f2::storage::root::dml::write::sift_f2_settled_manifest;
 
 pub use crate::f2::storage::store::sift_f2_store_open;
 pub use crate::f2::storage::tier::step_run::sift_f2_tier_maintain;
@@ -318,14 +286,7 @@ pub(crate) unsafe fn sift_pend_del_worker_ready(
     unsafe { crate::f2::storage::l0::del_ops::sift_pend_del_worker_ready(rel, e.cast(), rescan) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_dict_merge_spec(
-    m: *const crate::f2::storage::compact::dict::CDictMerge,
-    spec: *const CSiftPartSpec,
-) -> CSiftPartSpec {
-    // SAFETY: forwards to canonical `compact_dict_ffi::sift_dict_merge_spec`.
-    unsafe { crate::f2::storage::compact::dict::sift_dict_merge_spec(m, spec) }
-}
+pub(crate) use crate::f2::storage::compact::dict::sift_dict_merge_spec;
 
 #[inline]
 #[allow(clippy::too_many_arguments)]

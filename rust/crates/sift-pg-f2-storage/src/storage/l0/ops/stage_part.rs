@@ -19,10 +19,9 @@ use crate::f2::storage::l0::ops::{
     sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try, sift_r3_l0_rowbuf_free,
     sift_r3_l0_rowbuf_new_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
     sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
-    sift_r3_l0_stage_row_source_try, sift_stage_part_changed, sift_stage_tid_invalidate,
-    st_cap_parts_mut, st_cx, st_dels, st_ndels_mut, st_ndropped_mut, st_nparts_mut,
-    st_part_htab_mask_mut, st_part_htab_slot, st_parts_slot, st_routing_mut, st_row_source,
-    st_spec, st_sub_max_mut, st_updates_slot,
+    sift_stage_part_changed, sift_stage_tid_invalidate, st_cap_parts_mut, st_cx, st_dels,
+    st_ndels_mut, st_ndropped_mut, st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot,
+    st_parts_slot, st_routing_mut, st_row_source, st_spec, st_sub_max_mut, st_updates_slot,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
@@ -206,20 +205,6 @@ fn take_update(
 }
 
 // ---- Exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_row_source(
-    rel: *mut HostRel,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_stage_row_source_try(rel, out) }?;
-        Ok(())
-    })
-}
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.

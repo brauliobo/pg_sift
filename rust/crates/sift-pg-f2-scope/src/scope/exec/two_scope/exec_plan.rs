@@ -553,7 +553,7 @@ unsafe fn level_impl(
             *delta_mode_out = crate::f2::scope::store::delta_serve::sift_f2_scope_mode(sc)
                 == SIFT_SERVE_DELTA_CUBE;
         }
-        let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
+        let mut rbuf = SiftScopeL2RootC::default();
         let root = unsafe { scope_l2_find(sv.meta, scope_key, &mut rbuf, err)? };
         if tp.has_month_key {
             let mut inex = false;

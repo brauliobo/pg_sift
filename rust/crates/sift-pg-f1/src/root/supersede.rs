@@ -310,39 +310,6 @@ fn tid_parts(tid: *const CItemPointerData) -> (u32, u16) {
     ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
 }
 
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_is_speculative(
-    heap: *mut sift_abi::HostRel,
-    newtid: *const CItemPointerData,
-) -> bool {
-    let (blk, off) = tid_parts(newtid);
-    let mut out = false;
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            out = is_speculative_impl(heap, blk, off)?;
-            Ok(())
-        });
-    }
-    out
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_tombs_flush() {
-    unsafe {
-        pg_result(ptr::null_mut(), || tombs_flush_impl());
-    }
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_tomb_hold_rec(index: *mut sift_abi::HostRel, rec: *const SiftTombC) {
-    unsafe {
-        pg_result(ptr::null_mut(), || tomb_hold_impl(index, &*rec));
-    }
-}
-
 /// Public C entrypoint `sift_col_tomb_hold_tid`.
 ///
 /// # Safety
@@ -365,24 +332,6 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(
                 seq: 0,
             };
             tomb_hold_impl(index, &ent)
-        });
-    }
-}
-
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_supersede(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    values: *const usize,
-    isnull: *const bool,
-    newtid: *const CItemPointerData,
-    speculative_stmt: bool,
-) {
-    let (blk, off) = tid_parts(newtid);
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            supersede_impl(index, heap, values, isnull, blk, off, speculative_stmt)
         });
     }
 }

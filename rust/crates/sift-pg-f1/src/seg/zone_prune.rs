@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::host_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -457,24 +457,6 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
         }
     }
     Ok(true)
-}
-
-/// FFI entrypoint for `sift_cseg_kinds_exact`.
-///
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_kinds_exact(
-    seg: *mut SiftColSegmentC,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let ok = unsafe { cseg_kinds_exact_impl(seg) }?;
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
 }
 
 unsafe fn sample_overflow(

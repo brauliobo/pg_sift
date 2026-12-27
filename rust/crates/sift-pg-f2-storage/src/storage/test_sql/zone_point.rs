@@ -166,7 +166,7 @@ fn eval_zone_verdict(
     pred.op = arg_i32(fcinfo, 0)?;
     pred.nvals = nvals as c_int;
     pred.vals = vals.as_ptr();
-    let mut z: CZone = unsafe { zeroed() };
+    let mut z = CZone::default();
     if is_float {
         z.min = arg_f64(fcinfo, 2)?.to_bits() as i64;
         z.max = arg_f64(fcinfo, 3)?.to_bits() as i64;

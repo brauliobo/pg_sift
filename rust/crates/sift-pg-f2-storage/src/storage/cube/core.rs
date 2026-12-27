@@ -149,7 +149,7 @@ pub struct SiftScopeGroupBinsC {
 
 /// C-ABI mirror of `SiftScopeDim`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeDimC {
     pub ngroups: u32,
     pub cap: u32,
@@ -174,7 +174,7 @@ pub struct SiftScopeDSetC {
 
 /// C-ABI mirror of `SiftScopeCubeAcc`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeCubeAccC {
     pub shape: SiftScopeShapeC,
     pub row_count: u64,

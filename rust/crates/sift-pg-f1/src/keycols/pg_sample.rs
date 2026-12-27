@@ -1,10 +1,9 @@
 use super::pg_ops::*;
 use crate::leaf::pg;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -526,37 +525,6 @@ pub unsafe extern "C" fn keycols_col_stats(
     }
 }
 
-pub unsafe fn sift_col_scope_key(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    build: bool,
-) -> *const c_char {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_result_out(index, ptr::null(), |out| {
-            crate::keycols::sift_rs_col_scope_key(heap, index, build, out)
-        })
-    }
-}
-
-pub unsafe fn sift_col_auto_keys(heap: *mut HostRel, index: *mut HostRel) -> bool {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_result_out(index, false, |out| {
-            crate::keycols::sift_rs_col_auto_keys(heap, index, out)
-        })
-    }
-}
-
-pub unsafe fn sift_col_auto_keys_report(index: *mut HostRel) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            crate::keycols::report::sift_rs_col_auto_keys_report(index)
-        })
-    };
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_auto_paths(
     heap: *mut HostRel,
@@ -569,71 +537,4 @@ pub unsafe extern "C" fn sift_col_auto_paths(
             crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample)
         })
     };
-}
-
-pub unsafe fn sift_col_auto_cube(heap: *mut HostRel, index: *mut HostRel) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_result(index, || {
-            crate::keycols::cube::sift_rs_col_auto_cube(heap, index)
-        })
-    };
-}
-
-pub unsafe fn sift_col_auto_arrlen(index: *mut HostRel) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_result(index, || {
-            crate::keycols::cube::sift_rs_col_auto_arrlen(index)
-        })
-    };
-}
-
-pub unsafe fn sift_col_auto_rows(heap: *mut HostRel, index: *mut HostRel) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_result(index, || {
-            crate::keycols::cube::sift_rs_col_auto_rows(heap, index)
-        })
-    };
-}
-
-pub unsafe fn sift_col_group_reason(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    name: *const c_char,
-) -> *const c_char {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, ptr::null(), |out| {
-            crate::keycols::gorder_point::sift_rs_col_group_reason(heap, index, name, out)
-        })
-    }
-}
-
-pub unsafe fn sift_col_auto_gorder(heap: *mut HostRel, index: *mut HostRel, layout: bool) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            crate::keycols::gorder_point::sift_rs_col_auto_gorder(heap, index, layout)
-        })
-    };
-}
-
-pub unsafe fn sift_col_auto_point(heap: *mut HostRel, index: *mut HostRel) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            crate::keycols::gorder_point::sift_rs_col_auto_point(heap, index)
-        })
-    };
-}
-
-pub unsafe fn sift_col_build_gap(heap: *mut HostRel, index: *mut HostRel) -> u32 {
-    // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_result_out(index, 0u32, |out| {
-            crate::keycols::point_auto::sift_rs_col_build_gap(heap, index, out)
-        })
-    }
 }

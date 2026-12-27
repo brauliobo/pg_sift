@@ -12,8 +12,6 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
 use crate::f2::storage::abi::base::CExtent;
-#[cfg(feature = "testing")]
-use crate::f2::storage::abi::structs::CSiftManifestRead;
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::compact::core::SiftDropResult;
@@ -187,9 +185,7 @@ pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut HostRel) -> bool {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2v_plan_cache_dir(rel: *mut HostRel) -> CSiftManifestRead {
-    unsafe { crate::f2::storage::root::cache::sift_plan_cache_directory(rel) }
-}
+pub(crate) use crate::f2::storage::root::cache::sift_plan_cache_directory as sift_f2v_plan_cache_dir;
 
 /// Rust implementation of `sift.drop_parts_before()` SQL entrypoint.
 ///

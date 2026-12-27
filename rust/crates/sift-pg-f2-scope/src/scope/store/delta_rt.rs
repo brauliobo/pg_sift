@@ -32,11 +32,7 @@ pub(crate) use sift_cache_room as sift_pg_cache_room;
 
 pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 
-#[inline]
-pub unsafe fn sift_cache_room(sz: usize) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_cache_room(sz) }
-}
+pub use crate::host::sift_cache_room;
 
 use crate::host::maxalign;
 
