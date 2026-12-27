@@ -795,26 +795,20 @@ pub(crate) unsafe fn part_baseline_inner(
         let mut len = 0u64;
         let mut hdr_p = ptr::null_mut();
         sift_r3_part_read_section(sr.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, err);
-        if has_err(err) || hdr_p.is_null() || len < 48 || len > u64::from(u32::MAX) {
+        use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
+        if has_err(err)
+            || hdr_p.is_null()
+            || len < size_of::<CDvHeaderData>() as u64
+            || len > u64::from(u32::MAX)
+        {
             return ptr::null();
         }
-        // SiftDvHeaderData: magic@0(u32), version@4(u16), flags@6(u16), ngranules@8(u32), ndead_total@12(u32), part_gen@16(u64), dv_gen@24(u64)
-        #[repr(C)]
-        struct DvHdr {
-            _m: u32,
-            _v: u16,
-            _f: u16,
-            ngranules: u32,
-            ndead_total: u32,
-            part_gen: u64,
-            dv_gen: u64,
-        }
-        let hdr = &*hdr_p.cast::<DvHdr>();
+        let hdr = &*hdr_p.cast::<CDvHeaderData>();
         if hdr.ngranules != ng
             || hdr.part_gen != rr.link.src_gen
             || hdr.dv_gen == 0
             || hdr.dv_gen > rr.link.src_dv_gen
-            || hdr.ndead_total != rr.link.src_ndead
+            || hdr.ndead_total != u64::from(rr.link.src_ndead)
         {
             return ptr::null();
         }

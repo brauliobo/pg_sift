@@ -65,7 +65,7 @@ unsafe fn open_bm25_rel_rs(
         return Ok(idx);
     }
     let is_col = pg_try(|| unsafe {
-        let ic = !col_fn.is_null() && sift_col_is_index(idx);
+        let ic = sift_col_is_index(idx);
         index_close(idx, ACCESS_SHARE_LOCK);
         ic
     })?;
@@ -76,19 +76,18 @@ unsafe fn open_bm25_rel_rs(
         unsafe { CStr::from_ptr(rname) }.to_str().unwrap_or("?")
     };
     if is_col {
-        let cfn = unsafe { CStr::from_ptr(col_fn) }.to_str().unwrap_or("");
-        let msg = std::ffi::CString::new(format!(
-            "\"{name_s}\" is a sift_col index, not a sift BM25 index"
-        ))
-        .unwrap_or_default();
-        let hint = std::ffi::CString::new(format!("Use sift.{cfn}() for sift_col indexes."))
-            .unwrap_or_default();
+        let hint = (!col_fn.is_null()).then(|| {
+            let cfn = unsafe { CStr::from_ptr(col_fn) }.to_string_lossy();
+            std::ffi::CString::new(format!("Use sift.{cfn}.")).unwrap_or_default()
+        });
+        let msg =
+            std::ffi::CString::new(format!("\"{name_s}\" is a sift_col index")).unwrap_or_default();
         host_status!(
             bm25a_ereport_try,
             6,
             msg.as_ptr(),
             ptr::null(),
-            hint.as_ptr()
+            hint.as_ref().map_or(ptr::null(), |h| h.as_ptr())
         )?;
     } else {
         let msg =

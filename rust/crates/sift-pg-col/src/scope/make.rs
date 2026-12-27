@@ -30,7 +30,7 @@ struct ManagedMemoEntry {
 
 struct ManagedMemoState {
     entries: [ManagedMemoEntry; MANAGED_MEMO_N],
-    slot: usize,
+    slot: u32,
 }
 
 thread_local! {
@@ -71,8 +71,8 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
     if unsafe { super::ffi::sift_sc_memo_valid(2, gen_val) } {
         MANAGED_MEMO.with(|s| {
             let mut st = s.borrow_mut();
-            let slot = st.slot % MANAGED_MEMO_N;
-            st.slot = st.slot.wrapping_add(1);
+            let slot =
+                crate::datum_cache::memo_slot(&mut st.slot, MANAGED_MEMO_N, c"managed_memo_ring");
             st.entries[slot] = ManagedMemoEntry {
                 index,
                 gen_val,

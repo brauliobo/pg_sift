@@ -330,13 +330,13 @@ fn dispatch_store(
                     .to_str()
                     .unwrap_or("");
                 opc = match op_s {
-                    "eq" => 0,
-                    "lt" => 2,
-                    "le" => 3,
-                    "gt" => 4,
-                    "ge" => 5,
-                    _ => 9,
-                };
+                    "eq" => sift_abi::col::SIFT_COLOP_EQ,
+                    "lt" => sift_abi::col::SIFT_COLOP_LT,
+                    "le" => sift_abi::col::SIFT_COLOP_LE,
+                    "gt" => sift_abi::col::SIFT_COLOP_GT,
+                    "ge" => sift_abi::col::SIFT_COLOP_GE,
+                    _ => sift_abi::col::SIFT_COLOP_PREFIX,
+                } as c_int;
                 unsafe { pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut sp, &mut slen) }?;
             } else if which == 5 {
                 arg64 = unsafe { sift_cpg_arg_i64(fcinfo, 1) };

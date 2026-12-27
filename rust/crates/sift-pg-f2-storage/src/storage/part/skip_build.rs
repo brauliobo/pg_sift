@@ -30,6 +30,12 @@ const TRI_CANCEL_BYTES: usize = 65536;
 
 use crate::f2::storage::abi::granule::maxalign64;
 
+pub(crate) unsafe fn needs_dict_bitset(decl: *const u8, col: usize, nd: u32) -> bool {
+    nd as usize <= SKIP_DICT_MAX
+        && !decl.is_null()
+        && unsafe { *decl.add(col) & SKIP_DECL_BLOOM != 0 }
+}
+
 struct Stream {
     col: u16,
     kind: u8,

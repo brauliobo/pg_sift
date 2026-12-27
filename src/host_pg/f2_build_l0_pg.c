@@ -184,7 +184,7 @@ sift_pg_f2_bl_fast1(SiftF2BlReq *r) {
 		}
 		else if (k == 3) {
 			int32		w = r->i32s[2];
-			if (s == 0 && w >= 0 && w <= 7)
+			if (s == 0 && w >= 0 && w <= 8)
 				sift_phase_visit(w == 0	  ? sift_resource_id(col_build_stage, part_weights_visits, count)
 								 : w == 1 ? sift_resource_id(col_build_stage, reserve_pool_visits, count)
 								 : w == 2 ? sift_resource_id(col_build_stage, f2_stage_scan_done_visits, count)
@@ -192,7 +192,8 @@ sift_pg_f2_bl_fast1(SiftF2BlReq *r) {
 								 : w == 4 ? sift_resource_id(col_build_stage, store_slice_visits, count)
 								 : w == 5 ? sift_resource_id(col_build_stage, write_to_spill_visits, count)
 								 : w == 6 ? sift_resource_id(col_build_stage, stage_next_visits, count)
-										  : sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count));
+								 : w == 7 ? sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count)
+										  : sift_resource_id(col_build_stage, f2_stage_begin_visits, count));
 			else if (s == 1 && w >= 0 && w <= 6)
 				sift_phase_visit(w == 0	  ? sift_resource_id(col_stage_delete, index_deletes_visits, count)
 								 : w == 1 ? sift_resource_id(col_stage_delete, stage_del_index_reset_visits, count)

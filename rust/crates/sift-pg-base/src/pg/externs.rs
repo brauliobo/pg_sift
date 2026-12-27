@@ -333,6 +333,8 @@ unsafe extern "C" {
     pub static mut CurrentMemoryContext: *mut HostMemCtx;
     pub static mut TopMemoryContext: *mut HostMemCtx;
     pub static mut MessageContext: *mut c_void;
+    pub fn hash_seq_init(st: *mut c_void, ht: *mut c_void);
+    pub fn hash_seq_search(st: *mut c_void) -> *mut c_void;
     pub static mut TopTransactionContext: *mut HostMemCtx;
     pub static mut CacheMemoryContext: *mut HostMemCtx;
     pub static mut InterruptPending: c_int;

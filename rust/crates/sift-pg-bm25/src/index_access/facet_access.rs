@@ -391,10 +391,9 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                 *state_slot = bs.cast();
             } else if op == 1 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
-                let mut a =
-                    Bm25aCall::new(((*bs).put, rec.cast_mut())).ints([1, i64::from(rec_len)]);
+                let mut a = Bm25aCall::new(((*bs).put, rec.cast_mut(), (*bs).sort))
+                    .ints([1, i64::from(rec_len)]);
                 check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
-                tuplesort_puttupleslot((*bs).sort, (*bs).put);
             } else if op == 2 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
                 ExecDropSingleTupleTableSlot((*bs).put);

@@ -120,7 +120,7 @@ pg_actions! {
     sift_crt_pg_rescan_one(oid: u32);
     sift_crt_pg_restart_derived(index: *mut HostRel, restart: *mut bool);
     sift_crt_pg_run_step(step: CCheckStepFn, arg: *mut c_void, cx: *mut c_void, error: *mut *mut PgErrorData, code: *mut i32);
-    sift_crt_pg_status_row(candidate: *mut c_void, row: *mut c_void, cx: *mut HostMemCtx, error: *mut *mut c_void, result: *mut u64);
+    sift_crt_pg_status_row(candidate: *mut c_void, row: *mut c_void, cx: *mut HostMemCtx, rollback: bool, error: *mut *mut c_void, result: *mut u64);
     sift_crt_pg_extent_add(p0: *mut c_void, u0: u64);
     sift_crt_pg_write_bytes(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64);
     sift_crt_pg_spool_write(p0: *mut c_void, p1: *mut c_void, u0: u64);

@@ -17,6 +17,7 @@
 #include "utils/syscache.h"
 #include "agg/engine.h"
 #include "col/f2/store/scan.h"
+#include "core/bounds.h"
 #include "core/runtime.h"
 #include "core/f2/ffi.h"
 #include "core/shm/ffi.h"
@@ -198,7 +199,10 @@ sift_tbl_f2_relation_copy_for_cluster(Relation o, Relation n, Relation oi pg_att
 }
 bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc sc, SIFT_TAM_ANALYZE_XMIN double *lv, double *dd, TupleTableSlot *sl) { return sift_tbl_f2_scan_analyze_next_tuple_rs(sc, lv, dd, sl); }
 struct IndexFetchTableData *sift_tbl_f2_index_fetch_begin(Relation r SIFT_TAM_FLAGS_PARAM) { return sift_tbl_f2_index_fetch_begin_rs(r); }
-void sift_tbl_f2_relation_vacuum(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs) { sift_rs_f2_vacuum_entry(r, params, bs, false); }
+void sift_tbl_f2_relation_vacuum(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs) {
+	sift_phase_visit(sift_resource_id(core_maint_partition, relation_vacuum_visits, count));
+	sift_rs_f2_vacuum_entry(r, params, bs, false);
+}
 void sift_tbl_f2_vacuum(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs, bool em) { sift_rs_f2_vacuum_entry(r, params, bs, em); }
 
 static TupleTableSlotOps f2_slot_ops;

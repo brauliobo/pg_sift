@@ -14,7 +14,6 @@ use sift_pg_base::pg_leaf;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::ERRCODE_INVALID_PARAM;
 use crate::abi::ws::SiftSrcUnitC;
 use crate::amscan::pg_ops::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
@@ -32,6 +31,7 @@ use crate::root::pg_callbacks::{
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::ktab::sift_ktab_spec;
+use sift_pg_base::abi::consts::ERRCODE_NULL_NOT_ALLOWED;
 
 use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4,
@@ -208,8 +208,8 @@ unsafe fn check_arg_required(
     if unsafe { crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo, argno) } {
         return unsafe {
             pg_error(
-                ERRCODE_INVALID_PARAM,
-                &format!("{func}: {name} must not be null"),
+                ERRCODE_NULL_NOT_ALLOWED,
+                &format!("{func}: the argument {name} must not be NULL"),
                 None,
                 None,
             )

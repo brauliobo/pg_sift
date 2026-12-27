@@ -368,7 +368,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut vals = [core::mem::zeroed::<CColValueWire>(); 4];
+        let mut vals = [core::mem::zeroed::<CColValueWire>(); sift_abi::format::SIFT_KEY_ORDER_MAX];
         let mut c = 0;
         let st = leaf::f2r_key_values(
             r,

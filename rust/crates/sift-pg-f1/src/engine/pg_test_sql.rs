@@ -88,13 +88,17 @@ unsafe fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftE
     Ok(ops)
 }
 
+unsafe fn open_relation(relid: u32) -> Result<*mut c_void, SiftError> {
+    let mut r = pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true);
+    unsafe { r.try_call()? };
+    Ok(r.p0)
+}
+
 unsafe fn open_rel_must_exist(
     relid: u32,
     is_table: bool,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true);
-    unsafe { r.try_call()? };
-    let rel = r.p0;
+    let rel = unsafe { open_relation(relid)? };
     let heap = if is_table {
         rel
     } else {
@@ -507,7 +511,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
     att: c_int,
     f: *mut c_void,
 ) -> Result<(), SiftError> {
-    let (rel, _) = unsafe { open_rel_must_exist(relid, is_table)? };
+    let rel = unsafe { open_relation(relid)? };
     let res = (|| -> Result<(), SiftError> {
         let heap_att = unsafe { heap_attribute(rel.cast(), is_table, att)? };
         let mut inp: SiftAggInputC = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -556,7 +560,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
             Ok(())
         })();
         let mut rcl = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true);
-        let _ = unsafe { rcl.try_call() };
+        unsafe { rcl.try_call()? };
         loop_res
     })();
     let _ = unsafe { relation_close(rel.cast(), NO_LOCK) };

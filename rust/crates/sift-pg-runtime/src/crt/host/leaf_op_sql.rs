@@ -455,8 +455,10 @@ pub(super) unsafe fn sql_status_guarded(
         let scratch = a_p2;
         let mut sa_p3 = core::ptr::null_mut();
         let mut sa_u1: u64 = 0;
+        let rollback = (*row.cast::<CStatusResult>()).check_derived_lag
+            || crate::csys::sql_api::api_am_is_derived((*cand.cast::<CStatusCandidate>()).am);
         st_try!(pg::sift_crt_pg_status_row(
-            cand, row, scratch, &mut sa_p3, &mut sa_u1, err
+            cand, row, scratch, rollback, &mut sa_p3, &mut sa_u1, err
         ));
         if !sa_p3.is_null() {
             let ed = &*sa_p3.cast::<CErrorDataHead>();

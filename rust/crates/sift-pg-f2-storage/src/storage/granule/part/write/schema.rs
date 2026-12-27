@@ -221,7 +221,14 @@ pub(super) fn part_promos(
                 && unsafe { sift_preagg_decl_distinct(decl.cast(), c as c_int) };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let skip_dim = unsafe { sift_preagg_decl_dim(decl.cast(), c as c_int) };
-            if skip_dist || skip_dim {
+            let skip_index = unsafe {
+                crate::f2::storage::part::skip_build::needs_dict_bitset(
+                    rows.skip_decl,
+                    c,
+                    dict_enc_n(dict),
+                )
+            };
+            if skip_dist || skip_dim || skip_index {
                 continue;
             }
         }

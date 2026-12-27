@@ -89,9 +89,9 @@ struct GroupsMemoEntry {
 
 struct ScopeJournalGlobals {
     j_memo: [JournalMemoEntry; JOURNAL_MEMO_N],
-    j_slot: usize,
+    j_slot: u32,
     g_memo: Vec<GroupsMemoEntry>,
-    g_slot: usize,
+    g_slot: u32,
     g_registered: bool,
     fail_at: c_int,
     steps: c_int,
@@ -313,8 +313,8 @@ pub(super) fn journals_open(
         }
         SJ.with(|s| {
             let mut g = s.borrow_mut();
-            let slot = g.j_slot % JOURNAL_MEMO_N;
-            g.j_slot = g.j_slot.wrapping_add(1);
+            let slot =
+                crate::datum_cache::memo_slot(&mut g.j_slot, JOURNAL_MEMO_N, c"journal_memo_ring");
             g.j_memo[slot] = entry;
         });
     }
@@ -492,8 +492,11 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                 let tc_tick = crate::host::sys::sift_cache_tick();
                 SJ.with(|s| {
                     let mut st = s.borrow_mut();
-                    let slot = st.g_slot % GROUPS_MEMO_N;
-                    st.g_slot = st.g_slot.wrapping_add(1);
+                    let slot = crate::datum_cache::memo_slot(
+                        &mut st.g_slot,
+                        GROUPS_MEMO_N,
+                        c"groups_memo_ring",
+                    );
                     st.g_memo[slot] = GroupsMemoEntry {
                         used: tc_tick,
                         index: idx_oid,

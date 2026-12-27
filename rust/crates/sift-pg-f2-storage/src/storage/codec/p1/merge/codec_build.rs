@@ -366,10 +366,12 @@ pub(crate) fn p1_build_shared_codecs_impl(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let dptr = unsafe { *sc.dicts.add(c) };
             let skip_promo = !dptr.is_null()
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && unsafe { (*dptr).n } <= SIFT_PAG_DIST_BM_BITS as u32
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                && unsafe { sift_r3_p1_preagg_decl_distinct(f.spec.preagg_decl, c as c_int) };
+                && unsafe {
+                    let nd = (*dptr).n;
+                    crate::f2::storage::part::skip_build::needs_dict_bitset(f.spec.skip_decl, c, nd)
+                        || (nd <= SIFT_PAG_DIST_BM_BITS as u32
+                            && sift_r3_p1_preagg_decl_distinct(f.spec.preagg_decl, c as c_int))
+                };
             if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo {
                 let col_in = CColIn {
                     kind: SIFT_CELL_STR as i32,

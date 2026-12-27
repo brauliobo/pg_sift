@@ -196,7 +196,32 @@ pub unsafe fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
 }
 
 pub fn sift_flip7_dc_retire_ring_slot() -> u32 {
-    RETIRE_RING_CUR.fetch_add(1, Ordering::Relaxed) & 31
+    ring_index(
+        RETIRE_RING_CUR.fetch_add(1, Ordering::Relaxed),
+        c"retire_ring",
+    ) & 31
+}
+
+#[inline]
+pub fn ring_index(at: u32, _site: &'static core::ffi::CStr) -> u32 {
+    #[cfg(feature = "testing")]
+    unsafe {
+        unsafe extern "C" {
+            static sift_ring_test_start: u32;
+            fn sift_ring_test_note(site: *const c_char, at: u32);
+        }
+        let shifted = at.wrapping_add(sift_ring_test_start);
+        sift_ring_test_note(_site.as_ptr(), shifted);
+        return shifted;
+    }
+    #[cfg(not(feature = "testing"))]
+    at
+}
+
+pub fn memo_slot(next: &mut u32, size: usize, site: &'static core::ffi::CStr) -> usize {
+    let at = *next;
+    *next = at.wrapping_add(1);
+    ring_index(at, site) as usize % size
 }
 
 pub unsafe fn sift_flip7_dc_dict_set_built(

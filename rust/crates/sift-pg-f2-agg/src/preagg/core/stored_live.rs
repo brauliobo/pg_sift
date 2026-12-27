@@ -207,7 +207,7 @@ pub(super) unsafe fn prior_cd_for_offer(
                         pl.manifest_version,
                         desc.part_gen,
                         or.snap as usize as u64,
-                        pl.partitions.add(k * 192) as usize as u64,
+                        pl.partitions.add(k) as usize as u64,
                     ];
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(or.g);
                     sift_pg_pp_call_c(

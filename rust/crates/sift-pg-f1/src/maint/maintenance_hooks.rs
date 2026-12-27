@@ -355,7 +355,7 @@ pub(crate) unsafe fn dv_settle_begin_rs(
         sift_cpg_mcxt_create(
             cxt,
             c"sift deletion records segment".as_ptr(),
-            true,
+            false,
             &mut segcx,
             eb,
         )
@@ -367,7 +367,7 @@ pub(crate) unsafe fn dv_settle_begin_rs(
         Ok(d) => d,
         Err(st) => return st,
     };
-    let rs = unsafe { sift_rs_dv_settle_new(index, segcx, segs, nsegs) };
+    let rs = unsafe { sift_rs_dv_settle_new(index, cxt, segcx, segs, nsegs) };
     let mut rec = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_palloc(cxt, SIFT_DV_REC_BYTES, false, &mut rec, eb) });
     unsafe {

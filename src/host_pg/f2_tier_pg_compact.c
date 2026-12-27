@@ -565,9 +565,9 @@ SiftStatus sift_tier_pg_op_try(int op, SiftTierPgOp *a, SiftErrBuf *err)
 				a->rel = sift_open_target((Oid) a->u0, AccessShareLock, ACL_SELECT);
 			else if (a->n0 == 2)
 				a->rel = sift_try_open_listed((Oid) a->u0, AccessShareLock, NULL);
-			else if (a->n0 == 3)
+			else if (a->n0 == 3 || a->n0 == 4)
 			{
-				if (a->u0 != 0)
+				if (a->n0 == 3)
 					(void) sift_rel_must_exist((Oid) a->u0);
 				PreventInTransactionBlock(true, a->s0 != NULL ? a->s0 : "sift.set_ttl()");
 			}

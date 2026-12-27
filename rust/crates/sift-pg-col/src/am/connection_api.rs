@@ -176,12 +176,10 @@ pub unsafe fn sift_col_alter_check(index: *mut HostRel, before: usize) {
                 Ok(o) => o,
                 Err(s) => return s,
             };
-            let mut c_before: u64 = 0;
             if nblks == 0 {
-            } else {
-                c_before = before as u64;
+                return access::sift_cm_reconcile(ops as *mut c_void, index.cast(), eb);
             }
-            access::sift_cm_alter_check(ops as *mut c_void, index.cast(), c_before, eb)
+            access::sift_cm_alter_check(ops as *mut c_void, index.cast(), before as u64, eb)
         });
     }
 }

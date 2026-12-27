@@ -82,7 +82,7 @@ fn btree_memo_slot() -> u32 {
     RING.with(|r| {
         let v = r.get();
         r.set(v.wrapping_add(1));
-        v % BTREE_MEMO_N
+        crate::datum_cache::ring_index(v, c"btree_memo_ring") % BTREE_MEMO_N
     })
 }
 

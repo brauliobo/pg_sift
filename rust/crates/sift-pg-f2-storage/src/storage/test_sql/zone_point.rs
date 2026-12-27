@@ -30,7 +30,6 @@ use crate::f2::storage::test_sql::host::{
     err_msg, err_param, host_call, pg_xact_ctx,
 };
 
-const F2T_ZONE_FLOAT: u32 = 0x80;
 const F2T_POINT_MIN_ROWS: i32 = 16384;
 use crate::f2::storage::abi::consts::F2T_POINT_ROW_BITS;
 const F2T_POINT_MAX_COMP: usize = 4;
@@ -211,6 +210,14 @@ pub fn sql_zone_verdict_i8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 }
 
 fn fmt_g(v: f64) -> String {
+    if v.is_infinite() {
+        return if v.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "Infinity"
+        }
+        .to_owned();
+    }
     if v == 0.0 {
         return if v.is_sign_negative() {
             "-0".to_owned()
@@ -237,7 +244,7 @@ pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         if !out.is_empty() {
             out.push(' ');
         }
-        let flt = (z.flags & F2T_ZONE_FLOAT) != 0;
+        let flt = (z.flags & sift_abi::format::SIFT_ZONE_FLOAT) != 0;
         if flt {
             out.push_str(&format!(
                 "{g}:{:x}:{}:{}:{}",

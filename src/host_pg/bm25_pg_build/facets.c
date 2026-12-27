@@ -262,6 +262,8 @@ SiftStatus bm25a_leaf_facet(int op, Bm25aCall *a, SiftErrBuf *err) {
 					put->tts_isnull[1] = false;
 				}
 				ExecStoreVirtualTuple(put);
+                if (sub == 1)
+                    tuplesort_puttupleslot(a->p[2], put);
 			} else if (sub == 3)
 				ExecClearTuple(a->p[0]);
 			else if (sub == 4) {

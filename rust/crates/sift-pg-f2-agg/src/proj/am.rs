@@ -410,7 +410,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
     let mut pv = SiftF2AsPgReq::default().p(0, rfr.p[2]).p(1, &raw mut pr);
     let _ = unsafe { sift_f2as_varattnos(&mut pv, err) };
     let base_store: *const c_void = unsafe { rd_off(base.as_ptr(), 8) };
-    let base_leaf: *const c_int = unsafe { rd_off(base.as_ptr(), 16) };
+    let base_leaf: *const i16 = unsafe { rd_off(base.as_ptr(), 16) };
     let leaf_attno: *const i16 = unsafe { rd_off(base_store, 200) };
     let mut pbl = 0u64;
     let mut bit = -1;

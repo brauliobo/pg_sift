@@ -111,6 +111,9 @@ pub(crate) unsafe fn derived_preserve_validated(
                     let set_sl = opt_slice(settled, nset);
                     let pw: Vec<_> = prev_sl.iter().map(to_wire_epoch).collect();
                     let sw: Vec<_> = set_sl.iter().map(to_wire_epoch).collect();
+                    crate::f2::preagg::common::f2c_phase_visit(
+                        crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS,
+                    );
                     let (merged, hdv) = merge_settled_epochs(&pw, &sw);
                     let p = host_alloc_bytes(
                         merged.len().max(1) * size_of::<SiftDerivedEpoch>(),

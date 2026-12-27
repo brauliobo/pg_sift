@@ -631,7 +631,7 @@ pub(crate) unsafe fn live_parts_inner(
             *units.add(n) = CLivePart {
                 desc: d.cast(),
                 record: r,
-                entry: (*pl).partitions.add(seg * 192).cast(),
+                entry: (*pl).partitions.add(seg).cast(),
                 tail: if sr.live {
                     (*pl).tails.add(seg)
                 } else {

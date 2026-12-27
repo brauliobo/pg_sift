@@ -700,12 +700,14 @@ sift_table_pg_read_trigger(FunctionCallInfo in_fc, bool in_bool, Oid *out_old_id
 	SIFT_HOST_TRY(err, status)
 	{
 		TriggerData *td = (TriggerData *)(in_fc)->context;
-		TupleDesc d = td->tg_relation->rd_att;
-		bool nl, is_upd = TRIGGER_FIRED_BY_UPDATE(td->tg_event);
+		TupleDesc d;
+		bool nl, is_upd;
 		Oid old_id, new_id = InvalidOid;
 		sift_check_catalog_trigger(in_fc,
 		                           in_bool == 0 ? "sift.table_paths_trg" : "sift.table_option_values_trg",
 		                           in_bool == 0 ? "sift.table_paths" : "sift.table_option_values");
+		d = td->tg_relation->rd_att;
+		is_upd = TRIGGER_FIRED_BY_UPDATE(td->tg_event);
 		old_id = DatumGetObjectId(heap_getattr(td->tg_trigtuple, 1, d, &nl));
 		if (nl)
 			old_id = InvalidOid;

@@ -467,6 +467,24 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
     }
 }
 
+unsafe fn require_names_args(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    function: &str,
+    args: &[(i32, &str)],
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    for &(i, name) in args {
+        if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
+            let msg =
+                CString::new(format!("{function}: the argument {name} must not be NULL")).unwrap();
+            return unsafe {
+                sift_r3_raise_err_try(20, msg.as_ptr(), ptr::null(), ptr::null(), eb)
+            };
+        }
+    }
+    SiftStatus::Ok
+}
+
 pub unsafe fn names_sql_dispatch(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -519,14 +537,9 @@ pub unsafe fn names_sql_dispatch(
             } else {
                 "sift._names_exprs"
             };
-            for (i, nm) in [(1, "from_name"), (2, "to_name")] {
-                if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
-                    let msg = CString::new(format!("{fn_nm}: {nm} must not be null")).unwrap();
-                    return unsafe {
-                        sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), ptr::null(), eb)
-                    };
-                }
-            }
+            crate::try_status!(unsafe {
+                require_names_args(fcinfo, fn_nm, &[(1, "from_name"), (2, "to_name")], eb)
+            });
             let (mut from, mut to) = (ptr::null_mut(), ptr::null_mut());
             crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut from, eb) });
             crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 2, &mut to, eb) });
@@ -557,15 +570,14 @@ pub unsafe fn names_sql_dispatch(
                 unsafe { *isnull = true };
                 return SiftStatus::Ok;
             }
-            for (i, nm) in [(0, "option"), (2, "from_name"), (3, "to_name")] {
-                if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
-                    let msg =
-                        CString::new(format!("sift._names_option: {nm} must not be null")).unwrap();
-                    return unsafe {
-                        sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), ptr::null(), eb)
-                    };
-                }
-            }
+            crate::try_status!(unsafe {
+                require_names_args(
+                    fcinfo,
+                    "sift._names_option",
+                    &[(0, "option"), (2, "from_name"), (3, "to_name")],
+                    eb,
+                )
+            });
             let (mut opt, mut val, mut from, mut to) = (
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -580,15 +592,14 @@ pub unsafe fn names_sql_dispatch(
             unsafe { crate::pg_prim::cstr_to_text_z(res, out, eb) }
         }
         46 => {
-            for (i, nm) in [(0, "rel"), (1, "column_name")] {
-                if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
-                    let msg =
-                        CString::new(format!("sift.suggest_paths: {nm} must not be null")).unwrap();
-                    return unsafe {
-                        sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), ptr::null(), eb)
-                    };
-                }
-            }
+            crate::try_status!(unsafe {
+                require_names_args(
+                    fcinfo,
+                    "sift.suggest_paths",
+                    &[(0, "rel"), (1, "column_name")],
+                    eb,
+                )
+            });
             let sample = if unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
                 2000
             } else {

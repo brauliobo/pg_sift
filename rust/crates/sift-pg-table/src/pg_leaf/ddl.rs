@@ -522,7 +522,7 @@ pub unsafe fn ddl_build_col_map_try(
             unsafe {
                 *m.missing_val.add(c) = mio.u0 as usize;
                 *m.missing_null.add(c) = mio.b1;
-                (*m.missing_cell.add(c)).isnull = mio.b1;
+                (*m.missing_cell.add(c)).isnull |= mio.b1;
             }
         }
     }

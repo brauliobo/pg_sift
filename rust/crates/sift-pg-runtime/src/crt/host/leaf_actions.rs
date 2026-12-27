@@ -217,7 +217,7 @@ pub(super) unsafe fn inspect_cat_trig_chk(
             1 => set_pg_err(
                 err,
                 ERRCODE_TRIGGER_VIOLATED,
-                &std::format!("{fn_name}: must be called as a BEFORE ROW trigger"),
+                &std::format!("{fn_name} is a BEFORE ROW trigger function"),
                 None,
                 None,
             ),

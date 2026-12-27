@@ -440,7 +440,6 @@ pub(crate) unsafe fn sift_r3_fold_clear(
                     out_st = st;
                     break;
                 }
-                f.removed += rem.max(0) as u64;
             }
         }
 

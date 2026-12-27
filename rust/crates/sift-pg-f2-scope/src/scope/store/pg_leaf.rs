@@ -369,6 +369,20 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
 ) -> SiftStatus {
     // SAFETY: `r_ptr` is a valid `CScopeChunkReader`.
     let r = unsafe { &*r_ptr.cast::<CScopeChunkReader>() };
+    #[cfg(feature = "testing")]
+    if len > 0 {
+        let lo = if off & SIFT_SCOPE_EXTENT_BIT != 0 {
+            u64::from(off as u32)
+        } else {
+            off + u64::from(r.root_prefix)
+        };
+        let block = sift_abi::pg::BLCKSZ as u64;
+        let blocks = (lo + len - 1) / block - lo / block + 1;
+        unsafe {
+            (*super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr()).packed_read_blocks +=
+                blocks as i64;
+        }
+    }
     if !r.cow.is_null() {
         // SAFETY: direct Rust call into `chunk_cow::sift_rs_f2b_cow_read`.
         return unsafe { sift_rs_f2b_cow_read(r_ptr.cast(), off, len, dst, err) };

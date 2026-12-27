@@ -179,6 +179,9 @@ pub(crate) unsafe fn sift_f2_pg_xlog_abort(x: &mut CSiftXlog) {
 
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
+    if keep_buf != 0 {
+        unsafe { sift_f2_pg_phase_visit(2) };
+    }
     unsafe {
         let xr = &mut *x;
         for i in 0..xr.n.max(0) as usize {

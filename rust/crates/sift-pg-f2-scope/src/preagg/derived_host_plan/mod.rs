@@ -752,7 +752,7 @@ pub(crate) unsafe fn sift_host_derived_progress_phase_finish(
 }
 
 pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
-    _base_rel: *mut c_void,
+    base_rel: *mut c_void,
     plan: *const CPlanSnapshot,
     ledger: *mut SiftDerivedLedger,
     epoch_cmp: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
@@ -779,6 +779,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
             for j in 0..(list.nparts as usize) {
                 let part = list.parts.add(j);
                 if (*part).level > 0 {
+                    crate::host::sift_dv_refresh_desc(base_rel.cast(), part.cast_mut().cast());
                     derived_epoch_add(ledger, pid, part.cast());
                 }
             }

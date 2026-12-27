@@ -260,6 +260,17 @@ pub(super) unsafe fn wt_shared_take(
             },
             err
         ));
+        #[cfg(feature = "testing")]
+        if sift_pg_f1::store::store_upd::sift_test_run_gap
+            .load(core::sync::atomic::Ordering::Relaxed)
+        {
+            let page = sift_pg_f1::store::store_entry::sift_alloc_page(
+                owner.cast(),
+                sift_f1_store::wire::SiftPageType::Free as u32,
+                0,
+            );
+            UnlockReleaseBuffer(page);
+        }
         *out_u2 = u64::from(start);
         *out_u3 = u64::from(got);
         SiftStatus::Ok

@@ -1,13 +1,13 @@
 //! Rust-owned DSM runtime tables (`McTable`, `RecycledShm`, `OrphanHints`,
 //! `WideIoShm`) and `swept_clean` cache set migrated out of `core_f2_*_pg.c`.
 
+use crate::host::pg_hash::PgHash;
 use crate::manifest::core_f2_leaf::Cf2Combine;
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use sift_pg_base::pg_leaf;
-use std::collections::HashSet;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -459,60 +459,68 @@ pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
 }
 
-/* ---- Swept-clean cache set (zero C HTAB boilerplate) ---- */
-
 thread_local! {
-    static SWEPT_CLEAN: RefCell<HashSet<(u32, u32, u32)>> = RefCell::new(HashSet::new());
+    static SWEPT_CLEAN: Cell<(PgHash, *mut sift_abi::HostMemCtx)> =
+        const { Cell::new((PgHash::EMPTY, core::ptr::null_mut())) };
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_swept_clean_oldest() -> u64 {
-    SWEPT_CLEAN.with(|s| {
-        if s.borrow().is_empty() {
-            u64::MAX
-        } else {
-            SWEPT_TICK.with(Cell::get)
-        }
-    })
+    if SWEPT_CLEAN.get().0.initialized() {
+        SWEPT_TICK.get()
+    } else {
+        u64::MAX
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
-    SWEPT_CLEAN.with(|s| {
-        let mut set = s.borrow_mut();
-        if set.is_empty() {
-            return false;
-        }
-        set.clear();
-        true
-    })
+    let (table, cx) = SWEPT_CLEAN.take();
+    if !table.initialized() {
+        return false;
+    }
+    unsafe { crate::host::sift_cache_delete_context(cx) };
+    true
 }
 
 pub(crate) unsafe fn swept_clean_op(loc: *const CRelFileLocator, op: core::ffi::c_int) -> bool {
-    let l = unsafe { *loc };
-    let key = (l.spc_oid, l.db_oid, l.rel_number);
+    let key = unsafe { &*loc };
     if op == 0 {
-        SWEPT_CLEAN.with(|s| {
-            s.borrow_mut().remove(&key);
-        });
+        let table = SWEPT_CLEAN.get().0;
+        if table.initialized() {
+            unsafe {
+                table.remove(key);
+            }
+        }
         return true;
     }
     if op == 1 {
-        let found = SWEPT_CLEAN.with(|s| s.borrow().contains(&key));
+        let table = SWEPT_CLEAN.get().0;
+        let found = table.initialized() && !unsafe { table.find(key) }.is_null();
         if found {
-            SWEPT_TICK.with(|t| t.set(crate::host::sift_cache_tick()));
+            SWEPT_TICK.set(crate::host::sift_cache_tick());
         }
         return found;
     }
     if !unsafe { sift_cache_room(8192) } {
         return false;
     }
-    unsafe { sift_cf2_rt_swept_cache_register() };
-    SWEPT_CLEAN.with(|s| {
-        s.borrow_mut().insert(key);
-    });
-    SWEPT_TICK.with(|t| t.set(crate::host::sift_cache_tick()));
+    let mut table = SWEPT_CLEAN.get().0;
+    if !table.initialized() {
+        unsafe {
+            sift_cf2_rt_swept_cache_register();
+            let cx =
+                crate::host::sift_cache_create_context(c"sift cache clean orphan sweeps".as_ptr());
+            table =
+                PgHash::create::<CRelFileLocator, CRelFileLocator>(cx, c"sift clean orphan sweeps");
+            SWEPT_CLEAN.set((table, cx));
+        }
+    }
+    unsafe {
+        table.enter(key);
+    }
+    SWEPT_TICK.set(crate::host::sift_cache_tick());
     if !unsafe { sift_cache_commit() } {
         sift_rs_swept_clean_evict();
         return false;

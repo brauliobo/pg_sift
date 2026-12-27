@@ -66,7 +66,6 @@ use super::derived_abi::{
     SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader,
     SiftDerivedRecord, SiftDerivedSourcePart,
 };
-
 use super::derived_maint_api::check::CCheckMetaTotals;
 use super::derived_maint_api::tail::{CPartTailInfo, CTailCoarse};
 use super::derived_ops::SiftExtentC;
@@ -714,7 +713,6 @@ pub(crate) unsafe fn sift_host_derived_progress_part_done(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_set_build_parts_test(n: c_int, build: *const c_void) {
     #[cfg(feature = "testing")]
-    // SAFETY: reads output written count.
     unsafe {
         let guard = derived_build_guard_ptr(build.cast_mut().cast())
             .cast::<crate::host::CSiftUncommittedGuard>();

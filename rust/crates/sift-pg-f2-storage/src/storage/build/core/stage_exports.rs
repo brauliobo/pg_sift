@@ -26,6 +26,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
+        sift_r3_st_phase_visit(8);
         let cur_cx = sift_r3_mcxt_current();
         let mut cx = ptr::null_mut();
         check_host(

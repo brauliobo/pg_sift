@@ -705,7 +705,7 @@ static struct
 	char	   *text;
 	SiftScopeSpecs *specs;
 }			ap_specs_memo[8];
-static SiftRing ap_specs_memo_ring;
+static SiftRing specs_memo_ring;
 static SiftScopeMemoRing ap_specs_ring = SIFT_SCOPE_MEMO_RING(ap_specs_memo);
 static const SiftCacheKind ap_specs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_specs", &ap_specs_ring);
 static bool ap_specs_reg;
@@ -719,7 +719,7 @@ static struct
 	int			n;
 	SiftScopeLeg legs[2];
 }			ap_legs_memo[4];
-static SiftCatMemo ap_legs_memo_ring;
+static SiftCatMemo legs_memo_ring;
 static SiftScopeMemoRing ap_legs_ring = SIFT_SCOPE_MEMO_RING(ap_legs_memo);
 static const SiftCacheKind ap_legs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_legs", &ap_legs_ring);
 static bool ap_legs_reg;
@@ -840,15 +840,15 @@ ap_d_pb_plan_refuse(SiftApArgs *a)
 		else if (k == 98)
 			sift_scope_memo_register(&ap_specs_reg, &ap_specs_kind);
 		else if (k == 97)
-			*a = (SiftApArgs) {.p = {ap_specs_memo}, .u = {SIFT_RING_SLOT(ap_specs_memo_ring, lengthof(ap_specs_memo))}};
+			*a = (SiftApArgs) {.p = {ap_specs_memo}, .u = {SIFT_RING_SLOT(specs_memo_ring, lengthof(ap_specs_memo))}};
 		else if (k == 96)
-			*a = (SiftApArgs) {.p = {ap_legs_memo}, .u = {sift_catmemo_begin(&ap_legs_memo_ring)}};
+			*a = (SiftApArgs) {.p = {ap_legs_memo}, .u = {sift_catmemo_begin(&legs_memo_ring)}};
 		else if (k == 95)
-			a->u[0] = sift_catmemo_valid(&ap_legs_memo_ring, a->u[2]);
+			a->u[0] = sift_catmemo_valid(&legs_memo_ring, a->u[2]);
 		else if (k == 94)
 		{
 			sift_scope_memo_register(&ap_legs_reg, &ap_legs_kind);
-			*a = (SiftApArgs) {.p = {ap_legs_memo}, .u = {SIFT_CATMEMO_SLOT(ap_legs_memo_ring, lengthof(ap_legs_memo))}};
+			*a = (SiftApArgs) {.p = {ap_legs_memo}, .u = {SIFT_CATMEMO_SLOT(legs_memo_ring, lengthof(ap_legs_memo))}};
 		}
 		return;
 	}

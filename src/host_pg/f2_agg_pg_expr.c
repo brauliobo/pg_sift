@@ -207,8 +207,12 @@ F2AS_READ(sift_f2as_scan_stat,
 		F2_STAT_ADD(strides_pruned, r->u64[0]);
 	else if (r->i32[1] == 2)
 		F2_STAT(partitions_time_skipped);
-	else
+	else if (r->i32[1] == 3)
 		F2_STAT_ADD(parts_time_skipped, r->u64[0]);
+	else if (r->i32[1] == 4)
+		F2_STAT_ADD(prefetched, r->u64[0]);
+	else if (r->i32[1] == 5)
+		sift_stat_add(SIFT_STAT_ROWS_DIRTY, (int64) r->u64[0]);
 )
 F2AS_CALL(sift_f2as_scan_gate, SIFT_F2_GATE(SIFT_F2_GATE_PROJ_SCAN_REST);)
 F2AS_READ(sift_f2as_costs,

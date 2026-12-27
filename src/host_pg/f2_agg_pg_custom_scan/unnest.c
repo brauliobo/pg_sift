@@ -416,8 +416,8 @@ sift_f2agg_unnest_qual(UnRun *run, uint64 tid, bool *found, bool *kept, SiftErrB
 		*found = sift_agg_vet_fetch(&run->vet, tid);
 		if (run->econtext)
 		{
-			run->hrow->tts_tid = run->vet.slot->tts_tid;
 			run->econtext->ecxt_scantuple = ExecCopySlot(run->hrow, run->vet.slot);
+			run->hrow->tts_tid = run->vet.slot->tts_tid;
 			ResetExprContext(run->econtext);
 		}
 		*kept = !run->hqual || ExecQual(run->hqual, run->econtext);

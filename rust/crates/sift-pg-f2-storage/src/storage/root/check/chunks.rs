@@ -435,7 +435,7 @@ unsafe fn row_mark(
         f: 0.0,
         p: ptr::null(),
         len: 0,
-    }; 4];
+    }; sift_abi::format::SIFT_KEY_ORDER_MAX];
     let mut eb = SiftErrBuf::zeroed();
     for (k, kv_slot) in kvs.iter_mut().enumerate().take(nk) {
         // SAFETY: `cc.sort_cols` holds `nk` indices, each `< ncols`.

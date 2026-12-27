@@ -168,6 +168,7 @@ impl crate::types::TidIndex {
         hi: u64,
         mut f: F,
     ) -> bool {
+        unsafe { crate::pg_leaf::sift_f2_pg_phase_visit_tbl(2) };
         let n = self.slots.len();
         if n > 0 {
             let mut stack = [0usize; 64];

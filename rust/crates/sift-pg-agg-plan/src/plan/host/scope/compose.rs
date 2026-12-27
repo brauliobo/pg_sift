@@ -69,9 +69,9 @@ use crate::hooks::sift_scope_pairs_multiset;
 
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
-    fn hash_seq_init(st: *mut c_void, ht: *mut c_void);
-    fn hash_seq_search(st: *mut c_void) -> *mut c_void;
+
 }
+use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
 
 pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];

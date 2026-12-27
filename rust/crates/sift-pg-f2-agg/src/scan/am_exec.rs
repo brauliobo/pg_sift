@@ -376,7 +376,7 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf
     let dirty = unsafe { rd_off::<u64>(s, OFF_S_DIRTY_ROWS) };
     let grans = unsafe { rd_off::<*const c_void>(s, OFF_S_GRANS) };
     if dirty > 0 && grans.is_null() {
-        unsafe { sift_f2as_pg_stat_add(2, dirty) };
+        unsafe { sift_f2as_pg_stat_add(5, dirty) };
     }
     unsafe { scan_sort_end_impl(s, err) };
     return_on_error!(err);
@@ -803,7 +803,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 };
                 if !err_failed(err) && pf > 0 {
                     unsafe {
-                        sift_f2as_pg_stat_add(3, pf);
+                        sift_f2as_pg_stat_add(4, pf);
                         if !grans.is_null() {
                             *grans.add(OFF_GRANS_AIO_BATCHES).cast::<u64>() += 1;
                             *grans.add(OFF_GRANS_AIO_BLOCKS).cast::<u64>() += pf;

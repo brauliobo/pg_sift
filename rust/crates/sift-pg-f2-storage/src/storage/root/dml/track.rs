@@ -1,11 +1,11 @@
 //! Format 2 `track_changes` trigger, unchanged notes, witness/seal state machine,
 //! readiness, and reconcile (replaces `src/host_pg/f2_root_pg_track.c`).
 
+use crate::host::pg_hash::PgHash;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
-use std::collections::HashMap;
 
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -40,16 +40,18 @@ pub struct CTrackWitness {
     pub xmin: u32,
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash)]
+#[repr(C)]
+#[derive(Copy, Clone)]
 struct UnchangedKey {
     spc_oid: u32,
     db_oid: u32,
     rel_number: u32,
-    tid: u64,
+    tid: [u32; 2],
 }
 
-#[derive(Copy, Clone)]
+#[repr(C)]
 struct UnchangedNote {
+    key: UnchangedKey,
     subid: u32,
     cid: u32,
 }
@@ -64,10 +66,10 @@ struct TriggerMemo {
 }
 
 struct DmlTrackState {
-    unchanged: HashMap<UnchangedKey, UnchangedNote>,
+    unchanged: PgHash,
     unchanged_reg: bool,
     memo: [TriggerMemo; TRIGGER_MEMO_N],
-    memo_next: usize,
+    memo_next: u32,
     asked_oid: u32,
     asked_at: i64,
 }
@@ -75,7 +77,7 @@ struct DmlTrackState {
 impl DmlTrackState {
     fn new() -> Self {
         Self {
-            unchanged: HashMap::new(),
+            unchanged: PgHash::default(),
             unchanged_reg: false,
             memo: [TriggerMemo::default(); TRIGGER_MEMO_N],
             memo_next: 0,
@@ -117,11 +119,21 @@ use super::track_prims::{
 };
 
 unsafe extern "C" fn unchanged_xact_end_cb() {
-    TRACK.with(|c| c.borrow_mut().unchanged.clear());
+    TRACK.with(|c| c.borrow_mut().unchanged = PgHash::default());
 }
 
 unsafe extern "C" fn unchanged_subxact_abort_cb(subid: u32) {
-    TRACK.with(|c| c.borrow_mut().unchanged.retain(|_, v| v.subid < subid));
+    let table = TRACK.with(|c| c.borrow().unchanged);
+    if table.initialized() {
+        unsafe {
+            table.visit(|entry| {
+                let note = entry.cast::<UnchangedNote>();
+                if (*note).subid >= subid {
+                    table.remove(&(*note).key);
+                }
+            });
+        }
+    }
 }
 
 /// Called from C trigger delta staging to consume an unchanged note.
@@ -137,14 +149,21 @@ pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
         spc_oid: loc.spc_oid,
         db_oid: loc.db_oid,
         rel_number: loc.rel_number,
-        tid,
+        tid: [tid as u32, (tid >> 32) as u32],
     };
-    TRACK.with(|c| {
-        c.borrow_mut()
-            .unchanged
-            .remove(&key)
-            .is_some_and(|n| n.cid == cid)
-    })
+    let table = TRACK.with(|c| c.borrow().unchanged);
+    if !table.initialized() {
+        return false;
+    }
+    unsafe {
+        let note = table.find(&key).cast::<UnchangedNote>();
+        if note.is_null() {
+            return false;
+        }
+        let matches = (*note).cid == cid;
+        table.remove(&key);
+        matches
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -170,25 +189,37 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
     if !on {
         return;
     }
-    TRACK.with(|c| {
-        let mut st = c.borrow_mut();
-        if !st.unchanged_reg {
-            unsafe {
-                sift_f2s3_trk_reg_xact_cbs(unchanged_xact_end_cb, unchanged_subxact_abort_cb)
-            };
-            st.unchanged_reg = true;
-        }
-        if st.unchanged.len() >= work_mem_kb.saturating_mul(UNCHANGED_NOTES_PER_KB) {
-            return;
-        }
-        let key = UnchangedKey {
-            spc_oid: loc.spc_oid,
-            db_oid: loc.db_oid,
-            rel_number: loc.rel_number,
-            tid,
-        };
-        st.unchanged.insert(key, UnchangedNote { subid, cid });
+    let (mut table, registered) = TRACK.with(|c| {
+        let st = c.borrow();
+        (st.unchanged, st.unchanged_reg)
     });
+    if !registered {
+        unsafe { sift_f2s3_trk_reg_xact_cbs(unchanged_xact_end_cb, unchanged_subxact_abort_cb) };
+        TRACK.with(|c| c.borrow_mut().unchanged_reg = true);
+    }
+    if !table.initialized() {
+        table = unsafe {
+            PgHash::create::<UnchangedKey, UnchangedNote>(
+                sift_pg_base::pg::externs::TopTransactionContext,
+                c"sift_col indexUnchanged notes",
+            )
+        };
+        TRACK.with(|c| c.borrow_mut().unchanged = table);
+    }
+    if unsafe { table.len() } >= work_mem_kb.saturating_mul(UNCHANGED_NOTES_PER_KB) {
+        return;
+    }
+    let key = UnchangedKey {
+        spc_oid: loc.spc_oid,
+        db_oid: loc.db_oid,
+        rel_number: loc.rel_number,
+        tid: [tid as u32, (tid >> 32) as u32],
+    };
+    unsafe {
+        let note = table.enter(&key).cast::<UnchangedNote>();
+        (*note).cid = cid;
+        (*note).subid = subid;
+    }
 }
 
 pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
@@ -292,8 +323,11 @@ unsafe fn trigger_state(
     if unsafe { sift_f2s3_trk_catmemo_valid(g) } {
         TRACK.with(|c| {
             let mut st = c.borrow_mut();
-            let slot = st.memo_next % TRIGGER_MEMO_N;
-            st.memo_next = st.memo_next.wrapping_add(1);
+            let slot = sift_pg_col::datum_cache::memo_slot(
+                &mut st.memo_next,
+                TRIGGER_MEMO_N,
+                c"trigger_memo_ring",
+            );
             st.memo[slot] = TriggerMemo {
                 heap: heap_oid,
                 index: index_oid,

@@ -1,6 +1,7 @@
 //! Rust orchestration for Format 1 DV settle/fold/rekey and net preagg sidecar maintenance
 //! (`maint/{dvfold,net}.c`).
 
+use crate::guard::host_try;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_live_impl;
@@ -31,6 +32,7 @@ use sift_abi::ffi::CSiftExtent;
 #[derive(Debug)]
 pub struct DvSettleRs {
     index: *mut HostRel,
+    cxt: *mut HostMemCtx,
     segcx: *mut HostMemCtx,
     segs: Vec<SiftSegEntry>,
     seg: *mut SiftColSegmentC,
@@ -56,6 +58,14 @@ impl DvSettleRs {
             let seg = unsafe { cseg_open_impl(self.index, &self.segs[pos], self.segcx) }?;
             self.seg = seg;
         }
+        host_try(|eb| unsafe {
+            crate::col::pg_prim::sift_cpg_mem_assert(
+                c"col_dv_settle".as_ptr(),
+                self.cxt,
+                crate::col::pg_prim::sift_cpg_mem_budget(2, 1, 1),
+                eb,
+            )
+        })?;
         Ok(self.seg)
     }
 
@@ -75,6 +85,7 @@ impl DvSettleRs {
 /// All pointers must be valid.
 pub unsafe fn sift_rs_dv_settle_new(
     index: *mut HostRel,
+    cxt: *mut HostMemCtx,
     segcx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -87,6 +98,7 @@ pub unsafe fn sift_rs_dv_settle_new(
     let nw = crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS);
     let st = Box::new(DvSettleRs {
         index,
+        cxt,
         segcx,
         segs: imm,
         seg: ptr::null_mut(),

@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
     run_pg_out(ptr::null_mut(), (), || {
         let mut eb = SiftErrBuf::zeroed();
         let mut p_op = CTierPgOp {
-            n0: 3,
+            n0: 4,
             s0: c"sift.drop_parts_before()".as_ptr(),
             ..Default::default()
         };

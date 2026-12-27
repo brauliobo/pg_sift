@@ -638,9 +638,9 @@ CRT_BEGIN(SiftStatus sift_crt_pg_run_step(SiftCheckStep step, void *arg, MemoryC
 	*error = sift_run_in_subxact(step, arg, NULL, cx, 0);
 	*code = *error ? (*error)->sqlerrcode : 0;
 CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_status_row(void *candidate, void *row, MemoryContext cx, ErrorData **error, uint64 *result, SiftErrBuf *err))
+CRT_BEGIN(SiftStatus sift_crt_pg_status_row(void *candidate, void *row, MemoryContext cx, bool rollback, ErrorData **error, uint64 *result, SiftErrBuf *err))
 	CrtSubtransaction st = {candidate, row, false};
-	*error = sift_run_in_subxact(status_candidate, &st, cx, CurrentMemoryContext, 0);
+	*error = sift_run_in_subxact(status_candidate, &st, cx, CurrentMemoryContext, rollback ? SIFT_SUBXACT_ROLLBACK : 0);
 	*result = st.result;
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_extent_add(SiftExtentList *p0, uint64 u0, SiftErrBuf *err), sift_extlist_add(p0, (BlockNumber) u0);)

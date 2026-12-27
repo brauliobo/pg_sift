@@ -79,9 +79,18 @@ F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 		SIFT_POINT((const char *) io->cp0);
 	else if (io->a == 1)
 		sift_test_phase_wait_id((int) io->b);
-	else if (io->a == 2 && io->b == 0)
-		sift_phase_visit(sift_resource_id(table_visibility_pending, pending_dead_visits, count));
-	else if (io->a == 3)
+	else if (io->a == 2) {
+#ifdef SIFT_TESTING
+		static const SiftResourceId ids[] = {
+			sift_resource_id(table_visibility_pending, pending_dead_visits, count),
+			sift_resource_id(core_cache_point, granule_idle_visits, count),
+			sift_resource_id(col_tid_locate, tid_index_visit_visits, count),
+			sift_resource_id(core_maint_partition, table_vacuum_visits, count),
+			sift_resource_id(core_maint_partition, settle_all_visits, count),
+		};
+		sift_phase_visit(ids[io->b]);
+#endif
+	} else if (io->a == 3)
 		io->b = MyDatabaseId;
 	else if (io->a == 4)
 		io->p1 = TopTransactionContext;

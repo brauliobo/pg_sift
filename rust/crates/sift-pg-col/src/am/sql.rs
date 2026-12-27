@@ -558,11 +558,11 @@ unsafe fn sql_proj_index_sql(
     for (i, nm) in [(0, "index"), (1, "source"), (2, "leaves"), (5, "conc")] {
         if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
             let msg = std::ffi::CString::new(std::format!(
-                "sift._projection_index_sql: {nm} must not be null"
+                "sift._projection_index_sql: the argument {nm} must not be NULL"
             ))
             .unwrap();
             return unsafe {
-                sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), ptr::null(), err)
+                sift_r3_raise_err_try(20, msg.as_ptr(), ptr::null(), ptr::null(), err)
             };
         }
     }

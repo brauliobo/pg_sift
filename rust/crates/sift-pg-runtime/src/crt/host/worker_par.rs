@@ -376,7 +376,9 @@ pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_stop(ldr: *mut HostParallelLeader) {
     unsafe {
+        super::pg::sift_crt_pg_hold_interrupts();
         super::leaf_q_rt::terminate_workers(ldr, true);
+        super::pg::sift_crt_pg_resume_interrupts();
     }
 }
 

@@ -212,6 +212,7 @@ pub const F2C_PV_DER_STATUS: c_int = 75;
 pub const F2C_PV_DER_LEDGER_GENS: c_int = 76;
 pub const F2C_PV_DER_LIST_REFS_MATCH: c_int = 77;
 pub const F2C_PV_PREAGG_VALIDATE_LOOKUP: c_int = 78;
+pub const F2C_PV_MERGE_SETTLED_EPOCHS: c_int = 79;
 pub const F2C_PV_RANGE_CLEAN_IN_PLAN: c_int = 80;
 pub const F2C_PV_DER_REFRESH: c_int = 81;
 pub const F2C_PV_LIVE_TAIL_PART: c_int = 82;

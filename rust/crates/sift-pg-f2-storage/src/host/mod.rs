@@ -6,6 +6,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "host-pg")]
 use std::sync::OnceLock;
 #[cfg(feature = "host-pg")]
+pub mod pg_hash;
+#[cfg(feature = "host-pg")]
 mod trampoline;
 #[cfg(feature = "host-pg")]
 pub use trampoline::{host_try, host_try_unit};
