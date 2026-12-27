@@ -23,34 +23,30 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
     ok_out: &mut bool,
     has_zone_out: &mut bool,
     z_out: &mut CSiftZone,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let gd = &*(*pin).gdir.add(g as usize);
-            *nrows_out = gd.nrows;
-            *data_len_out = gd.data_len;
-            let mut eligible_out = false;
-            f2e_pin_eligible(
-                schema.cast_mut(),
-                pp.cast_mut(),
-                g,
-                want,
-                ncols,
-                &mut eligible_out,
-            );
-            *ok_out = eligible_out;
-            *has_zone_out = false;
-            if eligible_out && zone_leaf >= 0 {
-                let zptr =
-                    crate::f2::storage::part::pin_scan::pin_zones(rel, pin.cast(), zone_leaf)?;
-                if !zptr.is_null() {
-                    *has_zone_out = true;
-                    *z_out = *zptr.cast::<CSiftZone>().add(g as usize);
-                }
+        let gd = &*(*pin).gdir.add(g as usize);
+        *nrows_out = gd.nrows;
+        *data_len_out = gd.data_len;
+        let mut eligible_out = false;
+        f2e_pin_eligible(
+            schema.cast_mut(),
+            pp.cast_mut(),
+            g,
+            want,
+            ncols,
+            &mut eligible_out,
+        );
+        *ok_out = eligible_out;
+        *has_zone_out = false;
+        if eligible_out && zone_leaf >= 0 {
+            let zptr = crate::f2::storage::part::pin_scan::pin_zones(rel, pin.cast(), zone_leaf)?;
+            if !zptr.is_null() {
+                *has_zone_out = true;
+                *z_out = *zptr.cast::<CSiftZone>().add(g as usize);
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 
@@ -70,48 +66,45 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     last_cf: *const c_void,
     pp_out: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut exc = core::ptr::null();
-            let mut nexc: c_int = 0;
-            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-                rel,
-                pin.cast_mut().cast(),
-                &mut nexc,
-                &mut exc,
-            )?;
-            let ntp = usize::try_from(ntpreds).unwrap_or(0);
-            for k in 0..ntp {
-                let col = *tpreds.byte_add(k * 32).cast::<c_int>();
-                if crate::f2::storage::part::pin_scan::sift_f2_exc_has(exc, nexc, g, col) {
-                    *ok_out = false;
-                    return Ok(());
-                }
+        let mut exc = core::ptr::null();
+        let mut nexc: c_int = 0;
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
+            rel,
+            pin.cast_mut().cast(),
+            &mut nexc,
+            &mut exc,
+        )?;
+        let ntp = usize::try_from(ntpreds).unwrap_or(0);
+        for k in 0..ntp {
+            let col = *tpreds.byte_add(k * 32).cast::<c_int>();
+            if crate::f2::storage::part::pin_scan::sift_f2_exc_has(exc, nexc, g, col) {
+                *ok_out = false;
+                return Ok(());
             }
-            let mut ready = false;
-            crate::guard::host_try(|eb| {
-                f2e_pin_predicates(
-                    cx,
-                    rel,
-                    schema.cast_mut(),
-                    pin.cast_mut(),
-                    tpreds.cast_mut(),
-                    if last_same { last_cf } else { tcf }.cast_mut(),
-                    tcf_ok,
-                    pp_out,
-                    exc.cast_mut().cast(),
-                    ntpreds,
-                    nexc,
-                    last_same,
-                    &mut ready,
-                    eb,
-                )
-            })?;
-            *ok_out = ready;
-            Ok(())
-        })
+        }
+        let mut ready = false;
+        crate::guard::host_try(|eb| {
+            f2e_pin_predicates(
+                cx,
+                rel,
+                schema.cast_mut(),
+                pin.cast_mut(),
+                tpreds.cast_mut(),
+                if last_same { last_cf } else { tcf }.cast_mut(),
+                tcf_ok,
+                pp_out,
+                exc.cast_mut().cast(),
+                ntpreds,
+                nexc,
+                last_same,
+                &mut ready,
+                eb,
+            )
+        })?;
+        *ok_out = ready;
+        Ok(())
     }
 }
 
@@ -128,84 +121,73 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
     decided: *const bool,
     slot: *mut CPinSlot,
     new_slab_cap: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let pin = *c_part.cast::<*mut CSiftF2PartPin>();
-            let gd = &*(*pin).gdir.add(g as usize);
-            let mut wmask = [false; 1024];
-            let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
-            core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
+        let pin = *c_part.cast::<*mut CSiftF2PartPin>();
+        let gd = &*(*pin).gdir.add(g as usize);
+        let mut wmask = [false; 1024];
+        let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
+        core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
 
-            crate::guard::host_try(|eb| {
-                f2e_pin_reserve(
-                    cx,
-                    c_part.cast_mut(),
-                    decided,
-                    wmask.as_mut_ptr(),
-                    slot,
-                    new_slab_cap,
-                    eb,
-                )
-            })?;
-            let slab = (*slot).slab;
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-                    rel,
-                    (*pin).part.cast(),
-                    g,
-                    wmask.as_ptr(),
-                    gd,
-                    slab.cast(),
-                    eb,
-                )
-            })?;
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::core::sift_rs_granule_open_part(
-                    rel,
-                    (*pin).part.cast(),
-                    slab.cast(),
-                    gd.data_len,
-                    gd,
-                    &mut (*slot).view,
-                    eb,
-                )
-            })?;
+        crate::guard::host_try(|eb| {
+            f2e_pin_reserve(
+                cx,
+                c_part.cast_mut(),
+                decided,
+                wmask.as_mut_ptr(),
+                slot,
+                new_slab_cap,
+                eb,
+            )
+        })?;
+        let slab = (*slot).slab;
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
+            rel,
+            (*pin).part.cast(),
+            g,
+            wmask.as_ptr(),
+            gd,
+            slab.cast(),
+        )?;
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            rel,
+            (*pin).part.cast(),
+            slab.cast(),
+            gd.data_len,
+            gd,
+            &mut (*slot).view,
+        )?;
 
+        crate::guard::host_try(|eb| f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr(), eb))?;
+        (*slot).part = c_part;
+        (*slot).granule = g;
+        (*slot).job = jobno;
+        (*slot).nrows = gd.nrows;
+        (*slot).decided = decided;
+        let mut dg = core::ptr::null();
+        crate::guard::host_try(|eb| {
+            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
+                rel,
+                pin.cast(),
+                g,
+                &mut dg,
+                eb,
+            )
+        })?;
+        let mut ndead = 0u16;
+        if !dg.is_null() {
             crate::guard::host_try(|eb| {
-                f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr(), eb)
-            })?;
-            (*slot).part = c_part;
-            (*slot).granule = g;
-            (*slot).job = jobno;
-            (*slot).nrows = gd.nrows;
-            (*slot).decided = decided;
-            let mut dg = core::ptr::null();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                    rel,
-                    pin.cast(),
-                    g,
-                    &mut dg,
+                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
+                    dg,
+                    snap,
+                    (*slot).dead.as_mut_ptr(),
+                    &mut ndead,
                     eb,
                 )
             })?;
-            let mut ndead = 0u16;
-            if !dg.is_null() {
-                crate::guard::host_try(|eb| {
-                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
-                        dg,
-                        snap,
-                        (*slot).dead.as_mut_ptr(),
-                        &mut ndead,
-                        eb,
-                    )
-                })?;
-            }
-            (*slot).any_dead = ndead > 0;
-            Ok(())
-        })
+        }
+        (*slot).any_dead = ndead > 0;
+        Ok(())
     }
 }
 
@@ -214,59 +196,47 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
     c_part: *const c_void,
     g: u32,
     tids_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let pin = *c_part.cast::<*mut CSiftF2PartPin>();
-            let part = (*pin).part;
-            let gd = &*(*pin).gdir.add(g as usize);
-            let ncols = usize::from((*part).hdr.ncols).max(1);
-            let none = vec![false; ncols];
-            let rec = crate::f2::storage::common::pg_alloc_cur(
-                usize::try_from(gd.data_len).unwrap_or(0).max(1),
-                false,
-            )?;
-            struct FreeRec(*mut c_void);
-            impl Drop for FreeRec {
-                fn drop(&mut self) {
-                    unsafe { crate::f2::storage::abi::base::pg_free(self.0) };
-                }
+        let pin = *c_part.cast::<*mut CSiftF2PartPin>();
+        let part = (*pin).part;
+        let gd = &*(*pin).gdir.add(g as usize);
+        let ncols = usize::from((*part).hdr.ncols).max(1);
+        let none = vec![false; ncols];
+        let rec = crate::f2::storage::common::pg_alloc_cur(
+            usize::try_from(gd.data_len).unwrap_or(0).max(1),
+            false,
+        )?;
+        struct FreeRec(*mut c_void);
+        impl Drop for FreeRec {
+            fn drop(&mut self) {
+                unsafe { crate::f2::storage::abi::base::pg_free(self.0) };
             }
-            let rg = FreeRec(rec.cast());
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-                    rel,
-                    part.cast(),
-                    g,
-                    none.as_ptr(),
-                    gd,
-                    rg.0.cast(),
-                    eb,
-                )
-            })?;
-            let mut v: CGranuleView = core::mem::zeroed();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::core::sift_rs_granule_open_part(
-                    rel,
-                    part.cast(),
-                    rg.0.cast(),
-                    gd.data_len,
-                    gd,
-                    &mut v,
-                    eb,
-                )
-            })?;
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::core::sift_rs_granule_tids_head(
-                    &v,
-                    c_int::from(gd.nrows),
-                    tids_out,
-                    eb,
-                )
-            })?;
-            Ok(())
-        })
+        }
+        let rg = FreeRec(rec.cast());
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
+            rel,
+            part.cast(),
+            g,
+            none.as_ptr(),
+            gd,
+            rg.0.cast(),
+        )?;
+        let mut v: CGranuleView = core::mem::zeroed();
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            rel,
+            part.cast(),
+            rg.0.cast(),
+            gd.data_len,
+            gd,
+            &mut v,
+        )?;
+        crate::f2::storage::granule::core::sift_rs_granule_tids_head(
+            &v,
+            c_int::from(gd.nrows),
+            tids_out,
+        )?;
+        Ok(())
     }
 }
 

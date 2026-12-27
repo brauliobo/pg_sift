@@ -255,7 +255,9 @@ pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_bytes`.
-    unsafe { sift_r3_part_read_bytes(rel, part, off, len, dst, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_r3_part_read_bytes(rel, part, off, len, dst))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(

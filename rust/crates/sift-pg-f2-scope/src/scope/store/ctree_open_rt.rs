@@ -25,7 +25,7 @@ use super::cow_api::sift_ctree_read;
 use super::cow_root::sift_rs_f2b_scope_root_read;
 use super::ctree_flip::{sift_rs_f2b_ctree_populate_reader, sift_rs_f2b_ctree_validate_hdr};
 use super::delta_journal::sift_rs_f2b_dj_open;
-use super::pack_open::{sift_rs_f2b_ctree_open, sift_rs_f2b_scope_open_part};
+use super::pack_open::sift_rs_f2b_ctree_open;
 use super::pg_leaf::{
     sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
     sift_pg_corrupt, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_section,
@@ -113,24 +113,13 @@ pub(crate) unsafe fn open_part_then(
     rel: *mut HostRel,
     blk: u32,
     gen_id: u64,
-    m: *mut c_void,
-    flags: u32,
-    ok_out: *mut bool,
     err: *mut SiftErrBuf,
-    opener: unsafe fn(
-        *mut HostRel,
-        *const c_void,
-        *mut c_void,
-        u32,
-        *mut bool,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    opener: impl FnOnce(*const c_void) -> SiftStatus,
 ) -> SiftStatus {
     let mut part: *mut c_void = ptr::null_mut();
     // SAFETY: opens part at `(blk, gen_id)`.
     crate::try_status!(unsafe { sift_pg_part_open(rel, blk, gen_id, 0, &mut part, err) });
-    // SAFETY: invokes `opener` on opened `part`.
-    unsafe { opener(rel, part, m, flags, ok_out, err) }
+    opener(part)
 }
 
 pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
@@ -143,16 +132,9 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
     let sref = unsafe { &*sref_ptr };
     let mut ok = false;
     crate::try_status!(unsafe {
-        open_part_then(
-            rel,
-            sref.header_blk,
-            sref.meta_gen,
-            m,
-            flags,
-            &mut ok,
-            err,
-            sift_rs_f2b_scope_open_part,
-        )
+        open_part_then(rel, sref.header_blk, sref.meta_gen, err, |part| {
+            sift_f2b_hook_scope_open_part_run(rel, part, m, flags, &mut ok, err)
+        })
     });
     if !ok {
         let msg = format!("The summary of scope {} is damaged.", sref.scope_ord);

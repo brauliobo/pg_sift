@@ -129,13 +129,19 @@ pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
     host_try(|eb| unsafe { host_system::bm25a_check_stack_try(eb) })
 }
 
-/// Runs a fallible closure inside a PG `MemoryContext`, restoring the previous context on both
-/// success and error so no error path leaves `CurrentMemoryContext` switched.
 pub(crate) fn create_sub_mcxt(
     name: &core::ffi::CStr,
     tracked: bool,
 ) -> Result<*mut c_void, SiftError> {
     let parent = unsafe { host_system::bm25a_mcxt_current() };
+    create_child_mcxt(parent, name, tracked)
+}
+
+fn create_child_mcxt(
+    parent: *mut c_void,
+    name: &core::ffi::CStr,
+    tracked: bool,
+) -> Result<*mut c_void, SiftError> {
     let mut cx = core::ptr::null_mut();
     host_try(|eb| unsafe {
         host_system::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked, &mut cx, eb)
@@ -143,6 +149,8 @@ pub(crate) fn create_sub_mcxt(
     Ok(cx)
 }
 
+/// Runs a fallible closure inside a PG `MemoryContext`, restoring the previous context on both
+/// success and error so no error path leaves `CurrentMemoryContext` switched.
 #[inline]
 pub(crate) fn with_mcxt<T>(
     cx: *mut c_void,

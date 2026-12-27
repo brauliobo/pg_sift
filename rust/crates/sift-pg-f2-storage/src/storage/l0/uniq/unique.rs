@@ -104,17 +104,14 @@ pub unsafe fn sift_r3_f2_unique_order_matches(
     index: *mut HostRel,
     f: *const c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_uniq_order_matches_try(index, f, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_uniq_order_matches_try(index, f, out, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -143,112 +140,109 @@ pub unsafe fn sift_r3_f2_unique_order_begin(
 pub unsafe fn sift_r3_f2_unique_order_visit(
     u_ptr: *mut CUniqueOrdered,
     cur: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let u = unsafe { &mut *u_ptr };
+    // Verified StageSliceCursor offsets: row@196 (u32), ndels@240 (u32), del_at@244 (u32),
+    // dels@248 (*const {row_idx: u32, ...}, sz=12), cols@232 (*const StageColView, sz=80),
+    // spec@8 (*const SiftPartSpec, kinds@8 (*const i32)).
+    let cp = cur.cast::<u8>();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let row = unsafe { *cp.add(196).cast::<u32>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let ndels = unsafe { *cp.add(240).cast::<u32>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let del_at_ptr = unsafe { cp.add(244).cast::<u32>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let del_at = unsafe { *del_at_ptr };
+    if del_at < ndels {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let u = unsafe { &mut *u_ptr };
-        // Verified StageSliceCursor offsets: row@196 (u32), ndels@240 (u32), del_at@244 (u32),
-        // dels@248 (*const {row_idx: u32, ...}, sz=12), cols@232 (*const StageColView, sz=80),
-        // spec@8 (*const SiftPartSpec, kinds@8 (*const i32)).
-        let cp = cur.cast::<u8>();
+        let dels = unsafe { *cp.add(248).cast::<*const u8>() };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let row = unsafe { *cp.add(196).cast::<u32>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ndels = unsafe { *cp.add(240).cast::<u32>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let del_at_ptr = unsafe { cp.add(244).cast::<u32>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let del_at = unsafe { *del_at_ptr };
-        if del_at < ndels {
+        let del_row = unsafe { *dels.add((del_at as usize) * 12).cast::<u32>() };
+        if del_row == row {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dels = unsafe { *cp.add(248).cast::<*const u8>() };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let del_row = unsafe { *dels.add((del_at as usize) * 12).cast::<u32>() };
-            if del_row == row {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *del_at_ptr = del_at + 1 };
-                return Ok(());
-            }
+            unsafe { *del_at_ptr = del_at + 1 };
+            return Ok(());
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cols = unsafe { *cp.add(232).cast::<*const u8>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let spec = unsafe { *cp.add(8).cast::<*const u8>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let kinds = unsafe { *spec.add(8).cast::<*const c_int>() };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let cols = unsafe { *cp.add(232).cast::<*const u8>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let spec = unsafe { *cp.add(8).cast::<*const u8>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let kinds = unsafe { *spec.add(8).cast::<*const c_int>() };
 
-        u.cur_len = 0;
-        for k in 0..u.n as usize {
-            // StageColView (80B): all_null@0 (bool), isnull@8 (*const bool), i@24 (*const i64), s@40 (*const *const u8), slen@48 (*const u32)
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let v = unsafe { cols.add(k * 80) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let all_null = unsafe { *v != 0 };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let isnull_p = unsafe { *v.add(8).cast::<*const bool>() };
-            let isnull =
+    u.cur_len = 0;
+    for k in 0..u.n as usize {
+        // StageColView (80B): all_null@0 (bool), isnull@8 (*const bool), i@24 (*const i64), s@40 (*const *const u8), slen@48 (*const u32)
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let v = unsafe { cols.add(k * 80) };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let all_null = unsafe { *v != 0 };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let isnull_p = unsafe { *v.add(8).cast::<*const bool>() };
+        let isnull =
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 all_null || (!isnull_p.is_null() && unsafe { *isnull_p.add(row as usize) });
-            if isnull && !u.nulls_not_distinct {
-                return Ok(());
-            }
+        if isnull && !u.nulls_not_distinct {
+            return Ok(());
+        }
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let integer = unsafe { *kinds.add(k) } == (SIFT_CELL_INT as i32);
+        let len: u32 = if isnull {
+            u32::MAX
+        } else if integer {
+            8
+        } else {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let integer = unsafe { *kinds.add(k) } == (SIFT_CELL_INT as i32);
-            let len: u32 = if isnull {
-                u32::MAX
-            } else if integer {
-                8
+            let slen_p = unsafe { *v.add(48).cast::<*const u32>() };
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *slen_p.add(row as usize) }
+        };
+        buf_push(
+            &mut u.cur_ptr,
+            &mut u.cur_len,
+            &mut u.cur_cap,
+            &len.to_ne_bytes(),
+        )?;
+        if !isnull && len > 0 {
+            if integer {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                let ip = unsafe { *v.add(24).cast::<*const i64>() };
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                let iv = unsafe { *ip.add(row as usize) };
+                buf_push(
+                    &mut u.cur_ptr,
+                    &mut u.cur_len,
+                    &mut u.cur_cap,
+                    &iv.to_ne_bytes(),
+                )?;
             } else {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let slen_p = unsafe { *v.add(48).cast::<*const u32>() };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *slen_p.add(row as usize) }
-            };
-            buf_push(
-                &mut u.cur_ptr,
-                &mut u.cur_len,
-                &mut u.cur_cap,
-                &len.to_ne_bytes(),
-            )?;
-            if !isnull && len > 0 {
-                if integer {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let ip = unsafe { *v.add(24).cast::<*const i64>() };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let iv = unsafe { *ip.add(row as usize) };
-                    buf_push(
-                        &mut u.cur_ptr,
-                        &mut u.cur_len,
-                        &mut u.cur_cap,
-                        &iv.to_ne_bytes(),
-                    )?;
-                } else {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let sp = unsafe { *v.add(40).cast::<*const *const u8>() };
-                    let sbytes =
+                let sp = unsafe { *v.add(40).cast::<*const *const u8>() };
+                let sbytes =
                         // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
                         unsafe { core::slice::from_raw_parts(*sp.add(row as usize), len as usize) };
-                    buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, sbytes)?;
-                }
+                buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, sbytes)?;
             }
         }
-        if !u.prev_ptr.is_null()
+    }
+    if !u.prev_ptr.is_null()
             && u.cur_len == u.prev_len
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             && unsafe {
                 core::slice::from_raw_parts(u.cur_ptr, u.cur_len)
                     == core::slice::from_raw_parts(u.prev_ptr, u.prev_len)
             }
-        {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_r3_uniq_order_violation_try(u.heap, u.index, u.f, u.cur_ptr) }?;
-        }
-        core::mem::swap(&mut u.prev_ptr, &mut u.cur_ptr);
-        core::mem::swap(&mut u.prev_len, &mut u.cur_len);
-        core::mem::swap(&mut u.prev_cap, &mut u.cur_cap);
-        Ok(())
-    })
+    {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { sift_r3_uniq_order_violation_try(u.heap, u.index, u.f, u.cur_ptr) }?;
+    }
+    core::mem::swap(&mut u.prev_ptr, &mut u.cur_ptr);
+    core::mem::swap(&mut u.prev_len, &mut u.cur_len);
+    core::mem::swap(&mut u.prev_cap, &mut u.cur_cap);
+    Ok(())
 }
 
 /// # Safety
@@ -486,17 +480,14 @@ pub unsafe fn sift_r3_f2_unique_build_add(
     u: *mut c_void,
     values: *const usize,
     isnull: *const bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_uniq_build_add_try(u, values, isnull, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_uniq_build_add_try(u, values, isnull, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety

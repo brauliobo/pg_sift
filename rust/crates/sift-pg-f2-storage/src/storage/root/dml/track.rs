@@ -369,11 +369,7 @@ pub(crate) unsafe fn track_readiness_ver(
     have_ver: *mut bool,
 ) -> Result<c_int, SiftError> {
     let mut info = CTrackReadinessInfo::default();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_trk_readiness_info_try(index, heap, snap, &mut info, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_trk_readiness_info_try(index, heap, snap, &mut info) }?;
     if info.serializable {
         return Ok(SIFT_SCOPE_SERIALIZABLE);
     }
@@ -408,19 +404,9 @@ pub(crate) unsafe fn track_readiness_ver(
             && !info.index_out
         {
             let mut ok = false;
-            let st = unsafe {
-                sift_f2s3_trk_inline_seal_try(
-                    index,
-                    heap,
-                    witness,
-                    info.track_xid,
-                    &mut ok,
-                    &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe {
+                sift_f2s3_trk_inline_seal_try(index, heap, witness, info.track_xid, &mut ok)
+            }?;
             return Ok(if ok {
                 SIFT_SCOPE_READY
             } else {

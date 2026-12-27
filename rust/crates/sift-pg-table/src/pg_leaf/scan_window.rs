@@ -71,16 +71,17 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
     let mut ex = false;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_rs_tbl_f2_prune_granule(
-            s.prune,
-            s.rel,
-            s.store.cast(),
-            s.pin.cast(),
-            g,
-            ptr::null(),
-            &mut ex,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_tbl_f2_prune_granule(
+                s.prune,
+                s.rel,
+                s.store.cast(),
+                s.pin.cast(),
+                g,
+                ptr::null(),
+                &mut ex,
+            )
+        })
     };
     st == SiftStatus::Ok && !ex
 }
@@ -397,7 +398,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             );
         }
         let mut pin_raw = ptr::null_mut();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_r3_pin_open(
                 s.rel,
                 s.store.cast(),
@@ -405,9 +406,8 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 p.entry.part_id as u32,
                 false,
                 &mut pin_raw,
-                eb,
             )
-        })?;
+        }?;
         s.pin = hold_pin_try(pin_raw)?.cast();
     }
     let gd = unsafe { &*(*s.pin).gdir.cast::<CGranuleDesc>().add(g as usize) };
@@ -426,7 +426,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             )
         }?;
         let mut ex = false;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_tbl_f2_prune_granule(
                 s.prune,
                 s.rel,
@@ -435,9 +435,8 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 g,
                 gm,
                 &mut ex,
-                eb,
             )
-        })?;
+        }?;
         if ex {
             return Ok(false);
         }

@@ -9,7 +9,6 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::guard::host_try;
 use crate::host::f1::{
     sift_cwbuf_key_reads_reset, sift_rs_test_scope_price_sql, sift_rs_test_wbuf_append,
     sift_rs_test_wbuf_batches, sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect,
@@ -65,7 +64,7 @@ pub(super) fn dispatch_scope(
                         let n = i64::from(unsafe { sift_cpg_arg_i32(fcinfo, 3) });
                         let busy = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
                         let mut crossed = 0i64;
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_test_wbuf_append(
                                 index.cast(),
                                 schema.cast(),
@@ -75,9 +74,8 @@ pub(super) fn dispatch_scope(
                                 busy,
                                 cbs.cast(),
                                 &mut crossed,
-                                eb,
                             )
-                        })?;
+                        }?;
                         out = crossed as usize;
                         Ok(())
                     }
@@ -98,7 +96,7 @@ pub(super) fn dispatch_scope(
                         } else {
                             unsafe { sift_cpg_arg_i32(fcinfo, 3) }
                         };
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_test_wbuf_special(
                                 index.cast(),
                                 schema.cast(),
@@ -107,9 +105,8 @@ pub(super) fn dispatch_scope(
                                 rid,
                                 fa,
                                 cbs.cast(),
-                                eb,
                             )
-                        })
+                        }
                     }
                     125..=128 | 136 => {
                         let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
@@ -119,7 +116,7 @@ pub(super) fn dispatch_scope(
                         let (_snap, segs, nsegs, ver) = f1t_dir_read(index.cast())?;
                         let mcxt = unsafe { sift_cpg_mcxt_current() };
                         match id {
-                            125 => host_try(|eb| unsafe {
+                            125 => unsafe {
                                 sift_rs_test_wbuf_rows(
                                     rsi,
                                     index.cast(),
@@ -129,10 +126,9 @@ pub(super) fn dispatch_scope(
                                     nsegs,
                                     sift_cpg_arg_i64(fcinfo, 1) as u64,
                                     cbs.cast(),
-                                    eb,
                                 )
-                            }),
-                            126 => host_try(|eb| unsafe {
+                            },
+                            126 => unsafe {
                                 sift_rs_test_wbuf_batches(
                                     rsi,
                                     index.cast(),
@@ -145,9 +141,8 @@ pub(super) fn dispatch_scope(
                                     sift_cpg_arg_bool(fcinfo, 2),
                                     sift_cpg_arg_i64(fcinfo, 3),
                                     cbs.cast(),
-                                    eb,
                                 )
-                            }),
+                            },
                             127 => {
                                 let any = !unsafe { sift_cpg_arg_isnull(fcinfo, 2) }
                                     && !unsafe { sift_cpg_arg_isnull(fcinfo, 3) };
@@ -161,7 +156,7 @@ pub(super) fn dispatch_scope(
                                 } else {
                                     0
                                 };
-                                host_try(|eb| unsafe {
+                                unsafe {
                                     sift_rs_test_wbuf_keyed(
                                         rsi,
                                         index.cast(),
@@ -176,11 +171,10 @@ pub(super) fn dispatch_scope(
                                         lo,
                                         hi,
                                         cbs.cast(),
-                                        eb,
                                     )
-                                })
+                                }
                             }
-                            _ => host_try(|eb| unsafe {
+                            _ => unsafe {
                                 sift_rs_test_wbuf_inspect(
                                     rsi,
                                     index.cast(),
@@ -189,9 +183,8 @@ pub(super) fn dispatch_scope(
                                     nsegs,
                                     id == 128,
                                     cbs.cast(),
-                                    eb,
                                 )
-                            }),
+                            },
                         }
                     }
                     _ => {
@@ -202,7 +195,7 @@ pub(super) fn dispatch_scope(
                         }?;
                         let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
                         let mut removed = 0i64;
-                        let dr = host_try(|eb| unsafe {
+                        let dr = unsafe {
                             sift_rs_test_wbuf_delete(
                                 index.cast(),
                                 segs.cast(),
@@ -210,9 +203,8 @@ pub(super) fn dispatch_scope(
                                 sift_cpg_arg_i32(fcinfo, 1),
                                 stats,
                                 &mut removed,
-                                eb,
                             )
-                        });
+                        };
                         let ur = unlock_maint_after_wbuf_del(index.cast(), removed);
                         dr.and(ur)?;
                         out = removed as usize;

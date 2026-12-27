@@ -240,11 +240,7 @@ unsafe fn scope_bytes(
     c: &mut Census,
 ) -> Result<(), SiftError> {
     let mut sl: CInspScopeLens = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_insp_scope_lens_try(rel, part, &mut sl, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_insp_scope_lens_try(rel, part, &mut sl) }?;
     if !sl.has_cow {
         c.bytes[Category::ScopeEntityMonth as usize] += sl.em_len;
         stored = stored.saturating_sub(sl.em_len);
@@ -408,12 +404,7 @@ unsafe fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64),
     let mut guarded = false;
     let mut fm: CInspFastMeta = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_insp_begin_census_try(rel, info.is_derived, &mut guarded, &mut fm, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_insp_begin_census_try(rel, info.is_derived, &mut guarded, &mut fm) }?;
     let mut all_ents = ptr::null_mut();
     let mut nents: c_int = 0;
     let res = (|| -> Result<u64, SiftError> {
@@ -547,10 +538,7 @@ unsafe fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64),
             for e in unsafe { sift_pg_base::guard::opt_slice(all_ents, nu) } {
                 if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                     let mut dp = 0u64;
-                    let st = unsafe { sift_f2s3_insp_cd_npages_try(rel, e, &mut dp, &mut eb) };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    unsafe { sift_f2s3_insp_cd_npages_try(rel, e, &mut dp) }?;
                     delta_pages += dp;
                 }
             }

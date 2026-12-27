@@ -13,7 +13,7 @@ use crate::f2::storage::abi::base::{
     CColDef, CColPred, CColPromo, CCrcSecInput, CDictEnc, CDictPredCache, CExtent, CGranuleDesc,
     CPackedSlot, CPartBuf, CPartDesc, CRangeZone, CSecDirEntry, CVariantExcSummary,
 };
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call_out;
 
 use crate::f2::storage::part::granule_state::{
     sift_rs_granule_state_ensure_compat, sift_rs_granule_state_read,
@@ -57,9 +57,9 @@ pub unsafe fn sift_granule_state_serialize_cols(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             sift_rs_granule_state_serialize_cols(
-                entries, count, cols, col_count, hdr_flags, len_out, out, eb,
+                entries, count, cols, col_count, hdr_flags, len_out, out,
             )
         })
     }
@@ -109,8 +109,8 @@ pub unsafe extern "C" fn sift_pack_read(
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_pack_read(slot, bytes, len, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            sift_rs_pack_read(slot, bytes, len, out)
         })
     }
 }
@@ -240,8 +240,8 @@ pub unsafe extern "C" fn sift_f2_pin_zones(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null(), |out, eb| {
-            sift_rs_f2_pin_zones(rel, pin, leaf, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null(), |out| {
+            sift_rs_f2_pin_zones(rel, pin, leaf, out)
         })
     }
 }
@@ -302,8 +302,8 @@ pub unsafe extern "C" fn sift_part_blocked_dir_open(
 ) -> *mut CSecBlockDir {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_part_blocked_dir_open(rel, part, sec, cx, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            sift_rs_part_blocked_dir_open(rel, part, sec, cx, out)
         })
     }
 }
@@ -321,8 +321,8 @@ pub unsafe extern "C" fn sift_part_blocked_decompress_all(
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_part_blocked_decompress_all(rel, part, sec, dir, cx, len, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            sift_rs_part_blocked_decompress_all(rel, part, sec, dir, cx, len, out)
         })
     }
 }
@@ -355,8 +355,8 @@ pub unsafe extern "C" fn sift_part_decompress_section(
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_part_decompress_section(sec, stored, cx, len, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            sift_rs_part_decompress_section(sec, stored, cx, len, out)
         })
     }
 }
@@ -388,8 +388,8 @@ pub unsafe fn sift_part_publish_caps(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat)
         });
     }
 }
@@ -406,8 +406,8 @@ pub unsafe fn sift_tid_hash_find(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0, |out, eb| {
-            sift_rs_tid_hash_find(rel, part, nrows, tid, cached, hits, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, 0, |out| {
+            sift_rs_tid_hash_find(rel, part, nrows, tid, cached, hits, out)
         })
     }
 }
@@ -426,8 +426,8 @@ pub unsafe fn sift_tid_hash_probe(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, probe, match_fn, arg, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, probe, match_fn, arg)
         });
     }
 }
@@ -446,8 +446,8 @@ pub unsafe extern "C" fn sift_skip_build(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_skip_build(rows, gstart, ng, dicts, promos, aux, out_buf, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_skip_build(rows, gstart, ng, dicts, promos, aux, out_buf, out)
         })
     }
 }
@@ -461,8 +461,8 @@ pub unsafe extern "C" fn sift_skip_open(
 ) -> *mut CSkipReader {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_skip_open(rel, part, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            sift_rs_skip_open(rel, part, out)
         })
     }
 }
@@ -487,8 +487,8 @@ pub unsafe extern "C" fn sift_skip_query(
 ) -> *mut CSkipQuery {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_skip_query(r, def, p, dict, ps, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_skip_query(r, def, p, dict, ps, out)
         })
     }
 }
@@ -506,8 +506,8 @@ pub unsafe fn sift_skip_probe_kind(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, SIFT_SKIP_MAY_MATCH, |out, eb| {
-            sift_rs_skip_probe_kind(rel, part, r, q, g, no_nulls, kind_out, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, SIFT_SKIP_MAY_MATCH, |out| {
+            sift_rs_skip_probe_kind(rel, part, r, q, g, no_nulls, kind_out, out)
         })
     }
 }

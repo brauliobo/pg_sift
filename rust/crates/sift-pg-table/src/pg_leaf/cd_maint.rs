@@ -207,63 +207,60 @@ pub unsafe fn mc_req_info_try(
     e_p: *const c_void,
     v_p: *mut c_void,
     o_p: *mut CMapCacheReqInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
-        let v = unsafe { &*v_p.cast::<CSiftTblVis>() };
-        let mut loc = CRelFileLocator::default();
-        let (mut rh, mut rfl) = (0u32, 0u8);
-        unsafe { sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), &mut rh, &mut rfl) };
-        let mut snap_ty = 0i32;
-        let (mut xmin, mut xmax) = (0u32, 0u32);
-        unsafe {
-            sift_f2_pg_snap_info(
-                v.snap,
-                &mut snap_ty,
-                ptr::null_mut(),
-                &mut xmin,
-                &mut xmax,
-                ptr::null_mut(),
-            )
+) -> Result<(), sift_host::SiftError> {
+    let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
+    let v = unsafe { &*v_p.cast::<CSiftTblVis>() };
+    let mut loc = CRelFileLocator::default();
+    let (mut rh, mut rfl) = (0u32, 0u8);
+    unsafe { sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), &mut rh, &mut rfl) };
+    let mut snap_ty = 0i32;
+    let (mut xmin, mut xmax) = (0u32, 0u32);
+    unsafe {
+        sift_f2_pg_snap_info(
+            v.snap,
+            &mut snap_ty,
+            ptr::null_mut(),
+            &mut xmin,
+            &mut xmax,
+            ptr::null_mut(),
+        )
+    };
+    let is_mvcc = snap_ty == SNAPSHOT_MVCC;
+    let mut sio = CSiftF2PgIo {
+        a: 0,
+        p1: v.snap,
+        ..Default::default()
+    };
+    cd_op(8, &mut sio)?;
+    unsafe {
+        *o_p = CMapCacheReqInfo {
+            loc: sift_shm::RelFileLocator {
+                spc_oid: loc.spc_oid,
+                db_oid: loc.db_oid,
+                rel_number: loc.rel_number,
+            },
+            relhash: rh,
+            part_id: e.part_id,
+            entry_flags: e.flags,
+            manifest_blk: e.manifest_blk,
+            manifest_gen: e.manifest_gen,
+            disk_tail_blk: partentry_disk_tail_blk(e),
+            appends: sift_part_appends(&loc, e.part_id as u32),
+            recovery: (rfl & (1 << 1)) != 0,
+            snap_type: snap_ty,
+            serializable: v.serializable,
+            snap_xmin: if is_mvcc { xmin } else { 0 },
+            snap_xmax: if is_mvcc { xmax } else { 0 },
+            suboverflowed: is_mvcc && sio.b0,
+            xcnt: if is_mvcc { sio.b } else { 0 },
+            subxcnt: if is_mvcc { sio.c as i32 } else { 0 },
+            xip: if is_mvcc { sio.p2.cast() } else { ptr::null() },
+            subxip: if is_mvcc { sio.p3.cast() } else { ptr::null() },
+            cache_limit: sift_cache_limit_bytes(),
+            scan_bytes: sift_cache_scan_bytes(),
         };
-        let is_mvcc = snap_ty == SNAPSHOT_MVCC;
-        let mut sio = CSiftF2PgIo {
-            a: 0,
-            p1: v.snap,
-            ..Default::default()
-        };
-        cd_op(8, &mut sio)?;
-        unsafe {
-            *o_p = CMapCacheReqInfo {
-                loc: sift_shm::RelFileLocator {
-                    spc_oid: loc.spc_oid,
-                    db_oid: loc.db_oid,
-                    rel_number: loc.rel_number,
-                },
-                relhash: rh,
-                part_id: e.part_id,
-                entry_flags: e.flags,
-                manifest_blk: e.manifest_blk,
-                manifest_gen: e.manifest_gen,
-                disk_tail_blk: partentry_disk_tail_blk(e),
-                appends: sift_part_appends(&loc, e.part_id as u32),
-                recovery: (rfl & (1 << 1)) != 0,
-                snap_type: snap_ty,
-                serializable: v.serializable,
-                snap_xmin: if is_mvcc { xmin } else { 0 },
-                snap_xmax: if is_mvcc { xmax } else { 0 },
-                suboverflowed: is_mvcc && sio.b0,
-                xcnt: if is_mvcc { sio.b } else { 0 },
-                subxcnt: if is_mvcc { sio.c as i32 } else { 0 },
-                xip: if is_mvcc { sio.p2.cast() } else { ptr::null() },
-                subxip: if is_mvcc { sio.p3.cast() } else { ptr::null() },
-                cache_limit: sift_cache_limit_bytes(),
-                scan_bytes: sift_cache_scan_bytes(),
-            };
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 pub unsafe fn mc_tail_info_try(
@@ -271,31 +268,27 @@ pub unsafe fn mc_tail_info_try(
     e_p: *const c_void,
     vt_p: *const c_void,
     o_p: *mut CMapTailInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut tv: CSiftPartTailView = unsafe { zeroed() };
-        if !vt_p.is_null() {
-            tv = unsafe { *vt_p.cast::<CSiftPartTailView>() };
-        } else {
-            part_tail_read_inner(rel, unsafe { &*e_p.cast::<SiftPartitionEntry>() }, unsafe {
-                &mut *ptr::from_mut(&mut tv).cast()
-            })?;
-        }
-        let anc: CSiftColDeltaAnchor =
-            unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-        let ok = cd_anchor_sane(&anc) && cd_anchor_has_chain(&anc);
-        unsafe {
-            *o_p = CMapTailInfo {
-                has_col_delta: tv.has_col_delta,
-                anchor_ok: ok,
-                anchor: anc,
-                tail_blk: tv.tail_blk,
-                tail_seq: tv.tail_seq,
-            };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut tv: CSiftPartTailView = unsafe { zeroed() };
+    if !vt_p.is_null() {
+        tv = unsafe { *vt_p.cast::<CSiftPartTailView>() };
+    } else {
+        part_tail_read_inner(rel, unsafe { &*e_p.cast::<SiftPartitionEntry>() }, unsafe {
+            &mut *ptr::from_mut(&mut tv).cast()
+        })?;
+    }
+    let anc: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
+    let ok = cd_anchor_sane(&anc) && cd_anchor_has_chain(&anc);
+    unsafe {
+        *o_p = CMapTailInfo {
+            has_col_delta: tv.has_col_delta,
+            anchor_ok: ok,
+            anchor: anc,
+            tail_blk: tv.tail_blk,
+            tail_seq: tv.tail_seq,
+        };
+    }
+    Ok(())
 }
 
 pub fn cd_is_serializable() -> bool {
@@ -323,21 +316,18 @@ pub unsafe fn cd_mc_map_with_try(
     pg: u64,
     ng: u32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if unsafe { sift_col_delta_collected(c.cast()) } == 0 {
-            unsafe { *out = crate::pg_leaf::col_delta_part_map_ref(base) };
-            return Ok(());
-        }
-        let cur = unsafe { sift_r3_mcxt_current() };
-        let mcx = unsafe { sift_col_delta_part_map_context(cur.cast()) };
-        let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
-        let m = unsafe { sift_col_delta_part_map_merge(base.cast(), goes, c.cast(), pg, ng) };
-        unsafe { sift_r3_mcxt_switch(old) };
-        unsafe { *out = sift_col_delta_part_map_share(mcx, m).cast() };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if unsafe { sift_col_delta_collected(c.cast()) } == 0 {
+        unsafe { *out = crate::pg_leaf::col_delta_part_map_ref(base) };
+        return Ok(());
+    }
+    let cur = unsafe { sift_r3_mcxt_current() };
+    let mcx = unsafe { sift_col_delta_part_map_context(cur.cast()) };
+    let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
+    let m = unsafe { sift_col_delta_part_map_merge(base.cast(), goes, c.cast(), pg, ng) };
+    unsafe { sift_r3_mcxt_switch(old) };
+    unsafe { *out = sift_col_delta_part_map_share(mcx, m).cast() };
+    Ok(())
 }
 
 unsafe extern "C" fn mc_s_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {

@@ -281,7 +281,7 @@ unsafe fn list_granule(
         flags: SIFT_ZONE_NONE,
     };
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
+    unsafe {
         sift_f2s3_pin_win_check_gran_try(
             rel,
             schema,
@@ -296,12 +296,8 @@ unsafe fn list_granule(
             &mut ok,
             &mut has_zone,
             &mut z,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     if !ok || (data_len as usize) > SIFT_PIN_RECORD_MAX || w.jobs.len() >= SIFT_PIN_ITEMS_MAX {
         return Ok(false);
     }
@@ -515,8 +511,7 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                 let (last_same, last_cf) = wr.parts.last().map_or((false, ptr::null()), |p| {
                     (p.host == host && p.pin == pin, p.pp_cf)
                 });
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_pin_win_take_table_try(
+                sift_f2s3_pin_win_take_table_try(
                     wr.cx,
                     rel,
                     schema,
@@ -531,11 +526,7 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                     last_cf,
                     pp_buf.as_mut_ptr().cast(),
                     &mut ok,
-                    &mut ceb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                )?;
                 if !ok
                     || !list_granule(
                         wr,
@@ -586,8 +577,7 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
                 } else {
                     job.decided.as_ptr()
                 };
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_pin_win_feed_try(
+                sift_f2s3_pin_win_feed_try(
                     wr.cx,
                     wr.rel,
                     wr.snap,
@@ -599,11 +589,7 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
                     dec_ptr,
                     &mut wr.slots[sl_idx],
                     new_cap,
-                    &mut ceb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                )?;
                 *out = true;
                 Ok(())
             })

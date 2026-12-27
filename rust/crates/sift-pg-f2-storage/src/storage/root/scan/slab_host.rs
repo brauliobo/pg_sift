@@ -71,17 +71,14 @@ unsafe fn copy_rowbuf_filtered(
                 continue;
             }
             let ru = r as usize;
-            if let Err(e) = host_try(|eb| {
-                sift_r3_rowbuf_copy_row(
-                    copy,
-                    rb,
-                    r,
-                    *(*rb).xmin.add(ru),
-                    *(*rb).cmin.add(ru),
-                    *(*rb).subxid.add(ru),
-                    eb,
-                )
-            }) {
+            if let Err(e) = sift_r3_rowbuf_copy_row(
+                copy,
+                rb,
+                r,
+                *(*rb).xmin.add(ru),
+                *(*rb).cmin.add(ru),
+                *(*rb).subxid.add(ru),
+            ) {
                 sift_rowbuf_free(copy);
                 return Err(e);
             }
@@ -187,19 +184,16 @@ pub(super) unsafe fn slab_build_part_rs(
                 let _ = sift_rowbuf_sort(use_rb.cast(), spec.cast());
                 let mut cross = false;
                 let mut moved = false;
-                host_try(|eb| {
-                    sift_r3_rowbuf_cluster_ex(
-                        use_rb,
-                        spec.cast(),
-                        0,
-                        ptr::null_mut(),
-                        ptr::null(),
-                        true,
-                        &mut cross,
-                        &mut moved,
-                        eb,
-                    )
-                })?;
+                sift_r3_rowbuf_cluster_ex(
+                    use_rb,
+                    spec.cast(),
+                    0,
+                    ptr::null_mut(),
+                    ptr::null(),
+                    true,
+                    &mut cross,
+                    &mut moved,
+                )?;
                 let mut part_out = ptr::null_mut();
                 host_try(|eb| {
                     f2e_slab_part(
@@ -323,17 +317,14 @@ pub(super) unsafe fn slab_flush_part_rs(
     unsafe {
         run_ffi(err, || {
             let (spec, _, _) = slab_env(store)?;
-            host_try(|eb| {
-                sift_r3_l0_slab_flush_at(
-                    rel,
-                    (*e).part_id,
-                    (*e).key_lo.as_ptr(),
-                    spec,
-                    INVALID_BLOCK_NUMBER,
-                    ok_out,
-                    eb,
-                )
-            })
+            sift_r3_l0_slab_flush_at(
+                rel,
+                (*e).part_id,
+                (*e).key_lo.as_ptr(),
+                spec,
+                INVALID_BLOCK_NUMBER,
+                ok_out,
+            )
         })
     }
 }

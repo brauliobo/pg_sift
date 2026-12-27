@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 let mut state_flags = 0u32;
                 let mut ntier: c_int = 0;
                 let mut remote_only: c_int = 0;
-                let st = sift_f2s3_choices_rel_info_try(
+                sift_f2s3_choices_rel_info_try(
                     rel,
                     is_index,
                     &mut ncols,
@@ -227,11 +227,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                     &mut state_flags,
                     &mut ntier,
                     &mut remote_only,
-                    &mut ceb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                )?;
                 let mut t = Tally::default();
                 if is_index {
                     t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];

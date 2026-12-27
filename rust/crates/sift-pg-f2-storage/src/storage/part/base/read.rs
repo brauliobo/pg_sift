@@ -472,30 +472,14 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_part_read_phys_bytes(
-    rel: *mut HostRel,
-    part: *const c_void,
-    phys_off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        part_read_phys_bytes_impl(rel, part, phys_off, len, dst)
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_bytes(
     rel: *mut HostRel,
     part: *const c_void,
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, { part_read_bytes_impl(rel, part, off, len, dst) })
+) -> Result<(), sift_host::SiftError> {
+    part_read_bytes_impl(rel, part, off, len, dst)
 }
 
 /// # Safety
@@ -605,25 +589,22 @@ pub unsafe fn sift_r3_part_section_length(
     part: *const c_void,
     sec: *const CSecDirEntry,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let s = unsafe { &*sec };
+    let res = if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+        let dir = blocked_dir(rel, part, sec)?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_part_blocked_dir_raw_len(dir) }
+    } else if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*sec };
-        let res = if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            let dir = blocked_dir(rel, part, sec)?;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_part_blocked_dir_raw_len(dir) }
-        } else if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*decoded_section(rel, part, sec)?).len }
-        } else {
-            s.len
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = res };
-        Ok(())
-    })
+        unsafe { (*decoded_section(rel, part, sec)?).len }
+    } else {
+        s.len
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = res };
+    Ok(())
 }
 
 /// # Safety
@@ -795,51 +776,48 @@ pub unsafe fn sift_r3_part_blocks(
     part: *const c_void,
     n_out: *mut c_int,
     out: *mut *mut CExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let nextlist = part_nextlist_pages(part);
-        let text = part_total_extents(part);
-        let total = 1usize + (nextlist as usize) + (text as usize);
-        let exts =
-            scope_alloc(total.max(1) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
-        if part_is_packed(part) || !part_remote(part).is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *n_out = 0;
-                *out = exts;
-            }
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let nextlist = part_nextlist_pages(part);
+    let text = part_total_extents(part);
+    let total = 1usize + (nextlist as usize) + (text as usize);
+    let exts =
+        scope_alloc(total.max(1) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
+    if part_is_packed(part) || !part_remote(part).is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            *n_out = 0;
+            *out = exts;
         }
-        let mut k = 0usize;
+        return Ok(());
+    }
+    let mut k = 0usize;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *exts.add(k) = CExtent {
+            start: part_header_blk(part),
+            nblocks: 1,
+        };
+    }
+    k += 1;
+    let ep = part_extlist_pages(part);
+    for i in 0..nextlist as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             *exts.add(k) = CExtent {
-                start: part_header_blk(part),
+                start: *ep.add(i),
                 nblocks: 1,
             };
         }
         k += 1;
-        let ep = part_extlist_pages(part);
-        for i in 0..nextlist as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *exts.add(k) = CExtent {
-                    start: *ep.add(i),
-                    nblocks: 1,
-                };
-            }
-            k += 1;
-        }
-        if text > 0 {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(part_extents(part), exts.add(k), text as usize) };
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *n_out = total as c_int;
-            *out = exts;
-        }
-        Ok(())
-    })
+    }
+    if text > 0 {
+        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+        unsafe { ptr::copy_nonoverlapping(part_extents(part), exts.add(k), text as usize) };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *n_out = total as c_int;
+        *out = exts;
+    }
+    Ok(())
 }

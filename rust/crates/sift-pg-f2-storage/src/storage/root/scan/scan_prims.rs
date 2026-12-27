@@ -262,65 +262,59 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
     range: *const c_void,
     gids: *mut u32,
     n_inout: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut metadata_out = core::ptr::null_mut();
-            crate::guard::host_try(|eb| f2e_loc_rel(rel, &mut metadata_out, eb))?;
-            let f = metadata_out;
-            if f.is_null() {
-                return Ok(());
-            }
-            let mut km_raw = core::ptr::null();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::part::marks::sift_rs_part_key_marks(
-                    rel,
-                    (*pin).part.cast(),
-                    f,
-                    &mut km_raw,
-                    eb,
-                )
-            })?;
-            if km_raw.is_null() {
-                return Ok(());
-            }
-            let km = &*km_raw.cast::<crate::f2::storage::compact::hybrid_emit::CSiftKeyMarks>();
-            let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = core::mem::zeroed();
-            if !crate::f2::storage::part::prune::sift_f2_key_range_plan(
-                f,
-                range.cast(),
-                (&raw mut plan).cast(),
+        let mut metadata_out = core::ptr::null_mut();
+        crate::guard::host_try(|eb| f2e_loc_rel(rel, &mut metadata_out, eb))?;
+        let f = metadata_out;
+        if f.is_null() {
+            return Ok(());
+        }
+        let mut km_raw = core::ptr::null();
+        crate::f2::storage::part::marks::sift_rs_part_key_marks(
+            rel,
+            (*pin).part.cast(),
+            f,
+            &mut km_raw,
+        )?;
+        if km_raw.is_null() {
+            return Ok(());
+        }
+        let km = &*km_raw.cast::<crate::f2::storage::compact::hybrid_emit::CSiftKeyMarks>();
+        let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = core::mem::zeroed();
+        if !crate::f2::storage::part::prune::sift_f2_key_range_plan(
+            f,
+            range.cast(),
+            (&raw mut plan).cast(),
+        ) {
+            return Ok(());
+        }
+        let mk = [0xffu8; 40];
+        let stride = usize::from(km.key_bytes) * if km.has_hi { 2 } else { 1 };
+        let n = (*n_inout).max(0) as usize;
+        let mut kept = 0usize;
+        for i in 0..n {
+            let g = *gids.add(i);
+            let klo = km.base.add((g as usize) * stride);
+            let khi = if km.has_hi {
+                klo.add(usize::from(km.key_bytes))
+            } else if g + 1 < km.ngranules {
+                km.base.add(((g + 1) as usize) * stride)
+            } else {
+                mk.as_ptr()
+            };
+            if crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps(
+                (&raw const plan).cast(),
+                klo,
+                khi,
+                km.key_bytes,
             ) {
-                return Ok(());
+                *gids.add(kept) = g;
+                kept += 1;
             }
-            let mk = [0xffu8; 40];
-            let stride = usize::from(km.key_bytes) * if km.has_hi { 2 } else { 1 };
-            let n = (*n_inout).max(0) as usize;
-            let mut kept = 0usize;
-            for i in 0..n {
-                let g = *gids.add(i);
-                let klo = km.base.add((g as usize) * stride);
-                let khi = if km.has_hi {
-                    klo.add(usize::from(km.key_bytes))
-                } else if g + 1 < km.ngranules {
-                    km.base.add(((g + 1) as usize) * stride)
-                } else {
-                    mk.as_ptr()
-                };
-                if crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps(
-                    (&raw const plan).cast(),
-                    klo,
-                    khi,
-                    km.key_bytes,
-                ) {
-                    *gids.add(kept) = g;
-                    kept += 1;
-                }
-            }
-            *n_inout = kept as c_int;
-            Ok(())
-        })
+        }
+        *n_inout = kept as c_int;
+        Ok(())
     }
 }
 
@@ -361,16 +355,17 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::part::tid::sift_rs_tid_hash_find(
-            rel,
-            (*pin).part.cast(),
-            (*pin).desc.nrows,
-            tid,
-            (&raw mut (*pin).tid_hash).cast(),
-            hits_out.cast(),
-            nhits_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::tid::sift_rs_tid_hash_find(
+                rel,
+                (*pin).part.cast(),
+                (*pin).desc.nrows,
+                tid,
+                (&raw mut (*pin).tid_hash).cast(),
+                hits_out.cast(),
+                nhits_out,
+            )
+        })
     }
 }
 
@@ -418,69 +413,61 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     cb_fn: *const c_void,
     arg: *mut c_void,
     stop_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            *stop_out = false;
-            let gd = &*(*pin).gdir.add(g as usize);
-            if load_fn.is_null() || gd.tid_max < lo || gd.tid_min > hi {
+        *stop_out = false;
+        let gd = &*(*pin).gdir.add(g as usize);
+        if load_fn.is_null() || gd.tid_max < lo || gd.tid_min > hi {
+            return Ok(());
+        }
+        if one_block {
+            let mut tidx = core::ptr::null();
+            crate::guard::host_try(|eb| {
+                crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut tidx, eb)
+            })?;
+            let te = &*tidx.cast::<TidIndexEntryC>().add(g as usize);
+            if (te.blk_bloom & sift_f2_part::tid_locate::tid_block_bit(lo)) == 0 {
                 return Ok(());
             }
-            if one_block {
-                let mut tidx = core::ptr::null();
-                crate::guard::host_try(|eb| {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(
-                        rel,
-                        pin.cast(),
-                        &mut tidx,
-                        eb,
-                    )
-                })?;
-                let te = &*tidx.cast::<TidIndexEntryC>().add(g as usize);
-                if (te.blk_bloom & sift_f2_part::tid_locate::tid_block_bit(lo)) == 0 {
-                    return Ok(());
+        }
+        let mut buffer = core::ptr::null_mut();
+        crate::guard::host_try(|eb| {
+            f2e_loc_load(
+                rel,
+                store,
+                pin.cast(),
+                g,
+                load_fn.cast_mut(),
+                &mut buffer,
+                eb,
+            )
+        })?;
+        let gb = buffer;
+        struct GbufDrop(*mut c_void);
+        impl Drop for GbufDrop {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.0) };
                 }
             }
-            let mut buffer = core::ptr::null_mut();
+        }
+        let _gd = GbufDrop(gb);
+        if cb_fn == (super::loc_host::loc_cb_sentinel as *const c_void) {
+            *stop_out = super::loc_host::loc_cb_inner(gb, pin.cast(), g, entry, arg)?;
+        } else {
             crate::guard::host_try(|eb| {
-                f2e_loc_load(
-                    rel,
-                    store,
-                    pin.cast(),
-                    g,
-                    load_fn.cast_mut(),
-                    &mut buffer,
+                f2e_loc_visit(
+                    gb,
+                    entry.cast_mut().cast(),
+                    tail.cast_mut(),
+                    arg,
+                    cb_fn.cast_mut(),
+                    stop_out,
                     eb,
                 )
             })?;
-            let gb = buffer;
-            struct GbufDrop(*mut c_void);
-            impl Drop for GbufDrop {
-                fn drop(&mut self) {
-                    if !self.0.is_null() {
-                        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.0) };
-                    }
-                }
-            }
-            let _gd = GbufDrop(gb);
-            if cb_fn == (super::loc_host::loc_cb_sentinel as *const c_void) {
-                *stop_out = super::loc_host::loc_cb_inner(gb, pin.cast(), g, entry, arg)?;
-            } else {
-                crate::guard::host_try(|eb| {
-                    f2e_loc_visit(
-                        gb,
-                        entry.cast_mut().cast(),
-                        tail.cast_mut(),
-                        arg,
-                        cb_fn.cast_mut(),
-                        stop_out,
-                        eb,
-                    )
-                })?;
-            }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 
@@ -493,66 +480,63 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     row: u16,
     loc: *mut CSiftF2Loc,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut pin_raw = core::ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-                    rel,
-                    store,
-                    desc.cast(),
-                    (*entry).part_id as u32,
-                    false,
-                    &mut pin_raw,
-                    eb,
-                )
-            })?;
-            struct PinRel(*mut c_void);
-            impl Drop for PinRel {
-                fn drop(&mut self) {
-                    unsafe { crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(self.0) };
-                }
+        let mut pin_raw = core::ptr::null_mut();
+        crate::guard::host_try(|eb| {
+            crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
+                rel,
+                store,
+                desc.cast(),
+                (*entry).part_id as u32,
+                false,
+                &mut pin_raw,
+                eb,
+            )
+        })?;
+        struct PinRel(*mut c_void);
+        impl Drop for PinRel {
+            fn drop(&mut self) {
+                unsafe { crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(self.0) };
             }
-            let pg = PinRel(pin_raw);
-            let pin = pg.0.cast::<CSiftF2PartPin>();
-            if granule >= (*(*pin).part).hdr.ngranules
-                || row >= (*(*pin).gdir.add(granule as usize)).nrows
-            {
-                return Err(sift_host::SiftError::CorruptData {
-                    msg: "sift: a column delta names a row outside its granule".to_owned(),
-                    detail: String::new(),
-                });
+        }
+        let pg = PinRel(pin_raw);
+        let pin = pg.0.cast::<CSiftF2PartPin>();
+        if granule >= (*(*pin).part).hdr.ngranules
+            || row >= (*(*pin).gdir.add(granule as usize)).nrows
+        {
+            return Err(sift_host::SiftError::CorruptData {
+                msg: "sift: a column delta names a row outside its granule".to_owned(),
+                detail: String::new(),
+            });
+        }
+        let mut gb = core::ptr::null_mut();
+        crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb)?;
+        (*loc).gb = gb;
+        let mut dg = core::ptr::null();
+        crate::guard::host_try(|eb| {
+            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
+                rel, pg.0, granule, &mut dg, eb,
+            )
+        })?;
+        if !dg.is_null() {
+            let mut dead = false;
+            crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
+                dg,
+                row,
+                core::ptr::null_mut(),
+                &mut dead,
+            )?;
+            if dead {
+                crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(gb);
+                core::ptr::write_bytes(loc, 0, 1);
             }
-            let mut gb = core::ptr::null_mut();
-            crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb)?;
-            (*loc).gb = gb;
-            let mut dg = core::ptr::null();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                    rel, pg.0, granule, &mut dg, eb,
-                )
-            })?;
-            if !dg.is_null() {
-                let mut dead = false;
-                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
-                    dg,
-                    row,
-                    core::ptr::null_mut(),
-                    &mut dead,
-                )?;
-                if dead {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(gb);
-                    core::ptr::write_bytes(loc, 0, 1);
-                }
-            }
-            drop(pg);
-            (*loc).entry = *entry;
-            (*loc).row = row;
-            *found_out = !(*loc).gb.is_null();
-            Ok(())
-        })
+        }
+        drop(pg);
+        (*loc).entry = *entry;
+        (*loc).row = row;
+        *found_out = !(*loc).gb.is_null();
+        Ok(())
     }
 }
 

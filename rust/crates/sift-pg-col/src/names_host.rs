@@ -711,14 +711,15 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     let idx = index2;
     let mut rekeyed = false;
     let st = unsafe {
-        crate::host::table::sift_rs_col_rekey(
-            idx.cast(),
-            pos as c_int,
-            ch.cast(),
-            p2.cast(),
-            &mut rekeyed,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            crate::host::table::sift_rs_col_rekey(
+                idx.cast(),
+                pos as c_int,
+                ch.cast(),
+                p2.cast(),
+                &mut rekeyed,
+            )
+        })
     };
     if st != SiftStatus::Ok || rekeyed {
         return st;

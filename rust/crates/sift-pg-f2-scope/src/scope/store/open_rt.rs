@@ -114,7 +114,11 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
-    unsafe { super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n)
+        })
+    }
 }
 
 #[inline]
@@ -127,15 +131,16 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
 ) -> SiftStatus {
     let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
     unsafe {
-        super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
-            p.cast(),
-            cx,
-            d.cast(),
-            (*d).part_gen,
-            part_id,
-            dead,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
+                p.cast(),
+                cx,
+                d.cast(),
+                (*d).part_gen,
+                part_id,
+                dead,
+            )
+        })
     }
 }
 

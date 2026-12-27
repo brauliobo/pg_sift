@@ -25,7 +25,6 @@ use crate::f2::storage::codec::p1::wire::{
     sift_r3_shared_codecs_deserialize, sift_r3_shared_codecs_serialize, sift_r3_shared_dict_code,
 };
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, CPartCodecs};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 
 /// # Safety
@@ -40,8 +39,8 @@ pub unsafe extern "C" fn sift_part_codecs_train(
 ) -> *mut CPartCodecs {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |pc, eb| {
-            sift_r3_part_codecs_train(rows, tier, dicts, promos, adopt, pc, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |pc| {
+            sift_r3_part_codecs_train(rows, tier, dicts, promos, adopt, pc)
         })
     }
 }
@@ -56,8 +55,8 @@ pub unsafe extern "C" fn sift_p1_summary_begin(
 ) -> *mut CP1WorkerSummary {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |sum, eb| {
-            sift_r3_p1_summary_begin(f, budget, seed, sum, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |sum| {
+            sift_r3_p1_summary_begin(f, budget, seed, sum)
         })
     }
 }
@@ -71,8 +70,8 @@ pub unsafe extern "C" fn sift_p1_summary_observe_rowbuf(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_p1_summary_observe_rowbuf(sum, rb, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_p1_summary_observe_rowbuf(sum, rb)
         });
     }
 }
@@ -86,8 +85,8 @@ pub unsafe extern "C" fn sift_p1_summary_serialize(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |p, eb| {
-            sift_r3_p1_summary_serialize(sum, p, out_len, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |p| {
+            sift_r3_p1_summary_serialize(sum, p, out_len)
         })
     }
 }
@@ -105,8 +104,8 @@ pub unsafe extern "C" fn sift_p1_build_shared_codecs(
 ) -> *mut CBuildSharedCodecs {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |sc, eb| {
-            sift_r3_p1_build_shared_codecs(f, tier, local_sums, blobs, blob_lens, n, sc, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |sc| {
+            sift_r3_p1_build_shared_codecs(f, tier, local_sums, blobs, blob_lens, n, sc)
         })
     }
 }
@@ -120,8 +119,8 @@ pub unsafe extern "C" fn sift_shared_codecs_serialize(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |p, eb| {
-            sift_r3_shared_codecs_serialize(sc, p, out_len, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |p| {
+            sift_r3_shared_codecs_serialize(sc, p, out_len)
         })
     }
 }
@@ -136,8 +135,8 @@ pub unsafe extern "C" fn sift_shared_codecs_deserialize(
 ) -> *mut CBuildSharedCodecs {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |sc, eb| {
-            sift_r3_shared_codecs_deserialize(f, blob, len, sc, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |sc| {
+            sift_r3_shared_codecs_deserialize(f, blob, len, sc)
         })
     }
 }
@@ -188,8 +187,8 @@ pub unsafe extern "C" fn sift_stage_del_hash_build(
 ) -> CStageDelHash {
     // SAFETY: `CStageDelHash` is POD; `pg_rs_call_out` handles PG errors safely.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), zeroed(), |dh, eb| {
-            sift_r3_stage_del_hash_build(ended, nended, dh, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), zeroed(), |dh| {
+            sift_r3_stage_del_hash_build(ended, nended, dh)
         })
     }
 }

@@ -571,7 +571,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
             let n = unsafe { (*old_dir).n };
             let mut need = false;
             if n > 0 {
-                status = unsafe { sift_rs_f2b_cow_needs_repack(rel, root, &mut need, err) };
+                status = unsafe {
+                    sift_pg_base::guard::run_ffi(err, || {
+                        sift_rs_f2b_cow_needs_repack(rel, root, &mut need)
+                    })
+                };
             }
             if status == SiftStatus::Ok && n > 0 && need {
                 let dir_size = sift_scope_cow_size(n);
@@ -692,7 +696,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     crate::try_status!(unsafe { sift_pg_part_open_desc(rel, root, 0, &mut p1, err) });
     let mut dj = CScopeDeltaJournalHdr::default();
     let mut is_dj = false;
-    crate::try_status!(unsafe { sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj, err) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj)
+        })
+    });
     let frozen = unsafe { sift_pg_frozen_fxid() };
     if is_dj {
         let mut base_rec: SiftDerivedRecord = unsafe { core::mem::zeroed() };

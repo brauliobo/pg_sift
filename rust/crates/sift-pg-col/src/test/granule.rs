@@ -159,9 +159,7 @@ fn framed_case_failures(
     ];
     if is_str {
         // SAFETY: reads all string cells from `v`.
-        host_try(|eb| unsafe {
-            sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, ws.as_mut_ptr(), eb)
-        })?;
+        unsafe { sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, ws.as_mut_ptr()) }?;
         for r in 0..n {
             if ws[r].isnull != nl[r] {
                 failures += 1;
@@ -177,7 +175,7 @@ fn framed_case_failures(
         }
     } else {
         // SAFETY: reads all f8 cells from `v`.
-        host_try(|eb| unsafe { sift_rs_granule_f8(v, 0, wf.as_mut_ptr(), wn.as_mut_ptr(), eb) })?;
+        unsafe { sift_rs_granule_f8(v, 0, wf.as_mut_ptr(), wn.as_mut_ptr()) }?;
         for r in 0..n {
             if wn[r] != nl[r] || (!nl[r] && wf[r].to_bits() != fv[r].to_bits()) {
                 failures += 1;
@@ -218,7 +216,7 @@ fn framed_case_failures(
                 to - from
             ];
             // SAFETY: decodes string range and point rows.
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_granule_strs_range(
                     v,
                     0,
@@ -226,9 +224,8 @@ fn framed_case_failures(
                     to as c_int,
                     false,
                     slice.as_mut_ptr(),
-                    eb,
                 )
-            })?;
+            }?;
             for j in from..to {
                 if !cell_same(&slice[j - from], &ws[j]) {
                     failures += 1;
@@ -248,9 +245,7 @@ fn framed_case_failures(
                 let mut len = 0u32;
                 let mut valid = false;
                 // SAFETY: decodes single point string cell.
-                host_try(|eb| unsafe {
-                    sift_rs_granule_point_str(v, 0, rows[j], &mut p, &mut len, &mut valid, eb)
-                })?;
+                unsafe { sift_rs_granule_point_str(v, 0, rows[j], &mut p, &mut len, &mut valid) }?;
                 let one = CStrCell {
                     p,
                     len,
@@ -497,7 +492,7 @@ fn point_case_failures(
                         sift_rs_granule_point_f8(v, 0, rows.as_ptr(), k as u16, so, sp, eb)
                     })
                 };
-                let f = |fo, fp| host_try(|eb| unsafe { sift_rs_granule_f8(v, 0, fo, fp, eb) });
+                let f = |fo, fp| unsafe { sift_rs_granule_f8(v, 0, fo, fp) };
                 cmp_points::<f64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| {
                     a.to_bits() == b.to_bits()
                 })?
@@ -507,7 +502,7 @@ fn point_case_failures(
                         sift_rs_granule_point_ints(v, 0, rows.as_ptr(), k as u16, so, sp, eb)
                     })
                 };
-                let f = |fo, fp| host_try(|eb| unsafe { sift_rs_granule_ints(v, 0, fo, fp, eb) });
+                let f = |fo, fp| unsafe { sift_rs_granule_ints(v, 0, fo, fp) };
                 cmp_points::<i64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| a == b)?
             };
         } else {
@@ -522,9 +517,7 @@ fn point_case_failures(
             host_try(|eb| unsafe {
                 sift_rs_granule_point_strs(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr(), eb)
             })?;
-            host_try(|eb| unsafe {
-                sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, fo.as_mut_ptr(), eb)
-            })?;
+            unsafe { sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, fo.as_mut_ptr()) }?;
             for j in 0..k {
                 if !cell_same(&so[j], &fo[rows[j] as usize]) {
                     failures += 1;
@@ -538,7 +531,7 @@ fn point_case_failures(
             let mut fcoded = false;
             let mut pcoded = false;
             // SAFETY: decodes full and point string codes.
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_granule_str_codes_cap(
                     v,
                     0,
@@ -547,10 +540,9 @@ fn point_case_failures(
                     fn_arr.as_mut_ptr(),
                     fd.as_mut_ptr(),
                     &mut fcoded,
-                    eb,
                 )
-            })?;
-            host_try(|eb| unsafe {
+            }?;
+            unsafe {
                 sift_rs_granule_point_str_codes(
                     v,
                     0,
@@ -560,9 +552,8 @@ fn point_case_failures(
                     pn.as_mut_ptr(),
                     pd.as_mut_ptr(),
                     &mut pcoded,
-                    eb,
                 )
-            })?;
+            }?;
             if !fcoded {
                 if pcoded {
                     failures += 1;

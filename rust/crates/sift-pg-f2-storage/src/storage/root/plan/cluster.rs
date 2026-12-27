@@ -100,16 +100,7 @@ unsafe fn col_clustering_inner(
             err: None,
         };
         let mut ncols: c_int = 0;
-        let st = sift_f2s3_cluster_collect_try(
-            index,
-            collect_part_cb,
-            (&raw mut state).cast(),
-            &mut ncols,
-            &mut ceb,
-        );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &ceb));
-        }
+        sift_f2s3_cluster_collect_try(index, collect_part_cb, (&raw mut state).cast(), &mut ncols)?;
         if let Some(e) = state.err.take() {
             return Err(e);
         }
@@ -128,7 +119,7 @@ unsafe fn col_clustering_inner(
                     let mut exc_ptr = ptr::null();
                     let mut nexc: c_int = 0;
                     let mut gdir_ptr = ptr::null();
-                    let st = sift_f2s3_cluster_pin_zones_try(
+                    sift_f2s3_cluster_pin_zones_try(
                         index,
                         &item.desc,
                         item.part_id,
@@ -138,11 +129,7 @@ unsafe fn col_clustering_inner(
                         &mut exc_ptr,
                         &mut nexc,
                         &mut gdir_ptr,
-                        &mut ceb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    )?;
                     if zones_ptr.is_null() {
                         nbad += i64::from(item.ngranules);
                     } else {

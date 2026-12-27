@@ -129,39 +129,36 @@ pub unsafe fn sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus {
 /// Routed `ambuild` entrypoint.
 ///
 /// # Safety
-/// All relation/info pointers must be valid PG handles; `out_res` and `err` must be writable.
+/// All relation/info pointers must be valid PG handles; `out_res` must be writable.
 pub unsafe fn sift_rs_col_route_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,
     out_res: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut format1 = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_format1_only_try(index, &mut format1, eb) }
-        })?;
-        // SAFETY: resets testing counter when `SIFT_TESTING` is enabled.
-        unsafe { sift_r3_col_reset_test_workers() };
-        let _guard = FormatPushGuard::push(format1);
-        // SAFETY: reads active format major after push guard.
-        let major = sift_new_relation_format_major();
-        let ops = ops_ptr_for_major(major)?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_ops_check_build_try(ops, heap, index, eb) }
-        })?;
-        let mut res: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_ambuild_run_try(ops, heap, index, info, &mut res, eb) }
-        })?;
-        // SAFETY: caller provides writable `out_res`.
-        unsafe { *out_res = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut format1 = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_format1_only_try(index, &mut format1, eb) }
+    })?;
+    // SAFETY: resets testing counter when `SIFT_TESTING` is enabled.
+    unsafe { sift_r3_col_reset_test_workers() };
+    let _guard = FormatPushGuard::push(format1);
+    // SAFETY: reads active format major after push guard.
+    let major = sift_new_relation_format_major();
+    let ops = ops_ptr_for_major(major)?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_ops_check_build_try(ops, heap, index, eb) }
+    })?;
+    let mut res: *mut c_void = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_ambuild_run_try(ops, heap, index, info, &mut res, eb) }
+    })?;
+    // SAFETY: caller provides writable `out_res`.
+    unsafe { *out_res = res };
+    Ok(())
 }
 
 /// Routed `ambuildempty` entrypoint.
@@ -170,28 +167,25 @@ pub unsafe fn sift_rs_col_route_ambuild(
 /// `index` must be a valid PG `Relation`; `err` must be writable.
 pub unsafe fn sift_rs_col_route_ambuildempty(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut format1 = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_format1_only_try(index, &mut format1, eb) }
-        })?;
-        let _guard = FormatPushGuard::push(format1);
-        // SAFETY: reads active format major after push guard.
-        let major = sift_new_relation_format_major();
-        let ops = ops_ptr_for_major(major)?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_ops_check_build_try(ops, ptr::null_mut(), index, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_ambuildempty_run_try(ops, index, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut format1 = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_format1_only_try(index, &mut format1, eb) }
+    })?;
+    let _guard = FormatPushGuard::push(format1);
+    // SAFETY: reads active format major after push guard.
+    let major = sift_new_relation_format_major();
+    let ops = ops_ptr_for_major(major)?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_ops_check_build_try(ops, ptr::null_mut(), index, eb) }
+    })?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_ambuildempty_run_try(ops, index, eb) }
+    })?;
+    Ok(())
 }
 
 /// Routed `aminsert` entrypoint with quarantine pre-check.
@@ -209,38 +203,35 @@ pub unsafe fn sift_rs_col_route_aminsert(
     index_unchanged: bool,
     index_info: *mut c_void,
     out_inserted: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut skip = false;
+) -> Result<(), sift_host::SiftError> {
+    let mut skip = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_WRITE, &mut skip, eb) }
+    })?;
+    let mut inserted = false;
+    if !skip {
         crate::guard::host_try(|eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_WRITE, &mut skip, eb) }
+            unsafe {
+                sift_r3_col_aminsert_run_try(
+                    index,
+                    values,
+                    isnull,
+                    heap_tid,
+                    heap,
+                    check_unique,
+                    index_unchanged,
+                    index_info,
+                    &mut inserted,
+                    eb,
+                )
+            }
         })?;
-        let mut inserted = false;
-        if !skip {
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_col_aminsert_run_try(
-                        index,
-                        values,
-                        isnull,
-                        heap_tid,
-                        heap,
-                        check_unique,
-                        index_unchanged,
-                        index_info,
-                        &mut inserted,
-                        eb,
-                    )
-                }
-            })?;
-        }
-        // SAFETY: caller provides writable `out_inserted`.
-        unsafe { *out_inserted = inserted };
-        Ok(())
-    })
+    }
+    // SAFETY: caller provides writable `out_inserted`.
+    unsafe { *out_inserted = inserted };
+    Ok(())
 }
 
 unsafe fn route_vacuum_common(
@@ -271,7 +262,7 @@ unsafe fn route_vacuum_common(
 /// Routed `ambulkdelete` entrypoint with quarantine pre-check.
 ///
 /// # Safety
-/// Pointers must match PG's `ambulkdelete` ABI; `out` and `err` must be writable.
+/// Pointers must match PG's `ambulkdelete` ABI; `out` must be writable.
 pub unsafe fn sift_rs_col_route_ambulkdelete(
     index: *mut HostRel,
     info: *mut c_void,
@@ -279,37 +270,31 @@ pub unsafe fn sift_rs_col_route_ambulkdelete(
     cb: *mut c_void,
     cb_state: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: forwards vacuum arguments inside `SIFT_HOST_TRY`.
-        unsafe {
-            route_vacuum_common(index, stats, out, |res, eb| {
-                sift_r3_col_ambulkdelete_run_try(info, stats, cb, cb_state, res, eb)
-            })
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: forwards vacuum arguments inside `SIFT_HOST_TRY`.
+    unsafe {
+        route_vacuum_common(index, stats, out, |res, eb| {
+            sift_r3_col_ambulkdelete_run_try(info, stats, cb, cb_state, res, eb)
+        })
+    }
 }
 
 /// Routed `amvacuumcleanup` entrypoint with quarantine pre-check.
 ///
 /// # Safety
-/// Pointers must match PG's `amvacuumcleanup` ABI; `out` and `err` must be writable.
+/// Pointers must match PG's `amvacuumcleanup` ABI; `out` must be writable.
 pub unsafe fn sift_rs_col_route_amvacuumcleanup(
     index: *mut HostRel,
     info: *mut c_void,
     stats: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: forwards vacuum arguments inside `SIFT_HOST_TRY`.
-        unsafe {
-            route_vacuum_common(index, stats, out, |res, eb| {
-                sift_r3_col_amvacuumcleanup_run_try(info, stats, res, eb)
-            })
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: forwards vacuum arguments inside `SIFT_HOST_TRY`.
+    unsafe {
+        route_vacuum_common(index, stats, out, |res, eb| {
+            sift_r3_col_amvacuumcleanup_run_try(info, stats, res, eb)
+        })
+    }
 }
 
 /// Routed `amcostestimate` entrypoint.
@@ -349,84 +334,75 @@ pub unsafe fn sift_rs_col_route_amcostestimate(
 /// Routed `ambuildphasename` entrypoint.
 ///
 /// # Safety
-/// `out` and `err` must be valid writable pointers.
+/// `out` must be valid writable pointers.
 pub unsafe fn sift_rs_col_route_ambuildphasename(
     phase: i64,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        for ops in [&raw const sift_col_v2_ops, &raw const sift_col_f1_ops] {
-            // SAFETY: `ops` points to a static `SiftColFormatOps` table.
-            if phase >= unsafe { sift_r3_col_ops_first_build_phase(ops) } {
-                let mut name: *mut c_char = ptr::null_mut();
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe {
-                    sift_r3_col_ops_buildphasename_try(ops, phase, &mut name, eb)
-                })?;
-                // SAFETY: caller provides writable `out`.
-                unsafe { *out = name };
-                return Ok(());
-            }
+) -> Result<(), sift_host::SiftError> {
+    for ops in [&raw const sift_col_v2_ops, &raw const sift_col_f1_ops] {
+        // SAFETY: `ops` points to a static `SiftColFormatOps` table.
+        if phase >= unsafe { sift_r3_col_ops_first_build_phase(ops) } {
+            let mut name: *mut c_char = ptr::null_mut();
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            host_try(|eb| unsafe {
+                sift_r3_col_ops_buildphasename_try(ops, phase, &mut name, eb)
+            })?;
+            // SAFETY: caller provides writable `out`.
+            unsafe { *out = name };
+            return Ok(());
         }
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = ptr::null_mut() };
-        Ok(())
-    })
+    }
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = ptr::null_mut() };
+    Ok(())
 }
 
 /// Routed `ambeginscan` entrypoint.
 ///
 /// # Safety
-/// `index` must be a valid PG `Relation`; `out` and `err` must be writable.
+/// `index` must be a valid PG `Relation`; `out` must be writable.
 pub unsafe fn sift_rs_col_route_ambeginscan(
     index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut scan: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_col_ambeginscan_run_try(
-                    index,
-                    nkeys,
-                    norderbys,
-                    SIFT_META_QUARANTINED,
-                    &mut scan,
-                    eb,
-                )
-            }
-        })?;
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = scan };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut scan: *mut c_void = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_col_ambeginscan_run_try(
+                index,
+                nkeys,
+                norderbys,
+                SIFT_META_QUARANTINED,
+                &mut scan,
+                eb,
+            )
+        }
+    })?;
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = scan };
+    Ok(())
 }
 
 /// Routed `amcanreturn` entrypoint.
 ///
 /// # Safety
-/// `index` must be a valid PG `Relation`; `out` and `err` must be writable.
+/// `index` must be a valid PG `Relation`; `out` must be writable.
 pub unsafe fn sift_rs_col_route_amcanreturn(
     index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut can = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_col_amcanreturn_run_try(index, attno, &mut can, eb) }
-        })?;
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = can };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut can = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_col_amcanreturn_run_try(index, attno, &mut can, eb) }
+    })?;
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = can };
+    Ok(())
 }
 
 /// Translates PG18+ btree strategy number to `CompareType` via `sift-col-am`.

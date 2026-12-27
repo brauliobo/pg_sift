@@ -135,7 +135,9 @@ unsafe fn sift_r3_vac_open_part_masks_try(
         }
         let ng = (*(*part_p).cast::<CSiftPart>()).hdr.ngranules;
         let mut masks = ptr::null_mut();
-        let st = sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks, err);
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)
+        });
         if st != SiftStatus::Ok {
             return st;
         }

@@ -236,17 +236,9 @@ pub unsafe fn tbl_rowlock_acquire_impl(
                         final_r = r;
                         break;
                     }
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: performs MultiXact / ask work outside stripe lock inside `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_t1_hold_do_try(
-                                guard.o,
-                                mode,
-                                sift_r3_t1_grow_lock(rows, si),
-                                eb,
-                            )
-                        }
-                    })?;
+                    unsafe {
+                        sift_r3_t1_hold_do_try(guard.o, mode, sift_r3_t1_grow_lock(rows, si))
+                    }?;
                 }
                 if spins > 0 {
                     // SAFETY: spin backoff.

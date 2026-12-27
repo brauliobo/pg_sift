@@ -481,7 +481,11 @@ pub(crate) unsafe fn sift_r3_pf_extlist_write_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_extlist_write_guarded` (`guard` may be null).
-    unsafe { sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext.cast(), n, guard, out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext.cast(), n, guard, out)
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_extlist_read_try(
@@ -497,17 +501,18 @@ pub(crate) unsafe fn sift_r3_pf_extlist_read_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_extlist_read`.
     unsafe {
-        sift_rs_extlist_read(
-            rel,
-            blk,
-            part_gen,
-            part_id,
-            n,
-            pages_out,
-            npages_out,
-            out.cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_extlist_read(
+                rel,
+                blk,
+                part_gen,
+                part_id,
+                n,
+                pages_out,
+                npages_out,
+                out.cast(),
+            )
+        })
     }
 }
 #[inline]
@@ -520,7 +525,9 @@ pub(crate) unsafe fn sift_r3_pf_pack_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_pack_read`.
-    unsafe { sift_rs_pack_read(slot.cast(), src, len_out, out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_pack_read(slot.cast(), src, len_out, out))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_wide_open_try(

@@ -567,9 +567,7 @@ pub unsafe fn cc_stamp_read_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page, eb)
-    })?;
+    unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
     let stamp = unsafe { stamp_of_page(page, blk) };
     unsafe {
         sift_f2_pg_buf_unlock_release(buf);
@@ -695,7 +693,7 @@ pub unsafe fn cc_pd_load_try(
                 let mut pgs: *mut u32 = ptr::null_mut();
                 let mut np: c_int = 0;
                 let mut recs: *mut CPendDelRec = ptr::null_mut();
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_r3_pend_del_read_chain(
                         rel,
                         e.part_id,
@@ -709,9 +707,8 @@ pub unsafe fn cc_pd_load_try(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         &mut recs,
-                        eb,
                     )
-                })?;
+                }?;
                 let last_blk = if np > 0 && !pgs.is_null() {
                     unsafe { *pgs.add((np - 1) as usize) }
                 } else {
@@ -722,16 +719,9 @@ pub unsafe fn cc_pd_load_try(
                 }
                 let mut buf = 0i32;
                 let mut page = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_f2_pg_blk_read_try(
-                        rel,
-                        last_blk,
-                        BUFFER_LOCK_SHARE,
-                        &mut buf,
-                        &mut page,
-                        eb,
-                    )
-                })?;
+                unsafe {
+                    sift_f2_pg_blk_read_try(rel, last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)
+                }?;
                 stamp = unsafe { stamp_of_page(page, last_blk) };
                 unsafe { sift_f2_pg_buf_unlock_release(buf) };
                 unsafe { sift_f2_pg_point(c"sift-pend-del-loaded".as_ptr()) };

@@ -127,72 +127,69 @@ pub(crate) unsafe fn sift_rs_frames_put(
     nn: c_int,
     put_fn: CFramePutFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nframes = (nn.max(0) as u32).div_ceil(GRANULE_FRAME_ROWS);
-        let mut off = vec![0u32; (nframes as usize) + 1];
-        let mut frames = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
-        crate::guard::host_try(|eb| {
-            // SAFETY: initializes temporary `StringInfoData`.
-            unsafe { sift_f2d_gran_sb_init(&mut frames, eb) }
-        })?;
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            for f in 0..nframes {
-                let start = (f * GRANULE_FRAME_ROWS) as c_int;
-                let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - start);
-                // SAFETY: invokes caller frame encoder callback.
-                unsafe { put_fn(&mut frames, start, cnt, arg) };
-                let mut peb = SiftErrBuf::zeroed();
-                // SAFETY: pads frame payload to 8-byte alignment.
-                let pst = unsafe { sift_f2d_gran_sb_pad8(&mut frames, &mut peb) };
-                if pst != SiftStatus::Ok {
-                    return Err(err_from_buf(pst, &peb));
-                }
-                off[(f as usize) + 1] = frames.len as u32;
+) -> Result<(), sift_host::SiftError> {
+    let nframes = (nn.max(0) as u32).div_ceil(GRANULE_FRAME_ROWS);
+    let mut off = vec![0u32; (nframes as usize) + 1];
+    let mut frames = CStringInfoData {
+        data: ptr::null_mut(),
+        len: 0,
+        maxlen: 0,
+        cursor: 0,
+        pad: 0,
+    };
+    crate::guard::host_try(|eb| {
+        // SAFETY: initializes temporary `StringInfoData`.
+        unsafe { sift_f2d_gran_sb_init(&mut frames, eb) }
+    })?;
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        for f in 0..nframes {
+            let start = (f * GRANULE_FRAME_ROWS) as c_int;
+            let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - start);
+            // SAFETY: invokes caller frame encoder callback.
+            unsafe { put_fn(&mut frames, start, cnt, arg) };
+            let mut peb = SiftErrBuf::zeroed();
+            // SAFETY: pads frame payload to 8-byte alignment.
+            let pst = unsafe { sift_f2d_gran_sb_pad8(&mut frames, &mut peb) };
+            if pst != SiftStatus::Ok {
+                return Err(err_from_buf(pst, &peb));
             }
-            let hdr = [nframes, GRANULE_FRAME_ROWS];
-            let table = maxalign64(u64::from(nframes + 1) * 4) as usize;
-            let raw_tbl = ((nframes as usize) + 1) * 4;
-            let mut aeb = SiftErrBuf::zeroed();
-            // SAFETY: appends header, offset table, padding, and frames to `s`.
-            let st1 = unsafe { sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 8, &mut aeb) };
-            if st1 != SiftStatus::Ok {
-                return Err(err_from_buf(st1, &aeb));
-            }
-            let st2 =
+            off[(f as usize) + 1] = frames.len as u32;
+        }
+        let hdr = [nframes, GRANULE_FRAME_ROWS];
+        let table = maxalign64(u64::from(nframes + 1) * 4) as usize;
+        let raw_tbl = ((nframes as usize) + 1) * 4;
+        let mut aeb = SiftErrBuf::zeroed();
+        // SAFETY: appends header, offset table, padding, and frames to `s`.
+        let st1 = unsafe { sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 8, &mut aeb) };
+        if st1 != SiftStatus::Ok {
+            return Err(err_from_buf(st1, &aeb));
+        }
+        let st2 =
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 unsafe { sift_f2d_gran_sb_append(s, off.as_ptr().cast::<u8>(), raw_tbl, &mut aeb) };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &aeb));
-            }
-            if table > raw_tbl {
-                let st3 =
+        if st2 != SiftStatus::Ok {
+            return Err(err_from_buf(st2, &aeb));
+        }
+        if table > raw_tbl {
+            let st3 =
                     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                     unsafe { sift_f2d_gran_sb_spaces(s, (table - raw_tbl) as c_int, &mut aeb) };
-                if st3 != SiftStatus::Ok {
-                    return Err(err_from_buf(st3, &aeb));
-                }
+            if st3 != SiftStatus::Ok {
+                return Err(err_from_buf(st3, &aeb));
             }
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let st4 = unsafe {
-                sift_f2d_gran_sb_append(s, frames.data.cast::<u8>(), frames.len as usize, &mut aeb)
-            };
-            if st4 != SiftStatus::Ok {
-                return Err(err_from_buf(st4, &aeb));
-            }
-            Ok(())
-        })();
-        // SAFETY: frees temporary frame buffer.
-        unsafe { sift_f2d_scope_free(frames.data.cast::<c_void>()) };
-        res
-    })
+        }
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let st4 = unsafe {
+            sift_f2d_gran_sb_append(s, frames.data.cast::<u8>(), frames.len as usize, &mut aeb)
+        };
+        if st4 != SiftStatus::Ok {
+            return Err(err_from_buf(st4, &aeb));
+        }
+        Ok(())
+    })();
+    // SAFETY: frees temporary frame buffer.
+    unsafe { sift_f2d_scope_free(frames.data.cast::<c_void>()) };
+    res
 }
 
 /// # Safety

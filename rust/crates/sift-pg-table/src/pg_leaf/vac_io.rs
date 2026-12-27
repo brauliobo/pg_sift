@@ -152,14 +152,13 @@ pub unsafe fn vac_io_try(
                         if d.dv_blk != INVALID_BLOCK_NUMBER {
                             let mut cur = d;
                             let mut len = 0u32;
-                            host_try(|eb| unsafe {
+                            unsafe {
                                 sift_r3_dv_refresh_desc(
                                     vs.rel,
                                     ptr::from_mut(&mut cur).cast(),
                                     &mut len,
-                                    eb,
                                 )
-                            })?;
+                            }?;
                             if unsafe { sift_dv_settle_due(ptr::from_ref(&cur).cast(), vs.oldest) }
                             {
                                 let (mut rl, mut nr) = (ptr::null_mut(), 0i32);
@@ -292,16 +291,15 @@ pub unsafe fn vac_io_try(
                     if !unsafe { (*bp).committed } {
                         let mut found = false;
                         if unsafe { (*bp).changed } {
-                            let _ = host_try(|eb| unsafe {
+                            let _ = unsafe {
                                 sift_r3_del_manifest_find_entry_try(
                                     vs.rel,
                                     vs.cand.part_id,
                                     vs.cand.key_lo.as_ptr(),
                                     (&raw mut vs.entry).cast(),
                                     &mut found,
-                                    eb,
                                 )
-                            });
+                            };
                         }
                         io.i0 = if found && (vs.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                             1
@@ -372,16 +370,15 @@ pub unsafe fn vac_io_try(
                 )?,
                 16 => {
                     let mut found = false;
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_r3_del_manifest_find_entry_try(
                             sc.rel,
                             sc.cand.part_id,
                             sc.cand.key_lo.as_ptr(),
                             (&raw mut sc.entry).cast(),
                             &mut found,
-                            eb,
                         )
-                    })?;
+                    }?;
                     if !found {
                         io.i1 = -1;
                     } else {
@@ -526,7 +523,7 @@ pub unsafe fn vac_io_try(
                         }?;
                     }
                 }
-                18 => host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?,
+                18 => unsafe { sift_r3_l0_pace_pay_try() }?,
                 _ => {}
             }
         } else {

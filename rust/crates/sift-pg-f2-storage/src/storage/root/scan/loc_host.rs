@@ -80,11 +80,9 @@ pub(super) unsafe fn loc_slab_check_rs(
             let mut need_bounds = !*known_inout || *head_inout != lh;
             if !need_bounds && refresh {
                 let mut cur: CChainStamp = zeroed();
-                host_try(|eb| {
-                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp(
-                        rel, e.part_id, lh, &mut cur, eb,
-                    )
-                })?;
+                crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp(
+                    rel, e.part_id, lh, &mut cur,
+                )?;
                 let stp = &*stamp_inout;
                 if stp.lsn == cur.lsn && stp.count == cur.count && stp.pages == cur.pages {
                     *in_range_out = false;
@@ -324,25 +322,22 @@ pub(super) unsafe fn loc_point_rs(
                 let mut arg_out = ptr::null_mut();
                 f2e_loc_packed(packed, cv, &mut hit_out, &mut arg_out);
                 let mut taken = false;
-                host_try(|eb| {
-                    sift_f2s3_loc_indexed_probe_rs(
-                        rel,
-                        store,
-                        v,
-                        pins,
-                        tid,
-                        ptr::null(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                        hit_out,
-                        arg_out,
-                        false,
-                        false,
-                        loc,
-                        &mut taken,
-                        eb,
-                    )
-                })?;
+                sift_f2s3_loc_indexed_probe_rs(
+                    rel,
+                    store,
+                    v,
+                    pins,
+                    tid,
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null_mut(),
+                    hit_out,
+                    arg_out,
+                    false,
+                    false,
+                    loc,
+                    &mut taken,
+                )?;
                 let mut found_out = false;
                 f2e_loc_found(packed, &mut found_out);
                 found = taken && found_out;
@@ -416,16 +411,13 @@ pub(super) unsafe fn loc_point_rs(
                                         }
                                         let mut n = gids.len() as c_int;
                                         if n > 4 && is_index {
-                                            host_try(|eb| {
-                                                sift_f2s3_loc_filter_key_marks_try(
-                                                    rel,
-                                                    pg.0,
-                                                    range,
-                                                    gids.as_mut_ptr(),
-                                                    &mut n,
-                                                    eb,
-                                                )
-                                            })?;
+                                            sift_f2s3_loc_filter_key_marks_try(
+                                                rel,
+                                                pg.0,
+                                                range,
+                                                gids.as_mut_ptr(),
+                                                &mut n,
+                                            )?;
                                             gids.truncate(n.max(0) as usize);
                                         }
                                     }
@@ -433,48 +425,42 @@ pub(super) unsafe fn loc_point_rs(
                                         if found {
                                             break;
                                         }
-                                        host_try(|eb| {
-                                            sift_f2s3_loc_visit_gran_try(
-                                                rel,
-                                                store,
-                                                pg.0,
-                                                entry,
-                                                ptr::null(),
-                                                g,
-                                                tid,
-                                                tid,
-                                                true,
-                                                gcache_get_fn,
-                                                loc_cb_fn,
-                                                loc_arg_ptr,
-                                                &mut found,
-                                                eb,
-                                            )
-                                        })?;
+                                        sift_f2s3_loc_visit_gran_try(
+                                            rel,
+                                            store,
+                                            pg.0,
+                                            entry,
+                                            ptr::null(),
+                                            g,
+                                            tid,
+                                            tid,
+                                            true,
+                                            gcache_get_fn,
+                                            loc_cb_fn,
+                                            loc_arg_ptr,
+                                            &mut found,
+                                        )?;
                                     }
                                 }
                             }
                         }
                     } else {
-                        host_try(|eb| {
-                            sift_f2s3_loc_indexed_probe_rs(
-                                rel,
-                                store,
-                                v,
-                                pins,
-                                tid,
-                                gcache_get_fn,
-                                loc_cb_fn,
-                                loc_arg_ptr,
-                                ptr::null(),
-                                ptr::null_mut(),
-                                att != 0,
-                                !published && remap.is_null(),
-                                loc,
-                                &mut found,
-                                eb,
-                            )
-                        })?;
+                        sift_f2s3_loc_indexed_probe_rs(
+                            rel,
+                            store,
+                            v,
+                            pins,
+                            tid,
+                            gcache_get_fn,
+                            loc_cb_fn,
+                            loc_arg_ptr,
+                            ptr::null(),
+                            ptr::null_mut(),
+                            att != 0,
+                            !published && remap.is_null(),
+                            loc,
+                            &mut found,
+                        )?;
                     }
 
                     let mut result_out = false;

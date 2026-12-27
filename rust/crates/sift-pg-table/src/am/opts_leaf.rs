@@ -333,7 +333,14 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 }
                 8 => {
                     let mut eb = SiftErrBuf::zeroed();
-                    err_st(unsafe { sift_rs_f2_kll_validate(io.cp0, &mut eb) }, &eb)?;
+                    err_st(
+                        unsafe {
+                            sift_pg_base::guard::run_ffi(&mut eb, || {
+                                sift_rs_f2_kll_validate(io.cp0)
+                            })
+                        },
+                        &eb,
+                    )?;
                 }
                 9 => {
                     let why = unsafe { sift_epoch_parse(io.cp0, ptr::null_mut(), ptr::null_mut()) };
@@ -370,13 +377,9 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 let mut eb = SiftErrBuf::zeroed();
                 err_st(
                     unsafe {
-                        sift_rs_f2_kll_columns(
-                            rel.cast(),
-                            ptr::null(),
-                            io.cp0,
-                            ptr::null_mut(),
-                            &mut eb,
-                        )
+                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                            sift_rs_f2_kll_columns(rel.cast(), ptr::null(), io.cp0, ptr::null_mut())
+                        })
                     },
                     &eb,
                 )?;

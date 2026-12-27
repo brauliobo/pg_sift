@@ -333,14 +333,13 @@ unsafe fn jrnl_write_page_inner(
     }
     x.finish()?;
     if upgrade_v2 {
-        crate::guard::host_try(|eb| unsafe {
+        unsafe {
             crate::f2::storage::root::rel::prims::sift_f2s3_meta_upgrade_apply_try(
                 index,
                 sift_f2_wire::caps::SIFT_F2_FMT_2_3,
                 sift_f2_wire::caps::SIFT_F23_LOOKUP_JOURNAL_V2,
-                eb,
             )
-        })?;
+        }?;
     }
     Ok(())
 }

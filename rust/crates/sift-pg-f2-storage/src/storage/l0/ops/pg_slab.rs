@@ -432,7 +432,7 @@ unsafe fn slab_chain_to_append(
         });
     }
     let mut is_dir = false;
-    host_try(|eb| unsafe { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir, eb) })?;
+    unsafe { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir) }?;
     let mut is_href = false;
     if !is_dir {
         host_try(|eb| unsafe { sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href, eb) })?;

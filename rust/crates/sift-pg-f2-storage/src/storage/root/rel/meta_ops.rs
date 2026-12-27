@@ -358,11 +358,6 @@ pub(crate) unsafe fn meta_upgrade_apply_try(
     rel: *mut HostRel,
     target_minor: u16,
     add_compat: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            meta_upgrade_apply_inner(rel, target_minor, add_compat)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    meta_upgrade_apply_inner(rel, target_minor, add_compat)
 }

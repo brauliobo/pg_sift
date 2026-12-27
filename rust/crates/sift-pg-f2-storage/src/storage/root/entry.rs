@@ -555,8 +555,8 @@ pub unsafe fn sift_f2_pending_dead_head(
 ) -> *mut u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_f2_pending_dead_head(p_0, p_1, p_2, p_3, p_4, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_f2_pending_dead_head(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
@@ -568,34 +568,30 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
     snap: *const c_void,
     n_out: *mut c_int,
     out_ptr: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: outputs are writable.
-        unsafe {
-            *n_out = 0;
-            *out_ptr = ptr::null_mut();
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let Some(mut dead) =
-            (unsafe { collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? })
-        else {
-            return Ok(());
-        };
-        dead.sort_unstable();
-        // SAFETY: allocates returned TID array in CurrentMemoryContext.
-        let buf = unsafe { pg_alloc(ptr::null_mut(), dead.len().max(1) * 8, false) }.cast::<u64>();
-        if buf.is_null() {
-            return Err(oom_err());
-        }
-        unsafe { sift_pg_base::guard::write_slice(buf, dead.as_ref()) };
-        // SAFETY: writes outputs.
-        unsafe {
-            *n_out = dead.len() as c_int;
-            *out_ptr = buf;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: outputs are writable.
+    unsafe {
+        *n_out = 0;
+        *out_ptr = ptr::null_mut();
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let Some(mut dead) = (unsafe { collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? })
+    else {
+        return Ok(());
+    };
+    dead.sort_unstable();
+    // SAFETY: allocates returned TID array in CurrentMemoryContext.
+    let buf = unsafe { pg_alloc(ptr::null_mut(), dead.len().max(1) * 8, false) }.cast::<u64>();
+    if buf.is_null() {
+        return Err(oom_err());
+    }
+    unsafe { sift_pg_base::guard::write_slice(buf, dead.as_ref()) };
+    // SAFETY: writes outputs.
+    unsafe {
+        *n_out = dead.len() as c_int;
+        *out_ptr = buf;
+    }
+    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_pending_dead(
@@ -612,13 +608,8 @@ pub unsafe fn sift_rs_f2_pending_dead(
     })?;
     // SAFETY: `entry` points to a valid `SiftPartitionEntry`.
     let part_id = unsafe { (*entry.cast::<CSiftPartitionEntry>()).part_id };
-    let mut deb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let dst =
-        unsafe { sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr, &mut deb) };
-    if dst != SiftStatus::Ok {
-        return Err(err_from_buf(dst, &deb));
-    }
+    unsafe { sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr) }?;
     Ok(())
 }
 
@@ -693,69 +684,66 @@ pub unsafe fn sift_rs_f2_pending_index_head(
 pub unsafe fn sift_rs_f2_check_section_sums(
     rel: *mut HostRel,
     part: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0 (`nsec: u16`).
-        let nsec = usize::from(unsafe { (*part.cast::<CPartHeaderData>()).nsec });
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let secdir = unsafe { sift_f2d_part_secdir_of(part) };
-        let mut buf = vec![0u8; SUM_WINDOW];
-        for s in unsafe { sift_pg_base::guard::opt_slice(secdir, nsec) } {
-            if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-                // SAFETY: checks blocked section CRC and blocks.
-                unsafe { sift_rs_part_check_blocked_section(rel, part, s) }?;
-                continue;
-            }
-            if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: validates compressed section length/decompression.
-                    unsafe { sift_f2d_part_sec_len_try(rel, part, s, eb) }
-                })?;
-                continue;
-            }
-            if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
-                continue;
-            }
-            let mut h = Crc32cHasher::new();
-            let mut off = 0u64;
-            while off < s.len {
-                let n = (SUM_WINDOW as u64).min(s.len - off);
-                let mut ieb = SiftErrBuf::zeroed();
-                // SAFETY: checks interrupts.
-                let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
-                if ist != SiftStatus::Ok {
-                    return Err(err_from_buf(ist, &ieb));
-                }
-                let mut reb = SiftErrBuf::zeroed();
-                // SAFETY: reads window `[off..off + n)` of section `s`.
-                let rst = unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        s,
-                        off,
-                        n,
-                        buf.as_mut_ptr().cast::<c_void>(),
-                        &mut reb,
-                    )
-                };
-                if rst != SiftStatus::Ok {
-                    return Err(err_from_buf(rst, &reb));
-                }
-                h.update(&buf[..n as usize]);
-                off += n;
-            }
-            if h.finalize() != s.crc32c {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} of the part does not match its checksum.",
-                    s.tag
-                )));
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0 (`nsec: u16`).
+    let nsec = usize::from(unsafe { (*part.cast::<CPartHeaderData>()).nsec });
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let secdir = unsafe { sift_f2d_part_secdir_of(part) };
+    let mut buf = vec![0u8; SUM_WINDOW];
+    for s in unsafe { sift_pg_base::guard::opt_slice(secdir, nsec) } {
+        if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+            // SAFETY: checks blocked section CRC and blocks.
+            unsafe { sift_rs_part_check_blocked_section(rel, part, s) }?;
+            continue;
         }
-        let _ = core::mem::size_of::<CPartHeaderData>();
-        Ok(())
-    })
+        if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+            crate::guard::host_try(|eb| {
+                // SAFETY: validates compressed section length/decompression.
+                unsafe { sift_f2d_part_sec_len_try(rel, part, s, eb) }
+            })?;
+            continue;
+        }
+        if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
+            continue;
+        }
+        let mut h = Crc32cHasher::new();
+        let mut off = 0u64;
+        while off < s.len {
+            let n = (SUM_WINDOW as u64).min(s.len - off);
+            let mut ieb = SiftErrBuf::zeroed();
+            // SAFETY: checks interrupts.
+            let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
+            if ist != SiftStatus::Ok {
+                return Err(err_from_buf(ist, &ieb));
+            }
+            let mut reb = SiftErrBuf::zeroed();
+            // SAFETY: reads window `[off..off + n)` of section `s`.
+            let rst = unsafe {
+                sift_f2d_part_read_sec_bytes_try(
+                    rel,
+                    part,
+                    s,
+                    off,
+                    n,
+                    buf.as_mut_ptr().cast::<c_void>(),
+                    &mut reb,
+                )
+            };
+            if rst != SiftStatus::Ok {
+                return Err(err_from_buf(rst, &reb));
+            }
+            h.update(&buf[..n as usize]);
+            off += n;
+        }
+        if h.finalize() != s.crc32c {
+            return Err(corrupt_err(format!(
+                "Section 0x{:04x} of the part does not match its checksum.",
+                s.tag
+            )));
+        }
+    }
+    let _ = core::mem::size_of::<CPartHeaderData>();
+    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_check_l0(
@@ -786,34 +774,32 @@ pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
     } else {
         unsafe { (*w).rel }
     };
-    unsafe { crate::f2::storage::common::pg_rs_call(rel, |eb| sift_rs_walk_grow(w, blk, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_walk_grow(w, blk)) };
 }
 
-pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `w` is valid.
-        let wr = unsafe { &mut *w };
-        let mut nblks = 0u32;
-        // SAFETY: reads relation block count under SIFT_HOST_TRY.
-        unsafe { sift_f2d_main_nblocks_try(wr.rel, &mut nblks) }?;
-        wr.bound = u64::from(nblks).max(SIFT_WALK_EAGER);
-        if wr.steps > wr.bound {
-            // SAFETY: `wr.what` is a static C string literal.
-            let what = if wr.what.is_null() {
-                "chain"
-            } else {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { core::ffi::CStr::from_ptr(wr.what) }
-                    .to_str()
-                    .unwrap_or("chain")
-            };
-            return Err(corrupt_err(format!(
-                "Block {blk}: {what} has more pages than the index has blocks ({}), a link loops back.",
-                wr.bound
-            )));
-        }
-        Ok(())
-    })
+pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `w` is valid.
+    let wr = unsafe { &mut *w };
+    let mut nblks = 0u32;
+    // SAFETY: reads relation block count under SIFT_HOST_TRY.
+    unsafe { sift_f2d_main_nblocks_try(wr.rel, &mut nblks) }?;
+    wr.bound = u64::from(nblks).max(SIFT_WALK_EAGER);
+    if wr.steps > wr.bound {
+        // SAFETY: `wr.what` is a static C string literal.
+        let what = if wr.what.is_null() {
+            "chain"
+        } else {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { core::ffi::CStr::from_ptr(wr.what) }
+                .to_str()
+                .unwrap_or("chain")
+        };
+        return Err(corrupt_err(format!(
+            "Block {blk}: {what} has more pages than the index has blocks ({}), a link loops back.",
+            wr.bound
+        )));
+    }
+    Ok(())
 }
 
 /// # Safety

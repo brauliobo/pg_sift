@@ -48,28 +48,22 @@ pub(crate) unsafe fn read_open_granule_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut raw = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(
-                rel,
-                part.cast(),
-                g,
-                want,
-                gd,
-                &mut raw,
-                eb,
-            )
-        })?;
-        crate::guard::host_try(|eb| {
-            crate::f2::storage::granule::core::sift_rs_granule_open_part(
-                rel,
-                part.cast(),
-                raw.cast(),
-                (*gd).data_len,
-                gd,
-                v,
-                eb,
-            )
-        })
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(
+            rel,
+            part.cast(),
+            g,
+            want,
+            gd,
+            &mut raw,
+        )?;
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            rel,
+            part.cast(),
+            raw.cast(),
+            (*gd).data_len,
+            gd,
+            v,
+        )
     }
 }
 
@@ -81,31 +75,25 @@ pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
     gd: *mut CGranuleDesc,
     v: *mut CGranuleView,
     tids_out: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
-            })?;
-            read_open_granule_inner(rel, part, g, want, gd, v)?;
-            let nr = usize::from((*gd).nrows);
-            let tids: *mut u64 = crate::f2::storage::common::pg_alloc_cur(
-                nr.max(1) * core::mem::size_of::<u64>(),
-                false,
-            )?
-            .cast();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::core::sift_rs_granule_tids_head(
-                    v,
-                    c_int::from((*gd).nrows),
-                    tids,
-                    eb,
-                )
-            })?;
-            *tids_out = tids;
-            Ok(())
-        })
+        crate::guard::host_try(|eb| {
+            crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
+        })?;
+        read_open_granule_inner(rel, part, g, want, gd, v)?;
+        let nr = usize::from((*gd).nrows);
+        let tids: *mut u64 = crate::f2::storage::common::pg_alloc_cur(
+            nr.max(1) * core::mem::size_of::<u64>(),
+            false,
+        )?
+        .cast();
+        crate::f2::storage::granule::core::sift_rs_granule_tids_head(
+            v,
+            c_int::from((*gd).nrows),
+            tids,
+        )?;
+        *tids_out = tids;
+        Ok(())
     }
 }
 
@@ -115,76 +103,70 @@ pub(crate) unsafe fn sift_f2s3_chk_gran_ints_try(
     nrows: c_int,
     ints_out: *mut *mut i64,
     nulls_out: *mut *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let n = nrows.max(0) as usize;
-            let ints: *mut i64 =
-                crate::f2::storage::common::pg_alloc_cur(n * core::mem::size_of::<i64>(), false)?
-                    .cast();
-            let nulls: *mut bool = crate::f2::storage::common::pg_alloc_cur(n, false)?.cast();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::granule::core::sift_rs_granule_ints(v, col, ints, nulls, eb)
-            })?;
-            *ints_out = ints;
-            *nulls_out = nulls;
-            Ok(())
-        })
+        let n = nrows.max(0) as usize;
+        let ints: *mut i64 =
+            crate::f2::storage::common::pg_alloc_cur(n * core::mem::size_of::<i64>(), false)?
+                .cast();
+        let nulls: *mut bool = crate::f2::storage::common::pg_alloc_cur(n, false)?.cast();
+        crate::f2::storage::granule::core::sift_rs_granule_ints(v, col, ints, nulls)?;
+        *ints_out = ints;
+        *nulls_out = nulls;
+        Ok(())
     }
 }
 
 pub(crate) use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2s3_chk_chunk_open_try;
 
-pub(crate) unsafe fn sift_f2s3_chk_chunk_decode_try(
-    ck: *const CChunk,
+#[derive(Default)]
+pub(super) struct DecodedChunk {
+    pub ints: *mut i64,
+    pub floats: *mut f64,
+    pub lengths: *mut u32,
+}
+
+pub(super) unsafe fn decode_chunk(
+    ck: &CChunk,
     vclass: c_int,
-    i_out: *mut *mut i64,
-    f_out: *mut *mut f64,
-    len_out: *mut *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<DecodedChunk, sift_host::SiftError> {
+    use crate::f2::storage::common::pg_alloc_cur;
     use crate::f2::storage::granule::dec::exports;
+
+    let nn = ck.nnonnull;
+    let mut decoded = DecodedChunk::default();
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let nn = (*ck).nnonnull;
-            let pad = (nn.max(0) as usize) + 8;
-            if vclass == 1 {
-                let p: *mut i64 = crate::f2::storage::common::pg_alloc_cur(
-                    pad * core::mem::size_of::<i64>(),
-                    false,
-                )?
-                .cast();
-                exports::sift_r3_chunk_ints(ck.cast(), 0, nn, p)?;
-                *i_out = p;
-            } else if vclass == 2 {
-                let p: *mut f64 = crate::f2::storage::common::pg_alloc_cur(
-                    pad * core::mem::size_of::<f64>(),
-                    false,
-                )?
-                .cast();
-                crate::guard::host_try(|eb| exports::sift_r3_chunk_f8(ck.cast(), 0, nn, p, eb))?;
-                *f_out = p;
-            } else if vclass == 3 {
-                let cnt = (nn.max(1)) as usize;
-                let ps: *mut *const c_char = crate::f2::storage::common::pg_alloc_cur(
-                    cnt * core::mem::size_of::<*const c_char>(),
-                    false,
-                )?
-                .cast();
-                let ls: *mut u32 = crate::f2::storage::common::pg_alloc_cur(
-                    cnt * core::mem::size_of::<u32>(),
-                    false,
-                )?
-                .cast();
-                crate::guard::host_try(|eb| {
-                    exports::sift_r3_chunk_strs_own(ck.cast(), 0, nn, ps, ls, ptr::null_mut(), eb)
-                })?;
-                *len_out = ls;
+        match vclass {
+            1 | 2 => {
+                let values = pg_alloc_cur((nn.max(0) as usize + 8) * size_of::<u64>(), false)?;
+                if vclass == 1 {
+                    decoded.ints = values.cast();
+                    exports::sift_r3_chunk_ints(ck, 0, nn, decoded.ints)?;
+                } else {
+                    decoded.floats = values.cast();
+                    exports::sift_r3_chunk_f8(ck, 0, nn, decoded.floats)?;
+                }
             }
-            Ok(())
-        })
+            3 => {
+                let count = nn.max(1) as usize;
+                let strings = pg_alloc_cur(count * size_of::<*const c_char>(), false)?.cast();
+                decoded.lengths = pg_alloc_cur(count * size_of::<u32>(), false)?.cast();
+                crate::guard::host_try(|eb| {
+                    exports::sift_r3_chunk_strs_own(
+                        ck,
+                        0,
+                        nn,
+                        strings,
+                        decoded.lengths,
+                        ptr::null_mut(),
+                        eb,
+                    )
+                })?;
+            }
+            _ => {}
+        }
     }
+    Ok(decoded)
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
@@ -200,7 +182,9 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     if st == SiftStatus::Ok && ok {
         let nn = unsafe { (*ck).nnonnull as u32 };
         return unsafe {
-            crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)
+            })
         };
     }
     st
@@ -214,14 +198,15 @@ pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
 ) -> SiftStatus {
     let mut ok = false;
     unsafe {
-        crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid(
-            v.cast(),
-            col,
-            l.cast(),
-            ptr::null_mut(),
-            &mut ok,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid(
+                v.cast(),
+                col,
+                l.cast(),
+                ptr::null_mut(),
+                &mut ok,
+            )
+        })
     }
 }
 
@@ -259,15 +244,16 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         } else {
             let mut p: *const c_char = ptr::null();
             let mut valid = false;
-            let st = crate::f2::storage::granule::codes::sift_rs_granule_point_str(
-                v,
-                col,
-                row,
-                &mut p,
-                &mut kv.len,
-                &mut valid,
-                err,
-            );
+            let st = sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::codes::sift_rs_granule_point_str(
+                    v,
+                    col,
+                    row,
+                    &mut p,
+                    &mut kv.len,
+                    &mut valid,
+                )
+            });
             kv.isnull = !valid;
             kv.p = p.cast();
             st
@@ -295,9 +281,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
             let mut dn = ptr::null_mut();
             read_exports::sift_r3_part_dict_strings(rel, part.cast(), &mut dn)?;
             if verify_dicts {
-                crate::guard::host_try(|eb| {
-                    read_exports::sift_r3_part_dicts_verify(rel, part.cast(), eb)
-                })?;
+                read_exports::sift_r3_part_dicts_verify(rel, part.cast())?;
             }
             *dir_out = dir.cast();
             *dict_n_out = dn.cast();
@@ -313,20 +297,19 @@ pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::host::sift_rs_f2_kll_load(rel, part.cast(), sec.cast(), ok_out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::sift_rs_f2_kll_load(rel, part.cast(), sec.cast(), ok_out)
+        })
+    }
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
     nrows: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::host::row_pack_check_rs(rel, part.cast(), nrows)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::host::row_pack_check_rs(rel, part.cast(), nrows) }
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(

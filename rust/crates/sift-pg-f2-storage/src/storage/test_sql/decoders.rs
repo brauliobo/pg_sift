@@ -362,8 +362,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 nnonnull: 2,
             };
             let (_buf, v) = view_of(&payload, cref, 2);
-            // SAFETY: `sift_r3_chunk_open` returns `SiftStatus`.
-            check_st(unsafe { sift_r3_chunk_open(&v, 1, &mut ck, &mut eb) }, &eb)?;
+            unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
             // SAFETY: `sift_chunk_close` frees chunk resources.
             unsafe { sift_chunk_close(&mut ck) };
             Ok(())
@@ -380,8 +379,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 nnonnull: 2,
             };
             let (_buf, v) = view_of(&payload, cref, 2);
-            // SAFETY: `sift_r3_chunk_open` returns `SiftStatus`.
-            check_st(unsafe { sift_r3_chunk_open(&v, 1, &mut ck, &mut eb) }, &eb)?;
+            unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
             let mut p: [*const c_char; 4] = [ptr::null(); 4];
             let mut len = [0u32; 4];
             // SAFETY: `sift_r3_chunk_strs_own` returns `SiftStatus`.
@@ -410,8 +408,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 nnonnull: 16,
             };
             let (_buf, v) = view_of(&payload, cref, 60000);
-            // SAFETY: `sift_r3_chunk_open` returns `SiftStatus`.
-            check_st(unsafe { sift_r3_chunk_open(&v, 1, &mut ck, &mut eb) }, &eb)?;
+            unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
             // SAFETY: `sift_chunk_close` frees chunk resources.
             unsafe { sift_chunk_close(&mut ck) };
             Ok(())
@@ -474,18 +471,18 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut hits = ptr::null_mut();
     let mut nhits: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_tid_hash_find` returns `SiftStatus`.
     let st = unsafe {
-        sift_rs_tid_hash_find(
-            rel,
-            part.cast(),
-            1,
-            tid,
-            ptr::null_mut(),
-            &mut hits,
-            &mut nhits,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_tid_hash_find(
+                rel,
+                part.cast(),
+                1,
+                tid,
+                ptr::null_mut(),
+                &mut hits,
+                &mut nhits,
+            )
+        })
     };
     check_st(st, &eb)
 }

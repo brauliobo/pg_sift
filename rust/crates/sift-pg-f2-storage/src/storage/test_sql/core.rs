@@ -6,8 +6,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::{ptr, slice};
 
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
@@ -26,8 +26,8 @@ use crate::f2::storage::test_sql::common::{
 };
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_INDEX, REL_OPEN_STORE_TEST,
-    RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, check_st,
-    d_i32, d_i64, datum_i64_array, datum_record, host_call, pg_xact_ctx, srf_begin, srf_put,
+    RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, d_i32,
+    d_i64, datum_i64_array, datum_record, host_call, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 
@@ -430,7 +430,6 @@ fn write_rows(
     let spec = make_test_spec(preagg);
     // SAFETY: `sift_rowbuf_new` allocates a `CRowBuf`.
     let rb = unsafe { sift_rowbuf_new((&raw const spec).cast()) };
-    let mut eb = SiftErrBuf::zeroed();
     for j in 0..n {
         let i = if reverse { n - 1 - j } else { j };
         let k = base + i64::from(i);
@@ -445,23 +444,18 @@ fn write_rows(
         cells[2].i = mv;
         cells[3].i = dv;
         let key = encode_key(k);
-        // SAFETY: `sift_r3_rowbuf_add` returns `SiftStatus`.
-        check_st(
-            unsafe {
-                sift_r3_rowbuf_add(
-                    rb,
-                    make_tid(tid_base, i),
-                    xmin,
-                    0,
-                    0,
-                    key.as_ptr(),
-                    cells.as_ptr(),
-                    ptr::null(),
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_rowbuf_add(
+                rb,
+                make_tid(tid_base, i),
+                xmin,
+                0,
+                0,
+                key.as_ptr(),
+                cells.as_ptr(),
+                ptr::null(),
+            )
+        }?;
     }
     // SAFETY: `sift_rowbuf_sort` is pure Rust.
     unsafe {

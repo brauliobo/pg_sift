@@ -188,7 +188,7 @@ pub unsafe fn bi_stage_bulk_try(
 ) -> Result<(), sift_host::SiftError> {
     let s = unsafe { &*store_p.cast::<CSiftF2Store>() };
     let mut ts = ptr::null_mut();
-    host_try(|eb| unsafe { sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts, eb) })?;
+    unsafe { sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts) }?;
     let b = unsafe { sift_stage_bulk_budget() };
     let rows = sift_batch_flush_rows(b, bi_rbytes(s));
     unsafe {
@@ -474,8 +474,8 @@ pub unsafe fn dml_publish_staged_try(
 }
 
 pub unsafe fn dml_finish_bulk_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
-    host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
+    unsafe { sift_r3_stage_discard(rel) }?;
     let s = store_open_impl(rel)?;
     if unsafe { (*tbl_extra(s.cast())).has_unique } {
         unsafe { sift_tbl_rowlock_staged_written(rel) };
@@ -503,8 +503,8 @@ pub unsafe fn dml_bulk_begin_try(
 
 pub unsafe fn dml_bulk_end_try(b_p: *mut c_void) -> Result<(), sift_host::SiftError> {
     let rel = unsafe { (*b_p.cast::<CSiftTblF2Bulk>()).rel };
-    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
-    host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
+    unsafe { sift_r3_stage_discard(rel) }?;
     Ok(())
 }
 
@@ -553,9 +553,7 @@ fn dml_stage_ver(
             );
         }
         let mut ts = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts, eb)
-        })?;
+        unsafe { sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts) }?;
         let ep = if elems.is_empty() {
             ptr::null()
         } else {
@@ -600,9 +598,7 @@ fn dml_key_slot(
         }
     }
     let sp = ptr::from_ref(&s.spec).cast();
-    host_try(|eb| unsafe {
-        sift_r3_row_key(sp, cells.as_ptr().cast(), tid, true, key.as_mut_ptr(), eb)
-    })
+    unsafe { sift_r3_row_key(sp, cells.as_ptr().cast(), tid, true, key.as_mut_ptr()) }
 }
 
 fn dml_cc_fails(rel: *mut HostRel, tid: *mut c_void, cc: *mut c_void) -> Result<bool, SiftError> {

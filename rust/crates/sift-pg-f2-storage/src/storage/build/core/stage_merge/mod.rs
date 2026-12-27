@@ -402,9 +402,7 @@ unsafe fn stage_merge_batch(
                     sift_r3_st_stats_add(STAT_WRITE_PAYLOAD_ROWS, 1);
                 }
                 if !unique.is_null() {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_st_unique_order_visit_try(unique, top, eb)
-                    })?;
+                    sift_r3_st_unique_order_visit_try(unique, top)?;
                 } else if let Some(sink) = es.as_deref_mut() {
                     let ep = (*(*lt).tree).epoch;
                     part_sink_push_row(sink, top, ep)?;

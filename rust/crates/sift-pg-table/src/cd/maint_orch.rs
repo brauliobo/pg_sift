@@ -293,10 +293,7 @@ pub unsafe fn mc_build_slot_rs(
             }
             if spg != 0 {
                 let mut m = ptr::null_mut();
-                let st = host_try(|eb| {
-                    // SAFETY: merges collector into part map inside `SIFT_HOST_TRY`.
-                    unsafe { cd_mc_map_with_try(bmap, !bmap.is_null(), n.c, spg, ng, &mut m, eb) }
-                });
+                let st = unsafe { cd_mc_map_with_try(bmap, !bmap.is_null(), n.c, spg, ng, &mut m) };
                 match st {
                     Ok(()) => {
                         // SAFETY: frees collector and allocates 1-element `CMapGenResult` in PG context.
@@ -366,12 +363,9 @@ pub unsafe fn mc_build_slot_rs(
                     }
                     let gng = ob_ng.max(g_mgs[i] + 1);
                     let mut m = ptr::null_mut();
-                    let st = host_try(|eb| {
-                        // SAFETY: merges collector into part map inside `SIFT_HOST_TRY`.
-                        unsafe {
-                            cd_mc_map_with_try(ob, !ob.is_null(), g_cols[i], pg_i, gng, &mut m, eb)
-                        }
-                    });
+                    let st = unsafe {
+                        cd_mc_map_with_try(ob, !ob.is_null(), g_cols[i], pg_i, gng, &mut m)
+                    };
                     if let Err(err_v) = st {
                         res = Err(err_v);
                         break;
@@ -428,7 +422,9 @@ pub unsafe fn mc_build_slot_rs(
                                 sm = sift_r3_mc_map_ref(req_base);
                                 SiftStatus::Ok
                             } else {
-                                cd_mc_map_with_try(req_base, false, n.tail, rpg, ng, &mut sm, eb)
+                                sift_pg_base::guard::run_ffi(eb, || {
+                                    cd_mc_map_with_try(req_base, false, n.tail, rpg, ng, &mut sm)
+                                })
                             }
                         }
                     });

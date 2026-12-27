@@ -525,20 +525,15 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         } else if !has_del_out.is_null() {
             *has_del_out = false;
         }
-        let mut eb = SiftErrBuf::zeroed();
-        check_host(
-            sift_r3_st_rowbuf_add_try(
-                dst_rb,
-                tid,
-                xmin,
-                cmin,
-                0,
-                (*cur.keys.add(r)).as_ptr(),
-                cells,
-                elem.cast(),
-                &mut eb,
-            ),
-            &eb,
+        sift_r3_st_rowbuf_add_try(
+            dst_rb,
+            tid,
+            xmin,
+            cmin,
+            0,
+            (*cur.keys.add(r)).as_ptr(),
+            cells,
+            elem.cast(),
         )
     }
 }

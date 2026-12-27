@@ -477,18 +477,14 @@ pub unsafe fn sift_r3_f2_ambuild(
                     let p1_arr = [p1
                         .cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>()
                         .cast_const()];
-                    check_host(
-                        sift_r3_p1_build_shared_codecs(
-                            b.f(),
-                            SIFT_TIER_COLD_L2,
-                            p1_arr.as_ptr(),
-                            ptr::null(),
-                            ptr::null(),
-                            1,
-                            &mut sc,
-                            &mut eb,
-                        ),
-                        &eb,
+                    sift_r3_p1_build_shared_codecs(
+                        b.f(),
+                        SIFT_TIER_COLD_L2,
+                        p1_arr.as_ptr(),
+                        ptr::null(),
+                        ptr::null(),
+                        1,
+                        &mut sc,
                     )?;
                     sift_r3_f2_build_stage_set_shared_codecs(bs_raw, sc.cast());
                     check_host(sift_r3_f2_build_fuse_begin(bs_raw, &mut eb), &eb)?;

@@ -108,17 +108,18 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_r3_part_write_rows(
-            index,
-            pid,
-            pgen,
-            level,
-            tier,
-            rows.cast(),
-            ptr::null_mut(),
-            out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_part_write_rows(
+                index,
+                pid,
+                pgen,
+                level,
+                tier,
+                rows.cast(),
+                ptr::null_mut(),
+                out,
+            )
+        })
     }
 }
 

@@ -444,10 +444,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             let mut llog: CSiftLineageLog = unsafe { zeroed() };
             let mut lok = false;
             // SAFETY: reads legacy SLNG log under `ffi_guard!`.
-            let st = unsafe { sift_rs_f2b_lineage_read(rel, &mut llog, &mut lok, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_rs_f2b_lineage_read(rel, &mut llog, &mut lok) }?;
             if lok && llog.hdr.nevents > 0 {
                 let nev = llog.hdr.nevents as usize;
                 next_seq = next_seq.max(llog.hdr.next_seq);

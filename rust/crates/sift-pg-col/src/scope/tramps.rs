@@ -81,8 +81,8 @@ pub unsafe extern "C" fn sift_scope_relation_index(
     scope_key: *mut i16,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(index, 0, |out, eb| {
-            sift_rs_scope_path_index(heap, index, s, 0, rel, member, scope_key, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
+            sift_rs_scope_path_index(heap, index, s, 0, rel, member, scope_key, out)
         })
     }
 }
@@ -99,8 +99,8 @@ pub unsafe extern "C" fn sift_scope_hop_index(
     b: *mut i16,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(index, 0, |out, eb| {
-            sift_rs_scope_path_index(heap, index, s, hop, rel, a, b, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
+            sift_rs_scope_path_index(heap, index, s, hop, rel, a, b, out)
         })
     }
 }

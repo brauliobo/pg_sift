@@ -6,13 +6,11 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_KEY_ORDER_MAX};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{SiftColSqlFn, SqlAcl};
 use sift_col_am::options::{SIFT_F2_KLL_MAX_COLS, SIFT_KLL_K_MAX};
 use sift_col_api::ident_take;
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 #[cfg(not(all(feature = "testing", feature = "host-pg")))]
 use crate::host_helpers::host_limit;
 use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
@@ -122,70 +120,67 @@ pub unsafe fn sift_rs_key_order_parse(
     n_out: *mut c_int,
     table: bool,
     syntax_err_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `text` is a valid C string and output pointers are writable.
-        let bytes = unsafe {
-            *n_out = 0;
-            *syntax_err_out = ptr::null();
-            cstr_bytes(text)
-        };
-        let max_cols = opt_limit(
-            if table {
-                c"tbl_key_order_cols"
-            } else {
-                c"key_order_cols"
-            },
-            SIFT_KEY_ORDER_MAX as i64,
-        ) as usize;
-        let mut count = 0usize;
-        let mut pos = 0usize;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees `text` is a valid C string and output pointers are writable.
+    let bytes = unsafe {
+        *n_out = 0;
+        *syntax_err_out = ptr::null();
+        cstr_bytes(text)
+    };
+    let max_cols = opt_limit(
+        if table {
+            c"tbl_key_order_cols"
+        } else {
+            c"key_order_cols"
+        },
+        SIFT_KEY_ORDER_MAX as i64,
+    ) as usize;
+    let mut count = 0usize;
+    let mut pos = 0usize;
 
-        loop {
-            let start = pos;
-            let mut quoted = false;
-            while pos < bytes.len() && (quoted || bytes[pos] != b',') {
-                if bytes[pos] == b'"' {
-                    quoted = !quoted;
-                }
-                pos += 1;
-            }
-            if count >= max_cols {
-                if table {
-                    return Err(SiftError::Limit {
-                        msg: format!("key_order names more than {max_cols} columns"),
-                        detail: String::new(),
-                        hint: format!("Name at most {max_cols} columns in key_order."),
-                    });
-                }
-                return Err(SiftError::Limit {
-                    msg: format!("key_order lists more than {max_cols} columns"),
-                    detail: format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
-                    hint: String::new(),
-                });
-            }
-            let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
-                // SAFETY: caller guarantees `syntax_err_out` is writable.
-                unsafe { *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr() };
-                return Ok(());
-            };
-            // SAFETY: allocates NUL-terminated string in `CurrentMemoryContext`; `count < max_cols` and `n_out` is writable.
-            unsafe {
-                let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
-                *items.add(count) = CSiftKeyOrderItem {
-                    name: c_name,
-                    flags,
-                };
-                count += 1;
-                *n_out = count as c_int;
-            }
-            if pos >= bytes.len() {
-                return Ok(());
+    loop {
+        let start = pos;
+        let mut quoted = false;
+        while pos < bytes.len() && (quoted || bytes[pos] != b',') {
+            if bytes[pos] == b'"' {
+                quoted = !quoted;
             }
             pos += 1;
         }
-    })
+        if count >= max_cols {
+            if table {
+                return Err(SiftError::Limit {
+                    msg: format!("key_order names more than {max_cols} columns"),
+                    detail: String::new(),
+                    hint: format!("Name at most {max_cols} columns in key_order."),
+                });
+            }
+            return Err(SiftError::Limit {
+                msg: format!("key_order lists more than {max_cols} columns"),
+                detail: format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
+                hint: String::new(),
+            });
+        }
+        let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
+            // SAFETY: caller guarantees `syntax_err_out` is writable.
+            unsafe { *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr() };
+            return Ok(());
+        };
+        // SAFETY: allocates NUL-terminated string in `CurrentMemoryContext`; `count < max_cols` and `n_out` is writable.
+        unsafe {
+            let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
+            *items.add(count) = CSiftKeyOrderItem {
+                name: c_name,
+                flags,
+            };
+            count += 1;
+            *n_out = count as c_int;
+        }
+        if pos >= bytes.len() {
+            return Ok(());
+        }
+        pos += 1;
+    }
 }
 
 /// Validates `skip_index` syntax (`'col: bloom, col2: trigram'`).
@@ -287,44 +282,41 @@ pub unsafe fn sift_rs_col_sketch_validate(
     n: u32,
     kll_flags: *const bool,
     k_vals: *const u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let max_kll = opt_limit(c"kll_cols", SIFT_F2_KLL_MAX_COLS as i64) as u32;
-        if n > 2 * max_kll {
-            return Err(SiftError::limit(
-                format!("sketches names {n} columns, at most {}", 2 * max_kll),
-                "Name fewer columns in the sketches option.",
-            ));
-        }
-        let k_max = opt_limit(c"kll_k_max", SIFT_KLL_K_MAX as i64) as u32;
-        // SAFETY: caller guarantees `kll_flags` and `k_vals` have `n` readable elements when non-null.
-        let (flags, ks) = unsafe {
-            (
-                opt_slice(kll_flags, n as usize),
-                opt_slice(k_vals, n as usize),
-            )
-        };
-        let mut nkll = 0u32;
-        for (&is_kll, &k_val) in flags.iter().zip(ks.iter()) {
-            if is_kll {
-                if u32::from(k_val) > k_max {
-                    return Err(SiftError::limit(
-                        format!("kll sketch accuracy {k_val} is above the limit {k_max}"),
-                        format!("Use a k value of at most {k_max}."),
-                    ));
-                }
-                nkll += 1;
+) -> Result<(), sift_host::SiftError> {
+    let max_kll = opt_limit(c"kll_cols", SIFT_F2_KLL_MAX_COLS as i64) as u32;
+    if n > 2 * max_kll {
+        return Err(SiftError::limit(
+            format!("sketches names {n} columns, at most {}", 2 * max_kll),
+            "Name fewer columns in the sketches option.",
+        ));
+    }
+    let k_max = opt_limit(c"kll_k_max", SIFT_KLL_K_MAX as i64) as u32;
+    // SAFETY: caller guarantees `kll_flags` and `k_vals` have `n` readable elements when non-null.
+    let (flags, ks) = unsafe {
+        (
+            opt_slice(kll_flags, n as usize),
+            opt_slice(k_vals, n as usize),
+        )
+    };
+    let mut nkll = 0u32;
+    for (&is_kll, &k_val) in flags.iter().zip(ks.iter()) {
+        if is_kll {
+            if u32::from(k_val) > k_max {
+                return Err(SiftError::limit(
+                    format!("kll sketch accuracy {k_val} is above the limit {k_max}"),
+                    format!("Use a k value of at most {k_max}."),
+                ));
             }
+            nkll += 1;
         }
-        if nkll > max_kll {
-            return Err(SiftError::limit(
-                format!("sketches names {nkll} kll columns, at most {max_kll}"),
-                "Name fewer columns in kll(...).",
-            ));
-        }
-        Ok(())
-    })
+    }
+    if nkll > max_kll {
+        return Err(SiftError::limit(
+            format!("sketches names {nkll} kll columns, at most {max_kll}"),
+            "Name fewer columns in kll(...).",
+        ));
+    }
+    Ok(())
 }
 
 /// Returns true iff `sql_fn` (matching `SiftColSqlFn` enum) requires MAINTAIN privilege

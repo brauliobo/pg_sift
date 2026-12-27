@@ -29,52 +29,42 @@ rs_unsafe fn sift_f2_inspect_partitions(
     visit: Option<SiftF2PartitionFn>,
     arg: *mut c_void,
 ) -> CSiftF2Counts;
-rs_unsafe fn sift_f2_pg_blk_read_try(
+rs_try fn sift_f2_pg_blk_read_try(
     rel: *mut HostRel,
     blk: u32,
     lockmode: c_int,
     out_buf: *mut i32,
-    out_page: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out_page: *mut *mut u8);
 rs_unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32;
 rs_unsafe fn sift_f2_pg_buf_page(buf: i32) -> *mut u8;
 rs_unsafe fn sift_f2_pg_buf_unlock_release(buf: i32);
-rs_unsafe fn sift_f2_pg_col_meta_lock_try(
+rs_try fn sift_f2_pg_col_meta_lock_try(
     rel: *mut HostRel,
     lockmode: c_int,
     out_buf: *mut i32,
-    out_page: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out_page: *mut *mut u8);
 rs_unsafe fn sift_f2_pg_col_meta_read_try(
     rel: *mut HostRel,
     out_meta: *mut sift_f2_manifest::wire::SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-rs_unsafe fn sift_f2_pg_page_expect_try(
+rs_try fn sift_f2_pg_page_expect_try(
     rel: *mut HostRel,
     page: *const u8,
     blk: u32,
     ptype: u16,
     generation: u64,
-    part_id: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    part_id: u32);
 rs_unsafe fn sift_f2_pg_rel_needs_wal(rel: *mut HostRel) -> bool;
-rs_unsafe fn sift_f2_pg_xlog_finish_try(x: *mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_f2_pg_xlog_register_try(
+rs_try fn sift_f2_pg_xlog_finish_try(x: *mut CSiftXlog);
+rs_try fn sift_f2_pg_xlog_register_try(
     x: *mut CSiftXlog,
     buf: i32,
     flags: c_int,
-    out_page: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-rs_unsafe fn sift_f2_pg_xlog_start_try(
+    out_page: *mut *mut u8);
+rs_try fn sift_f2_pg_xlog_start_try(
     rel: *mut HostRel,
-    x: *mut CSiftXlog,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    x: *mut CSiftXlog);
 c_unsafe fn sift_f2_vacuum_progress_begin(rel: *mut HostRel);
 c_safe fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles: u32);
 c_safe fn sift_f2_vacuum_progress_end();
@@ -124,16 +114,14 @@ c_unsafe fn sift_manifest_walk_partitions(
     visit_cb: *const c_void,
     arg: *mut c_void,
 ) -> bool;
-rs_unsafe fn sift_mf_pg_page_expect_snap_try(
+rs_try fn sift_mf_pg_page_expect_snap_try(
     rel: *mut HostRel,
     page: *const u8,
     blk: u32,
     ptype: u16,
     generation: u64,
     part_id: u32,
-    snap_ver: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    snap_ver: u64);
 c_unsafe fn sift_page_init_part(page: *mut u8, ptype: u32, generation: u64, part_id: u32);
 c_unsafe fn sift_page_seal(page: *mut u8);
 c_unsafe fn sift_page_sum_ok(page: *const u8) -> bool;

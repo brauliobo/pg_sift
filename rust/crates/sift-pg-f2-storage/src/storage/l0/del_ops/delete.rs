@@ -145,17 +145,18 @@ pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
-            rel,
-            part,
-            dir.cast(),
-            nrows,
-            tid,
-            probe.cast(),
-            cb,
-            arg,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
+                rel,
+                part,
+                dir.cast(),
+                nrows,
+                tid,
+                probe.cast(),
+                cb,
+                arg,
+            )
+        })
     }
 }
 
@@ -742,8 +743,8 @@ pub unsafe fn sift_del_bulk_range(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
+            sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
@@ -758,20 +759,17 @@ pub unsafe fn sift_r3_del_bulk_range(
     fold: bool,
     spec: *const c_void,
     out_resolved: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut res = 0;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_bulk_range_try(
-                rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
-            )
-        }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_resolved = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut res = 0;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_r3_del_bulk_range_try(
+            rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
+        )
+    }?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_resolved = res };
+    Ok(())
 }
 
 /// Pure helper exported for `del_bulk_pg.c` so `delete.c`'s `drop_aborted` / `unresolved_waiting`

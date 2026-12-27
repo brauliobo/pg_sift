@@ -285,7 +285,11 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     }
     if !p.meta.is_null() && (p.nfkeys > 0 || !p.gone_span.all) {
         let mut m_ptr: *const c_void = ptr::null();
-        crate::try_status!(unsafe { sift_rs_f2b_keys_mask(p_ptr, &p.gone_span, &mut m_ptr, err) });
+        crate::try_status!(unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f2b_keys_mask(p_ptr, &p.gone_span, &mut m_ptr)
+            })
+        });
         unsafe { *mask_out = m_ptr };
     } else {
         unsafe { *mask_out = (&raw const NONE_RMASK).cast() };

@@ -30,7 +30,7 @@ use crate::index_access::host_build::{
 };
 use crate::index_access::host_system::{
     Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
-    bm25a_index_close, bm25a_limit, bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete,
+    bm25a_index_close, bm25a_limit, bm25a_mcxt_current, bm25a_mcxt_delete,
     bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_phase_visit, bm25a_rel_nblocks_try,
     bm25a_table_close, bm25a_text_slice, bm25a_work_mem_kb,
 };
@@ -501,16 +501,7 @@ impl FacetSession {
         snapshot: *mut c_void,
         lo_sb: u32,
     ) -> Result<(), SiftError> {
-        let mut collectcx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_mcxt_create_try(
-                self.chunkcx,
-                c"sift facet collect".as_ptr(),
-                true,
-                &mut collectcx,
-                eb,
-            )
-        })?;
+        let collectcx = super::create_child_mcxt(self.chunkcx, c"sift facet collect", true)?;
         let res = with_mcxt(collectcx, || {
             let wm = unsafe { bm25a_work_mem_kb() }.max(0) as usize;
             let chunk_sbs = self.chunk_sbs;
@@ -722,16 +713,9 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
     let query_bytes = unsafe { opt_slice(qp, ql.max(0) as usize) }.to_vec();
 
     let cur_cx = unsafe { bm25a_mcxt_current() };
-    let (mut mcxt, mut chunkcx, mut tmpcx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(cur_cx, c"sift facets".as_ptr(), true, &mut mcxt, eb)
-    })?;
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(mcxt, c"sift facet chunk".as_ptr(), true, &mut chunkcx, eb)
-    })?;
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(mcxt, c"sift facet value".as_ptr(), true, &mut tmpcx, eb)
-    })?;
+    let mcxt = super::create_child_mcxt(cur_cx, c"sift facets", true)?;
+    let chunkcx = super::create_child_mcxt(mcxt, c"sift facet chunk", true)?;
+    let tmpcx = super::create_child_mcxt(mcxt, c"sift facet value", true)?;
 
     let (mut index, mut findex, mut heap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     let open_res = host_try(|eb| unsafe {

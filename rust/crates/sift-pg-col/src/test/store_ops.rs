@@ -703,15 +703,7 @@ pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, 
         let r = (|| -> Result<*mut crate::shred::abi::CSiftShred, SiftError> {
             let spec = unsafe { sift_shred_spec_parse(stxt_p) };
             let mut sh = ptr::null_mut();
-            unsafe {
-                pg_leaf!(
-                    sift_rs_shred_create,
-                    spec.cast(),
-                    ptr::null(),
-                    false,
-                    &mut sh
-                )
-            }?;
+            unsafe { sift_rs_shred_create(spec.cast(), ptr::null(), false, &mut sh) }?;
             Ok(sh)
         })();
         unsafe { sift_cpg_mcxt_switch(old) };
@@ -734,7 +726,7 @@ pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, 
     } else {
         extra
     };
-    unsafe { pg_leaf!(sift_rs_shred_jsonb, (*cc).sh, jb) }?;
+    unsafe { sift_rs_shred_jsonb((*cc).sh, jb) }?;
     Ok(unsafe { sift_rs_test_shred_count_vals((*cc).sh) } as usize)
 }
 

@@ -421,9 +421,7 @@ pub unsafe fn ddl_build_col_map_try(
         unsafe { *out = ptr::null_mut() };
         let mut slen = 0u64;
         let mut sc: *mut c_void = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc, eb)
-        })?;
+        unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc) }?;
         if sc.is_null() {
             return Ok(());
         }

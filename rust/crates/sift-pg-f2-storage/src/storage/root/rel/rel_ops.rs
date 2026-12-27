@@ -97,15 +97,11 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     let mut done = Vec::new();
-                    let mut ceb = SiftErrBuf::zeroed();
                     for p in list.iter().rev() {
                         if p.superseded_by != 0 || done.contains(&p.index) {
                             continue;
                         }
-                        let st = sift_f2s3_relops_write_hash_try(p.index, p.hash, &mut ceb);
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        sift_f2s3_relops_write_hash_try(p.index, p.hash)?;
                         done.push(p.index);
                     }
                     Ok(())

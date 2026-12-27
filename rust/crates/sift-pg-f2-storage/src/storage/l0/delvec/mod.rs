@@ -522,47 +522,44 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     out_data: *mut u8,
     out_used: *mut u32,
     out_lsn: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut buf = sift_abi::HostBuf::INVALID;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads `blk` under share lock via `sift_host_buf_read`.
-        let st = unsafe {
-            crate::c_host::sift_host_buf_read(
-                rel.cast(),
-                blk,
-                sift_abi::SIFT_BUF_LOCK_SHARE,
-                &mut buf,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
+) -> Result<(), sift_host::SiftError> {
+    let mut buf = sift_abi::HostBuf::INVALID;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reads `blk` under share lock via `sift_host_buf_read`.
+    let st = unsafe {
+        crate::c_host::sift_host_buf_read(
+            rel.cast(),
+            blk,
+            sift_abi::SIFT_BUF_LOCK_SHARE,
+            &mut buf,
+            &mut eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(crate::f2::storage::common::err_from_buf(st, &eb));
+    }
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        // SAFETY: `buf.page` is a valid pinned 8 KiB page; released before return.
+        let page = unsafe { &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>() };
+        let pr = sift_f2_wire::page::PageReader::open(page)?;
+        pr.expect(
+            sift_f2_wire::page::SiftPageType::Delvec,
+            dv_gen,
+            sift_f2_wire::page::SIFT_PART_ID_ANY,
+        )?;
+        let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
+        let used = pr.payload().len() as u32;
+        // SAFETY: caller provides writable `out_data[8152]`, `out_used`, `out_lsn`.
+        unsafe {
+            core::ptr::copy_nonoverlapping(page.as_ptr().add(24), out_data, 8152);
+            *out_used = used;
+            *out_lsn = lsn;
         }
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            // SAFETY: `buf.page` is a valid pinned 8 KiB page; released before return.
-            let page = unsafe { &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>() };
-            let pr = sift_f2_wire::page::PageReader::open(page)?;
-            pr.expect(
-                sift_f2_wire::page::SiftPageType::Delvec,
-                dv_gen,
-                sift_f2_wire::page::SIFT_PART_ID_ANY,
-            )?;
-            let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
-            let used = pr.payload().len() as u32;
-            // SAFETY: caller provides writable `out_data[8152]`, `out_used`, `out_lsn`.
-            unsafe {
-                core::ptr::copy_nonoverlapping(page.as_ptr().add(24), out_data, 8152);
-                *out_used = used;
-                *out_lsn = lsn;
-            }
-            Ok(())
-        })();
-        // SAFETY: always releases pinned buffer.
-        unsafe { crate::c_host::sift_host_buf_release(&mut buf) };
-        res
-    })
+        Ok(())
+    })();
+    // SAFETY: always releases pinned buffer.
+    unsafe { crate::c_host::sift_host_buf_release(&mut buf) };
+    res
 }
 
 /// Pure-Rust replacement for `sift_r3_dv_read_page_try`.
@@ -576,7 +573,11 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
 ) -> SiftStatus {
     let mut lsn = 0u64;
     // SAFETY: delegates to `sift_r3_dv_read_page_lsn_try`.
-    unsafe { sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, out_used, &mut lsn, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, out_used, &mut lsn)
+        })
+    }
 }
 
 /// Pure-Rust replacement for `sift_r3_dv_stream_untailed_try`.

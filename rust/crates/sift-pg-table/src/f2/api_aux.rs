@@ -207,7 +207,9 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            crate::f2::blob::sift_rs_tbl_blob_release_ref(rel, ref_bytes, ref_len, release, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                crate::f2::blob::sift_rs_tbl_blob_release_ref(rel, ref_bytes, ref_len, release)
+            })
         })
     }
 }

@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
 use sift_f2_wire::page::crc32c;
 
@@ -13,7 +13,6 @@ use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
 use crate::f2::storage::abi::base::{
     CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator,
 };
-use crate::ffi_guard;
 
 const META_PLAN_CACHE_SLOTS: usize = 16;
 const META_SIZE: usize = 432;
@@ -460,22 +459,17 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
 ) -> SiftColMetaPageData {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            rel,
-            SiftColMetaPageData::default(),
-            |out, eb| {
-                sift_rs_col_meta_read_tail_inline(
-                    rel,
-                    inline_entries,
-                    n,
-                    tail_buf,
-                    tail_cap,
-                    tail_len_out,
-                    (out as *mut SiftColMetaPageData).cast::<u8>(),
-                    eb,
-                )
-            },
-        )
+        sift_pg_base::pg::frame::pg_result_out(rel, SiftColMetaPageData::default(), |out| {
+            sift_rs_col_meta_read_tail_inline(
+                rel,
+                inline_entries,
+                n,
+                tail_buf,
+                tail_cap,
+                tail_len_out,
+                (out as *mut SiftColMetaPageData).cast::<u8>(),
+            )
+        })
     }
 }
 
@@ -512,87 +506,82 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
     tail_cap: usize,
     tail_len_out: *mut usize,
     meta_out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if !inline_entries.is_null() {
-            // SAFETY: `inline_entries` is writable.
-            unsafe { *inline_entries = ptr::null_mut() };
-        }
-        if !n.is_null() {
-            // SAFETY: `n` is writable.
-            unsafe { *n = 0 };
-        }
-        if !tail_len_out.is_null() {
-            // SAFETY: `tail_len_out` is writable.
-            unsafe { *tail_len_out = 0 };
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        if !unsafe { sift_f2d_struct_read_active() } {
-            let mut loc = CRelFileLocator::default();
-            // SAFETY: reads `rel->rd_locator`.
-            unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-            let hit = META_PLAN.with(|cell| {
-                let cache = cell.borrow();
-                if cache.depth <= 0 {
-                    return false;
-                }
-                let Some(slot) = cache.find(loc) else {
-                    return false;
-                };
-                if !slot.has_meta
-                    || !slot.has_tail
-                    || (!inline_entries.is_null() && !slot.has_inline)
-                    || slot.tail_len > tail_cap
-                {
-                    return false;
-                }
-                if !tail_buf.is_null() && slot.tail_len > 0 {
-                    // SAFETY: `slot.tail_len <= tail_cap`.
-                    unsafe {
-                        ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len)
-                    };
-                }
-                if !tail_len_out.is_null() {
-                    // SAFETY: `tail_len_out` is writable.
-                    unsafe { *tail_len_out = slot.tail_len };
-                }
-                if !n.is_null() {
-                    // SAFETY: `n` is writable.
-                    unsafe { *n = slot.n_inline as c_int };
-                }
-                if !inline_entries.is_null() && slot.n_inline > 0 {
-                    let bytes = slot.n_inline * PART_ENTRY_SIZE;
-                    // SAFETY: allocates inline entries in CurrentMemoryContext.
-                    let buf = unsafe { pg_alloc(ptr::null_mut(), bytes, false) };
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe {
-                        ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
-                        *inline_entries = buf.cast::<c_void>();
-                    }
-                }
-                // SAFETY: copies cached 432-byte `SiftColMetaPageData`.
-                unsafe { ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE) };
-                true
-            });
-            if hit {
-                return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if !inline_entries.is_null() {
+        // SAFETY: `inline_entries` is writable.
+        unsafe { *inline_entries = ptr::null_mut() };
+    }
+    if !n.is_null() {
+        // SAFETY: `n` is writable.
+        unsafe { *n = 0 };
+    }
+    if !tail_len_out.is_null() {
+        // SAFETY: `tail_len_out` is writable.
+        unsafe { *tail_len_out = 0 };
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    if !unsafe { sift_f2d_struct_read_active() } {
+        let mut loc = CRelFileLocator::default();
+        // SAFETY: reads `rel->rd_locator`.
+        unsafe { sift_f2d_rel_locator(rel, &mut loc) };
+        let hit = META_PLAN.with(|cell| {
+            let cache = cell.borrow();
+            if cache.depth <= 0 {
+                return false;
             }
+            let Some(slot) = cache.find(loc) else {
+                return false;
+            };
+            if !slot.has_meta
+                || !slot.has_tail
+                || (!inline_entries.is_null() && !slot.has_inline)
+                || slot.tail_len > tail_cap
+            {
+                return false;
+            }
+            if !tail_buf.is_null() && slot.tail_len > 0 {
+                // SAFETY: `slot.tail_len <= tail_cap`.
+                unsafe { ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len) };
+            }
+            if !tail_len_out.is_null() {
+                // SAFETY: `tail_len_out` is writable.
+                unsafe { *tail_len_out = slot.tail_len };
+            }
+            if !n.is_null() {
+                // SAFETY: `n` is writable.
+                unsafe { *n = slot.n_inline as c_int };
+            }
+            if !inline_entries.is_null() && slot.n_inline > 0 {
+                let bytes = slot.n_inline * PART_ENTRY_SIZE;
+                // SAFETY: allocates inline entries in CurrentMemoryContext.
+                let buf = unsafe { pg_alloc(ptr::null_mut(), bytes, false) };
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                unsafe {
+                    ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
+                    *inline_entries = buf.cast::<c_void>();
+                }
+            }
+            // SAFETY: copies cached 432-byte `SiftColMetaPageData`.
+            unsafe { ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE) };
+            true
+        });
+        if hit {
+            return Ok(());
         }
-        // SAFETY: performs uncached block-0 read under SIFT_HOST_TRY and populates cache.
-        unsafe {
-            sift_f2d_meta_read_tail_inline_uncached_try(
-                rel,
-                inline_entries,
-                n,
-                tail_buf,
-                tail_cap,
-                tail_len_out,
-                meta_out,
-            )
-        }?;
-        Ok(())
-    })
+    }
+    // SAFETY: performs uncached block-0 read under SIFT_HOST_TRY and populates cache.
+    unsafe {
+        sift_f2d_meta_read_tail_inline_uncached_try(
+            rel,
+            inline_entries,
+            n,
+            tail_buf,
+            tail_cap,
+            tail_len_out,
+            meta_out,
+        )
+    }?;
+    Ok(())
 }
 
 /// # Safety

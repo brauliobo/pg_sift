@@ -225,34 +225,38 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     let mut ok = false;
     let mut why = 0;
     let mut st = unsafe {
-        crate::host::table::sift_rs_jrnl_vouches(heap, index, stamp.cast(), snap, &mut why, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::table::sift_rs_jrnl_vouches(heap, index, stamp.cast(), snap, &mut why)
+        })
     };
     if st == SiftStatus::Ok && why == SIFT_CONN_OK {
         let mut ins = 0u64;
         st = unsafe {
-            crate::host::table::sift_rs_jrnl_inserted_rows(
-                heap,
-                index,
-                stamp.cast(),
-                snap,
-                &mut ins,
-                err,
-            )
-        };
-        if st == SiftStatus::Ok && ins == 0 {
-            let mut keys = crate::scope::journal::SiftConnKeysC::default();
-            st = unsafe {
-                crate::host::table::sift_rs_jrnl_changed(
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::host::table::sift_rs_jrnl_inserted_rows(
                     heap,
                     index,
                     stamp.cast(),
                     snap,
-                    0,
-                    true,
-                    (&mut keys as *mut crate::scope::journal::SiftConnKeysC).cast(),
-                    &mut why,
-                    err,
+                    &mut ins,
                 )
+            })
+        };
+        if st == SiftStatus::Ok && ins == 0 {
+            let mut keys = crate::scope::journal::SiftConnKeysC::default();
+            st = unsafe {
+                sift_pg_base::guard::run_ffi(err, || {
+                    crate::host::table::sift_rs_jrnl_changed(
+                        heap,
+                        index,
+                        stamp.cast(),
+                        snap,
+                        0,
+                        true,
+                        (&mut keys as *mut crate::scope::journal::SiftConnKeysC).cast(),
+                        &mut why,
+                    )
+                })
             };
             if st == SiftStatus::Ok {
                 ok = why == SIFT_CONN_OK;

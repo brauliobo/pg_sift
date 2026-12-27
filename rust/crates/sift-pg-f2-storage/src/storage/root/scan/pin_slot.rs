@@ -26,17 +26,12 @@ pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) 
                     }
                     let job = &wr.jobs[jobno as usize];
                     let pt = &wr.parts[job.part as usize];
-                    let mut ceb = SiftErrBuf::zeroed();
-                    let st = sift_f2s3_pin_win_read_tids_try(
+                    sift_f2s3_pin_win_read_tids_try(
                         wr.rel,
                         pt.c_part,
                         job.granule,
                         wr.tids.as_mut_ptr(),
-                        &mut ceb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    )?;
                     wr.tid_job = jobno;
                     Ok(())
                 })

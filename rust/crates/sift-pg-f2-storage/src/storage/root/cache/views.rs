@@ -5,9 +5,7 @@ use crate::f2::storage::root::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::f2::storage::common::{err_from_buf, pg_rs_call};
+use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
 use crate::guard::run_ffi;
@@ -161,17 +159,7 @@ pub unsafe fn sift_plan_scope_map_put(
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     let mut p = ptr::null_mut();
-                    let mut ceb = SiftErrBuf::zeroed();
-                    let st = sift_f2s3_tail_mcxt_alloc_in_try(
-                        sr.cx,
-                        (n as usize) * elem_sz,
-                        true,
-                        &mut p,
-                        &mut ceb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_f2s3_tail_mcxt_alloc_in_try(sr.cx, (n as usize) * elem_sz, true, &mut p)?;
                     sr.scope_maps = p;
                     sr.nscope_maps = n;
                     Ok(())

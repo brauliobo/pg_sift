@@ -239,8 +239,8 @@ pub(crate) unsafe fn sift_curl_multi_submit(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out.cast(), err, rc, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out.cast(), err, rc)
         })
     }
 }
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     let mut held: *mut c_void = ptr::null_mut();
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     let found = unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |f_out, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |f_out| {
             sift_rs_curl_multi_pop(
                 c.cast(),
                 owner,
@@ -285,7 +285,6 @@ pub(crate) unsafe fn sift_curl_multi_pop(
                 &mut held,
                 f_out,
                 err,
-                eb,
             )
         })
     };
@@ -301,8 +300,8 @@ pub(crate) unsafe fn sift_curl_multi_pop(
 pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_curl_multi_cancel(c.cast(), target.cast(), eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_curl_multi_cancel(c.cast(), target.cast())
         });
     }
 }
@@ -347,17 +346,18 @@ pub(crate) unsafe fn curl_perform_status(
         let mut tier_rc = SIFT_TIER_OK;
         // SAFETY: runs single transfer attempt in Rust.
         let st = unsafe {
-            sift_rs_curl_perform_once(
-                c,
-                r,
-                tier_err,
-                &mut again,
-                &mut retry_after_s,
-                &mut aborted,
-                &mut held,
-                &mut tier_rc,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_curl_perform_once(
+                    c,
+                    r,
+                    tier_err,
+                    &mut again,
+                    &mut retry_after_s,
+                    &mut aborted,
+                    &mut held,
+                    &mut tier_rc,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             return st;
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_curl_perform(
         let mut retry_after_s: c_long = 0;
         let mut held: *mut c_void = ptr::null_mut();
         let rc = unsafe {
-            pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |st_out, eb| {
+            sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |st_out| {
                 sift_rs_curl_perform_once(
                     c,
                     r,
@@ -415,7 +415,6 @@ pub unsafe extern "C" fn sift_curl_perform(
                     &mut aborted,
                     &mut held,
                     st_out,
-                    eb,
                 )
             })
         };

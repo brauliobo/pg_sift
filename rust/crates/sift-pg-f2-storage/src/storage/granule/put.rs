@@ -149,19 +149,16 @@ pub unsafe fn sift_rs_granule_chunk_off(
     off: u64,
     len: u64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if off > u64::from(u32::MAX) || len > u64::from(u32::MAX) - off {
-            return Err(limit_err(
-                "sift: a granule record exceeds 4 GiB",
-                "Keep fewer or smaller values per row.",
-            ));
-        }
-        // SAFETY: `out` is writable.
-        unsafe { *out = off as u32 };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if off > u64::from(u32::MAX) || len > u64::from(u32::MAX) - off {
+        return Err(limit_err(
+            "sift: a granule record exceeds 4 GiB",
+            "Keep fewer or smaller values per row.",
+        ));
+    }
+    // SAFETY: `out` is writable.
+    unsafe { *out = off as u32 };
+    Ok(())
 }
 
 /// # Safety
@@ -171,45 +168,38 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
     ref_: *mut CChunkRef,
     in_: *const CGranuleIn,
     c: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `in_` and `ref_` are valid.
-        let ir = unsafe { &*in_ };
-        granule_rows_check(ir)?;
-        // SAFETY: initializes `ref_` and `body`.
-        unsafe { *ref_ = CChunkRef::default() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { sift_f2d_gran_sb_init(body, eb) }
-        })?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `in_` and `ref_` are valid.
+    let ir = unsafe { &*in_ };
+    granule_rows_check(ir)?;
+    // SAFETY: initializes `ref_` and `body`.
+    unsafe { *ref_ = CChunkRef::default() };
+    crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let opt = unsafe { chunk_opts(ir, c) };
-        if c == SIFT_COL_TID_IDX {
-            let mut teb = SiftErrBuf::zeroed();
-            // SAFETY: encodes TID chunk.
-            let tst =
+        unsafe { sift_f2d_gran_sb_init(body, eb) }
+    })?;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let opt = unsafe { chunk_opts(ir, c) };
+    if c == SIFT_COL_TID_IDX {
+        let mut teb = SiftErrBuf::zeroed();
+        // SAFETY: encodes TID chunk.
+        let tst =
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 unsafe { sift_f2d_gran_chunk_put_tids_try(body, ir.tid, ir.nrows, ref_, &opt, &mut teb) };
-            if tst != SiftStatus::Ok {
-                return Err(err_from_buf(tst, &teb));
-            }
-        } else {
-            // SAFETY: `c - 1 < ir.ncols`.
-            let col = unsafe { &*ir.cols.add((c - 1) as usize) };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let n = unsafe { chunk_rows(ir, col)? };
-            let mut ceb = SiftErrBuf::zeroed();
-            // SAFETY: encodes data chunk.
-            let cst = unsafe { sift_f2d_gran_chunk_put_try(body, col, n, ref_, &opt, &mut ceb) };
-            if cst != SiftStatus::Ok {
-                return Err(err_from_buf(cst, &ceb));
-            }
-            // SAFETY: `ref_` is writable.
-            chunk_mark_elems(unsafe { &mut *ref_ }, col);
+        if tst != SiftStatus::Ok {
+            return Err(err_from_buf(tst, &teb));
         }
-        Ok(())
-    })
+    } else {
+        // SAFETY: `c - 1 < ir.ncols`.
+        let col = unsafe { &*ir.cols.add((c - 1) as usize) };
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let n = unsafe { chunk_rows(ir, col)? };
+        // SAFETY: encodes data chunk.
+        unsafe { sift_f2d_gran_chunk_put_try(body, col, n, ref_, &opt) }?;
+        // SAFETY: `ref_` is writable.
+        chunk_mark_elems(unsafe { &mut *ref_ }, col);
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -257,10 +247,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
             cursor: 0,
             pad: 0,
         };
-        crate::guard::host_try(|eb| {
-            // SAFETY: encodes into `tmp` then copies to `body`.
-            unsafe { sift_rs_granule_chunk_put(&mut tmp, ref_, in_, c, eb) }
-        })?;
+        unsafe { sift_rs_granule_chunk_put(&mut tmp, ref_, in_, c) }?;
         let mut aeb = SiftErrBuf::zeroed();
         // SAFETY: appends `tmp` bytes to `body` and frees `tmp.data`.
         let ast = unsafe {
@@ -284,85 +271,72 @@ pub unsafe fn sift_rs_granule_assemble_buf(
     bodies: *const CPartBuf,
     refs: *const CChunkRef,
     desc_out: *mut CGranuleDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `in_` and `out` are valid.
-        let ir = unsafe { &*in_ };
-        let nchunks = (ir.ncols + 1) as usize;
-        let hdrlen = (core::mem::size_of::<CGranuleHeader>()
-            + nchunks * core::mem::size_of::<CChunkRef>()) as u64;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `in_` and `out` are valid.
+    let ir = unsafe { &*in_ };
+    let nchunks = (ir.ncols + 1) as usize;
+    let hdrlen = (core::mem::size_of::<CGranuleHeader>()
+        + nchunks * core::mem::size_of::<CChunkRef>()) as u64;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let start = unsafe { (*out).len };
+    crate::guard::host_try(|eb| {
+        // SAFETY: reserves zeroed header + chunk ref table.
+        unsafe { sift_f2d_gran_part_buf_zero(out, hdrlen, eb) }
+    })?;
+    let mut nulls = false;
+    for c in 0..nchunks {
+        // SAFETY: `c < nchunks`.
+        let mut r = unsafe { *refs.add(c) };
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let start = unsafe { (*out).len };
-        crate::guard::host_try(|eb| {
-            // SAFETY: reserves zeroed header + chunk ref table.
-            unsafe { sift_f2d_gran_part_buf_zero(out, hdrlen, eb) }
-        })?;
-        let mut nulls = false;
-        for c in 0..nchunks {
-            // SAFETY: `c < nchunks`.
-            let mut r = unsafe { *refs.add(c) };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let b = unsafe { &*bodies.add(c) };
-            let mut off = 0u32;
-            let mut oeb = SiftErrBuf::zeroed();
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let cur_len = unsafe { (*out).len };
-            // SAFETY: checks 4 GiB offset bound.
-            let ost =
-                unsafe { sift_rs_granule_chunk_off(cur_len - start, b.len, &mut off, &mut oeb) };
-            if ost != SiftStatus::Ok {
-                return Err(err_from_buf(ost, &oeb));
-            }
-            r.off = off;
-            nulls |= r.nnonnull != ir.nrows as u32;
-            r.len = b.len as u32;
-            if b.len > 0 {
-                let mut aeb = SiftErrBuf::zeroed();
-                // SAFETY: appends chunk body bytes.
-                let ast = unsafe { sift_f2d_part_buf_append_try(out, b.data, b.len, &mut aeb) };
-                if ast != SiftStatus::Ok {
-                    return Err(err_from_buf(ast, &aeb));
-                }
-            }
-            let mut peb = SiftErrBuf::zeroed();
-            // SAFETY: pads to 8-byte alignment.
-            let pst = unsafe { sift_f2d_gran_part_buf_pad8(out, &mut peb) };
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
-            let ref_off = (start as usize)
-                + core::mem::size_of::<CGranuleHeader>()
-                + c * core::mem::size_of::<CChunkRef>();
-            // SAFETY: writes `CChunkRef` into reserved table.
-            unsafe { ptr::write_unaligned((*out).data.add(ref_off).cast::<CChunkRef>(), r) };
-        }
-        let h = CGranuleHeader {
-            magic: SIFT_GRANULE_MAGIC,
-            nrows: ir.nrows as u16,
-            nchunks: nchunks as u16,
-            _pad: [0; 2],
-        };
-        // SAFETY: writes header and computes CRC over header + chunk table.
-        let crc = unsafe {
-            let hp = (*out).data.add(start as usize);
-            ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
-            crc32c(slice::from_raw_parts(hp, hdrlen as usize))
-        };
-        let mut total_len = 0u32;
-        let mut teb = SiftErrBuf::zeroed();
+        let b = unsafe { &*bodies.add(c) };
+        let mut off = 0u32;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let end_len = unsafe { (*out).len };
-        // SAFETY: checks total granule record length fits u32.
-        let tst =
-            unsafe { sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len, &mut teb) };
-        if tst != SiftStatus::Ok {
-            return Err(err_from_buf(tst, &teb));
+        let cur_len = unsafe { (*out).len };
+        // SAFETY: checks 4 GiB offset bound.
+        unsafe { sift_rs_granule_chunk_off(cur_len - start, b.len, &mut off) }?;
+        r.off = off;
+        nulls |= r.nnonnull != ir.nrows as u32;
+        r.len = b.len as u32;
+        if b.len > 0 {
+            let mut aeb = SiftErrBuf::zeroed();
+            // SAFETY: appends chunk body bytes.
+            let ast = unsafe { sift_f2d_part_buf_append_try(out, b.data, b.len, &mut aeb) };
+            if ast != SiftStatus::Ok {
+                return Err(err_from_buf(ast, &aeb));
+            }
         }
-        // SAFETY: writes output descriptor.
-        unsafe { *desc_out = fill_desc(ir, start, total_len, crc, nulls) };
-        Ok(())
-    })
+        let mut peb = SiftErrBuf::zeroed();
+        // SAFETY: pads to 8-byte alignment.
+        let pst = unsafe { sift_f2d_gran_part_buf_pad8(out, &mut peb) };
+        if pst != SiftStatus::Ok {
+            return Err(err_from_buf(pst, &peb));
+        }
+        let ref_off = (start as usize)
+            + core::mem::size_of::<CGranuleHeader>()
+            + c * core::mem::size_of::<CChunkRef>();
+        // SAFETY: writes `CChunkRef` into reserved table.
+        unsafe { ptr::write_unaligned((*out).data.add(ref_off).cast::<CChunkRef>(), r) };
+    }
+    let h = CGranuleHeader {
+        magic: SIFT_GRANULE_MAGIC,
+        nrows: ir.nrows as u16,
+        nchunks: nchunks as u16,
+        _pad: [0; 2],
+    };
+    // SAFETY: writes header and computes CRC over header + chunk table.
+    let crc = unsafe {
+        let hp = (*out).data.add(start as usize);
+        ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
+        crc32c(slice::from_raw_parts(hp, hdrlen as usize))
+    };
+    let mut total_len = 0u32;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let end_len = unsafe { (*out).len };
+    // SAFETY: checks total granule record length fits u32.
+    unsafe { sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len) }?;
+    // SAFETY: writes output descriptor.
+    unsafe { *desc_out = fill_desc(ir, start, total_len, crc, nulls) };
+    Ok(())
 }
 
 fn encode_all_chunks<B: Clone>(
@@ -403,20 +377,8 @@ pub unsafe fn sift_rs_granule_encode_buf(
                 unsafe { sift_rs_granule_chunk_put_buf(b, r, in_, c, eb) }
             },
         );
-        let res = enc_res.and_then(|()| {
-            crate::guard::host_try(|eb| {
-                // SAFETY: assembles granule record.
-                unsafe {
-                    sift_rs_granule_assemble_buf(
-                        out,
-                        in_,
-                        bodies.as_ptr(),
-                        refs.as_ptr(),
-                        desc_out,
-                        eb,
-                    )
-                }
-            })
+        let res = enc_res.and_then(|()| unsafe {
+            sift_rs_granule_assemble_buf(out, in_, bodies.as_ptr(), refs.as_ptr(), desc_out)
         });
         for b in &bodies {
             if !b.data.is_null() {
@@ -451,7 +413,9 @@ pub unsafe fn sift_rs_granule_encode(
             },
             |b, r, c, eb| {
                 // SAFETY: encodes chunk `c`.
-                unsafe { sift_rs_granule_chunk_put(b, r, in_, c, eb) }
+                unsafe {
+                    sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_chunk_put(b, r, in_, c))
+                }
             },
         );
         let res = enc_res.and_then(|()| -> Result<(), sift_host::SiftError> {
@@ -646,30 +610,25 @@ pub unsafe fn sift_rs_range_zone_read(
     part: *const c_void,
     n_out: *mut c_int,
     out_ptr: *mut *const CRangeZone,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut raw: *mut c_void = ptr::null_mut();
-        let mut len = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded `SEC_RANGE_ZONES` read.
-            unsafe {
-                sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, &mut len, &mut raw, eb)
-            }
-        })?;
-        let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
-        let n = if !raw.is_null() && len.is_multiple_of(rz_sz) {
-            (len / rz_sz) as c_int
-        } else {
-            0
-        };
-        // SAFETY: outputs are writable.
-        unsafe {
-            *n_out = n;
-            *out_ptr = raw.cast::<CRangeZone>();
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut raw: *mut c_void = ptr::null_mut();
+    let mut len = 0u64;
+    crate::guard::host_try(|eb| {
+        // SAFETY: SIFT_HOST_TRY-guarded `SEC_RANGE_ZONES` read.
+        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, &mut len, &mut raw, eb) }
+    })?;
+    let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
+    let n = if !raw.is_null() && len.is_multiple_of(rz_sz) {
+        (len / rz_sz) as c_int
+    } else {
+        0
+    };
+    // SAFETY: outputs are writable.
+    unsafe {
+        *n_out = n;
+        *out_ptr = raw.cast::<CRangeZone>();
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -684,10 +643,7 @@ pub unsafe fn sift_rs_range_zone_join(
     ffi_guard!(err, {
         let mut n: c_int = 0;
         let mut src: *const CRangeZone = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads range zones from `part`.
-            unsafe { sift_rs_range_zone_read(rel, part, &mut n, &mut src, eb) }
-        })?;
+        unsafe { sift_rs_range_zone_read(rel, part, &mut n, &mut src) }?;
         if n <= 0 || src.is_null() {
             return Ok(());
         }

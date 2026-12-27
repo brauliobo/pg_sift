@@ -266,35 +266,32 @@ unsafe fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), S
 /// FFI entrypoint for `sift_uncommitted_guard_alloc_meta`.
 ///
 /// # Safety
-/// `rel` and `out_blk` must be valid; `g` and `err` valid or null.
+/// `rel` and `out_blk` must be valid; `g` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
     rel: *mut HostRel,
     out_blk: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if !g.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { reserve_extents(&mut *g, 1)? };
-        }
-        let blk = alloc_meta_page_top_inner(rel)?;
-        if !g.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let guard = unsafe { &mut *g };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *guard.ext.add(guard.next as usize) = CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                };
-            }
-            guard.next += 1;
-        }
+) -> Result<(), sift_host::SiftError> {
+    if !g.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_blk = blk };
-        Ok(())
-    })
+        unsafe { reserve_extents(&mut *g, 1)? };
+    }
+    let blk = alloc_meta_page_top_inner(rel)?;
+    if !g.is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let guard = unsafe { &mut *g };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            *guard.ext.add(guard.next as usize) = CSiftExtent {
+                start: blk,
+                nblocks: 1,
+            };
+        }
+        guard.next += 1;
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_blk = blk };
+    Ok(())
 }
 
 unsafe fn track_extents_inner(
@@ -351,33 +348,30 @@ fn desc_u64(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u64 {
 /// FFI entrypoint for `sift_uncommitted_guard_track_blocks`.
 ///
 /// # Safety
-/// `g`, `blks`, `err` valid or null.
+/// `g`, `blks` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
     g: *mut CSiftUncommittedGuard,
     blks: *const u32,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes null or valid `g` and `blks[0..n]`.
-        let blk_slice = unsafe {
-            if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
-                return Ok(());
-            }
-            core::slice::from_raw_parts(blks, n as usize)
-        };
-        for &blk in blk_slice {
-            if blk != INVALID_BLOCK_NUMBER {
-                let e = CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                };
-                // SAFETY: `g` is valid and armed.
-                unsafe { track_extents_inner(g, &e, 1)? };
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes null or valid `g` and `blks[0..n]`.
+    let blk_slice = unsafe {
+        if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
+            return Ok(());
         }
-        Ok(())
-    })
+        core::slice::from_raw_parts(blks, n as usize)
+    };
+    for &blk in blk_slice {
+        if blk != INVALID_BLOCK_NUMBER {
+            let e = CSiftExtent {
+                start: blk,
+                nblocks: 1,
+            };
+            // SAFETY: `g` is valid and armed.
+            unsafe { track_extents_inner(g, &e, 1)? };
+        }
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_uncommitted_guard_track_part`.

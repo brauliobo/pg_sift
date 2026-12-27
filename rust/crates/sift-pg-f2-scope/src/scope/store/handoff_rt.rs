@@ -448,12 +448,13 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                 )
             },
             SEC_SCOPE_ENT_ROUTE => unsafe {
-                sift_rs_f2b_handoff_rewrite_ent_route(
-                    sw,
-                    (&raw const old.ent_route).cast(),
-                    plan_ptr,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_f2b_handoff_rewrite_ent_route(
+                        sw,
+                        (&raw const old.ent_route).cast(),
+                        plan_ptr,
+                    )
+                })
             },
             SEC_SCOPE_MEMBER_POSTINGS => unsafe {
                 sift_rs_f2b_handoff_rewrite_mpost(sw, old_ptr, plan_ptr, err)

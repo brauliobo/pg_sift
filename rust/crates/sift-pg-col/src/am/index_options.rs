@@ -229,7 +229,9 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 ks[i] = cols[i].k;
             }
             crate::try_status!(unsafe {
-                sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr(), err)
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())
+                })
             });
         }
         15 => {
@@ -352,9 +354,8 @@ pub unsafe fn sift_r3_opt_key_order_parse_try(
     items: *mut CSiftKeyOrderItem,
     n_out: *mut c_int,
     out_err: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_key_order_parse(text, items, n_out, false, out_err, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_key_order_parse(text, items, n_out, false, out_err) }
 }
 
 pub unsafe fn sift_r3_opt_read_fields(

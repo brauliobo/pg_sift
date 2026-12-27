@@ -275,14 +275,15 @@ pub unsafe fn sift_f2d_part_read_vers_try(
 ) -> SiftStatus {
     let mut vers = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-            rel,
-            part,
-            dir.cast(),
-            g,
-            &mut vers,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
+                rel,
+                part,
+                dir.cast(),
+                g,
+                &mut vers,
+            )
+        })
     };
     unsafe { *out_ptr = vers.cast() };
     st
@@ -549,8 +550,7 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
     key: *const u8,
     cells: *const c_void,
     elem: *const *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
             rb.cast(),
@@ -561,7 +561,6 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
             key,
             cells.cast(),
             elem.cast(),
-            err,
         )
     }
 }
@@ -582,15 +581,9 @@ pub unsafe fn sift_f2d_l0_dir_read_try(
     io: *const c_void,
     blk: u32,
     dir_out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_dir_read(
-            io.cast(),
-            blk,
-            dir_out.cast(),
-            err,
-        )
+        crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_dir_read(io.cast(), blk, dir_out.cast())
     }
 }
 #[inline]
@@ -662,13 +655,14 @@ pub unsafe fn sift_f2d_part_sec_len_try(
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_section_length(
-            rel,
-            part,
-            sec.cast(),
-            &mut len,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::base::read::sift_r3_part_section_length(
+                rel,
+                part,
+                sec.cast(),
+                &mut len,
+            )
+        })
     }
 }
 #[inline]
@@ -729,16 +723,9 @@ pub unsafe fn sift_f2d_part_key_marks_try(
     part: *const c_void,
     f: *const c_void,
     km_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::part::marks::sift_rs_part_key_marks(
-            rel,
-            part.cast_mut(),
-            f,
-            km_out,
-            err,
-        )
+        crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, part.cast_mut(), f, km_out)
     }
 }
 #[inline]

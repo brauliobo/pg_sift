@@ -417,14 +417,11 @@ pub unsafe fn sift_r3_pend_del_stamp(
     head: u32,
     scope: c_int,
     out: *mut CChainStamp,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let st = pend_del_stamp_impl(rel, part_id, head, scope)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = st };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let st = pend_del_stamp_impl(rel, part_id, head, scope)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = st };
+    Ok(())
 }
 
 pub unsafe fn sift_r3_pend_del_settleable(

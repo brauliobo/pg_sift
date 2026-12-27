@@ -495,14 +495,11 @@ pub unsafe fn sift_r3_rows_granule_len(
     rows: *const c_void,
     from: c_int,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let n = rows_granule_len_impl(unsafe { &*rows.cast::<CRows>() }, from)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let n = rows_granule_len_impl(unsafe { &*rows.cast::<CRows>() }, from)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// # Safety
@@ -596,11 +593,8 @@ pub unsafe fn sift_r3_part_add_tstride_section(
     ng: u32,
     tstride_off: *mut u32,
     tstride: *const CPartBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        part_add_tstride_section_impl(secs, nsec, ng, tstride_off, tstride)
-    })
+) -> Result<(), sift_host::SiftError> {
+    part_add_tstride_section_impl(secs, nsec, ng, tstride_off, tstride)
 }
 
 /// # Safety
@@ -614,12 +608,9 @@ pub unsafe fn sift_r3_part_write_rows(
     rows: *const c_void,
     memory: *mut *mut c_void,
     out: *mut CPartDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let d = write_rows_impl(rel, part_id, part_gen, level, tier, rows, memory)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let d = write_rows_impl(rel, part_id, part_gen, level, tier, rows, memory)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = d };
+    Ok(())
 }

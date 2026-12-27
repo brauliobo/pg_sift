@@ -355,13 +355,10 @@ pub unsafe fn sift_r3_l0_href_refs(
     tail: u32,
     n: *mut u32,
     out: *mut *mut CL0HeapRef,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = read_chain_impl(rel, part_id, tail, n, ptr::null_mut(), ptr::null_mut())? };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = read_chain_impl(rel, part_id, tail, n, ptr::null_mut(), ptr::null_mut())? };
+    Ok(())
 }
 
 /// # Safety
@@ -371,18 +368,15 @@ pub unsafe fn sift_r3_l0_slab_is_href(
     _part_id: u64,
     blk: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_slab_is_href_try(rel, blk, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let _ = (SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_l0h_slab_is_href_try(rel, blk, out, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    let _ = (SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF);
+    Ok(())
 }
 
 /// # Safety
@@ -396,10 +390,7 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
     let mut eb = SiftErrBuf::zeroed();
     let mut is_dir = false;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    unsafe { sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir) }?;
     if is_dir {
         let mut rows = 0u64;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

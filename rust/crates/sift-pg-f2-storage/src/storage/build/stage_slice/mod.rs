@@ -7,7 +7,6 @@ pub use exports::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::stage_slice::{
     SIFT_STAGE_CHUNK_ROWS as RS_STAGE_CHUNK_ROWS, all_rows_frozen, is_group_empty,
     row_at as rs_row_at, scan_child_col_stats, scan_top_col_flags, write_child_ints,

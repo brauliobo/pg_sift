@@ -175,14 +175,15 @@ fn read_state_inner(
         let mut log = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
         err_st(
-            sift_rs_pend_del_log(
-                rel,
-                (&raw const loc.entry).cast(),
-                loc.captured_version,
-                0,
-                &mut log,
-                &mut eb,
-            ),
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_pend_del_log(
+                    rel,
+                    (&raw const loc.entry).cast(),
+                    loc.captured_version,
+                    0,
+                    &mut log,
+                )
+            }),
             &eb,
         )?;
         if !log.is_null() {

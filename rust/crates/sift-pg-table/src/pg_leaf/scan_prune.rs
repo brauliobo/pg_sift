@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 
@@ -17,7 +17,6 @@ use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry;
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::scan_prune::CScanRoot;
 use crate::f2::vac_dml_scan::{sift_rs_f2_sel_popcount, sift_rs_f2_tags_has_wide};
-use crate::ffi_guard;
 use crate::host::{
     part_tail_read_captured_inner, pg_mcxt_reset, read_dir_buf, sift_f2_exc_blocks_pred,
     sift_f2_granule_spans, sift_f2_l0_bounds_wanted, sift_f2_part_overlaps, sift_f2_pin_exc,
@@ -34,7 +33,6 @@ use crate::types::{
     CSiftPlanSnapshot, CSiftPredSet, CSiftZone, sift_host_mcxt_register_cb,
 };
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftGranuleDict as CSiftGranuleDict};
-use sift_pg_base::guard::host_try;
 
 use crate::common::SIFT_PAGE_HDR_SIZE;
 #[allow(unused_imports)]
@@ -185,17 +183,7 @@ pub unsafe fn pr_spans_try(
     let mut ns = -1i32;
     if pr || ng == 0 {
         let mut pin_raw = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_pin_open(
-                rel,
-                st,
-                d_raw.cast(),
-                e.part_id as u32,
-                false,
-                &mut pin_raw,
-                eb,
-            )
-        })?;
+        unsafe { sift_r3_pin_open(rel, st, d_raw.cast(), e.part_id as u32, false, &mut pin_raw) }?;
         let held = hold_pin_try(pin_raw)?;
         let pin = unsafe { &*held.cast::<CSiftF2PartPin>() };
         if pr && pin.col_map.is_null() {
@@ -382,175 +370,170 @@ pub unsafe fn pr_rows_try(
     gb_raw: *mut c_void,
     sel: *mut u64,
     o: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
-        let gb = unsafe { &mut *gb_raw.cast::<CSiftF2GranuleBuf>() };
-        let st = unsafe { &*(*gb_raw.byte_add(24).cast::<*const CSiftF2Store>()) };
-        let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
-        let nrows = usize::from(gb.nrows);
-        for k in 0..p.npreds.max(0) as usize {
-            let pr_ptr = unsafe { p.preds.cast::<u8>().add(k * 32) };
-            let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
-            let lf = pr.col as usize;
-            let at = unsafe { *st.leaf_attno.add(lf) } as usize;
-            let ph = cmap_direct(map, lf);
-            let kd = unsafe { *st.kinds.add(lf) } as u32;
-            let mut nlio = CSiftF2PgIo {
-                cp0: unsafe { (*st.schema).cols }.cast(),
-                cp1: pr_ptr.cast(),
-                a: 4,
-                ..Default::default()
-            };
-            d_op(23, &mut nlio)?;
-            if unsafe { *st.att_first.add(at) } != lf as c_int
-                || ph < 0
-                || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)
-                || (!map.is_null() && u32::from(unsafe { *(*map).phys_kind.add(lf) }) != kd)
-                || nlio.b != 1
-            {
-                continue;
-            }
-            let phu = ph as usize;
-            let pset_k = unsafe { p.psets.cast::<CSiftPredSet>().add(k) };
-            let df = unsafe { (*st.schema).cols.add(lf) };
-            if kd == SIFT_CELL_STR {
-                let mut done = false;
-                if gb.patch.is_null() {
-                    let mut cd = vec![0u32; nrows];
-                    let mut nl = vec![false; nrows];
-                    let mut tg = vec![0u8; nrows];
-                    let mut dt: CSiftGranuleDict = unsafe { zeroed() };
-                    let mut cio = CSiftF2PgIo {
-                        cp0: gb_raw,
-                        p1: cd.as_mut_ptr().cast(),
-                        p2: nl.as_mut_ptr().cast(),
-                        p3: ptr::from_mut(&mut dt).cast(),
-                        a: 0,
-                        b: ph as u32,
-                        ..Default::default()
-                    };
-                    d_op(23, &mut cio)?;
-                    let wb = if cio.b0 {
-                        d_op(
-                            23,
-                            &mut CSiftF2PgIo {
-                                cp0: gb_raw,
-                                p1: tg.as_mut_ptr().cast(),
-                                a: 1,
-                                b: ph as u32,
-                                ..Default::default()
-                            },
-                        )?;
-                        unsafe { sift_rs_f2_tags_has_wide(tg.as_ptr(), gb.nrows) }
-                    } else {
-                        true
-                    };
-                    if !wb {
-                        let v = CColView {
-                            kind: SIFT_CELL_STR,
-                            i: ptr::null(),
-                            f: ptr::null(),
-                            s: ptr::null(),
-                            slen: ptr::null(),
-                            isnull: nl.as_ptr(),
-                            tag: tg.as_ptr(),
-                            keyp: ptr::null(),
-                            xpay: ptr::null(),
-                            xplen: ptr::null(),
-                            dcode: cd.as_ptr(),
-                            dict: ptr::from_ref(&dt).cast(),
-                        };
-                        unsafe {
-                            sift_f2_pred_refuse(
-                                df.cast(),
-                                pr_ptr.cast(),
-                                pset_k.cast(),
-                                ptr::from_ref(&v).cast(),
-                                c_int::from(gb.nrows),
-                                sel,
-                            )
-                        };
-                        done = true;
-                    }
-                }
-                if !done {
-                    if !unsafe { *gb.col_decoded.add(phu) } {
-                        host_try(|eb| unsafe {
-                            sift_r3_gbuf_decode(gb_raw, ph, SIFT_CELL_STR as c_int, eb)
-                        })?;
-                    }
-                    let tg = unsafe { *gb.col_tag.add(phu) };
-                    if !unsafe { sift_rs_f2_tags_has_wide(tg, gb.nrows) } {
-                        let mut ss = Vec::with_capacity(nrows);
-                        let mut ln = Vec::with_capacity(nrows);
-                        let col_s = unsafe { *gb.col_s.add(phu) };
-                        // SAFETY: `col_s` covers the input range.
-                        for &sc in unsafe { sift_pg_base::guard::opt_slice(col_s, nrows) } {
-                            ss.push(sc.p);
-                            ln.push(sc.len);
-                        }
-                        let v = CColView {
-                            kind: SIFT_CELL_STR,
-                            i: ptr::null(),
-                            f: ptr::null(),
-                            s: ss.as_ptr(),
-                            slen: ln.as_ptr(),
-                            isnull: unsafe { *gb.col_isnull.add(phu) },
-                            tag: tg,
-                            keyp: ptr::null(),
-                            xpay: ptr::null(),
-                            xplen: ptr::null(),
-                            dcode: ptr::null(),
-                            dict: ptr::null(),
-                        };
-                        unsafe {
-                            sift_f2_pred_refuse(
-                                df.cast(),
-                                pr_ptr.cast(),
-                                pset_k.cast(),
-                                ptr::from_ref(&v).cast(),
-                                c_int::from(gb.nrows),
-                                sel,
-                            )
-                        };
-                    }
-                }
-            } else {
-                if !unsafe { *gb.col_decoded.add(phu) } {
-                    host_try(|eb| unsafe { sift_r3_gbuf_decode(gb_raw, ph, kd as c_int, eb) })?;
-                }
-                let v = CColView {
-                    kind: kd,
-                    i: unsafe { *gb.col_i.add(phu) },
-                    f: unsafe { *gb.col_f.add(phu) },
-                    s: ptr::null(),
-                    slen: ptr::null(),
-                    isnull: unsafe { *gb.col_isnull.add(phu) },
-                    tag: unsafe { *gb.col_tag.add(phu) },
-                    keyp: ptr::null(),
-                    xpay: ptr::null(),
-                    xplen: ptr::null(),
-                    dcode: ptr::null(),
-                    dict: ptr::null(),
-                };
-                let p_v = ptr::from_ref(&v).cast();
-                unsafe {
-                    sift_f2_pred_refuse(
-                        df.cast(),
-                        pr_ptr.cast(),
-                        pset_k.cast(),
-                        p_v,
-                        c_int::from(gb.nrows),
-                        sel,
-                    )
-                };
-            }
+) -> Result<(), sift_host::SiftError> {
+    let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
+    let gb = unsafe { &mut *gb_raw.cast::<CSiftF2GranuleBuf>() };
+    let st = unsafe { &*(*gb_raw.byte_add(24).cast::<*const CSiftF2Store>()) };
+    let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
+    let nrows = usize::from(gb.nrows);
+    for k in 0..p.npreds.max(0) as usize {
+        let pr_ptr = unsafe { p.preds.cast::<u8>().add(k * 32) };
+        let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
+        let lf = pr.col as usize;
+        let at = unsafe { *st.leaf_attno.add(lf) } as usize;
+        let ph = cmap_direct(map, lf);
+        let kd = unsafe { *st.kinds.add(lf) } as u32;
+        let mut nlio = CSiftF2PgIo {
+            cp0: unsafe { (*st.schema).cols }.cast(),
+            cp1: pr_ptr.cast(),
+            a: 4,
+            ..Default::default()
+        };
+        d_op(23, &mut nlio)?;
+        if unsafe { *st.att_first.add(at) } != lf as c_int
+            || ph < 0
+            || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)
+            || (!map.is_null() && u32::from(unsafe { *(*map).phys_kind.add(lf) }) != kd)
+            || nlio.b != 1
+        {
+            continue;
         }
-        unsafe { *o = sift_rs_f2_sel_popcount(sel, gb.nrows) };
-        Ok(())
-    })
+        let phu = ph as usize;
+        let pset_k = unsafe { p.psets.cast::<CSiftPredSet>().add(k) };
+        let df = unsafe { (*st.schema).cols.add(lf) };
+        if kd == SIFT_CELL_STR {
+            let mut done = false;
+            if gb.patch.is_null() {
+                let mut cd = vec![0u32; nrows];
+                let mut nl = vec![false; nrows];
+                let mut tg = vec![0u8; nrows];
+                let mut dt: CSiftGranuleDict = unsafe { zeroed() };
+                let mut cio = CSiftF2PgIo {
+                    cp0: gb_raw,
+                    p1: cd.as_mut_ptr().cast(),
+                    p2: nl.as_mut_ptr().cast(),
+                    p3: ptr::from_mut(&mut dt).cast(),
+                    a: 0,
+                    b: ph as u32,
+                    ..Default::default()
+                };
+                d_op(23, &mut cio)?;
+                let wb = if cio.b0 {
+                    d_op(
+                        23,
+                        &mut CSiftF2PgIo {
+                            cp0: gb_raw,
+                            p1: tg.as_mut_ptr().cast(),
+                            a: 1,
+                            b: ph as u32,
+                            ..Default::default()
+                        },
+                    )?;
+                    unsafe { sift_rs_f2_tags_has_wide(tg.as_ptr(), gb.nrows) }
+                } else {
+                    true
+                };
+                if !wb {
+                    let v = CColView {
+                        kind: SIFT_CELL_STR,
+                        i: ptr::null(),
+                        f: ptr::null(),
+                        s: ptr::null(),
+                        slen: ptr::null(),
+                        isnull: nl.as_ptr(),
+                        tag: tg.as_ptr(),
+                        keyp: ptr::null(),
+                        xpay: ptr::null(),
+                        xplen: ptr::null(),
+                        dcode: cd.as_ptr(),
+                        dict: ptr::from_ref(&dt).cast(),
+                    };
+                    unsafe {
+                        sift_f2_pred_refuse(
+                            df.cast(),
+                            pr_ptr.cast(),
+                            pset_k.cast(),
+                            ptr::from_ref(&v).cast(),
+                            c_int::from(gb.nrows),
+                            sel,
+                        )
+                    };
+                    done = true;
+                }
+            }
+            if !done {
+                if !unsafe { *gb.col_decoded.add(phu) } {
+                    unsafe { sift_r3_gbuf_decode(gb_raw, ph, SIFT_CELL_STR as c_int) }?;
+                }
+                let tg = unsafe { *gb.col_tag.add(phu) };
+                if !unsafe { sift_rs_f2_tags_has_wide(tg, gb.nrows) } {
+                    let mut ss = Vec::with_capacity(nrows);
+                    let mut ln = Vec::with_capacity(nrows);
+                    let col_s = unsafe { *gb.col_s.add(phu) };
+                    // SAFETY: `col_s` covers the input range.
+                    for &sc in unsafe { sift_pg_base::guard::opt_slice(col_s, nrows) } {
+                        ss.push(sc.p);
+                        ln.push(sc.len);
+                    }
+                    let v = CColView {
+                        kind: SIFT_CELL_STR,
+                        i: ptr::null(),
+                        f: ptr::null(),
+                        s: ss.as_ptr(),
+                        slen: ln.as_ptr(),
+                        isnull: unsafe { *gb.col_isnull.add(phu) },
+                        tag: tg,
+                        keyp: ptr::null(),
+                        xpay: ptr::null(),
+                        xplen: ptr::null(),
+                        dcode: ptr::null(),
+                        dict: ptr::null(),
+                    };
+                    unsafe {
+                        sift_f2_pred_refuse(
+                            df.cast(),
+                            pr_ptr.cast(),
+                            pset_k.cast(),
+                            ptr::from_ref(&v).cast(),
+                            c_int::from(gb.nrows),
+                            sel,
+                        )
+                    };
+                }
+            }
+        } else {
+            if !unsafe { *gb.col_decoded.add(phu) } {
+                unsafe { sift_r3_gbuf_decode(gb_raw, ph, kd as c_int) }?;
+            }
+            let v = CColView {
+                kind: kd,
+                i: unsafe { *gb.col_i.add(phu) },
+                f: unsafe { *gb.col_f.add(phu) },
+                s: ptr::null(),
+                slen: ptr::null(),
+                isnull: unsafe { *gb.col_isnull.add(phu) },
+                tag: unsafe { *gb.col_tag.add(phu) },
+                keyp: ptr::null(),
+                xpay: ptr::null(),
+                xplen: ptr::null(),
+                dcode: ptr::null(),
+                dict: ptr::null(),
+            };
+            let p_v = ptr::from_ref(&v).cast();
+            unsafe {
+                sift_f2_pred_refuse(
+                    df.cast(),
+                    pr_ptr.cast(),
+                    pset_k.cast(),
+                    p_v,
+                    c_int::from(gb.nrows),
+                    sel,
+                )
+            };
+        }
+    }
+    unsafe { *o = sift_rs_f2_sel_popcount(sel, gb.nrows) };
+    Ok(())
 }
 
 pub unsafe fn pr_init_hook() {

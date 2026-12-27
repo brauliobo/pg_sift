@@ -238,34 +238,31 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_merge_two_path(
 /// Computes deadlock-free OID-sorted deduplicated start-journal index order.
 ///
 /// # Safety
-/// `rel_oids`, `jidx_oids`, and `out_idx` must span `n` entries; `out_n` and `err` must be valid.
+/// `rel_oids`, `jidx_oids`, and `out_idx` must span `n` entries; `out_n` must be valid.
 pub unsafe fn sift_rs_f2b_journal_order_start(
     rel_oids: *const u32,
     jidx_oids: *const u32,
     n: u32,
     out_idx: *mut u32,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: borrows input OID slices.
-        let entries: Vec<(u32, u32, i32)> = unsafe {
-            let rels = opt_slice(rel_oids, n as usize);
-            let jidxs = opt_slice(jidx_oids, n as usize);
-            (0..n as usize)
-                .map(|i| (rels[i], jidxs[i], i as i32))
-                .collect()
-        };
-        let ordered = order_dedup_start_journals(&entries);
-        // SAFETY: `out_idx` has room for `ordered.len() <= n` indices; `out_n` is valid.
-        unsafe {
-            for (i, &idx) in ordered.iter().enumerate() {
-                *out_idx.add(i) = idx as u32;
-            }
-            *out_n = ordered.len() as u32;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: borrows input OID slices.
+    let entries: Vec<(u32, u32, i32)> = unsafe {
+        let rels = opt_slice(rel_oids, n as usize);
+        let jidxs = opt_slice(jidx_oids, n as usize);
+        (0..n as usize)
+            .map(|i| (rels[i], jidxs[i], i as i32))
+            .collect()
+    };
+    let ordered = order_dedup_start_journals(&entries);
+    // SAFETY: `out_idx` has room for `ordered.len() <= n` indices; `out_n` is valid.
+    unsafe {
+        for (i, &idx) in ordered.iter().enumerate() {
+            *out_idx.add(i) = idx as u32;
         }
-        Ok(())
-    })
+        *out_n = ordered.len() as u32;
+    }
+    Ok(())
 }
 
 /// Checks whether stored scope-floor journal lineages differ from active lineages.

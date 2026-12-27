@@ -222,7 +222,7 @@ fn run_tomb_ops(
         let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
-            unsafe { pg_leaf!(sift_rs_col_log, idx.cast(), true, &mut log) }?;
+            unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
             if log.is_null() {
                 return Ok(());
             }
@@ -411,7 +411,7 @@ fn run_tomb_ops(
         let r = (|| -> Result<usize, SiftError> {
             let mut log = ptr::null_mut();
             if unsafe { crate::am::tramps::sift_col_is_index(idx.cast()) } {
-                unsafe { pg_leaf!(sift_rs_col_log, idx.cast(), true, &mut log) }?;
+                unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
             }
             if log.is_null() {
                 let rname =
@@ -463,7 +463,7 @@ fn run_tomb_ops(
         unsafe { pg_leaf!(sift_cpg_table_open, hoid, ACCESS_SHARE, &mut heap) }?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
-            unsafe { pg_leaf!(sift_rs_col_log, idx.cast(), true, &mut log) }?;
+            unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
 
             let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log) };
             let (ents, recent, nents, nrec) = (
@@ -474,9 +474,9 @@ fn run_tomb_ops(
             );
             let src = unsafe { open_test_col_source(heap, idx.cast()) }?;
             let lr = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe {
-                    sift_rs_col_begin_zones(src, ptr::null(), 0, ptr::null(), 0, 0, u32::MAX, eb)
-                })?;
+                unsafe {
+                    sift_rs_col_begin_zones(src, ptr::null(), 0, ptr::null(), 0, 0, u32::MAX)
+                }?;
                 let (mut unit, mut uv) = (
                     MaybeUninit::<SiftColUnitC>::zeroed(),
                     MaybeUninit::<SiftCUnitViewC>::zeroed(),
@@ -620,9 +620,7 @@ unsafe fn open_test_col_source(
     let (mut snap, mut src, nil) = (ptr::null_mut(), ptr::null_mut(), ptr::null());
     unsafe { pg_leaf!(sift_cpg_active_snap, &mut snap) }?;
     let cx = unsafe { sift_cpg_mcxt_current() };
-    host_try(|eb| unsafe {
-        sift_rs_col_open(heap, idx, snap, cx, 0, nil, ptr::null(), &mut src, eb)
-    })?;
+    unsafe { sift_rs_col_open(heap, idx, snap, cx, 0, nil, ptr::null(), &mut src) }?;
     Ok(src)
 }
 

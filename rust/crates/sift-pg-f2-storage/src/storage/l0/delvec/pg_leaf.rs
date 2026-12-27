@@ -169,9 +169,8 @@ pub unsafe fn sift_r3_dv_guard_track_blocks(
     g: *mut c_void,
     blks: *const u32,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_uncommitted_guard_track_blocks(g.cast(), blks, n, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_uncommitted_guard_track_blocks(g.cast(), blks, n) }
 }
 
 pub unsafe fn sift_r3_dv_guard_track_extents(
@@ -528,7 +527,7 @@ unsafe fn dv_fold_prepare(
             unsafe { *grows.add(i) = (*dir.add(i)).nrows };
         }
         let mut w = unsafe { core::mem::zeroed::<CDvWalk>() };
-        host_try(|eb| unsafe { sift_r3_dv_walk_begin(&mut w, rel, d, grows, eb) })?;
+        unsafe { sift_r3_dv_walk_begin(&mut w, rel, d, grows) }?;
         let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
         host_try(|eb| unsafe { sift_r3_dv_horizon_open_try(&mut hz, eb) })?;
         let dv_gen = new_gen_inner(rel, 1)?;
@@ -537,7 +536,7 @@ unsafe fn dv_fold_prepare(
         let walk_res: Result<(), SiftError> = (|| {
             loop {
                 let mut has_next = false;
-                host_try(|eb| unsafe { sift_r3_dv_walk_next(&mut w, &mut g, &mut has_next, eb) })?;
+                unsafe { sift_r3_dv_walk_next(&mut w, &mut g, &mut has_next) }?;
                 if !has_next {
                     break;
                 }

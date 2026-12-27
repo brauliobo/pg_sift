@@ -203,23 +203,20 @@ pub unsafe fn sift_r3_stage_del_hash_build(
     ended: *const CPendDelRec,
     nended: c_int,
     out: *mut CStageDelHash,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let n = nended.max(0) as usize;
-        let size = stage_del_hash_size(n);
-        let slots_ptr = scope_alloc(size * 4, true)?.cast::<u32>();
-        // SAFETY: `slots_ptr` holds `size` zeroed `u32` entries; `ended` holds `n` records.
-        let (slots, recs) = unsafe { (raw_slice_mut(slots_ptr, size), raw_slice(ended, n)) };
-        stage_del_hash_fill(slots, recs.len(), |i| recs[i].tid);
-        // SAFETY: `out` is valid and writable.
-        unsafe {
-            *out = CStageDelHash {
-                ended,
-                slots: slots_ptr,
-                mask: size - 1,
-            };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let n = nended.max(0) as usize;
+    let size = stage_del_hash_size(n);
+    let slots_ptr = scope_alloc(size * 4, true)?.cast::<u32>();
+    // SAFETY: `slots_ptr` holds `size` zeroed `u32` entries; `ended` holds `n` records.
+    let (slots, recs) = unsafe { (raw_slice_mut(slots_ptr, size), raw_slice(ended, n)) };
+    stage_del_hash_fill(slots, recs.len(), |i| recs[i].tid);
+    // SAFETY: `out` is valid and writable.
+    unsafe {
+        *out = CStageDelHash {
+            ended,
+            slots: slots_ptr,
+            mask: size - 1,
+        };
+    }
+    Ok(())
 }

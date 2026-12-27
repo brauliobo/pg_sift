@@ -79,21 +79,16 @@ pub unsafe fn cdd_extract_blk_try(
     tmp: *mut CSiftCdCoverage,
     cap: u32,
     k: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut buf = 0i32;
-        let mut page = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page, eb)
-        })?;
-        let n = unsafe { sift_cddir_cov_extract_page(page.cast(), ord, tmp, cap) };
-        unsafe {
-            sift_f2_pg_buf_unlock_release(buf);
-            *k = n;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut buf = 0i32;
+    let mut page = ptr::null_mut();
+    unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
+    let n = unsafe { sift_cddir_cov_extract_page(page.cast(), ord, tmp, cap) };
+    unsafe {
+        sift_f2_pg_buf_unlock_release(buf);
+        *k = n;
+    }
+    Ok(())
 }
 
 pub fn cdd_inc_v2_neg_hits() {
@@ -143,7 +138,7 @@ fn expect_cd_page(
     pid: u32,
     kind: &str,
 ) -> Result<u32, SiftError> {
-    host_try(|eb| unsafe { sift_f2_pg_page_expect_try(rel, page, blk, ptype, 0, pid, eb) })?;
+    unsafe { sift_f2_pg_page_expect_try(rel, page, blk, ptype, 0, pid) }?;
     let mut sio = CSiftF2PgIo {
         a: 4,
         cp0: page.cast(),
@@ -167,7 +162,7 @@ fn dir_buf_read(
 ) -> Result<(i32, *mut u8), SiftError> {
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
-    host_try(|eb| unsafe { sift_f2_pg_blk_read_try(rel, blk, lm, &mut buf, &mut page, eb) })?;
+    unsafe { sift_f2_pg_blk_read_try(rel, blk, lm, &mut buf, &mut page) }?;
     let res = expect_cd_page(
         rel,
         page,
@@ -211,9 +206,7 @@ pub(super) fn append_in_place_rs(
     let pid = unsafe { (*d.entry).part_id as u32 };
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_blk_read_try(rel, head, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page, eb)
-    })?;
+    unsafe { sift_f2_pg_blk_read_try(rel, head, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page) }?;
     let mut dbuf = 0i32;
     let mut part = CSiftColDeltaBatch::default();
     let mut batch: *const CSiftColDeltaBatch = b;
@@ -246,16 +239,9 @@ pub(super) fn append_in_place_rs(
         }
         if dir_head != INVALID_BLOCK_NUMBER {
             let mut dpage = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_f2_pg_blk_read_try(
-                    rel,
-                    dir_head,
-                    BUFFER_LOCK_EXCLUSIVE,
-                    &mut dbuf,
-                    &mut dpage,
-                    eb,
-                )
-            })?;
+            unsafe {
+                sift_f2_pg_blk_read_try(rel, dir_head, BUFFER_LOCK_EXCLUSIVE, &mut dbuf, &mut dpage)
+            }?;
             if !unsafe { sift_rs_cddir_cov_can_widen_last(dpage.cast(), bre.bytes, bre.nbytes) } {
                 if ptr::eq(batch, &part) {
                     unsafe { sift_col_delta_batch_free(ptr::from_mut(&mut part).cast()) };
@@ -373,9 +359,7 @@ pub fn xlog_start_new_dir_page(
 fn lock_tail_buf_rs(rel: *mut sift_abi::HostRel, tb: u32, pid: u32) -> Result<i32, SiftError> {
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_blk_read_try(rel, tb, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page, eb)
-    })?;
+    unsafe { sift_f2_pg_blk_read_try(rel, tb, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page) }?;
     let w = unsafe { sift_part_tail_page_check(rel, page.cast(), tb, pid, 0) };
     if !w.is_null() {
         unsafe { sift_f2_pg_buf_unlock_release(buf) };

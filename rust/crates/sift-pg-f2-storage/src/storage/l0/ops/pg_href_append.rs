@@ -341,9 +341,9 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                 let mut cs_count: u64 = 0;
                 if tail != INVALID_BLOCK_NUMBER {
                     let mut stamp = unsafe { core::mem::zeroed::<CChainStamp>() };
-                    host_try(|eb| unsafe {
-                        sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp).cast(), eb)
-                    })?;
+                    unsafe {
+                        sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp).cast())
+                    }?;
                     cs_pages = stamp.pages;
                     cs_count = stamp.count;
                 }

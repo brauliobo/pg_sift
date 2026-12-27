@@ -391,11 +391,7 @@ pub(crate) unsafe fn alloc_in(
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out) }?;
     Ok(out)
 }
 
@@ -448,8 +444,8 @@ pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta {
     unsafe {
-        pg_rs_call_out(rel, CShmIndexMeta::default(), |out, eb| {
-            sift_f2s3_cache_meta_shm_try(rel, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, CShmIndexMeta::default(), |out| {
+            sift_f2s3_cache_meta_shm_try(rel, out)
         })
     }
 }
@@ -461,11 +457,7 @@ pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut HostRel) -> CShmIndexMeta {
                 let mut env: F2CacheEnv = zeroed();
                 sift_f2s3_cache_env(rel, &mut env);
                 if env.memo_cx.is_null() {
-                    let mut ceb = SiftErrBuf::zeroed();
-                    let st = sift_f2s3_cache_meta_shm_try(rel, out, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_f2s3_cache_meta_shm_try(rel, out)?;
                     return Ok(());
                 }
                 let key = LocKey::of(env.locator);
@@ -484,11 +476,7 @@ pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut HostRel) -> CShmIndexMeta {
                     *out = m;
                     return Ok(());
                 }
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_cache_meta_shm_try(rel, out, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_f2s3_cache_meta_shm_try(rel, out)?;
                 let m = *out;
                 CACHE.with(|c| {
                     c.borrow_mut().meta_memo.insert(
@@ -513,11 +501,7 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead 
                 let mut env: F2CacheEnv = zeroed();
                 sift_f2s3_cache_env(rel, &mut env);
                 let mut meta = CShmIndexMeta::default();
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_cache_meta_shm_try(rel, &mut meta, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_f2s3_cache_meta_shm_try(rel, &mut meta)?;
                 let key = LocKey::of(env.locator);
                 if let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied())
                     && (*s).manifest_version == meta.manifest_version
@@ -538,7 +522,7 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead 
                     };
                     return Ok(());
                 }
-                let st = sift_f2s3_cache_read_dir_try(
+                sift_f2s3_cache_read_dir_try(
                     rel,
                     &mut meta,
                     out,
@@ -546,11 +530,7 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead 
                     ptr::null_mut(),
                     false,
                     ptr::null_mut(),
-                    &mut ceb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                )?;
                 Ok(())
             })
         })

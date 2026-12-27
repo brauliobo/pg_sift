@@ -564,173 +564,170 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
 /// Replaces `sift_ctree_read` (`src/col/f2/scope/chunk_tree.c`).
 ///
 /// # Safety
-/// `r_ptr`, `out` (`len` bytes), and `err` must be valid pointers.
+/// `r_ptr`, `out` (`len` bytes) must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_ctree_read(
     r_ptr: *mut CScopeChunkReader,
     mut off: u64,
     mut len: u64,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `r_ptr` is valid.
-        let r = unsafe { &mut *r_ptr };
-        if !range_within(off, len, r.rawlen) {
-            return seg_corrupt(r, c"Scope read out of range.");
-        }
-        let mut dst = out.cast::<u8>();
-        while len > 0 {
-            let take: u64;
-            if off >= r.tail_start {
-                let local = (r.dict_start - r.hot_hdr_start) + (off - r.tail_start);
-                take = len.min(r.rawlen - off);
-                reader_hot_hdr_read(r, local, take, dst)?;
-            } else if opt_blob_has(r.opt_dir, off) {
-                take = opt_dir_read(r, r.opt_dir, off, len, dst)?;
-            } else if opt_blob_has(r.lazy_groups, off) {
-                take = opt_blob_read(
-                    r,
-                    SIFT_SCOPE_STREAM_LAZY_GROUPS,
-                    r.lazy_groups,
-                    off,
-                    len,
-                    dst,
-                )?;
-            } else if opt_blob_has(r.dset_stream, off) {
-                take = opt_blob_read(r, SIFT_SCOPE_STREAM_DSET, r.dset_stream, off, len, dst)?;
-            } else if off >= r.route_start {
-                let route_end = if r.dset_stream.raw_len > 0 {
-                    r.dset_stream.raw_off
-                } else if r.lazy_groups.raw_len > 0 {
-                    r.lazy_groups.raw_off
-                } else if r.opt_dir.raw_len > 0 {
-                    r.opt_dir.raw_off
-                } else {
-                    r.tail_start
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `r_ptr` is valid.
+    let r = unsafe { &mut *r_ptr };
+    if !range_within(off, len, r.rawlen) {
+        return seg_corrupt(r, c"Scope read out of range.");
+    }
+    let mut dst = out.cast::<u8>();
+    while len > 0 {
+        let take: u64;
+        if off >= r.tail_start {
+            let local = (r.dict_start - r.hot_hdr_start) + (off - r.tail_start);
+            take = len.min(r.rawlen - off);
+            reader_hot_hdr_read(r, local, take, dst)?;
+        } else if opt_blob_has(r.opt_dir, off) {
+            take = opt_dir_read(r, r.opt_dir, off, len, dst)?;
+        } else if opt_blob_has(r.lazy_groups, off) {
+            take = opt_blob_read(
+                r,
+                SIFT_SCOPE_STREAM_LAZY_GROUPS,
+                r.lazy_groups,
+                off,
+                len,
+                dst,
+            )?;
+        } else if opt_blob_has(r.dset_stream, off) {
+            take = opt_blob_read(r, SIFT_SCOPE_STREAM_DSET, r.dset_stream, off, len, dst)?;
+        } else if off >= r.route_start {
+            let route_end = if r.dset_stream.raw_len > 0 {
+                r.dset_stream.raw_off
+            } else if r.lazy_groups.raw_len > 0 {
+                r.lazy_groups.raw_off
+            } else if r.opt_dir.raw_len > 0 {
+                r.opt_dir.raw_off
+            } else {
+                r.tail_start
+            };
+            if off >= route_end {
+                let mut next = r.tail_start;
+                if r.dset_stream.raw_len > 0 && r.dset_stream.raw_off > off {
+                    next = next.min(r.dset_stream.raw_off);
+                }
+                if r.lazy_groups.raw_len > 0 && r.lazy_groups.raw_off > off {
+                    next = next.min(r.lazy_groups.raw_off);
+                }
+                if r.opt_dir.raw_len > 0 && r.opt_dir.raw_off > off {
+                    next = next.min(r.opt_dir.raw_off);
+                }
+                take = len.min(next - off);
+                // SAFETY: `dst` covers `take` writable bytes.
+                unsafe { ptr::write_bytes(dst, 0, take as usize) };
+            } else {
+                let rr = CScopePackedRange {
+                    raw_off: r.route_start,
+                    raw_len: route_end - r.route_start,
+                    blob_off: r.hdr.reserved[0],
+                    blob_len: r.hdr.reserved[1],
                 };
-                if off >= route_end {
-                    let mut next = r.tail_start;
-                    if r.dset_stream.raw_len > 0 && r.dset_stream.raw_off > off {
-                        next = next.min(r.dset_stream.raw_off);
-                    }
-                    if r.lazy_groups.raw_len > 0 && r.lazy_groups.raw_off > off {
-                        next = next.min(r.lazy_groups.raw_off);
-                    }
-                    if r.opt_dir.raw_len > 0 && r.opt_dir.raw_off > off {
-                        next = next.min(r.opt_dir.raw_off);
-                    }
-                    take = len.min(next - off);
-                    // SAFETY: `dst` covers `take` writable bytes.
-                    unsafe { ptr::write_bytes(dst, 0, take as usize) };
-                } else {
-                    let rr = CScopePackedRange {
-                        raw_off: r.route_start,
-                        raw_len: route_end - r.route_start,
-                        blob_off: r.hdr.reserved[0],
-                        blob_len: r.hdr.reserved[1],
-                    };
-                    take = opt_blob_read(r, SIFT_SCOPE_STREAM_ROUTE, rr, off, len, dst)?;
-                }
-            } else if off >= r.em_start {
-                take = len.min(r.route_start - off);
-                if r.nem_spans > 0 {
-                    read_em_ranges(r, off - r.em_start, take, dst)?;
-                } else {
-                    read_plain_aux(
-                        r,
-                        SIFT_SCOPE_STREAM_EM,
-                        r.em_off,
-                        r.em_len,
-                        r.route_start - r.em_start,
-                        off - r.em_start,
-                        take,
-                        dst,
-                    )?;
-                }
-            } else if off >= r.dict_start {
-                take = len.min(r.em_start - off);
+                take = opt_blob_read(r, SIFT_SCOPE_STREAM_ROUTE, rr, off, len, dst)?;
+            }
+        } else if off >= r.em_start {
+            take = len.min(r.route_start - off);
+            if r.nem_spans > 0 {
+                read_em_ranges(r, off - r.em_start, take, dst)?;
+            } else {
                 read_plain_aux(
                     r,
-                    SIFT_SCOPE_STREAM_DICT,
-                    r.dict_off,
-                    r.dict_len,
-                    r.em_start - r.dict_start,
-                    off - r.dict_start,
-                    take,
-                    dst,
-                )?;
-            } else if off >= r.hot_hdr_start {
-                take = len.min(r.dict_start - off);
-                reader_hot_hdr_read(r, off - r.hot_hdr_start, take, dst)?;
-            } else if opt_blob_has(r.monthmap, off) {
-                take = opt_blob_read(r, SIFT_SCOPE_STREAM_MONTHMAP, r.monthmap, off, len, dst)?;
-            } else if r.hdr.nchunks == 1 && {
-                // SAFETY: `r.chunks` has 1 entry.
-                let ch0 = unsafe { *r.chunks };
-                ch0.cold_raw_len > 0 && ch0.cold_len == 0 && ch0.hot_len > 0
-            } {
-                let mut t = len.min(r.hot_hdr_start - off);
-                if r.monthmap.raw_len > 0 && off < r.monthmap.raw_off {
-                    t = t.min(r.monthmap.raw_off - off);
-                }
-                take = t;
-                reader_compact_read(r, off, take, dst)?;
-            } else if off >= r.cold_end {
-                let rel_off = off - r.cold_end;
-                let nchunks = usize::from(r.hdr.nchunks);
-                // SAFETY: `r.hot_start` holds `nchunks + 1` entries.
-                let hstarts = unsafe { slice::from_raw_parts(r.hot_start, nchunks + 1) };
-                let c = hstarts[1..].partition_point(|&v| v <= rel_off);
-                let s0 = hstarts[c];
-                let s1 = hstarts[c + 1];
-                // SAFETY: `c < nchunks`.
-                let ch = unsafe { *r.chunks.add(c) };
-                take = len.min(s1 - rel_off);
-                let pbase = r.cold_end + s0;
-                reader_sub_read(
-                    r,
-                    SIFT_SCOPE_STREAM_HOT_BASE + (c as u32),
-                    ch.hot_off,
-                    u64::from(ch.hot_len),
-                    u64::from(ch.hot_raw_len),
-                    pbase,
-                    true,
-                    rel_off - s0,
-                    take,
-                    dst,
-                )?;
-            } else {
-                let nchunks = usize::from(r.hdr.nchunks);
-                // SAFETY: `r.cold_start` holds `nchunks + 1` entries.
-                let cstarts = unsafe { slice::from_raw_parts(r.cold_start, nchunks + 1) };
-                let c = cstarts[1..].partition_point(|&v| v <= off);
-                let c0 = cstarts[c];
-                let c1 = cstarts[c + 1];
-                // SAFETY: `c < nchunks`.
-                let ch = unsafe { *r.chunks.add(c) };
-                let mut t = len.min(c1 - off);
-                if r.monthmap.raw_len > 0 && off < r.monthmap.raw_off {
-                    t = t.min(r.monthmap.raw_off - off);
-                }
-                take = t;
-                reader_sub_read(
-                    r,
-                    SIFT_SCOPE_STREAM_COLD_BASE + (c as u32),
-                    ch.cold_off,
-                    u64::from(ch.cold_len),
-                    u64::from(ch.cold_raw_len),
-                    c0,
-                    true,
-                    off - c0,
+                    SIFT_SCOPE_STREAM_EM,
+                    r.em_off,
+                    r.em_len,
+                    r.route_start - r.em_start,
+                    off - r.em_start,
                     take,
                     dst,
                 )?;
             }
-            off += take;
-            // SAFETY: advancing within caller output buffer.
-            dst = unsafe { dst.add(take as usize) };
-            len -= take;
+        } else if off >= r.dict_start {
+            take = len.min(r.em_start - off);
+            read_plain_aux(
+                r,
+                SIFT_SCOPE_STREAM_DICT,
+                r.dict_off,
+                r.dict_len,
+                r.em_start - r.dict_start,
+                off - r.dict_start,
+                take,
+                dst,
+            )?;
+        } else if off >= r.hot_hdr_start {
+            take = len.min(r.dict_start - off);
+            reader_hot_hdr_read(r, off - r.hot_hdr_start, take, dst)?;
+        } else if opt_blob_has(r.monthmap, off) {
+            take = opt_blob_read(r, SIFT_SCOPE_STREAM_MONTHMAP, r.monthmap, off, len, dst)?;
+        } else if r.hdr.nchunks == 1 && {
+            // SAFETY: `r.chunks` has 1 entry.
+            let ch0 = unsafe { *r.chunks };
+            ch0.cold_raw_len > 0 && ch0.cold_len == 0 && ch0.hot_len > 0
+        } {
+            let mut t = len.min(r.hot_hdr_start - off);
+            if r.monthmap.raw_len > 0 && off < r.monthmap.raw_off {
+                t = t.min(r.monthmap.raw_off - off);
+            }
+            take = t;
+            reader_compact_read(r, off, take, dst)?;
+        } else if off >= r.cold_end {
+            let rel_off = off - r.cold_end;
+            let nchunks = usize::from(r.hdr.nchunks);
+            // SAFETY: `r.hot_start` holds `nchunks + 1` entries.
+            let hstarts = unsafe { slice::from_raw_parts(r.hot_start, nchunks + 1) };
+            let c = hstarts[1..].partition_point(|&v| v <= rel_off);
+            let s0 = hstarts[c];
+            let s1 = hstarts[c + 1];
+            // SAFETY: `c < nchunks`.
+            let ch = unsafe { *r.chunks.add(c) };
+            take = len.min(s1 - rel_off);
+            let pbase = r.cold_end + s0;
+            reader_sub_read(
+                r,
+                SIFT_SCOPE_STREAM_HOT_BASE + (c as u32),
+                ch.hot_off,
+                u64::from(ch.hot_len),
+                u64::from(ch.hot_raw_len),
+                pbase,
+                true,
+                rel_off - s0,
+                take,
+                dst,
+            )?;
+        } else {
+            let nchunks = usize::from(r.hdr.nchunks);
+            // SAFETY: `r.cold_start` holds `nchunks + 1` entries.
+            let cstarts = unsafe { slice::from_raw_parts(r.cold_start, nchunks + 1) };
+            let c = cstarts[1..].partition_point(|&v| v <= off);
+            let c0 = cstarts[c];
+            let c1 = cstarts[c + 1];
+            // SAFETY: `c < nchunks`.
+            let ch = unsafe { *r.chunks.add(c) };
+            let mut t = len.min(c1 - off);
+            if r.monthmap.raw_len > 0 && off < r.monthmap.raw_off {
+                t = t.min(r.monthmap.raw_off - off);
+            }
+            take = t;
+            reader_sub_read(
+                r,
+                SIFT_SCOPE_STREAM_COLD_BASE + (c as u32),
+                ch.cold_off,
+                u64::from(ch.cold_len),
+                u64::from(ch.cold_raw_len),
+                c0,
+                true,
+                off - c0,
+                take,
+                dst,
+            )?;
         }
-        Ok(())
-    })
+        off += take;
+        // SAFETY: advancing within caller output buffer.
+        dst = unsafe { dst.add(take as usize) };
+        len -= take;
+    }
+    Ok(())
 }

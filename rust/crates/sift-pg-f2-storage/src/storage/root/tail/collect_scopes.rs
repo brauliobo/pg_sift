@@ -126,13 +126,7 @@ pub(super) unsafe fn add_scopes(
                         // SAFETY: `CSiftTransformRootView` is POD.
                         let mut rv: CSiftTransformRootView = unsafe { zeroed() };
                         let mut ok = false;
-                        // SAFETY: `sift_f2s3_tail_xform_root_try` uses `SIFT_HOST_TRY`.
-                        let st = unsafe {
-                            sift_f2s3_tail_xform_root_try(rel, part, &mut rv, &mut ok, &mut eb)
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        unsafe { sift_f2s3_tail_xform_root_try(rel, part, &mut rv, &mut ok) }?;
                         if ok {
                             let lres = (|| -> Result<(), SiftError> {
                                 let ndir = rv.dir_hdr.ndir;

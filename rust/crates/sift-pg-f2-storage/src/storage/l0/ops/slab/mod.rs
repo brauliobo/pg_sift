@@ -111,15 +111,9 @@ pub(crate) fn check_slab_dir_href(
 ) -> Result<(bool, bool), SiftError> {
     let mut is_dir = false;
     let mut is_href = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries directory flag via Rust `sift_r3_l0_slab_is_dir`.
-        unsafe { sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir, eb) }
-    })?;
+    unsafe { sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir) }?;
     if !is_dir {
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries heapref flag via Rust `sift_r3_l0_slab_is_href`.
-            unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href, eb) }
-        })?;
+        unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href) }?;
     }
     Ok((is_dir, is_href))
 }
@@ -441,8 +435,8 @@ pub unsafe extern "C" fn sift_l0_slab_stamp(
     head: u32,
 ) -> CChainStamp {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, CChainStamp::default(), |out, eb| {
-            sift_r3_l0_slab_stamp(rel, part_id, head, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, CChainStamp::default(), |out| {
+            sift_r3_l0_slab_stamp(rel, part_id, head, out)
         })
     }
 }
@@ -454,36 +448,33 @@ pub unsafe fn sift_r3_l0_slab_stamp(
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let first = BufGuard::read_share(rel, head)?;
-        // SAFETY: `first.page_ptr()` is a valid pinned 8 KiB page.
-        if unsafe { sift_l0_page_is_dir(first.page_ptr()) } {
-            drop(first);
-            // SAFETY: delegates directory stamp to Rust `sift_r3_l0_dir_stamp`.
-            unsafe { sift_r3_l0_dir_stamp(rel, part_id, head, out.cast()) }?;
-            return Ok(());
-        }
-        let mut cs = CChainStamp::default();
-        walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-            let info = inspect_slab_page(bg.page(), blk, part_id as u32, false)?;
-            slab_stamp_accumulate(
-                &mut cs.lsn,
-                &mut cs.pages,
-                &mut cs.count,
-                &mut cs.max_xid,
-                info.lsn,
-                true,
-                info.hdr.page_rows,
-                info.hdr.max_xid,
-            );
-            Ok(info.hdr.link_blk)
-        })?;
-        // SAFETY: `out` is null-checked before writing.
-        unsafe { write_opt(out, cs) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let first = BufGuard::read_share(rel, head)?;
+    // SAFETY: `first.page_ptr()` is a valid pinned 8 KiB page.
+    if unsafe { sift_l0_page_is_dir(first.page_ptr()) } {
+        drop(first);
+        // SAFETY: delegates directory stamp to Rust `sift_r3_l0_dir_stamp`.
+        unsafe { sift_r3_l0_dir_stamp(rel, part_id, head, out.cast()) }?;
+        return Ok(());
+    }
+    let mut cs = CChainStamp::default();
+    walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
+        let info = inspect_slab_page(bg.page(), blk, part_id as u32, false)?;
+        slab_stamp_accumulate(
+            &mut cs.lsn,
+            &mut cs.pages,
+            &mut cs.count,
+            &mut cs.max_xid,
+            info.lsn,
+            true,
+            info.hdr.page_rows,
+            info.hdr.max_xid,
+        );
+        Ok(info.hdr.link_blk)
+    })?;
+    // SAFETY: `out` is null-checked before writing.
+    unsafe { write_opt(out, cs) };
+    Ok(())
 }
 
 struct TidBoundsCtx {
@@ -535,14 +526,9 @@ unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
             return;
         }
         let mut eb = SiftErrBuf::zeroed();
-        let rc = sift_rs_l0_batch_tid_bounds(
-            st.rel,
-            b.cast::<u8>(),
-            st.spec,
-            &mut st.tmin,
-            &mut st.tmax,
-            &mut eb,
-        );
+        let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_l0_batch_tid_bounds(st.rel, b.cast::<u8>(), st.spec, &mut st.tmin, &mut st.tmax)
+        });
         if rc != SiftStatus::Ok {
             st.err = Some(err_from_buf(rc, &eb));
         }
@@ -640,12 +626,9 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
                 info.hdr.max_xid,
             );
             visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: decodes TID bounds via Rust `sift_rs_l0_batch_tid_bounds`.
-                    unsafe {
-                        sift_rs_l0_batch_tid_bounds(rel, bptr, spec, &mut tb.tmin, &mut tb.tmax, eb)
-                    }
-                })?;
+                unsafe {
+                    sift_rs_l0_batch_tid_bounds(rel, bptr, spec, &mut tb.tmin, &mut tb.tmax)
+                }?;
                 Ok(false)
             })?;
             Ok(info.hdr.link_blk)
@@ -696,15 +679,9 @@ unsafe extern "C" fn dd_batch_cb(ctx: *mut c_void, b: *const c_void) {
         }
         let d = &mut *ctx.cast::<DirDecodeCtx>();
         let mut eb = SiftErrBuf::zeroed();
-        let rc = sift_rs_l0_decode_batch_cols(
-            d.rel,
-            d.rb.cast(),
-            d.spec,
-            b.cast::<u8>(),
-            d.tid,
-            d.want,
-            &mut eb,
-        );
+        let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_l0_decode_batch_cols(d.rel, d.rb.cast(), d.spec, b.cast::<u8>(), d.tid, d.want)
+        });
         if rc != SiftStatus::Ok {
             d.err = Some(err_from_buf(rc, &eb));
         }

@@ -488,17 +488,11 @@ fn fsst_bits(
     let res: Result<(), SiftError> = (|| {
         if !dense_live.is_null() {
             // SAFETY: `f` is open and `dense_live` covers `nn` bits.
-            let st2 = unsafe { sift_rs_fsst_chunk_offsets_for(&mut f, nn, dense_live, &mut eb) };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
-            }
+            unsafe { sift_rs_fsst_chunk_offsets_for(&mut f, nn, dense_live) }?;
             fsst_live(m, o, c, &f, dense_live, dense)
         } else {
             // SAFETY: `f` is open.
-            let st2 = unsafe { sift_rs_fsst_chunk_offsets(&mut f, nn, &mut eb) };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
-            }
+            unsafe { sift_rs_fsst_chunk_offsets(&mut f, nn) }?;
             let cap = (f.raw_bytes as u64).min(8 * (f.coded_bytes as u64)) + SIFT_FSST_SLACK;
             if cap > MAX_ALLOC_SIZE as u64 {
                 return Err(corrupt_err(format!(

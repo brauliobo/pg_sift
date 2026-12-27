@@ -179,21 +179,18 @@ fn decode_dj_payload_palloc(
 /// Replaces `sift_scope_dj_read_hdr` (`src/col/f2/scope/delta_journal.c`).
 ///
 /// # Safety
-/// `rel`, `part`, `out`, `ok_out`, and `err` must be valid pointers.
+/// `rel`, `part`, `out`, `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_read_hdr(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut CScopeDeltaJournalHdr,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out` is a writable `ScopeDeltaJournalHdr *`.
-        let out_ref = unsafe { &mut *out };
-        let ok = read_dj_hdr_inner(rel, part, out_ref)?;
-        *ok_out = ok;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out` is a writable `ScopeDeltaJournalHdr *`.
+    let out_ref = unsafe { &mut *out };
+    let ok = read_dj_hdr_inner(rel, part, out_ref)?;
+    *ok_out = ok;
+    Ok(())
 }
 
 /// Replaces `sift_scope_dj_open` (`src/col/f2/scope/delta_journal.c`).

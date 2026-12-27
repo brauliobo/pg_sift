@@ -43,7 +43,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         }
         4 if io.a == 2 => {
             let mut d = 0u64;
-            host_try(|eb| unsafe { sift_r3_rs_num64_datum(io.i0, io.b as u8, &mut d, eb) })?;
+            unsafe { sift_r3_rs_num64_datum(io.i0, io.b as u8, &mut d) }?;
             let p = d as usize as *const u8;
             io.cp1 = p.cast();
             io.c = unsafe { varlena_size_any(p) };
@@ -196,7 +196,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             let idxs = info.p2.cast::<*mut c_void>();
             for &idx in unsafe { sift_pg_base::guard::opt_slice(idxs, info.b as usize) } {
                 if unsafe { sift_stage_has_pending(idx.cast()) } {
-                    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(idx.cast(), eb) })?;
+                    unsafe { sift_r3_stage_flush_with_deletes(idx.cast()) }?;
                 }
             }
             Ok(())
@@ -223,7 +223,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         7 => match io.a {
             0 => {
                 let x = io.p1.cast::<CSiftXlog>();
-                host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(io.p0.cast(), x, eb) })?;
+                unsafe { sift_f2_pg_xlog_start_try(io.p0.cast(), x) }?;
                 let buf = if io.b0 {
                     blk_new_inner(io.p0.cast(), io.b)?
                 } else {
@@ -231,7 +231,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 };
                 let flags = if io.b0 { GENERIC_XLOG_FULL_IMAGE } else { 0 };
                 let mut pg = ptr::null_mut();
-                host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(x, buf, flags, &mut pg, eb) })?;
+                unsafe { sift_f2_pg_xlog_register_try(x, buf, flags, &mut pg) }?;
                 io.p2 = pg.cast();
                 Ok(())
             }
@@ -241,7 +241,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 unsafe { sift_xlog_catch_release(&mut nl.x, io.b, 0) };
                 Ok(())
             }
-            3 => host_try(|eb| unsafe {
+            3 => unsafe {
                 sift_mf_pg_page_expect_snap_try(
                     io.p0.cast(),
                     io.p1.cast(),
@@ -250,9 +250,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     0,
                     io.u0 as u32,
                     io.u1,
-                    eb,
                 )
-            }),
+            },
             4 => {
                 let pg = io.cp0.cast::<u8>();
                 let lok = unsafe { page_layout_ok(pg) };

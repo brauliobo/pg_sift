@@ -23,7 +23,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftRows;
 use crate::f2::storage::common::err_from_buf;
-use crate::ffi_guard;
 
 const TAB_N: usize = 16384;
 const TRI_TAB_N: usize = 32768;
@@ -649,346 +648,342 @@ pub unsafe fn sift_rs_skip_build(
     aux: *const c_void,
     out: *mut CPartBuf,
     built_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *built_out = false };
-        if rows.is_null() || gstart.is_null() || ng_in <= 0 {
-            return Ok(());
-        }
-        // SAFETY: `rows` points to a valid `SiftRows`.
-        let r = unsafe { &*rows.cast::<CSiftRows>() };
-        let nrows = r.nrows as usize;
-        let ncols = r.ncols as usize;
-        let cols_ptr = r.cols.cast::<CColIn>();
-        let sort_cols = r.sort_cols;
-        let nsort = r.nsort;
-        let skip_decl = r.skip_decl;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *built_out = false };
+    if rows.is_null() || gstart.is_null() || ng_in <= 0 {
+        return Ok(());
+    }
+    // SAFETY: `rows` points to a valid `SiftRows`.
+    let r = unsafe { &*rows.cast::<CSiftRows>() };
+    let nrows = r.nrows as usize;
+    let ncols = r.ncols as usize;
+    let cols_ptr = r.cols.cast::<CColIn>();
+    let sort_cols = r.sort_cols;
+    let nsort = r.nsort;
+    let skip_decl = r.skip_decl;
 
-        let ng = ng_in as usize;
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let budget = unsafe { sift_f2d_aux_skip_budget(aux) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let off_max = unsafe { sift_f2d_limit_skip_off_max() };
-        let mut auto_cap = 0u64;
-        let mut exp_cap = 0u64;
-        sift_f2d_aux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
+    let ng = ng_in as usize;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let budget = unsafe { sift_f2d_aux_skip_budget(aux) };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let off_max = unsafe { sift_f2d_limit_skip_off_max() };
+    let mut auto_cap = 0u64;
+    let mut exp_cap = 0u64;
+    sift_f2d_aux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
 
-        let mut has_explicit = false;
-        if !skip_decl.is_null() {
-            for c in 0..ncols {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                if unsafe { *skip_decl.add(c) } != 0 {
-                    has_explicit = true;
-                }
-            }
-        }
-        if budget == 0 && !has_explicit {
-            return Ok(());
-        }
-
-        let cols = if ncols == 0 {
-            &[]
-        } else {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { slice::from_raw_parts(cols_ptr, ncols) }
-        };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let gs = unsafe { slice::from_raw_parts(gstart, ng + 1) };
-        let lead = if nsort > 0 && !sort_cols.is_null() {
-            // SAFETY: `nsort > 0` so `sort_cols[0]` is readable.
-            usize::from(unsafe { *sort_cols })
-        } else {
-            usize::MAX
-        };
-        let meta = maxalign64(((ng as u64) + 1) * 4 + (ng as u64));
-        let mut exact_used = core::mem::size_of::<SkipIndexHeader>() as u64;
-
-        let mut b = Builder {
-            ng,
-            streams: Vec::new(),
-            bytes: 0,
-            explicit_bytes: 0,
-            tab: vec![0u64; TAB_N],
-            tris: vec![0u32; SKIP_TRIGRAM_SATURATE + 1],
-            tri_tab: vec![0u32; TRI_TAB_N],
-            sidx: vec![-1i32; ncols.max(1) * (SKIP_NKINDS + 1)],
-        };
-        let mut empty: Vec<Option<Vec<bool>>> = vec![None; ncols];
-        let mut cands: Vec<Candidate> = Vec::new();
-
+    let mut has_explicit = false;
+    if !skip_decl.is_null() {
         for c in 0..ncols {
-            let col = &cols[c];
-            let decl = if skip_decl.is_null() {
-                0
-            } else {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { *skip_decl.add(c) }
-            };
-            let exp_bloom = (decl & SKIP_DECL_BLOOM) != 0;
-            let exp_trigram = (decl & SKIP_DECL_TRIGRAM) != 0;
-            if !col_eligible(col) || (budget == 0 && !exp_bloom && !exp_trigram) {
-                continue;
-            }
-            let dict = if dicts.is_null() {
-                core::ptr::null()
-            } else {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { *dicts.add(c) }
-            };
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let small_dict = !dict.is_null() && (unsafe { (*dict).n } as usize) <= SKIP_DICT_MAX;
-            let mut coded = *col;
-            if coded.dcode.is_null()
+            if unsafe { *skip_decl.add(c) } != 0 {
+                has_explicit = true;
+            }
+        }
+    }
+    if budget == 0 && !has_explicit {
+        return Ok(());
+    }
+
+    let cols = if ncols == 0 {
+        &[]
+    } else {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        unsafe { slice::from_raw_parts(cols_ptr, ncols) }
+    };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let gs = unsafe { slice::from_raw_parts(gstart, ng + 1) };
+    let lead = if nsort > 0 && !sort_cols.is_null() {
+        // SAFETY: `nsort > 0` so `sort_cols[0]` is readable.
+        usize::from(unsafe { *sort_cols })
+    } else {
+        usize::MAX
+    };
+    let meta = maxalign64(((ng as u64) + 1) * 4 + (ng as u64));
+    let mut exact_used = core::mem::size_of::<SkipIndexHeader>() as u64;
+
+    let mut b = Builder {
+        ng,
+        streams: Vec::new(),
+        bytes: 0,
+        explicit_bytes: 0,
+        tab: vec![0u64; TAB_N],
+        tris: vec![0u32; SKIP_TRIGRAM_SATURATE + 1],
+        tri_tab: vec![0u32; TRI_TAB_N],
+        sidx: vec![-1i32; ncols.max(1) * (SKIP_NKINDS + 1)],
+    };
+    let mut empty: Vec<Option<Vec<bool>>> = vec![None; ncols];
+    let mut cands: Vec<Candidate> = Vec::new();
+
+    for c in 0..ncols {
+        let col = &cols[c];
+        let decl = if skip_decl.is_null() {
+            0
+        } else {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { *skip_decl.add(c) }
+        };
+        let exp_bloom = (decl & SKIP_DECL_BLOOM) != 0;
+        let exp_trigram = (decl & SKIP_DECL_TRIGRAM) != 0;
+        if !col_eligible(col) || (budget == 0 && !exp_bloom && !exp_trigram) {
+            continue;
+        }
+        let dict = if dicts.is_null() {
+            core::ptr::null()
+        } else {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { *dicts.add(c) }
+        };
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let small_dict = !dict.is_null() && (unsafe { (*dict).n } as usize) <= SKIP_DICT_MAX;
+        let mut coded = *col;
+        if coded.dcode.is_null()
                 && coded.pdict.is_null()
                 && !dict.is_null()
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 && !unsafe { (*dict).row_codes }.is_null()
-            {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                coded.dcode = unsafe { (*dict).row_codes };
-            }
-            let prev_ns = b.streams.len();
-            let mut wide = vec![false; ng];
-            let mut text = vec![false; ng];
-            let mut col_empty = vec![false; ng];
-            for g in 0..ng {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let sl = unsafe { colin_slice(&coded, gs[g] as usize) };
-                let n = (gs[g + 1] - gs[g]) as usize;
-                if budget > 0 && exact_used < auto_cap {
-                    let (is_wide, is_emp) = if col.kind == (SIFT_CELL_INT as i32) {
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        unsafe { int_granule(&mut b, c, g, &sl, n) }
-                    } else {
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        unsafe { str_granule(&mut b, c, g, &sl, n, dict) }
-                    };
-                    wide[g] = is_wide;
-                    col_empty[g] = is_emp;
+        {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            coded.dcode = unsafe { (*dict).row_codes };
+        }
+        let prev_ns = b.streams.len();
+        let mut wide = vec![false; ng];
+        let mut text = vec![false; ng];
+        let mut col_empty = vec![false; ng];
+        for g in 0..ng {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let sl = unsafe { colin_slice(&coded, gs[g] as usize) };
+            let n = (gs[g + 1] - gs[g]) as usize;
+            if budget > 0 && exact_used < auto_cap {
+                let (is_wide, is_emp) = if col.kind == (SIFT_CELL_INT as i32) {
+                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                    unsafe { int_granule(&mut b, c, g, &sl, n) }
                 } else {
                     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let is_emp = unsafe { granule_all_null(&sl, n) };
-                    col_empty[g] = is_emp;
-                    wide[g] = !is_emp;
-                }
-                text[g] = col.kind == (SIFT_CELL_STR as i32)
-                    && !col_empty[g]
-                    && (exp_trigram || !small_dict);
-            }
-            empty[c] = Some(col_empty);
-            for s in &b.streams[prev_ns..] {
-                exact_used +=
-                    (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
-            }
-            let ndict = if dict.is_null() {
-                u64::MAX
+                    unsafe { str_granule(&mut b, c, g, &sl, n, dict) }
+                };
+                wide[g] = is_wide;
+                col_empty[g] = is_emp;
             } else {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                u64::from(unsafe { (*dict).n })
-            };
-            if exp_bloom {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::BloomSb,
-                    want: wide,
-                    weight: 0,
-                    is_explicit: true,
-                });
-            } else if budget > 0
+                let is_emp = unsafe { granule_all_null(&sl, n) };
+                col_empty[g] = is_emp;
+                wide[g] = !is_emp;
+            }
+            text[g] =
+                col.kind == (SIFT_CELL_STR as i32) && !col_empty[g] && (exp_trigram || !small_dict);
+        }
+        empty[c] = Some(col_empty);
+        for s in &b.streams[prev_ns..] {
+            exact_used +=
+                (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
+        }
+        let ndict = if dict.is_null() {
+            u64::MAX
+        } else {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            u64::from(unsafe { (*dict).n })
+        };
+        if exp_bloom {
+            cands.push(Candidate {
+                col: c,
+                kind: SkipKind::BloomSb,
+                want: wide,
+                weight: 0,
+                is_explicit: true,
+            });
+        } else if budget > 0
                 && (c != lead || col.kind == (SIFT_CELL_STR as i32))
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 && unsafe { sift_f2d_aux_bloom_ok(aux, ndict) }
-            {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::BloomSb,
-                    want: wide,
-                    weight: 0,
-                    is_explicit: false,
-                });
-            }
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let promoted = !promos.is_null() && unsafe { (*promos.add(c)).kind } != 0;
-            if exp_trigram && col.kind == (SIFT_CELL_STR as i32) {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::TrigramSb,
-                    want: text,
-                    weight: 0,
-                    is_explicit: true,
-                });
-            } else if budget > 0
+        {
+            cands.push(Candidate {
+                col: c,
+                kind: SkipKind::BloomSb,
+                want: wide,
+                weight: 0,
+                is_explicit: false,
+            });
+        }
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let promoted = !promos.is_null() && unsafe { (*promos.add(c)).kind } != 0;
+        if exp_trigram && col.kind == (SIFT_CELL_STR as i32) {
+            cands.push(Candidate {
+                col: c,
+                kind: SkipKind::TrigramSb,
+                want: text,
+                weight: 0,
+                is_explicit: true,
+            });
+        } else if budget > 0
                 && col.kind == (SIFT_CELL_STR as i32)
                 && !small_dict
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 && unsafe { sift_f2d_aux_trigram_ok(aux, true, avg_len(col, nrows), promoted) }
-            {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::TrigramSb,
-                    want: text,
-                    weight: 0,
-                    is_explicit: false,
-                });
-            }
-        }
-
-        let mut total_weight = 0u64;
-        for cd in &mut cands {
-            if cd.is_explicit {
-                cd.weight = cd.want.iter().filter(|&&w| w).count() as u32;
-            } else {
-                let mut w = 0u32;
-                for g in 0..ng {
-                    if cd.want[g] && (gs[g + 1] - gs[g]) as usize >= SKIP_FILTER_MIN_ROWS {
-                        w += 1;
-                    }
-                }
-                cd.weight = w;
-                total_weight += u64::from(w);
-            }
-        }
-        b.bytes = core::mem::size_of::<SkipIndexHeader>() as u64;
-        for s in &b.streams {
-            b.bytes += (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
-        }
-        b.explicit_bytes = core::mem::size_of::<SkipIndexHeader>() as u64;
-
-        for cd in &cands {
-            if cd.is_explicit && cd.weight > 0 && b.explicit_bytes < exp_cap {
-                let rem = exp_cap - b.explicit_bytes;
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { filter_stream(&mut b, cols, gs, cd, rem)? };
-            }
-        }
-        for pass in 0..3 {
-            for cd in &cands {
-                if cd.is_explicit {
-                    continue;
-                }
-                let is_str = cols[cd.col].kind == (SIFT_CELL_STR as i32);
-                let match_pass = match pass {
-                    0 => is_str && cd.kind == SkipKind::BloomSb,
-                    1 => is_str && cd.kind == SkipKind::TrigramSb,
-                    _ => !is_str,
-                };
-                if match_pass {
-                    if cd.weight == 0 {
-                        continue;
-                    }
-                    if b.bytes < auto_cap && total_weight > 0 {
-                        let share = (auto_cap - b.bytes) * u64::from(cd.weight) / total_weight;
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        unsafe { filter_stream(&mut b, cols, gs, cd, share)? };
-                    }
-                    total_weight -= u64::from(cd.weight);
-                }
-            }
-        }
-
-        if b.streams.is_empty() {
-            return Ok(());
-        }
-        b.streams.sort_by_key(|s| (s.col, s.kind));
-        let nslots = b.streams.len();
-        let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
-        let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
-        let at = hdr_sz + (nslots as u64) * desc_sz;
-        let mut auto_used = 0u64;
-        let mut descs: Vec<SkipColDesc> = Vec::with_capacity(nslots);
-        let mut body: Vec<u8> = Vec::new();
-
-        for s in &mut b.streams {
-            let stream_bytes = meta + (s.data.len() as u64);
-            let body_len = body.len() as u64;
-            if s.is_explicit {
-                if at + body_len + stream_bytes > exp_cap {
-                    continue;
-                }
-            } else if at + auto_used + stream_bytes > auto_cap
-                || at + body_len + stream_bytes > off_max
-                || at + body_len + stream_bytes > exp_cap
-            {
-                continue;
-            } else {
-                auto_used += stream_bytes;
-            }
-            if let Some(ref emp) = empty[usize::from(s.col)] {
-                for (g, &is_empty) in emp.iter().enumerate().take(ng) {
-                    if is_empty {
-                        s.flags[g] = SKIP_GRAN_EMPTY;
-                    }
-                }
-            }
-            descs.push(SkipColDesc {
-                col: s.col,
-                kind: s.kind,
-                flags: if s.is_explicit { SKIP_DESC_EXPLICIT } else { 0 },
-                param: s.param,
-                pad: 0,
-                meta_off: (at + body_len) as u32,
-                data_off: (at + body_len + meta) as u32,
+        {
+            cands.push(Candidate {
+                col: c,
+                kind: SkipKind::TrigramSb,
+                want: text,
+                weight: 0,
+                is_explicit: false,
             });
-            let mut off = 0u32;
-            for g in 0..=ng {
-                body.extend_from_slice(&off.to_le_bytes());
-                if g < ng && s.flags[g] == SKIP_GRAN_PRESENT {
-                    off += s.plen[g];
+        }
+    }
+
+    let mut total_weight = 0u64;
+    for cd in &mut cands {
+        if cd.is_explicit {
+            cd.weight = cd.want.iter().filter(|&&w| w).count() as u32;
+        } else {
+            let mut w = 0u32;
+            for g in 0..ng {
+                if cd.want[g] && (gs[g + 1] - gs[g]) as usize >= SKIP_FILTER_MIN_ROWS {
+                    w += 1;
                 }
             }
-            body.extend_from_slice(&s.flags);
-            let pad = ((body.len() + 7) & !7) - body.len();
-            body.resize(body.len() + pad, 0);
-            body.extend_from_slice(&s.data);
+            cd.weight = w;
+            total_weight += u64::from(w);
         }
+    }
+    b.bytes = core::mem::size_of::<SkipIndexHeader>() as u64;
+    for s in &b.streams {
+        b.bytes += (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
+    }
+    b.explicit_bytes = core::mem::size_of::<SkipIndexHeader>() as u64;
 
-        if descs.is_empty() {
-            return Ok(());
+    for cd in &cands {
+        if cd.is_explicit && cd.weight > 0 && b.explicit_bytes < exp_cap {
+            let rem = exp_cap - b.explicit_bytes;
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { filter_stream(&mut b, cols, gs, cd, rem)? };
         }
-        let kept = descs.len();
-        let shift = ((nslots - kept) as u32) * (desc_sz as u32);
-        for d in &mut descs {
-            d.meta_off -= shift;
-            d.data_off -= shift;
+    }
+    for pass in 0..3 {
+        for cd in &cands {
+            if cd.is_explicit {
+                continue;
+            }
+            let is_str = cols[cd.col].kind == (SIFT_CELL_STR as i32);
+            let match_pass = match pass {
+                0 => is_str && cd.kind == SkipKind::BloomSb,
+                1 => is_str && cd.kind == SkipKind::TrigramSb,
+                _ => !is_str,
+            };
+            if match_pass {
+                if cd.weight == 0 {
+                    continue;
+                }
+                if b.bytes < auto_cap && total_weight > 0 {
+                    let share = (auto_cap - b.bytes) * u64::from(cd.weight) / total_weight;
+                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                    unsafe { filter_stream(&mut b, cols, gs, cd, share)? };
+                }
+                total_weight -= u64::from(cd.weight);
+            }
         }
-        let h = SkipIndexHeader {
-            magic: SKIP_MAGIC,
-            version: SKIP_VERSION,
-            flags: 0,
-            nentries: kept as u32,
-            ngranules: ng as u32,
-            reserved: [0; 4],
-        };
-        let mut hbytes = [0u8; 32];
-        hbytes[0..4].copy_from_slice(&h.magic.to_le_bytes());
-        hbytes[4..6].copy_from_slice(&h.version.to_le_bytes());
-        hbytes[6..8].copy_from_slice(&h.flags.to_le_bytes());
-        hbytes[8..12].copy_from_slice(&h.nentries.to_le_bytes());
-        hbytes[12..16].copy_from_slice(&h.ngranules.to_le_bytes());
-        let mut out_bytes = Vec::with_capacity(32 + kept * (desc_sz as usize) + body.len());
-        out_bytes.extend_from_slice(&hbytes);
-        for d in &descs {
-            out_bytes.extend_from_slice(&d.col.to_le_bytes());
-            out_bytes.push(d.kind);
-            out_bytes.push(d.flags);
-            out_bytes.extend_from_slice(&d.param.to_le_bytes());
-            out_bytes.extend_from_slice(&d.pad.to_le_bytes());
-            out_bytes.extend_from_slice(&d.meta_off.to_le_bytes());
-            out_bytes.extend_from_slice(&d.data_off.to_le_bytes());
+    }
+
+    if b.streams.is_empty() {
+        return Ok(());
+    }
+    b.streams.sort_by_key(|s| (s.col, s.kind));
+    let nslots = b.streams.len();
+    let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
+    let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
+    let at = hdr_sz + (nslots as u64) * desc_sz;
+    let mut auto_used = 0u64;
+    let mut descs: Vec<SkipColDesc> = Vec::with_capacity(nslots);
+    let mut body: Vec<u8> = Vec::new();
+
+    for s in &mut b.streams {
+        let stream_bytes = meta + (s.data.len() as u64);
+        let body_len = body.len() as u64;
+        if s.is_explicit {
+            if at + body_len + stream_bytes > exp_cap {
+                continue;
+            }
+        } else if at + auto_used + stream_bytes > auto_cap
+            || at + body_len + stream_bytes > off_max
+            || at + body_len + stream_bytes > exp_cap
+        {
+            continue;
+        } else {
+            auto_used += stream_bytes;
         }
-        out_bytes.extend_from_slice(&body);
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let st = unsafe {
-            sift_f2d_part_buf_append_try(out, out_bytes.as_ptr(), out_bytes.len() as u64, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+        if let Some(ref emp) = empty[usize::from(s.col)] {
+            for (g, &is_empty) in emp.iter().enumerate().take(ng) {
+                if is_empty {
+                    s.flags[g] = SKIP_GRAN_EMPTY;
+                }
+            }
         }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *built_out = true };
-        Ok(())
-    })
+        descs.push(SkipColDesc {
+            col: s.col,
+            kind: s.kind,
+            flags: if s.is_explicit { SKIP_DESC_EXPLICIT } else { 0 },
+            param: s.param,
+            pad: 0,
+            meta_off: (at + body_len) as u32,
+            data_off: (at + body_len + meta) as u32,
+        });
+        let mut off = 0u32;
+        for g in 0..=ng {
+            body.extend_from_slice(&off.to_le_bytes());
+            if g < ng && s.flags[g] == SKIP_GRAN_PRESENT {
+                off += s.plen[g];
+            }
+        }
+        body.extend_from_slice(&s.flags);
+        let pad = ((body.len() + 7) & !7) - body.len();
+        body.resize(body.len() + pad, 0);
+        body.extend_from_slice(&s.data);
+    }
+
+    if descs.is_empty() {
+        return Ok(());
+    }
+    let kept = descs.len();
+    let shift = ((nslots - kept) as u32) * (desc_sz as u32);
+    for d in &mut descs {
+        d.meta_off -= shift;
+        d.data_off -= shift;
+    }
+    let h = SkipIndexHeader {
+        magic: SKIP_MAGIC,
+        version: SKIP_VERSION,
+        flags: 0,
+        nentries: kept as u32,
+        ngranules: ng as u32,
+        reserved: [0; 4],
+    };
+    let mut hbytes = [0u8; 32];
+    hbytes[0..4].copy_from_slice(&h.magic.to_le_bytes());
+    hbytes[4..6].copy_from_slice(&h.version.to_le_bytes());
+    hbytes[6..8].copy_from_slice(&h.flags.to_le_bytes());
+    hbytes[8..12].copy_from_slice(&h.nentries.to_le_bytes());
+    hbytes[12..16].copy_from_slice(&h.ngranules.to_le_bytes());
+    let mut out_bytes = Vec::with_capacity(32 + kept * (desc_sz as usize) + body.len());
+    out_bytes.extend_from_slice(&hbytes);
+    for d in &descs {
+        out_bytes.extend_from_slice(&d.col.to_le_bytes());
+        out_bytes.push(d.kind);
+        out_bytes.push(d.flags);
+        out_bytes.extend_from_slice(&d.param.to_le_bytes());
+        out_bytes.extend_from_slice(&d.pad.to_le_bytes());
+        out_bytes.extend_from_slice(&d.meta_off.to_le_bytes());
+        out_bytes.extend_from_slice(&d.data_off.to_le_bytes());
+    }
+    out_bytes.extend_from_slice(&body);
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let st = unsafe {
+        sift_f2d_part_buf_append_try(out, out_bytes.as_ptr(), out_bytes.len() as u64, &mut eb)
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *built_out = true };
+    Ok(())
 }

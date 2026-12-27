@@ -132,12 +132,10 @@ c_unsafe fn sift_part_lock_release(rel: *mut HostRel, part_id: u32, kind: i32, m
 rs_unsafe fn sift_r3_host_current_subxid() -> u32;
 rs_unsafe fn sift_r3_host_guc_work_mem() -> i32;
 rs_unsafe fn sift_r3_host_has_own_xid() -> bool;
-rs_unsafe fn sift_r3_host_horizon_removable(
+rs_try fn sift_r3_host_horizon_removable(
     index: *mut HostRel,
     xid: u64,
-    out_rem: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out_rem: *mut bool);
 rs_unsafe fn sift_r3_host_in_parallel_mode() -> bool;
 rs_unsafe fn sift_r3_host_maint_is_autovacuum() -> bool;
 rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char;
@@ -165,19 +163,15 @@ c_unsafe fn sift_rs_r3_cache_create_context(
     out_cx: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_r3_horizon_read_guard(
+c_try fn sift_rs_r3_horizon_read_guard(
     index: *mut HostRel,
-    out_guarded: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-rs_unsafe fn sift_rs_r3_mem_init(
+    out_guarded: *mut bool);
+rs_try fn sift_rs_r3_mem_init(
     t: *mut c_void,
     name: *const c_char,
     parent_cx: *mut c_void,
     create_child: bool,
     cls: i32,
     nparticipants: i32,
-    noperators: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    noperators: i32);
 }

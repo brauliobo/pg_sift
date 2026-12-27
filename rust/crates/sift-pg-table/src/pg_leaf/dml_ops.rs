@@ -56,20 +56,18 @@ pub unsafe fn dml_complete_spec_try(
     let nf = unsafe { sift_tbl_rowlock_spec_done(rel, t, ok) };
     if !ok {
         let mut ts = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts, eb)
-        })?;
+        unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
         let (mut rid, mut flags) = (0u32, 0u8);
         unsafe { sift_f2_pg_rel_info(rel, ptr::null_mut(), &mut rid, ptr::null_mut(), &mut flags) };
         if (flags & 1) == 0 && (flags & (1 << 5)) != 0 {
             sift_tbl_vm_orphan_note(rid);
         }
         let mut canceled = false;
-        host_try(|eb| unsafe { sift_r3_stage_cancel_tid(ts, t, &mut canceled, eb) })?;
+        unsafe { sift_r3_stage_cancel_tid(ts, t, &mut canceled) }?;
         if !canceled {
             let mut k = [0u8; SIFT_BOUND_BYTES];
             dml_key_slot(s.cast(), sl, t, &mut k)?;
-            host_try(|eb| unsafe { sift_r3_stage_delete_spec_abort(ts, k.as_ptr(), t, eb) })?;
+            unsafe { sift_r3_stage_delete_spec_abort(ts, k.as_ptr(), t) }?;
         }
         d_op(
             4,
@@ -185,16 +183,15 @@ pub unsafe fn dml_tuple_delete_try(
                     dml_key_slot(s.cast(), old, pk, &mut key)?;
                 }
             } else {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_r3_row_key(
                         ptr::from_ref(&(*s).spec).cast(),
                         ptr::null(),
                         pk,
                         true,
                         key.as_mut_ptr(),
-                        eb,
                     )
-                })?;
+                }?;
             }
             if ok {
                 unsafe {
@@ -205,24 +202,21 @@ pub unsafe fn dml_tuple_delete_try(
                     sift_f2_pg_ser_op_try(rel, ptr::null_mut(), pk, 4, ptr::null_mut(), eb)
                 })?;
                 let mut ts = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts, eb)
-                })?;
+                unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
                 let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
                 let by = stage_by(cur_x, cid)?;
                 if mv {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_r3_stage_delete_update(
                             ts,
                             key.as_ptr(),
                             pk,
                             SIFT_MOVED_PARTITIONS_TID,
                             by,
-                            eb,
                         )
-                    })?;
+                    }?;
                 } else {
-                    host_try(|eb| unsafe { sift_r3_stage_delete(ts, key.as_ptr(), pk, by, eb) })?;
+                    unsafe { sift_r3_stage_delete(ts, key.as_ptr(), pk, by) }?;
                 }
                 unsafe { sift_tbl_f2_record_delete(rel, pk, cid, mv) };
                 if pub_on {
@@ -492,14 +486,10 @@ pub unsafe fn dml_tuple_update_try(
                     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
                     let np = dml_stage_ver(rel, s.cast(), sl, cur_x, cid, &mut nk_k)?;
                     let mut ts = ptr::null_mut();
-                    host_try(|eb| unsafe {
-                        sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts, eb)
-                    })?;
+                    unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
                     let by_u = stage_by(cur_x, cid)?;
                     let by_0 = stage_by(cur_x, 0)?;
-                    host_try(|eb| unsafe {
-                        sift_r3_stage_delete_update(ts, ok_k.as_ptr(), op, np, by_u, eb)
-                    })?;
+                    unsafe { sift_r3_stage_delete_update(ts, ok_k.as_ptr(), op, np, by_u) }?;
                     unsafe { sift_tbl_f2_record_update(rel, op, np, cur_x, cid) };
                     unsafe {
                         crate::pg_leaf::dml::dml_publish_staged_try(

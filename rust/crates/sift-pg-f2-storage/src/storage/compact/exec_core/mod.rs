@@ -54,7 +54,6 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
-use crate::ffi_guard;
 
 const PART_DESC_SIZE: usize = 312;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;

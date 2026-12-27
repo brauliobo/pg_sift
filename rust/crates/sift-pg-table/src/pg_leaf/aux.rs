@@ -533,9 +533,7 @@ pub unsafe fn def_build_col_remap_try(
     let m = unsafe { &*m_raw.cast::<CSiftF2ColMap>() };
     let mut slen = 0u64;
     let mut bytes: *mut c_void = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_r3_part_read_section(rel, part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes, eb)
-    })?;
+    unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes) }?;
     if !bytes.is_null() {
         let mut pd: *mut CSiftSchemaDefaults = ptr::null_mut();
         let ds = unsafe { sift_defaults_decode(bytes.cast(), slen, &mut pd) };
@@ -571,7 +569,7 @@ pub unsafe fn def_build_col_remap_try(
             let mut num_d = 0u64;
             if e.kind == SIFT_DEFAULT_INT {
                 let sc = unsafe { *m.old_scale.add(lf as usize) };
-                host_try(|eb| unsafe { sift_r3_rs_num64_datum(e.i, sc, &mut num_d, eb) })?;
+                unsafe { sift_r3_rs_num64_datum(e.i, sc, &mut num_d) }?;
             } else {
                 let cur_cx = unsafe { sift_r3_mcxt_current() };
                 host_try(|eb| unsafe {

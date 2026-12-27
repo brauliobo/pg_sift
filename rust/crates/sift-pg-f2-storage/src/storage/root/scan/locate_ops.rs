@@ -97,7 +97,6 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
     let (ng, gdir) = (pm.ng, pm.gdir);
     let cx = unsafe { (*pin).cx.cast::<c_void>() };
     let leaves = ng.max(1).next_power_of_two();
-    let mut eb = SiftErrBuf::zeroed();
     let mut ix_p = ptr::null_mut();
     let mut sl_p = ptr::null_mut();
     let mut mx_p = ptr::null_mut();
@@ -110,10 +109,7 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
         ),
         (&mut mx_p, (leaves as usize) * 2 * size_of::<u64>(), true),
     ] {
-        let st = unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, sz, zero, dst, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, sz, zero, dst) }?;
     }
     let gd = unsafe { opt_slice(gdir.cast::<GranuleDescC>(), ng as usize) };
     let slots = unsafe { core::slice::from_raw_parts_mut(sl_p.cast::<GranSlotC>(), ng as usize) };
@@ -141,7 +137,6 @@ unsafe fn part_granules(
     hi: u64,
     range: *const c_void,
 ) -> Result<Vec<u32>, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
     if lo == hi {
         if let Some(v) = unsafe { try_tid_dir_grans(rel, pin, lo, false)? } {
             return Ok(v);
@@ -156,12 +151,7 @@ unsafe fn part_granules(
     out.truncate(n);
     if !range.is_null() && n > GRAN_DIR_CANDIDATES {
         let mut ni = n as c_int;
-        let st = unsafe {
-            sift_f2s3_loc_filter_key_marks_try(rel, pin, range, out.as_mut_ptr(), &mut ni, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2s3_loc_filter_key_marks_try(rel, pin, range, out.as_mut_ptr(), &mut ni) }?;
         n = usize::try_from(ni).unwrap_or(0);
         out.truncate(n);
     }
@@ -246,7 +236,7 @@ unsafe fn visit_desc(
             }
         }
         if candidate >= 0 && (!hashed || cached_hit) {
-            let st = unsafe {
+            unsafe {
                 sift_f2s3_loc_visit_gran_try(
                     rel,
                     store,
@@ -261,12 +251,8 @@ unsafe fn visit_desc(
                     cb_fn,
                     arg,
                     &mut stop,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
             return Ok(stop);
         }
         if possible && (hashed || (!load_fn.is_null() && ng > GRAN_INDEX_MIN_GRANULES)) {
@@ -322,30 +308,24 @@ unsafe fn visit_desc(
                 unsafe { part_granules(rel, pin, lo, hi, range)? }
             };
             for g in gids {
-                let st = unsafe {
+                unsafe {
                     sift_f2s3_loc_visit_gran_try(
                         rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, cb_fn, arg,
-                        &mut stop, &mut eb,
+                        &mut stop,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                }?;
                 if stop {
                     break;
                 }
             }
         } else if possible {
             for g in 0..ng {
-                let st = unsafe {
+                unsafe {
                     sift_f2s3_loc_visit_gran_try(
                         rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, cb_fn, arg,
-                        &mut stop, &mut eb,
+                        &mut stop,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                }?;
                 if stop {
                     break;
                 }
@@ -504,8 +484,8 @@ pub unsafe fn sift_f2_locate_ordinal(
     loc: *mut CSiftF2Loc,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            sift_f2s3_loc_ordinal_try(rel, store, entry, desc, granule, row, loc, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
+            sift_f2s3_loc_ordinal_try(rel, store, entry, desc, granule, row, loc, out)
         })
     }
 }
@@ -623,160 +603,150 @@ pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
     try_slabs: bool,
     loc: *mut CSiftF2Loc,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let view = &*v;
-            let (ix_ptr, _owned) = acquire_tid_index(rel, view, pins)?;
-            let ix = &mut *ix_ptr;
-            let mut found = false;
-            if !stable || ix.matches(view) {
-                let mut err_res = Ok(());
-                found = ix.visit(tid, tid, |slot| {
-                    let pi = slot.partition as usize;
-                    let pj = slot.part as usize;
-                    let entry = &*view.partitions.add(pi);
-                    let desc = &*(*view.partlists.add(pi)).parts.add(pj);
-                    let tail = sift_f2s3_loc_tail_at(v, slot.partition);
-                    match visit_desc(
-                        rel,
-                        store,
-                        entry,
-                        desc,
-                        tail,
-                        tid,
-                        tid,
-                        true,
-                        load_fn,
-                        cb_fn,
-                        arg,
-                        ptr::null(),
-                        packed_fn,
-                        packed_arg,
-                    ) {
-                        Ok(stop) => stop,
-                        Err(e) => {
-                            err_res = Err(e);
-                            true
+        let view = &*v;
+        let (ix_ptr, _owned) = acquire_tid_index(rel, view, pins)?;
+        let ix = &mut *ix_ptr;
+        let mut found = false;
+        if !stable || ix.matches(view) {
+            let mut err_res = Ok(());
+            found = ix.visit(tid, tid, |slot| {
+                let pi = slot.partition as usize;
+                let pj = slot.part as usize;
+                let entry = &*view.partitions.add(pi);
+                let desc = &*(*view.partlists.add(pi)).parts.add(pj);
+                let tail = sift_f2s3_loc_tail_at(v, slot.partition);
+                match visit_desc(
+                    rel,
+                    store,
+                    entry,
+                    desc,
+                    tail,
+                    tid,
+                    tid,
+                    true,
+                    load_fn,
+                    cb_fn,
+                    arg,
+                    ptr::null(),
+                    packed_fn,
+                    packed_arg,
+                ) {
+                    Ok(stop) => stop,
+                    Err(e) => {
+                        err_res = Err(e);
+                        true
+                    }
+                }
+            });
+            err_res?;
+        } else {
+            let np = usize::try_from(view.npartitions).unwrap_or(0);
+            'cand: for i in 0..np {
+                let mut ceb = SiftErrBuf::zeroed();
+                let st = sift_f2_pg_check_interrupts_try(&mut ceb);
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &ceb));
+                }
+                let list = &*view.partlists.add(i);
+                let entry = &*view.partitions.add(i);
+                for j in 0..usize::try_from(list.nparts).unwrap_or(0) {
+                    let d = &*list.parts.add(j);
+                    if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
+                        if visit_desc(
+                            rel,
+                            store,
+                            entry,
+                            d,
+                            ptr::null(),
+                            tid,
+                            tid,
+                            true,
+                            load_fn,
+                            cb_fn,
+                            arg,
+                            ptr::null(),
+                            packed_fn,
+                            packed_arg,
+                        )? {
+                            found = true;
+                            break 'cand;
                         }
                     }
-                });
-                err_res?;
-            } else {
-                let np = usize::try_from(view.npartitions).unwrap_or(0);
-                'cand: for i in 0..np {
-                    let mut ceb = SiftErrBuf::zeroed();
+                }
+            }
+        }
+        if !found && try_slabs {
+            let np = usize::try_from(view.npartitions).unwrap_or(0);
+            let mut any = false;
+            let mut ceb = SiftErrBuf::zeroed();
+            let use_cache = !stable;
+            if use_cache && ix.slabs.len() != np {
+                ix.slabs = vec![SlabEnv::default(); np];
+            }
+            'outer: for pass in 0..2 {
+                if pass == 1 && (!any || !use_cache) {
+                    break;
+                }
+                for i in 0..np {
                     let st = sift_f2_pg_check_interrupts_try(&mut ceb);
                     if st != SiftStatus::Ok {
                         return Err(err_from_buf(st, &ceb));
                     }
-                    let list = &*view.partlists.add(i);
                     let entry = &*view.partitions.add(i);
-                    for j in 0..usize::try_from(list.nparts).unwrap_or(0) {
-                        let d = &*list.parts.add(j);
-                        if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
-                            if visit_desc(
-                                rel,
-                                store,
-                                entry,
-                                d,
-                                ptr::null(),
-                                tid,
-                                tid,
-                                true,
-                                load_fn,
-                                cb_fn,
-                                arg,
-                                ptr::null(),
-                                packed_fn,
-                                packed_arg,
-                            )? {
-                                found = true;
-                                break 'cand;
-                            }
-                        }
+                    let has_head = if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
+                        partentry_disk_tail_blk(entry) != INVALID_BLOCK_NUMBER
+                    } else {
+                        entry.l0_slab_blk != INVALID_BLOCK_NUMBER
+                    };
+                    if !has_head {
+                        continue;
+                    }
+                    let mut fresh = SlabEnv::default();
+                    let env = if use_cache {
+                        &mut ix.slabs[i]
+                    } else {
+                        &mut fresh
+                    };
+                    let mut in_range = false;
+                    let st = sift_f2s3_loc_slab_env_try(
+                        rel,
+                        store,
+                        view.manifest_version,
+                        entry,
+                        &mut env.l0_head,
+                        &mut env.appends,
+                        &mut env.l0_known,
+                        &mut env.head,
+                        &mut env.stamp,
+                        &mut env.tid_min,
+                        &mut env.tid_max,
+                        &mut env.known,
+                        tid,
+                        pass == 1,
+                        &mut in_range,
+                        &mut ceb,
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &ceb));
+                    }
+                    if env.l0_head == INVALID_BLOCK_NUMBER {
+                        continue;
+                    }
+                    any = true;
+                    if in_range
+                        && sift_f2_slab_locate_tid(rel, store, entry, env.l0_head, tid, loc.cast())
+                    {
+                        found = true;
+                        break 'outer;
                     }
                 }
             }
-            if !found && try_slabs {
-                let np = usize::try_from(view.npartitions).unwrap_or(0);
-                let mut any = false;
-                let mut ceb = SiftErrBuf::zeroed();
-                let use_cache = !stable;
-                if use_cache && ix.slabs.len() != np {
-                    ix.slabs = vec![SlabEnv::default(); np];
-                }
-                'outer: for pass in 0..2 {
-                    if pass == 1 && (!any || !use_cache) {
-                        break;
-                    }
-                    for i in 0..np {
-                        let st = sift_f2_pg_check_interrupts_try(&mut ceb);
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
-                        let entry = &*view.partitions.add(i);
-                        let has_head = if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-                            partentry_disk_tail_blk(entry) != INVALID_BLOCK_NUMBER
-                        } else {
-                            entry.l0_slab_blk != INVALID_BLOCK_NUMBER
-                        };
-                        if !has_head {
-                            continue;
-                        }
-                        let mut fresh = SlabEnv::default();
-                        let env = if use_cache {
-                            &mut ix.slabs[i]
-                        } else {
-                            &mut fresh
-                        };
-                        let mut in_range = false;
-                        let st = sift_f2s3_loc_slab_env_try(
-                            rel,
-                            store,
-                            view.manifest_version,
-                            entry,
-                            &mut env.l0_head,
-                            &mut env.appends,
-                            &mut env.l0_known,
-                            &mut env.head,
-                            &mut env.stamp,
-                            &mut env.tid_min,
-                            &mut env.tid_max,
-                            &mut env.known,
-                            tid,
-                            pass == 1,
-                            &mut in_range,
-                            &mut ceb,
-                        );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
-                        if env.l0_head == INVALID_BLOCK_NUMBER {
-                            continue;
-                        }
-                        any = true;
-                        if in_range
-                            && sift_f2_slab_locate_tid(
-                                rel,
-                                store,
-                                entry,
-                                env.l0_head,
-                                tid,
-                                loc.cast(),
-                            )
-                        {
-                            found = true;
-                            break 'outer;
-                        }
-                    }
-                }
-            }
-            *found_out = found;
-            let _ = (sift_f2_manifest_meta, pg_mcxt_reset);
-            Ok(())
-        })
+        }
+        *found_out = found;
+        let _ = (sift_f2_manifest_meta, pg_mcxt_reset);
+        Ok(())
     }
 }
 

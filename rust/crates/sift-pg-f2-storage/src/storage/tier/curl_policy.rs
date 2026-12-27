@@ -429,95 +429,88 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
     out: *mut *mut c_void,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out`, `r`, and `c` are valid.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out`, `r`, and `c` are valid.
+    unsafe {
+        out.write(ptr::null_mut());
+        req_reset_reply(&mut *r);
+    }
+    // SAFETY: `c`, `r`, and `c.rs` are valid.
+    let (cr, st, req) = unsafe { (&*c, curl_st(c), &mut *r) };
+    // SAFETY: acquires an easy handle from pool or libcurl.
+    let easy = unsafe { easy_acquire(cr, st) };
+    if easy.is_null() {
+        // SAFETY: `tier_err` and `rc_out` are writable.
         unsafe {
-            out.write(ptr::null_mut());
-            req_reset_reply(&mut *r);
+            let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "no memory for the async transfer");
+            rc_out.write(SIFT_TIER_E_IO);
         }
-        // SAFETY: `c`, `r`, and `c.rs` are valid.
-        let (cr, st, req) = unsafe { (&*c, curl_st(c), &mut *r) };
-        // SAFETY: acquires an easy handle from pool or libcurl.
-        let easy = unsafe { easy_acquire(cr, st) };
-        if easy.is_null() {
-            // SAFETY: `tier_err` and `rc_out` are writable.
+        return Ok(());
+    }
+    // SAFETY: builds libcurl header slist.
+    let hdrs = match unsafe { push_headers(cr, req) } {
+        Ok(h) => h,
+        Err(partial) => {
+            // SAFETY: cleans up easy handle and partial header list.
             unsafe {
+                easy_release(cr, st, easy, false);
+                if !partial.is_null() {
+                    (cr.slist_free_all)(partial);
+                }
                 let _ =
                     write_tier_err(tier_err, SIFT_TIER_E_IO, "no memory for the async transfer");
                 rc_out.write(SIFT_TIER_E_IO);
             }
             return Ok(());
         }
-        // SAFETY: builds libcurl header slist.
-        let hdrs = match unsafe { push_headers(cr, req) } {
-            Ok(h) => h,
-            Err(partial) => {
-                // SAFETY: cleans up easy handle and partial header list.
-                unsafe {
-                    easy_release(cr, st, easy, false);
-                    if !partial.is_null() {
-                        (cr.slist_free_all)(partial);
-                    }
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        "no memory for the async transfer",
-                    );
-                    rc_out.write(SIFT_TIER_E_IO);
-                }
-                return Ok(());
-            }
-        };
-        let xfer_box = Box::into_raw(Box::new(CCurlXferData {
-            r,
-            sent: 0,
-            held: ptr::null_mut(),
-            hdr_status: 0,
-            retry_after_s: 0,
-            grow_cap: 0,
-            overflow: false,
-            _pad: [0; 7],
-        }));
-        // SAFETY: configures curl easy options and adds handle to multi handle.
-        let mut crc = unsafe { curl_set_options(c, easy, r, xfer_box, hdrs) };
-        if crc == SC_OK {
-            // SAFETY: calls loaded libcurl `curl_multi_add_handle`.
-            crc = unsafe { (cr.multi_add)(cr.multi, easy) };
-        }
-        if crc != SC_OK {
-            // SAFETY: cleans up on error.
-            unsafe {
-                easy_release(cr, st, easy, false);
-                if !hdrs.is_null() {
-                    (cr.slist_free_all)(hdrs);
-                }
-                drop(Box::from_raw(xfer_box));
-                let _ = write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_IO,
-                    "cannot add transfer to persistent multi handle",
-                );
-                rc_out.write(SIFT_TIER_E_IO);
-            }
-            return Ok(());
-        }
-        let id = st.add_xfer(
-            owner as usize,
-            ud as usize,
-            r as usize,
-            xfer_box as usize,
-            easy as usize,
-            hdrs as usize,
-        );
-        // SAFETY: `out` and `rc_out` are writable.
+    };
+    let xfer_box = Box::into_raw(Box::new(CCurlXferData {
+        r,
+        sent: 0,
+        held: ptr::null_mut(),
+        hdr_status: 0,
+        retry_after_s: 0,
+        grow_cap: 0,
+        overflow: false,
+        _pad: [0; 7],
+    }));
+    // SAFETY: configures curl easy options and adds handle to multi handle.
+    let mut crc = unsafe { curl_set_options(c, easy, r, xfer_box, hdrs) };
+    if crc == SC_OK {
+        // SAFETY: calls loaded libcurl `curl_multi_add_handle`.
+        crc = unsafe { (cr.multi_add)(cr.multi, easy) };
+    }
+    if crc != SC_OK {
+        // SAFETY: cleans up on error.
         unsafe {
-            out.write(id as usize as *mut c_void);
-            rc_out.write(SIFT_TIER_OK);
+            easy_release(cr, st, easy, false);
+            if !hdrs.is_null() {
+                (cr.slist_free_all)(hdrs);
+            }
+            drop(Box::from_raw(xfer_box));
+            let _ = write_tier_err(
+                tier_err,
+                SIFT_TIER_E_IO,
+                "cannot add transfer to persistent multi handle",
+            );
+            rc_out.write(SIFT_TIER_E_IO);
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let id = st.add_xfer(
+        owner as usize,
+        ud as usize,
+        r as usize,
+        xfer_box as usize,
+        easy as usize,
+        hdrs as usize,
+    );
+    // SAFETY: `out` and `rc_out` are writable.
+    unsafe {
+        out.write(id as usize as *mut c_void);
+        rc_out.write(SIFT_TIER_OK);
+    }
+    Ok(())
 }
 
 /// Advances the persistent `CURLM` handle (`sift_curl_multi_step`).
@@ -594,67 +587,64 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
     held_out: *mut *mut c_void,
     found_out: *mut bool,
     tier_err: *mut SiftTierErrC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: out pointers initialized safely.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: out pointers initialized safely.
+    unsafe {
+        held_out.write(ptr::null_mut());
+        found_out.write(false);
+    }
+    // SAFETY: `c` and `c.rs` are valid.
+    let (cr, st) = unsafe { (&*c, curl_st(c)) };
+    // SAFETY: drains completed curl messages.
+    unsafe { drain_multi_info(c, st) };
+    let Some(xf) = st.pop_done(owner as usize) else {
+        return Ok(());
+    };
+    // SAFETY: `xf.xfer_box` was allocated by `Box::into_raw` in `submit`.
+    let bx = unsafe { Box::from_raw(xf.xfer_box as *mut CCurlXferData) };
+    if !bx.held.is_null() {
+        // SAFETY: return held PG error for C to rethrow safely.
         unsafe {
-            held_out.write(ptr::null_mut());
-            found_out.write(false);
-        }
-        // SAFETY: `c` and `c.rs` are valid.
-        let (cr, st) = unsafe { (&*c, curl_st(c)) };
-        // SAFETY: drains completed curl messages.
-        unsafe { drain_multi_info(c, st) };
-        let Some(xf) = st.pop_done(owner as usize) else {
-            return Ok(());
-        };
-        // SAFETY: `xf.xfer_box` was allocated by `Box::into_raw` in `submit`.
-        let bx = unsafe { Box::from_raw(xf.xfer_box as *mut CCurlXferData) };
-        if !bx.held.is_null() {
-            // SAFETY: return held PG error for C to rethrow safely.
-            unsafe {
-                held_out.write(bx.held);
-                found_out.write(true);
-            }
-            return Ok(());
-        }
-        let tst = if xf.result == SC_OK {
-            SIFT_TIER_OK
-        } else if xf.result == SC_ABORTED_BY_CALLBACK {
-            // SAFETY: `tier_err` is writable.
-            unsafe { write_tier_err(tier_err, SIFT_TIER_E_IO, "the transfer was interrupted") }
-        } else {
-            let reason = if bx.overflow {
-                "the response is longer than expected".to_string()
-            } else {
-                // SAFETY: calls loaded libcurl `curl_easy_strerror`.
-                let sp = unsafe { (cr.easy_strerror)(xf.result) };
-                if sp.is_null() {
-                    "curl error".to_string()
-                } else {
-                    // SAFETY: `sp` is a valid static C string from libcurl.
-                    unsafe { CStr::from_ptr(sp) }.to_string_lossy().into_owned()
-                }
-            };
-            // SAFETY: `tier_err` is writable.
-            unsafe {
-                write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_IO,
-                    &format!("the transfer failed: {reason}"),
-                )
-            }
-        };
-        // SAFETY: out pointers are writable.
-        unsafe {
-            req_out.write(bx.r);
-            ud_out.write(xf.ud as *mut c_void);
-            status_out.write(tst);
+            held_out.write(bx.held);
             found_out.write(true);
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let tst = if xf.result == SC_OK {
+        SIFT_TIER_OK
+    } else if xf.result == SC_ABORTED_BY_CALLBACK {
+        // SAFETY: `tier_err` is writable.
+        unsafe { write_tier_err(tier_err, SIFT_TIER_E_IO, "the transfer was interrupted") }
+    } else {
+        let reason = if bx.overflow {
+            "the response is longer than expected".to_string()
+        } else {
+            // SAFETY: calls loaded libcurl `curl_easy_strerror`.
+            let sp = unsafe { (cr.easy_strerror)(xf.result) };
+            if sp.is_null() {
+                "curl error".to_string()
+            } else {
+                // SAFETY: `sp` is a valid static C string from libcurl.
+                unsafe { CStr::from_ptr(sp) }.to_string_lossy().into_owned()
+            }
+        };
+        // SAFETY: `tier_err` is writable.
+        unsafe {
+            write_tier_err(
+                tier_err,
+                SIFT_TIER_E_IO,
+                &format!("the transfer failed: {reason}"),
+            )
+        }
+    };
+    // SAFETY: out pointers are writable.
+    unsafe {
+        req_out.write(bx.r);
+        ud_out.write(xf.ud as *mut c_void);
+        status_out.write(tst);
+        found_out.write(true);
+    }
+    Ok(())
 }
 
 /// Cancels an active or completed transfer handle (`sift_curl_multi_cancel`).
@@ -664,35 +654,32 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
 pub(crate) unsafe fn sift_rs_curl_multi_cancel(
     c: *mut CSiftCurl,
     target: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if c.is_null() || target.is_null() {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if c.is_null() || target.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `c` and `c.rs` are valid.
+    let (cr, st) = unsafe { (&*c, curl_st(c)) };
+    let Some(xf) = st.remove_by_id(target as usize as u64) else {
+        return Ok(());
+    };
+    // SAFETY: cleans up curl easy handle, headers, and xfer data.
+    unsafe {
+        if xf.added && xf.easy != 0 {
+            (cr.multi_remove)(cr.multi, xf.easy as *mut c_void);
         }
-        // SAFETY: `c` and `c.rs` are valid.
-        let (cr, st) = unsafe { (&*c, curl_st(c)) };
-        let Some(xf) = st.remove_by_id(target as usize as u64) else {
-            return Ok(());
-        };
-        // SAFETY: cleans up curl easy handle, headers, and xfer data.
-        unsafe {
-            if xf.added && xf.easy != 0 {
-                (cr.multi_remove)(cr.multi, xf.easy as *mut c_void);
-            }
-            easy_release(cr, st, xf.easy as *mut c_void, false);
-            if xf.headers != 0 {
-                (cr.slist_free_all)(xf.headers as *mut c_void);
-            }
-            if xf.xfer_box != 0 {
-                let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
-                if !bx.held.is_null() {
-                    sift_curl_c_free_err(bx.held);
-                }
+        easy_release(cr, st, xf.easy as *mut c_void, false);
+        if xf.headers != 0 {
+            (cr.slist_free_all)(xf.headers as *mut c_void);
+        }
+        if xf.xfer_box != 0 {
+            let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
+            if !bx.held.is_null() {
+                sift_curl_c_free_err(bx.held);
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 unsafe fn drain_completed_xfers(
@@ -709,17 +696,18 @@ unsafe fn drain_completed_xfers(
         let mut found = false;
         // SAFETY: delegates to `sift_rs_curl_multi_pop`.
         unsafe {
-            let _ = sift_rs_curl_multi_pop(
-                c,
-                owner,
-                &mut done_req,
-                &mut ud,
-                &mut item_st,
-                held,
-                &mut found,
-                ptr::null_mut(),
-                eb,
-            );
+            let _ = sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_curl_multi_pop(
+                    c,
+                    owner,
+                    &mut done_req,
+                    &mut ud,
+                    &mut item_st,
+                    held,
+                    &mut found,
+                    ptr::null_mut(),
+                )
+            });
         }
         if !found || !(*held).is_null() {
             break;
@@ -762,16 +750,17 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
             let req = unsafe { requests.add(i) };
             // SAFETY: delegates to our own `sift_rs_curl_multi_submit`.
             let s = unsafe {
-                sift_rs_curl_multi_submit(
-                    c,
-                    owner,
-                    req,
-                    i as *mut c_void,
-                    slot,
-                    tier_err,
-                    &mut st,
-                    &mut eb,
-                )
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_curl_multi_submit(
+                        c,
+                        owner,
+                        req,
+                        i as *mut c_void,
+                        slot,
+                        tier_err,
+                        &mut st,
+                    )
+                })
             };
             if s != SiftStatus::Ok || st != SIFT_TIER_OK {
                 break;
@@ -816,7 +805,8 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
             if !xf.is_null() {
                 // SAFETY: cancels any remaining unpopped transfer.
                 unsafe {
-                    let _ = sift_rs_curl_multi_cancel(c, xf, &mut eb);
+                    let _ =
+                        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf));
                 }
             }
         }
@@ -843,103 +833,99 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
     aborted_out: *mut bool,
     held_out: *mut *mut c_void,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: out pointers and `c`/`r` are valid.
-        let (cr, req) = unsafe { (&*c, &mut *r) };
-        req_reset_reply(req);
-        // SAFETY: calls loaded libcurl `curl_easy_reset` and initializes outputs.
-        unsafe {
-            (cr.easy_reset)(cr.easy);
-            again_out.write(false);
-            retry_after_out.write(0);
-            aborted_out.write(false);
-            held_out.write(ptr::null_mut());
-        }
-        // SAFETY: builds libcurl header slist.
-        let hdrs = match unsafe { push_headers(cr, req) } {
-            Ok(h) => h,
-            Err(partial) => {
-                // SAFETY: frees partial slist and sets error.
-                unsafe {
-                    if !partial.is_null() {
-                        (cr.slist_free_all)(partial);
-                    }
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        "no memory for the headers of the request",
-                    );
-                    rc_out.write(SIFT_TIER_E_IO);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: out pointers and `c`/`r` are valid.
+    let (cr, req) = unsafe { (&*c, &mut *r) };
+    req_reset_reply(req);
+    // SAFETY: calls loaded libcurl `curl_easy_reset` and initializes outputs.
+    unsafe {
+        (cr.easy_reset)(cr.easy);
+        again_out.write(false);
+        retry_after_out.write(0);
+        aborted_out.write(false);
+        held_out.write(ptr::null_mut());
+    }
+    // SAFETY: builds libcurl header slist.
+    let hdrs = match unsafe { push_headers(cr, req) } {
+        Ok(h) => h,
+        Err(partial) => {
+            // SAFETY: frees partial slist and sets error.
+            unsafe {
+                if !partial.is_null() {
+                    (cr.slist_free_all)(partial);
                 }
-                return Ok(());
-            }
-        };
-        let mut x = CCurlXferData {
-            r,
-            sent: 0,
-            held: ptr::null_mut(),
-            hdr_status: 0,
-            retry_after_s: 0,
-            grow_cap: 0,
-            overflow: false,
-            _pad: [0; 7],
-        };
-        let mut status: c_long = 0;
-        // SAFETY: configures easy options, performs transfer, reads response code, frees headers.
-        let crc = unsafe {
-            let mut code = curl_set_options(c, cr.easy, r, &mut x, hdrs);
-            if code == SC_OK {
-                code = (cr.easy_perform)(cr.easy);
-            }
-            if code == SC_OK {
-                status = curl_response_code(c, cr.easy);
-            }
-            if !hdrs.is_null() {
-                (cr.slist_free_all)(hdrs);
-            }
-            code
-        };
-        req.status = status;
-        let again =
-            (crc == SC_OK && curl_is_transient_status(status)) || curl_is_transient_error(crc);
-        // SAFETY: writes outputs.
-        unsafe {
-            retry_after_out.write(x.retry_after_s);
-            again_out.write(again);
-            if !x.held.is_null() {
-                held_out.write(x.held);
-                rc_out.write(SIFT_TIER_E_IO);
-                return Ok(());
-            }
-            if crc == SC_ABORTED_BY_CALLBACK {
-                aborted_out.write(true);
-                let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "the transfer was interrupted");
-                rc_out.write(SIFT_TIER_E_IO);
-                return Ok(());
-            }
-            if crc != SC_OK {
-                let reason = if x.overflow {
-                    "the response is longer than expected".to_string()
-                } else {
-                    let sp = (cr.easy_strerror)(crc);
-                    if sp.is_null() {
-                        "curl error".to_string()
-                    } else {
-                        CStr::from_ptr(sp).to_string_lossy().into_owned()
-                    }
-                };
                 let _ = write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
-                    &format!("the transfer failed: {reason}"),
+                    "no memory for the headers of the request",
                 );
                 rc_out.write(SIFT_TIER_E_IO);
-                return Ok(());
             }
-            rc_out.write(SIFT_TIER_OK);
+            return Ok(());
         }
-        Ok(())
-    })
+    };
+    let mut x = CCurlXferData {
+        r,
+        sent: 0,
+        held: ptr::null_mut(),
+        hdr_status: 0,
+        retry_after_s: 0,
+        grow_cap: 0,
+        overflow: false,
+        _pad: [0; 7],
+    };
+    let mut status: c_long = 0;
+    // SAFETY: configures easy options, performs transfer, reads response code, frees headers.
+    let crc = unsafe {
+        let mut code = curl_set_options(c, cr.easy, r, &mut x, hdrs);
+        if code == SC_OK {
+            code = (cr.easy_perform)(cr.easy);
+        }
+        if code == SC_OK {
+            status = curl_response_code(c, cr.easy);
+        }
+        if !hdrs.is_null() {
+            (cr.slist_free_all)(hdrs);
+        }
+        code
+    };
+    req.status = status;
+    let again = (crc == SC_OK && curl_is_transient_status(status)) || curl_is_transient_error(crc);
+    // SAFETY: writes outputs.
+    unsafe {
+        retry_after_out.write(x.retry_after_s);
+        again_out.write(again);
+        if !x.held.is_null() {
+            held_out.write(x.held);
+            rc_out.write(SIFT_TIER_E_IO);
+            return Ok(());
+        }
+        if crc == SC_ABORTED_BY_CALLBACK {
+            aborted_out.write(true);
+            let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "the transfer was interrupted");
+            rc_out.write(SIFT_TIER_E_IO);
+            return Ok(());
+        }
+        if crc != SC_OK {
+            let reason = if x.overflow {
+                "the response is longer than expected".to_string()
+            } else {
+                let sp = (cr.easy_strerror)(crc);
+                if sp.is_null() {
+                    "curl error".to_string()
+                } else {
+                    CStr::from_ptr(sp).to_string_lossy().into_owned()
+                }
+            };
+            let _ = write_tier_err(
+                tier_err,
+                SIFT_TIER_E_IO,
+                &format!("the transfer failed: {reason}"),
+            );
+            rc_out.write(SIFT_TIER_E_IO);
+            return Ok(());
+        }
+        rc_out.write(SIFT_TIER_OK);
+    }
+    Ok(())
 }

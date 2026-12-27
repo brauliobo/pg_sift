@@ -17,91 +17,88 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
     reindex: bool,
     has_top_xid_out: &mut bool,
     keep_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut c = leaf::RootSealOpen::default();
-            crate::guard::host_try(|eb| leaf::f2r_seal_open(index_oid, &mut c, eb))?;
-            *has_top_xid_out = c.has_top_xid;
-            *keep_out = c.keep;
-            if !c.has_top_xid || c.heap.is_null() {
-                return Ok(());
-            }
-            let heap = c.heap;
-            let idx = c.idx;
-            let workers_off = c.workers_off;
-            let top_xid = c.top_xid;
-            let res: Result<(), sift_host::SiftError> = (|| {
-                if witness == 0 {
-                    crate::guard::host_try(|eb| leaf::f2r_seal_snapshot(heap, eb))?;
-                    struct SnapPopGuard;
-                    impl Drop for SnapPopGuard {
-                        fn drop(&mut self) {
-                            unsafe { leaf::f2r_pop_snapshot() };
-                        }
+        let mut c = leaf::RootSealOpen::default();
+        crate::guard::host_try(|eb| leaf::f2r_seal_open(index_oid, &mut c, eb))?;
+        *has_top_xid_out = c.has_top_xid;
+        *keep_out = c.keep;
+        if !c.has_top_xid || c.heap.is_null() {
+            return Ok(());
+        }
+        let heap = c.heap;
+        let idx = c.idx;
+        let workers_off = c.workers_off;
+        let top_xid = c.top_xid;
+        let res: Result<(), sift_host::SiftError> = (|| {
+            if witness == 0 {
+                crate::guard::host_try(|eb| leaf::f2r_seal_snapshot(heap, eb))?;
+                struct SnapPopGuard;
+                impl Drop for SnapPopGuard {
+                    fn drop(&mut self) {
+                        unsafe { leaf::f2r_pop_snapshot() };
                     }
-                    let _sg = SnapPopGuard;
-                    crate::guard::host_try(|eb| {
-                        crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
-                            heap.cast(),
-                            idx.cast(),
-                            true,
-                            eb,
-                        )
-                    })?;
-                    crate::f2::storage::root::dml::track_prims::journal_if_whole(
-                        heap.cast(),
-                        idx.cast(),
-                    )?;
                 }
-                let mut w = crate::f2::storage::root::dml::track::CTrackWitness::default();
-                let mut whole = false;
+                let _sg = SnapPopGuard;
                 crate::guard::host_try(|eb| {
-                    crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_trigger_whole_try(
+                    crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
                         heap.cast(),
                         idx.cast(),
                         true,
-                        &mut w,
-                        &mut whole,
                         eb,
                     )
                 })?;
-                let mut xmin_ok = !reindex || w.xmin == 2;
-                if whole && w.id == witness && !xmin_ok {
-                    let mut xc = false;
-                    crate::guard::host_try(|eb| leaf::f2r_seal_visible(heap, w.xmin, &mut xc, eb))?;
-                    xmin_ok = xc;
-                }
-                if whole && w.id == witness && xmin_ok {
-                    if !reindex && workers_off {
-                        crate::f2::storage::root::rel::meta_api::set_probed_inner(
-                            idx.cast(),
-                            w.id,
-                            top_xid,
-                        )?;
-                    } else {
-                        crate::f2::storage::root::rel::meta_api::set_heard_inner(
-                            idx.cast(),
-                            true,
-                            w.id,
-                            top_xid,
-                        )?;
-                    }
-                } else {
-                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
+                crate::f2::storage::root::dml::track_prims::journal_if_whole(
+                    heap.cast(),
+                    idx.cast(),
+                )?;
+            }
+            let mut w = crate::f2::storage::root::dml::track::CTrackWitness::default();
+            let mut whole = false;
+            crate::guard::host_try(|eb| {
+                crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_trigger_whole_try(
+                    heap.cast(),
+                    idx.cast(),
+                    true,
+                    &mut w,
+                    &mut whole,
+                    eb,
+                )
+            })?;
+            let mut xmin_ok = !reindex || w.xmin == 2;
+            if whole && w.id == witness && !xmin_ok {
+                let mut xc = false;
+                crate::guard::host_try(|eb| leaf::f2r_seal_visible(heap, w.xmin, &mut xc, eb))?;
+                xmin_ok = xc;
+            }
+            if whole && w.id == witness && xmin_ok {
+                if !reindex && workers_off {
+                    crate::f2::storage::root::rel::meta_api::set_probed_inner(
                         idx.cast(),
-                        crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
-                        0,
-                        core::ptr::null(),
-                    );
+                        w.id,
+                        top_xid,
+                    )?;
+                } else {
+                    crate::f2::storage::root::rel::meta_api::set_heard_inner(
+                        idx.cast(),
+                        true,
+                        w.id,
+                        top_xid,
+                    )?;
                 }
-                Ok(())
-            })();
+            } else {
+                crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
+                    idx.cast(),
+                    crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
+                    0,
+                    core::ptr::null(),
+                );
+            }
+            Ok(())
+        })();
 
-            leaf::f2r_seal_close(heap, idx);
-            res
-        })
+        leaf::f2r_seal_close(heap, idx);
+        res
     }
 }
 
@@ -155,24 +152,21 @@ pub(super) unsafe fn sift_f2s3_relops_hook_try(
 pub(super) unsafe fn sift_f2s3_relops_write_hash_try(
     index_oid: u32,
     hash: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut oc = core::ptr::null_mut();
-            crate::guard::host_try(|eb| leaf::f2r_try_index_open(index_oid, false, &mut oc, eb))?;
-            let idx = oc;
-            if !idx.is_null() {
-                let res = crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(
-                    idx.cast(),
-                    hash,
-                );
+        let mut oc = core::ptr::null_mut();
+        crate::guard::host_try(|eb| leaf::f2r_try_index_open(index_oid, false, &mut oc, eb))?;
+        let idx = oc;
+        if !idx.is_null() {
+            let res = crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(
+                idx.cast(),
+                hash,
+            );
 
-                leaf::f2r_index_close(idx.cast(), false);
-                res?;
-            }
-            Ok(())
-        })
+            leaf::f2r_index_close(idx.cast(), false);
+            res?;
+        }
+        Ok(())
     }
 }
 

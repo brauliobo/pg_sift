@@ -153,7 +153,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             }
             unsafe { sift_rowbuf_sort(rows.cast(), spec.cast()) };
             let mut moved = false;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_rowbuf_cluster_ex(
                     rows.cast(),
                     spec,
@@ -163,9 +163,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                     true,
                     ptr::null_mut(),
                     &mut moved,
-                    eb,
                 )
-            })?;
+            }?;
             let mut col_in = [0u64; SIFT_PROJ_LAYOUT_MAX * 12];
             let mut r = unsafe { sift_rowbuf_rows(rows.cast(), col_in.as_mut_ptr().cast(), spec) };
             r.bulk_tail = true;
@@ -628,10 +627,10 @@ pub unsafe fn sift_r3_proj_open_granule_try(
                     &eb,
                 ));
             }
-            host_try(|eb| unsafe {
-                sift_r3_part_read_granule_into(read.rel, read.part, g, want, gd, rec.cast(), eb)
-            })?;
-            host_try(|eb| unsafe {
+            unsafe {
+                sift_r3_part_read_granule_into(read.rel, read.part, g, want, gd, rec.cast())
+            }?;
+            unsafe {
                 sift_rs_granule_open_part(
                     read.rel,
                     read.part,
@@ -639,9 +638,8 @@ pub unsafe fn sift_r3_proj_open_granule_try(
                     gd.data_len,
                     gd,
                     &mut io.view,
-                    eb,
                 )
-            })?;
+            }?;
             Ok(())
         })();
         unsafe { sift_r3_mcxt_switch(old) };
@@ -676,7 +674,7 @@ unsafe fn proj_add_window(
         let m = hi - lo;
         let rows: Vec<u16> = (lo..hi).map(|x| x as u16).collect();
         let mut tids = vec![0u64; hi];
-        host_try(|eb| unsafe { sift_rs_granule_tids_head(v, hi as c_int, tids.as_mut_ptr(), eb) })?;
+        unsafe { sift_rs_granule_tids_head(v, hi as c_int, tids.as_mut_ptr()) }?;
         let nrows_g = usize::from(unsafe { (*v.hdr).nrows });
         let mut ci: Vec<Vec<i64>> = vec![Vec::new(); nc];
         let mut cf: Vec<Vec<f64>> = vec![Vec::new(); nc];
@@ -690,9 +688,7 @@ unsafe fn proj_add_window(
             cn[k] = vec![false; m];
             ct[k] = vec![0u8; nrows_g];
             let mut ntags: c_int = 0;
-            host_try(|eb| unsafe {
-                sift_rs_granule_tags(v, k as c_int, ct[k].as_mut_ptr(), &mut ntags, eb)
-            })?;
+            unsafe { sift_rs_granule_tags(v, k as c_int, ct[k].as_mut_ptr(), &mut ntags) }?;
             let kind = (unsafe { *spec.kinds.add(k) }) as u32;
             let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
             if kind == SIFT_CELL_INT {
@@ -741,7 +737,7 @@ unsafe fn proj_add_window(
                         c.f = if !cf[k].is_empty() { cf[k][j] } else { 0.0 };
                     }
                     if c.tag != 0 {
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_granule_exc_payload_in(
                                 v,
                                 k as c_int,
@@ -749,9 +745,8 @@ unsafe fn proj_add_window(
                                 &mut ers[k],
                                 &mut c.xplen,
                                 &mut c.xp,
-                                eb,
                             )
-                        })?;
+                        }?;
                     }
                     cells[k] = c;
                 }
@@ -767,7 +762,7 @@ unsafe fn proj_add_window(
                 )
             })?;
             unsafe { sift_r3_mcxt_switch(old) };
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_rowbuf_add(
                     rb,
                     tids[lo + j],
@@ -777,9 +772,8 @@ unsafe fn proj_add_window(
                     key.as_ptr(),
                     cells.as_ptr(),
                     ptr::null(),
-                    eb,
                 )
-            })?;
+            }?;
             unsafe { sift_r3_mcxt_switch(tmp) };
         }
         Ok(())
@@ -817,18 +811,14 @@ pub unsafe fn sift_r3_proj_load_whole_try(
         if keyed {
             let col = c_int::from(unsafe { *spec.sort_cols });
             let mut len: c_int = 0;
-            host_try(|eb| unsafe { sift_rs_granule_chunk_len(&io.view, col, &mut len, eb) })?;
+            unsafe { sift_rs_granule_chunk_len(&io.view, col, &mut len) }?;
             let sz = len.max(1) as usize;
             let mut iv = vec![0i64; sz];
             let mut nv = vec![false; sz];
             let mut tv = vec![0u8; sz];
             let mut ntags: c_int = 0;
-            host_try(|eb| unsafe {
-                sift_rs_granule_ints(&io.view, col, iv.as_mut_ptr(), nv.as_mut_ptr(), eb)
-            })?;
-            host_try(|eb| unsafe {
-                sift_rs_granule_tags(&io.view, col, tv.as_mut_ptr(), &mut ntags, eb)
-            })?;
+            unsafe { sift_rs_granule_ints(&io.view, col, iv.as_mut_ptr(), nv.as_mut_ptr()) }?;
+            unsafe { sift_rs_granule_tags(&io.view, col, tv.as_mut_ptr(), &mut ntags) }?;
             unsafe {
                 let _ = sift_rs_proj_window_rows(
                     iv.as_ptr(),
@@ -844,7 +834,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
             }
         }
         let rb = unsafe { rowbuf_new_in_cx(gcx, spec)? };
-        host_try(|eb| unsafe {
+        unsafe {
             sift_r3_rowbuf_add_granule_ex(
                 rb,
                 &io.view,
@@ -855,9 +845,8 @@ pub unsafe fn sift_r3_proj_load_whole_try(
                 r0,
                 r1,
                 want,
-                eb,
             )
-        })?;
+        }?;
         unsafe {
             *rb_out = rb.cast();
             *r0_out = r0;
@@ -889,7 +878,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
         if use_point {
             unsafe { proj_add_window(&io.view, spec, want, rb, usize::from(lo), usize::from(hi))? };
         } else {
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_rowbuf_add_granule_ex(
                     rb,
                     &io.view,
@@ -900,9 +889,8 @@ pub unsafe fn sift_r3_proj_load_window_try(
                     0,
                     c_int::from(gn),
                     want,
-                    eb,
                 )
-            })?;
+            }?;
         }
         unsafe {
             *rb_out = rb.cast();

@@ -327,10 +327,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
                 }
                 let res = (|| -> Result<c_int, SiftError> {
                     let mut due = false;
-                    let st = sift_f2s3_pack_due_try(rel, &mut due, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_f2s3_pack_due_try(rel, &mut due)?;
                     if !due {
                         return Ok(0);
                     }
@@ -370,10 +367,7 @@ pub(crate) unsafe fn rehome_packed_try(
         run_ffi(eb, || {
             let mut compat = 0u64;
             let mut ceb = SiftErrBuf::zeroed();
-            let st = sift_f2s3_pack_meta_compat_try(rel, &mut compat, &mut ceb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ceb));
-            }
+            sift_f2s3_pack_meta_compat_try(rel, &mut compat)?;
             if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
                 return Ok(());
             }
@@ -459,24 +453,17 @@ pub(crate) unsafe fn rehome_packed_try(
                         let e = &(*tr.lists.add(nl - 1)).entry;
                         let mut mr = core::mem::zeroed();
                         let mut path_hi = 0u32;
-                        let st = sift_f2s3_tail_mf_leaf_from_try(
+                        sift_f2s3_tail_mf_leaf_from_try(
                             rel,
                             e.key_lo.as_ptr(),
                             &mut mr,
                             &mut path_hi,
-                            &mut ceb,
-                        );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        )?;
                         if !mr.entries.is_null() {
                             sift_host_free(mr.entries.cast());
                         }
                         if path_hi >= from {
-                            let st = sift_f2s3_pack_rehome_tail_commit_try(rel, e, &mut ceb);
-                            if st != SiftStatus::Ok {
-                                return Err(err_from_buf(st, &ceb));
-                            }
+                            sift_f2s3_pack_rehome_tail_commit_try(rel, e)?;
                         }
                     }
                 }

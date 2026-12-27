@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::scope_day_of;
 use sift_f2_scope_store::delta_plan::{
     SpanBounds, build_key_run_index, collect_htab_tids, sorted_granules_hit,
@@ -15,7 +15,6 @@ use sift_f2_scope_store::delta_plan::{
 
 use super::caches::CSiftScopeSpan;
 use super::{host_palloc, host_pfree, status_to_err};
-use crate::ffi_guard;
 
 pub use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 
@@ -550,28 +549,23 @@ pub(crate) unsafe fn sift_f2s_pend_need_mask(p: *const c_void, mr: *const c_void
 /// Replaces `sift_f2s_keys_mask` (`src/col/f2/scope/over_px.c`).
 ///
 /// # Safety
-/// `p`, `span`, `out`, and `err` must be valid pointers.
+/// `p`, `span`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_keys_mask(
     p: *mut c_void,
     span: *const CSiftScopeSpan,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut found: *const c_void = ptr::null();
-        let mut slot_idx = 0i32;
-        // SAFETY: checks 2-slot cache on `p->keys_mask`.
-        unsafe {
-            sift_f2b_hook_keys_mask_lookup_or_slot(p.cast(), span, &mut found, &mut slot_idx)
-        };
-        if !found.is_null() {
-            // SAFETY: writes cached mask pointer.
-            unsafe { *out = found };
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: builds mask in `GetMemoryChunkContext(p)`.
-            unsafe { sift_f2b_hook_keys_mask_fill(p, slot_idx, span, out, eb) }
-        })
+) -> Result<(), sift_host::SiftError> {
+    let mut found: *const c_void = ptr::null();
+    let mut slot_idx = 0i32;
+    // SAFETY: checks 2-slot cache on `p->keys_mask`.
+    unsafe { sift_f2b_hook_keys_mask_lookup_or_slot(p.cast(), span, &mut found, &mut slot_idx) };
+    if !found.is_null() {
+        // SAFETY: writes cached mask pointer.
+        unsafe { *out = found };
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: builds mask in `GetMemoryChunkContext(p)`.
+        unsafe { sift_f2b_hook_keys_mask_fill(p, slot_idx, span, out, eb) }
     })
 }

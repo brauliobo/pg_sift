@@ -98,9 +98,13 @@ unsafe fn sift_r3_kll_granule_read_col(
     // SAFETY: direct Rust calls to `sift_rs_granule_f8` / `sift_rs_granule_ints`.
     unsafe {
         if is_f8 {
-            crate::host::f2_part::sift_rs_granule_f8(v, col, values.cast(), isnull, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::host::f2_part::sift_rs_granule_f8(v, col, values.cast(), isnull)
+            })
         } else {
-            crate::host::f2_part::sift_rs_granule_ints(v, col, values.cast(), isnull, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::host::f2_part::sift_rs_granule_ints(v, col, values.cast(), isnull)
+            })
         }
     }
 }
@@ -193,10 +197,7 @@ fn parse_kll_spec_cols(
         quoted: false,
     }; 2 * SIFT_F2_KLL_MAX_COLS];
     let mut n = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: parses sketch column specification under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_kll_parse_sketch_cols(spec, cols.as_mut_ptr(), &mut n, eb) }
-    })?;
+    unsafe { sift_r3_kll_parse_sketch_cols(spec, cols.as_mut_ptr(), &mut n) }?;
     Ok((cols, n))
 }
 
@@ -207,18 +208,18 @@ fn parse_kll_spec_cols(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2_kll_validate(value, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_f2_kll_validate(value))
+    };
 }
 
 /// # Safety
 /// `value` is null or a valid NUL-terminated C string; `err` writable.
-pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        if !value.is_null() {
-            let _ = parse_kll_spec_cols(value)?;
-        }
-        Ok(())
-    })
+pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), sift_host::SiftError> {
+    if !value.is_null() {
+        let _ = parse_kll_spec_cols(value)?;
+    }
+    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_kll_columns`.
@@ -234,8 +235,8 @@ pub unsafe extern "C" fn sift_f2_kll_columns(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::pg_rs_call(index, |eb| {
-            sift_rs_f2_kll_columns(index, r, sketches, out, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_f2_kll_columns(index, r, sketches, out)
         });
     }
 }
@@ -247,45 +248,39 @@ pub unsafe fn sift_rs_f2_kll_columns(
     r: *const c_void,
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (cols, n) = parse_kll_spec_cols(sketches)?;
-        if !out.is_null() {
-            // SAFETY: `out` is writable.
-            unsafe { (*out).n = 0 };
+) -> Result<(), sift_host::SiftError> {
+    let (cols, n) = parse_kll_spec_cols(sketches)?;
+    if !out.is_null() {
+        // SAFETY: `out` is writable.
+        unsafe { (*out).n = 0 };
+    }
+    for c in cols.iter().take(n as usize) {
+        if !c.kll {
+            continue;
         }
-        for c in cols.iter().take(n as usize) {
-            if !c.kll {
-                continue;
-            }
-            let mut typid = 0u32;
-            let mut leaf = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks attribute existence, type, numeric sketchability, and leaf index.
-                unsafe { sift_r3_kll_resolve_index_col(index, r, c, &mut typid, &mut leaf, eb) }
-            })?;
-            if r.is_null() || out.is_null() {
-                continue;
-            }
-            // SAFETY: `out` is writable and insertion-sorts by ascending leaf index.
-            unsafe {
-                let o = &mut *out;
-                let mut at = o.n as usize;
-                o.n += 1;
-                while at > 0 && c_int::from(o.col[at - 1]) > leaf {
-                    o.col[at] = o.col[at - 1];
-                    o.k[at] = o.k[at - 1];
-                    o.typid[at] = o.typid[at - 1];
-                    at -= 1;
-                }
-                o.col[at] = leaf as u16;
-                o.k[at] = c.k;
-                o.typid[at] = typid;
-            }
+        let mut typid = 0u32;
+        let mut leaf = 0;
+        unsafe { sift_r3_kll_resolve_index_col(index, r, c, &mut typid, &mut leaf) }?;
+        if r.is_null() || out.is_null() {
+            continue;
         }
-        Ok(())
-    })
+        // SAFETY: `out` is writable and insertion-sorts by ascending leaf index.
+        unsafe {
+            let o = &mut *out;
+            let mut at = o.n as usize;
+            o.n += 1;
+            while at > 0 && c_int::from(o.col[at - 1]) > leaf {
+                o.col[at] = o.col[at - 1];
+                o.k[at] = o.k[at - 1];
+                o.typid[at] = o.typid[at - 1];
+                at -= 1;
+            }
+            o.col[at] = leaf as u16;
+            o.k[at] = c.k;
+            o.typid[at] = typid;
+        }
+    }
+    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_kll_begin`.
@@ -528,46 +523,43 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2_kll_add_section(b, secs, nsec, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f2_kll_add_section(b, secs, nsec)
         });
     }
 }
 
 /// # Safety
-/// `b`, `secs`, `nsec`, `err` valid.
+/// `b`, `secs`, `nsec` valid.
 pub unsafe fn sift_rs_f2_kll_add_section(
     b: *mut CSiftF2KllBuild,
     secs: *mut c_void,
     nsec: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        let br = unsafe { &*b };
-        let n = br.n.max(0) as usize;
-        let mut inputs = Vec::with_capacity(n.max(1));
-        for i in 0..n {
-            // SAFETY: `i < n`.
-            inputs.push(SiftKllSecIn {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                col: unsafe { *br.col.add(i) },
-                granule: SIFT_KLL_WHOLE_PART,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                sketch: unsafe { br.sk.add(i) },
-            });
-        }
-        let mut len = 0u32;
-        // SAFETY: serializes `SEC_KLL` in `br.cxt`.
-        let sec = unsafe { sift_kll_sec_build(inputs.as_ptr(), n as u32, br.cxt, &mut len) };
-        if !sec.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: appends `SEC_KLL` to `secs`.
-                unsafe { sift_r3_kll_part_add_section(secs, nsec, sec, len, eb) }
-            })?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` is valid.
+    let br = unsafe { &*b };
+    let n = br.n.max(0) as usize;
+    let mut inputs = Vec::with_capacity(n.max(1));
+    for i in 0..n {
+        // SAFETY: `i < n`.
+        inputs.push(SiftKllSecIn {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            col: unsafe { *br.col.add(i) },
+            granule: SIFT_KLL_WHOLE_PART,
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            sketch: unsafe { br.sk.add(i) },
+        });
+    }
+    let mut len = 0u32;
+    // SAFETY: serializes `SEC_KLL` in `br.cxt`.
+    let sec = unsafe { sift_kll_sec_build(inputs.as_ptr(), n as u32, br.cxt, &mut len) };
+    if !sec.is_null() {
+        crate::guard::host_try(|eb| {
+            // SAFETY: appends `SEC_KLL` to `secs`.
+            unsafe { sift_r3_kll_part_add_section(secs, nsec, sec, len, eb) }
+        })?;
+    }
+    Ok(())
 }
 
 pub unsafe fn kll_load_impl(
@@ -610,28 +602,25 @@ pub unsafe extern "C" fn sift_f2_kll_load(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::pg_rs_call_out(rel, false, |found, eb| {
-            sift_rs_f2_kll_load(rel, part, out, found, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |found| {
+            sift_rs_f2_kll_load(rel, part, out, found)
         })
     }
 }
 
 /// # Safety
-/// `rel`, `part`, `out`, `found_out`, `err` valid.
+/// `rel`, `part`, `out`, `found_out` valid.
 pub unsafe fn sift_rs_f2_kll_load(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid pointers.
-        let found = unsafe { kll_load_impl(rel, part, out)? };
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid pointers.
+    let found = unsafe { kll_load_impl(rel, part, out)? };
+    // SAFETY: `found_out` is writable.
+    unsafe { *found_out = found };
+    Ok(())
 }
 
 /// # Safety

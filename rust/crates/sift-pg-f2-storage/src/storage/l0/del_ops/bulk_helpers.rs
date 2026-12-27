@@ -192,11 +192,7 @@ pub unsafe fn sift_rs_del_locate_part(
     let mut dead: *mut CDvImage = ptr::null_mut();
     if dv_blk != INVALID_BLOCK_NUMBER {
         // SAFETY: reads existing DV image for `d`.
-        let st3 =
-            unsafe { sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead, &mut eb) };
-        if st3 != SiftStatus::Ok {
-            return Err(err_from_buf(st3, &eb));
-        }
+        unsafe { sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead) }?;
     }
     let mut nm = 0;
     // SAFETY: locates all matching delete marks in `part`.

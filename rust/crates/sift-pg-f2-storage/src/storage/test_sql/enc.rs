@@ -304,14 +304,7 @@ pub(super) fn decode_vec_slice(
     dst: &mut CSiftVec,
 ) -> Result<bool, SiftError> {
     let mut exc = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_granule_decode_vec` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_r3_granule_decode_vec(v, 0, from as u16, cnt as u16, dst, &mut exc, &mut eb)
-        },
-        &eb,
-    )?;
+    unsafe { sift_r3_granule_decode_vec(v, 0, from as u16, cnt as u16, dst, &mut exc) }?;
     Ok(!exc.is_null())
 }
 
@@ -466,41 +459,27 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
     let (_raw, _desc, v) = encode_and_open_one(&col, nu, alg, tier)?;
     // SAFETY: `CChunk` is POD.
     let mut ck: CChunk = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_chunk_open` returns `SiftStatus`.
-    check_st(unsafe { sift_r3_chunk_open(&v, 1, &mut ck, &mut eb) }, &eb)?;
+    unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
 
     let mut legacy = true;
     if col.kind == SIFT_CELL_INT as i32 {
         let mut o = vec![0i64; nu];
         let mut on = vec![false; nu];
-        // SAFETY: `sift_rs_granule_ints` returns `SiftStatus`.
-        check_st(
-            unsafe { sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr(), &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr()) }?;
         for r in 0..nu {
             legacy &= on[r] == isnull[r] && (on[r] || o[r] == gi[r]);
         }
     } else if col.kind == SIFT_CELL_F8 as i32 {
         let mut o = vec![0.0f64; nu];
         let mut on = vec![false; nu];
-        // SAFETY: `sift_rs_granule_f8` returns `SiftStatus`.
-        check_st(
-            unsafe { sift_rs_granule_f8(&v, 0, o.as_mut_ptr(), on.as_mut_ptr(), &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_granule_f8(&v, 0, o.as_mut_ptr(), on.as_mut_ptr()) }?;
         for r in 0..nu {
             legacy &= on[r] == isnull[r] && (on[r] || o[r].to_bits() == gf[r].to_bits());
         }
     } else {
         // SAFETY: `CStrCell` is POD.
         let mut o: Vec<CStrCell> = vec![unsafe { zeroed() }; nu];
-        // SAFETY: `sift_rs_granule_strs_range` returns `SiftStatus`.
-        check_st(
-            unsafe { sift_rs_granule_strs_range(&v, 0, 0, n, true, o.as_mut_ptr(), &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_granule_strs_range(&v, 0, 0, n, true, o.as_mut_ptr()) }?;
         for r in 0..nu {
             let eq = o[r].isnull == isnull[r]
                 && (o[r].isnull
@@ -516,11 +495,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
 
     let mut out_tags = vec![0u8; nu];
     let mut ntags = 0;
-    // SAFETY: `sift_rs_granule_tags` returns `SiftStatus`.
-    check_st(
-        unsafe { sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags) }?;
     let mut tags_ok = true;
     for r in 0..nu {
         tags_ok &= out_tags[r] == if tags { tag[r] } else { 0 };
@@ -585,20 +560,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         // SAFETY: `CArrayLayout` is POD.
         let mut lay: CArrayLayout = unsafe { zeroed() };
         let mut ok = false;
-        // SAFETY: `sift_r3_granule_array_layout_valid` returns `SiftStatus`.
-        check_st(
-            unsafe {
-                sift_r3_granule_array_layout_valid(
-                    &v,
-                    0,
-                    &mut lay,
-                    ptr::null_mut(),
-                    &mut ok,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe { sift_r3_granule_array_layout_valid(&v, 0, &mut lay, ptr::null_mut(), &mut ok) }?;
         vec_ok = ok && lay.n_parents == nu as u32;
         let mut total = 0u32;
         for r in 0..nu {

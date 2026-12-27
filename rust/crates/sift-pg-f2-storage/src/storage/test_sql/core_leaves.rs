@@ -174,11 +174,7 @@ fn leaves_of_granule(
     let mut eb = SiftErrBuf::zeroed();
     let nr = gd.nrows as usize;
     let mut tid = vec![0u64; nr];
-    // SAFETY: `sift_rs_granule_tids_head` returns `SiftStatus`.
-    check_st(
-        unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr(), &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr()) }?;
 
     let mut mask = [0u64; F2T_DV_MASK_WORDS];
     let mut any_dv = false;
@@ -223,11 +219,7 @@ fn leaves_of_granule(
     let run = (|| -> Result<(), SiftError> {
         for c in 0..ncols {
             let mut clen: c_int = 0;
-            // SAFETY: `sift_rs_granule_chunk_len` returns `SiftStatus`.
-            check_st(
-                unsafe { sift_rs_granule_chunk_len(&v, c as c_int, &mut clen, &mut eb) },
-                &eb,
-            )?;
+            unsafe { sift_rs_granule_chunk_len(&v, c as c_int, &mut clen) }?;
             let cn = clen.max(0) as usize;
             let mut iv = vec![0i64; cn.max(1)];
             let mut fv = vec![0.0f64; cn.max(1)];
@@ -237,60 +229,29 @@ fn leaves_of_granule(
             let mut tags = vec![0u8; cn.max(1)];
             let mut ntags = 0;
             if kinds[c] == SIFT_CELL_INT as i32 {
-                // SAFETY: `sift_rs_granule_ints` returns `SiftStatus`.
-                check_st(
-                    unsafe {
-                        sift_rs_granule_ints(
-                            &v,
-                            c as c_int,
-                            iv.as_mut_ptr(),
-                            isnull.as_mut_ptr(),
-                            &mut eb,
-                        )
-                    },
-                    &eb,
-                )?;
+                unsafe {
+                    sift_rs_granule_ints(&v, c as c_int, iv.as_mut_ptr(), isnull.as_mut_ptr())
+                }?;
             } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                // SAFETY: `sift_rs_granule_f8` returns `SiftStatus`.
-                check_st(
-                    unsafe {
-                        sift_rs_granule_f8(
-                            &v,
-                            c as c_int,
-                            fv.as_mut_ptr(),
-                            isnull.as_mut_ptr(),
-                            &mut eb,
-                        )
-                    },
-                    &eb,
-                )?;
+                unsafe {
+                    sift_rs_granule_f8(&v, c as c_int, fv.as_mut_ptr(), isnull.as_mut_ptr())
+                }?;
             } else {
-                // SAFETY: `sift_rs_granule_strs_range` returns `SiftStatus`.
-                check_st(
-                    unsafe {
-                        sift_rs_granule_strs_range(
-                            &v,
-                            c as c_int,
-                            0,
-                            cn as c_int,
-                            true,
-                            sv.as_mut_ptr(),
-                            &mut eb,
-                        )
-                    },
-                    &eb,
-                )?;
+                unsafe {
+                    sift_rs_granule_strs_range(
+                        &v,
+                        c as c_int,
+                        0,
+                        cn as c_int,
+                        true,
+                        sv.as_mut_ptr(),
+                    )
+                }?;
                 for k in 0..cn {
                     isnull[k] = sv[k].isnull;
                 }
             }
-            // SAFETY: `sift_rs_granule_tags` returns `SiftStatus`.
-            check_st(
-                unsafe {
-                    sift_rs_granule_tags(&v, c as c_int, tags.as_mut_ptr(), &mut ntags, &mut eb)
-                },
-                &eb,
-            )?;
+            unsafe { sift_rs_granule_tags(&v, c as c_int, tags.as_mut_ptr(), &mut ntags) }?;
 
             let def = &defs[c];
             let label = col_def_label(def);
@@ -308,20 +269,16 @@ fn leaves_of_granule(
                     if tags[k] != 0 {
                         // SAFETY: `er` is opened in the outer context so `pg_mcxt_reset(row_cx)`
                         // never frees its buffer across rows; closed after the column loop.
-                        check_st(
-                            unsafe {
-                                sift_rs_granule_exc_payload_in(
-                                    &v,
-                                    c as c_int,
-                                    k as c_int,
-                                    &mut er,
-                                    &mut plen,
-                                    &mut pay_ptr,
-                                    &mut eb,
-                                )
-                            },
-                            &eb,
-                        )?;
+                        unsafe {
+                            sift_rs_granule_exc_payload_in(
+                                &v,
+                                c as c_int,
+                                k as c_int,
+                                &mut er,
+                                &mut plen,
+                                &mut pay_ptr,
+                            )
+                        }?;
                     }
                     let mut sw = F2tCall::default().p(0, row_cx).with_i([2]);
                     host_call(15, &mut sw)?;
@@ -489,7 +446,6 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     let mut granules = 0u64;
     let mut lists = 0u64;
     let mut blocks = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
 
     for_each_part_rs(rel.raw(), |e, pd| {
         let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
@@ -506,21 +462,14 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                     let mut clen: c_int = 0;
                     // SAFETY: granule layout + chunk_len return `SiftStatus`.
                     unsafe {
-                        check_st(
-                            sift_r3_granule_array_layout_valid(
-                                &v,
-                                col,
-                                &mut lay,
-                                ptr::null_mut(),
-                                &mut ok,
-                                &mut eb,
-                            ),
-                            &eb,
+                        sift_r3_granule_array_layout_valid(
+                            &v,
+                            col,
+                            &mut lay,
+                            ptr::null_mut(),
+                            &mut ok,
                         )?;
-                        check_st(
-                            sift_rs_granule_chunk_len(&v, c as c_int, &mut clen, &mut eb),
-                            &eb,
-                        )?;
+                        sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
                     }
                     // SAFETY: `v.hdr` is valid.
                     let v_nrows = unsafe { u32::from((*v.hdr).nrows) };

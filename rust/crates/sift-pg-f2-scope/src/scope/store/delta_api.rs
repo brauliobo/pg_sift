@@ -6,7 +6,6 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 use crate::f2::cube::abi::SiftScopeRowsFullC;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::added_rows::sift_rs_f2b_added_keyset;
 use super::caches::CSiftScopeSpan;
@@ -149,8 +148,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
     let mut r: *const c_void = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        pg_rs_call(parts_rel(p.cast()).cast(), |eb| {
-            sift_rs_f2b_keys_mask(p, sp, &mut r, eb)
+        sift_pg_base::pg::frame::pg_result(parts_rel(p.cast()).cast(), || {
+            sift_rs_f2b_keys_mask(p, sp, &mut r)
         })
     };
     r

@@ -13,7 +13,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::pack_open::CSiftManifestScopeRef;
 use super::{host_palloc, host_pfree};
-use crate::ffi_guard;
 
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SNAPSHOT};
 
@@ -130,7 +129,11 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     // SAFETY: `storage` is valid.
     let summaries = unsafe { (*storage).summaries };
     // SAFETY: commits 1 scope ref via CAS.
-    unsafe { sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out)
+        })
+    }
 }
 
 pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2b_write_sections;
@@ -219,20 +222,15 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
     expect: *const CSiftManifestScopeRef,
     nrefs: i32,
     applied_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if nrefs == 0 {
-            // SAFETY: writes output.
-            unsafe { *applied_out = true };
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: performs CAS directory commit with rollback cleanup.
-            unsafe {
-                sift_f2b_hook_commit_scopes_cas_run(rel, refs, expect, nrefs, applied_out, eb)
-            }
-        })
+) -> Result<(), sift_host::SiftError> {
+    if nrefs == 0 {
+        // SAFETY: writes output.
+        unsafe { *applied_out = true };
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: performs CAS directory commit with rollback cleanup.
+        unsafe { sift_f2b_hook_commit_scopes_cas_run(rel, refs, expect, nrefs, applied_out, eb) }
     })
 }
 

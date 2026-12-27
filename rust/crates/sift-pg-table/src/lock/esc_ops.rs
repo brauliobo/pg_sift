@@ -24,7 +24,6 @@ use crate::lock::esc::{
     sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
 use sift_pg_base::c_host::sift_host_limit_get;
-use sift_pg_base::guard::host_try;
 
 fn take_page(
     dbid: u32,
@@ -36,9 +35,7 @@ fn take_page(
 ) -> Result<c_int, sift_host::SiftError> {
     let mut acq = false;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, true, &mut acq, eb)
-    })?;
+    unsafe { sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, true, &mut acq) }?;
     if acq {
         return Ok(TM_OK);
     }
@@ -46,9 +43,7 @@ fn take_page(
         return Ok(TM_BEING_MODIFIED);
     }
     // SAFETY: blocking `LockAcquire` inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, false, &mut acq, eb)
-    })?;
+    unsafe { sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, false, &mut acq) }?;
     *waited = true;
     Ok(TM_OK)
 }
@@ -141,7 +136,7 @@ fn take_coarse(
             r = TM_BEING_MODIFIED;
         } else {
             // SAFETY: waits for `holder` via `XactLockTableWait` inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_esc_xact_wait_try(holder, eb) })?;
+            unsafe { sift_r3_esc_xact_wait_try(holder) }?;
             *waited = true;
         }
     }
@@ -534,7 +529,7 @@ pub unsafe fn esc_promote_impl(
             let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
         }
         // SAFETY: runs release callback inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_esc_release_cb_try(release_cb, &t_loc, t_pid, sub, eb) })?;
+        unsafe { sift_r3_esc_release_cb_try(release_cb, &t_loc, t_pid, sub) }?;
         // SAFETY: caller provides writable outputs.
         unsafe {
             *escalated_out = true;
@@ -602,9 +597,7 @@ fn esc_pre_prepare_impl(
                     });
                     publish_lock(i);
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    host_try(|eb| unsafe {
-                        sift_r3_esc_release_cb_try(release_cb, &l.loc, l.part_id, sub, eb)
-                    })?;
+                    unsafe { sift_r3_esc_release_cb_try(release_cb, &l.loc, l.part_id, sub) }?;
                 }
             }
         }
@@ -636,7 +629,7 @@ fn esc_pre_prepare_impl(
             if is_rel_esc && !l.prepared_marked {
                 let mut acq = false;
                 // SAFETY: acquires 2PC marker page lock inside `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_r3_esc_page_lock_try(
                         l.dbid,
                         l.relid,
@@ -644,9 +637,8 @@ fn esc_pre_prepare_impl(
                         ROW_SHARE_LOCK,
                         false,
                         &mut acq,
-                        eb,
                     )
-                })?;
+                }?;
                 ESC.with(|c| c.borrow_mut().locks[i].prepared_marked = true);
             }
         }

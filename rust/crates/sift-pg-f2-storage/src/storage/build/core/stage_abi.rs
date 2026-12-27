@@ -344,12 +344,13 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
-            index,
-            f.cast(),
-            out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
+                index,
+                f.cast(),
+                out,
+            )
+        })
     }
 }
 #[inline]
@@ -472,13 +473,11 @@ pub unsafe fn sift_r3_st_loser_advance_try(
 pub unsafe fn sift_r3_st_unique_order_visit_try(
     unique: *mut c_void,
     top: *const CStageSliceCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_visit(
             unique.cast(),
             top.cast_mut().cast(),
-            err,
         )
     }
 }

@@ -205,10 +205,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
     let mut index = ptr::null_mut();
     let mut ncols: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_maint_leaves_begin_try(fcinfo, &mut index, &mut ncols, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_maint_leaves_begin_try(fcinfo, &mut index, &mut ncols) }?;
     let nc = usize::try_from(ncols).unwrap_or(0);
     let mut lc = vec![LeafCensusC::default(); nc.max(1)];
     let mut mr: CSiftManifestRead = unsafe { zeroed() };

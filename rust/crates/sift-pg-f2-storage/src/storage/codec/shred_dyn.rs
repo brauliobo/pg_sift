@@ -243,23 +243,20 @@ pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
     b: *mut c_void,
     jb_bytes: *const u8,
     jb_len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated inside helper.
-        let bld = unsafe { builder_mut(b) }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_dyn_builder_add_jsonb: null or finished builder".to_owned(),
-        })?;
-        if jb_bytes.is_null() || jb_len == 0 {
-            bld.add_jsonb(None)?;
-        } else {
-            // SAFETY: caller guarantees `jb_bytes` holds `jb_len` readable bytes.
-            let raw = unsafe { slice::from_raw_parts(jb_bytes, jb_len) };
-            let container = JsonbContainer::parse(raw)?;
-            bld.add_jsonb(Some(&container))?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated inside helper.
+    let bld = unsafe { builder_mut(b) }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift_dyn_builder_add_jsonb: null or finished builder".to_owned(),
+    })?;
+    if jb_bytes.is_null() || jb_len == 0 {
+        bld.add_jsonb(None)?;
+    } else {
+        // SAFETY: caller guarantees `jb_bytes` holds `jb_len` readable bytes.
+        let raw = unsafe { slice::from_raw_parts(jb_bytes, jb_len) };
+        let container = JsonbContainer::parse(raw)?;
+        bld.add_jsonb(Some(&container))?;
+    }
+    Ok(())
 }
 
 /// Finalizes a `RsDynBuilder` into an opaque `RsDynPart` handle.

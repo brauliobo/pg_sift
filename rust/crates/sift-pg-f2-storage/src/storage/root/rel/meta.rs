@@ -216,12 +216,7 @@ pub(crate) unsafe fn upgrade_minor_inner(
             "Pass only capability bits supported by this pg_sift release.",
         ));
     }
-    let mut ceb = SiftErrBuf::zeroed();
-    let st =
-        unsafe { sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags, &mut ceb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &ceb));
-    }
+    unsafe { sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags) }?;
     Ok(())
 }
 
@@ -260,10 +255,7 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
                     return Err(err_from_buf(st, &ceb));
                 }
                 if elig && minor >= SIFT_F2_FMT_2_1 && minor < SIFT_F2_FMT_2_4 {
-                    let st = sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
                 }
                 Ok(())
             })
@@ -281,21 +273,16 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     run_ffi(eb, || {
-                        let mut ceb = SiftErrBuf::zeroed();
                         let mut has_top = true;
                         let mut keep = false;
                         for (idx, p) in items.iter().enumerate() {
-                            let st = sift_f2s3_meta_run_seal_one_try(
+                            sift_f2s3_meta_run_seal_one_try(
                                 p.index,
                                 p.witness,
                                 p.reindex,
                                 &mut has_top,
                                 &mut keep,
-                                &mut ceb,
-                            );
-                            if st != SiftStatus::Ok {
-                                return Err(err_from_buf(st, &ceb));
-                            }
+                            )?;
                             if !has_top {
                                 PENDING_SEALS.with(|c| {
                                     c.borrow_mut().0.extend_from_slice(&items[idx..]);

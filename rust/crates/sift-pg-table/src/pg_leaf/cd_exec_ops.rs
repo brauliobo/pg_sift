@@ -10,136 +10,129 @@ pub unsafe fn cds_map_key_now_try(
     tv_p: *const c_void,
     k_p: *mut CScanMapKey,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
-        let mut snap_ty = 0i32;
-        let (mut curcid, mut xmin, mut xmax) = (0u32, 0u32, 0u32);
+) -> Result<(), sift_host::SiftError> {
+    let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
+    let mut snap_ty = 0i32;
+    let (mut curcid, mut xmin, mut xmax) = (0u32, 0u32, 0u32);
+    unsafe {
+        sift_f2_pg_snap_info(
+            v.snap,
+            &mut snap_ty,
+            &mut curcid,
+            &mut xmin,
+            &mut xmax,
+            ptr::null_mut(),
+        )
+    };
+    let latest = snap_ty == SNAPSHOT_ANY;
+    let snap_xcc = {
+        let mut sio = CSiftF2PgIo {
+            a: 0,
+            p1: v.snap,
+            ..Default::default()
+        };
+        cd_op(8, &mut sio)?;
+        sio.u0
+    };
+    if !latest && (snap_ty != SNAPSHOT_MVCC || snap_xcc == 0) {
+        unsafe { *ok = false };
+        return Ok(());
+    }
+    let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
+    let pin = unsafe { &*pin_p.cast::<CSiftF2PartPin>() };
+    let mut loc = CRelFileLocator::default();
+    let mut rfl = 0u8;
+    unsafe { sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), &mut rfl) };
+    let rec = (rfl & (1 << 1)) != 0;
+    let mut env = CSiftF2PgIo::default();
+    cd_op(1, &mut env)?;
+    let k = unsafe { &mut *k_p };
+    *k = unsafe { zeroed() };
+    k.part_id = e.part_id;
+    k.part_gen = pin.part_gen;
+    k.recovery = rec;
+    k.manifest_gen = e.manifest_gen;
+    k.manifest_blk = e.manifest_blk;
+    k.tail_blk = partentry_disk_tail_blk(e);
+    k.snap_xcc = if latest { env.u1 } else { snap_xcc };
+    k.snap_xmin = xmin;
+    k.snap_xmax = xmax;
+    k.curcid = curcid;
+    k.subxid = env.b;
+    if !rec {
+        k.appends = unsafe { sift_part_appends(&loc, e.part_id as u32) };
+        if !latest && tv_p.is_null() {
+            unsafe { *ok = true };
+            return Ok(());
+        }
+    }
+    let a: CSiftColDeltaAnchor = if !tv_p.is_null() {
         unsafe {
-            sift_f2_pg_snap_info(
-                v.snap,
-                &mut snap_ty,
-                &mut curcid,
-                &mut xmin,
-                &mut xmax,
-                ptr::null_mut(),
-            )
-        };
-        let latest = snap_ty == SNAPSHOT_ANY;
-        let snap_xcc = {
-            let mut sio = CSiftF2PgIo {
-                a: 0,
-                p1: v.snap,
-                ..Default::default()
-            };
-            cd_op(8, &mut sio)?;
-            sio.u0
-        };
-        if !latest && (snap_ty != SNAPSHOT_MVCC || snap_xcc == 0) {
+            core::ptr::read(ptr::from_ref(&(*tv_p.cast::<CSiftPartTailView>()).col_delta).cast())
+        }
+    } else {
+        let raw = unsafe { sift_manifest_read_col_delta(rel, e_p.cast()) };
+        unsafe { core::ptr::read(ptr::from_ref(&raw).cast()) }
+    };
+    k.anchor_magic = a.magic;
+    k.anchor_ver = a.version;
+    k.anchor_npages = a.npages;
+    k.anchor_head = a.delta_head_blkno;
+    k.anchor_flags = a.flags;
+    k.anchor_min_xid = a.min_xid;
+    k.anchor_max_xid = a.max_xid;
+    if rec
+        && (tv_p.is_null() || unsafe { (*tv_p.cast::<CSiftPartTailView>()).cd_entries.is_null() })
+    {
+        if !cd_anchor_has_chain(&a) {
             unsafe { *ok = false };
             return Ok(());
         }
-        let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
-        let pin = unsafe { &*pin_p.cast::<CSiftF2PartPin>() };
-        let mut loc = CRelFileLocator::default();
-        let mut rfl = 0u8;
-        unsafe { sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), &mut rfl) };
-        let rec = (rfl & (1 << 1)) != 0;
-        let mut env = CSiftF2PgIo::default();
-        cd_op(1, &mut env)?;
-        let k = unsafe { &mut *k_p };
-        *k = unsafe { zeroed() };
-        k.part_id = e.part_id;
-        k.part_gen = pin.part_gen;
-        k.recovery = rec;
-        k.manifest_gen = e.manifest_gen;
-        k.manifest_blk = e.manifest_blk;
-        k.tail_blk = partentry_disk_tail_blk(e);
-        k.snap_xcc = if latest { env.u1 } else { snap_xcc };
-        k.snap_xmin = xmin;
-        k.snap_xmax = xmax;
-        k.curcid = curcid;
-        k.subxid = env.b;
-        if !rec {
-            k.appends = unsafe { sift_part_appends(&loc, e.part_id as u32) };
-            if !latest && tv_p.is_null() {
-                unsafe { *ok = true };
-                return Ok(());
-            }
-        }
-        let a: CSiftColDeltaAnchor = if !tv_p.is_null() {
-            unsafe {
-                core::ptr::read(
-                    ptr::from_ref(&(*tv_p.cast::<CSiftPartTailView>()).col_delta).cast(),
-                )
-            }
+        let mut buf = 0i32;
+        let mut pg = ptr::null_mut();
+        unsafe {
+            sift_f2_pg_blk_read_try(
+                rel,
+                a.delta_head_blkno,
+                BUFFER_LOCK_SHARE,
+                &mut buf,
+                &mut pg,
+            )
+        }?;
+        let tp = if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+            SIFT_PT_COL_DELTA_DIR
         } else {
-            let raw = unsafe { sift_manifest_read_col_delta(rel, e_p.cast()) };
-            unsafe { core::ptr::read(ptr::from_ref(&raw).cast()) }
+            SIFT_PT_COL_DELTA
         };
-        k.anchor_magic = a.magic;
-        k.anchor_ver = a.version;
-        k.anchor_npages = a.npages;
-        k.anchor_head = a.delta_head_blkno;
-        k.anchor_flags = a.flags;
-        k.anchor_min_xid = a.min_xid;
-        k.anchor_max_xid = a.max_xid;
-        if rec
-            && (tv_p.is_null()
-                || unsafe { (*tv_p.cast::<CSiftPartTailView>()).cd_entries.is_null() })
-        {
-            if !cd_anchor_has_chain(&a) {
-                unsafe { *ok = false };
-                return Ok(());
+        let exp = cd_op(
+            7,
+            &mut CSiftF2PgIo {
+                a: 3,
+                p0: rel.cast(),
+                p1: pg.cast(),
+                b: a.delta_head_blkno,
+                c: (u32::from(tp) << 16) | (e.part_id as u32 & 0xFFFF),
+                u0: e.part_id,
+                u1: 0,
+                ..Default::default()
+            },
+        );
+        if exp.is_ok() {
+            unsafe {
+                sift_rs_decode_head_page_stamp(
+                    pg.cast(),
+                    &mut k.head_gen,
+                    &mut k.head_lsn,
+                    &mut k.head_used,
+                    &mut k.head_crc,
+                );
             }
-            let mut buf = 0i32;
-            let mut pg = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_f2_pg_blk_read_try(
-                    rel,
-                    a.delta_head_blkno,
-                    BUFFER_LOCK_SHARE,
-                    &mut buf,
-                    &mut pg,
-                    eb,
-                )
-            })?;
-            let tp = if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-                SIFT_PT_COL_DELTA_DIR
-            } else {
-                SIFT_PT_COL_DELTA
-            };
-            let exp = cd_op(
-                7,
-                &mut CSiftF2PgIo {
-                    a: 3,
-                    p0: rel.cast(),
-                    p1: pg.cast(),
-                    b: a.delta_head_blkno,
-                    c: (u32::from(tp) << 16) | (e.part_id as u32 & 0xFFFF),
-                    u0: e.part_id,
-                    u1: 0,
-                    ..Default::default()
-                },
-            );
-            if exp.is_ok() {
-                unsafe {
-                    sift_rs_decode_head_page_stamp(
-                        pg.cast(),
-                        &mut k.head_gen,
-                        &mut k.head_lsn,
-                        &mut k.head_used,
-                        &mut k.head_crc,
-                    );
-                }
-            }
-            unsafe { sift_f2_pg_buf_unlock_release(buf) };
-            exp?;
         }
-        unsafe { *ok = true };
-        Ok(())
-    })
+        unsafe { sift_f2_pg_buf_unlock_release(buf) };
+        exp?;
+    }
+    unsafe { *ok = true };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -314,100 +307,97 @@ pub unsafe fn cds_point_read_try(
     ds: *mut c_void,
     mo: *mut *const c_void,
     cur: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe {
-            *mo = ptr::null();
-            *cur = true;
-        }
-        let gb = unsafe { &*gb_p.cast::<CSiftF2GranuleBuf>() };
-        if gb.pin.is_null() || unsafe { (*gb.pin).part_gen } == 0 {
-            return Ok(());
-        }
-        let pgen = unsafe { (*gb.pin).part_gen };
-        unsafe { sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH) };
-        let guard = StructReadGuard::begin(rel)?;
-        let mut now = unsafe { *entry_p.cast::<CSiftPartitionEntry>() };
-        let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
-        let mut snap_ty = 0i32;
-        unsafe {
-            sift_f2_pg_snap_info(
-                v.snap,
-                &mut snap_ty,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        *mo = ptr::null();
+        *cur = true;
+    }
+    let gb = unsafe { &*gb_p.cast::<CSiftF2GranuleBuf>() };
+    if gb.pin.is_null() || unsafe { (*gb.pin).part_gen } == 0 {
+        return Ok(());
+    }
+    let pgen = unsafe { (*gb.pin).part_gen };
+    unsafe { sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH) };
+    let guard = StructReadGuard::begin(rel)?;
+    let mut now = unsafe { *entry_p.cast::<CSiftPartitionEntry>() };
+    let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
+    let mut snap_ty = 0i32;
+    unsafe {
+        sift_f2_pg_snap_info(
+            v.snap,
+            &mut snap_ty,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+    };
+    let mut meta = SiftColMetaPageData::default();
+    let cacheable = if ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
+        host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+        meta.manifest_version == ver
+    } else {
+        false
+    };
+    let loc = crate::pg_leaf::file_locator(rel);
+    let app = if cacheable {
+        unsafe { sift_part_appends(&loc, now.part_id as u32) }
+    } else {
+        0
+    };
+    let tail = unsafe { &mut *tail_p.cast::<CPointTailHolder>() };
+    let mut tv: CSiftPartTailView = unsafe { zeroed() };
+    let c;
+    if sift_rs_point_tail_cache_hit(
+        cacheable,
+        tail.ver,
+        tail.gen_id,
+        tail.part_id,
+        tail.appends,
+        tail.view.tail_blk,
+        ver,
+        now.manifest_gen,
+        now.part_id,
+        app,
+        partentry_disk_tail_blk(&now),
+    ) {
+        tv = tail.view;
+        c = true;
+    } else {
+        c = unsafe {
+            sift_part_tail_read_chain_at(
+                guard.as_ref(),
+                ptr::from_mut(&mut now).cast(),
+                ver,
+                pgen,
+                ptr::from_mut(&mut tv).cast(),
             )
         };
-        let mut meta = SiftColMetaPageData::default();
-        let cacheable = if ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
-            meta.manifest_version == ver
-        } else {
-            false
-        };
-        let loc = crate::pg_leaf::file_locator(rel);
-        let app = if cacheable {
-            unsafe { sift_part_appends(&loc, now.part_id as u32) }
-        } else {
-            0
-        };
-        let tail = unsafe { &mut *tail_p.cast::<CPointTailHolder>() };
-        let mut tv: CSiftPartTailView = unsafe { zeroed() };
-        let c;
-        if sift_rs_point_tail_cache_hit(
-            cacheable,
-            tail.ver,
-            tail.gen_id,
-            tail.part_id,
-            tail.appends,
-            tail.view.tail_blk,
-            ver,
-            now.manifest_gen,
-            now.part_id,
-            app,
-            partentry_disk_tail_blk(&now),
-        ) {
-            tv = tail.view;
-            c = true;
-        } else {
-            c = unsafe {
-                sift_part_tail_read_chain_at(
-                    guard.as_ref(),
-                    ptr::from_mut(&mut now).cast(),
-                    ver,
-                    pgen,
-                    ptr::from_mut(&mut tv).cast(),
-                )
+        if c && cacheable {
+            *tail = CPointTailHolder {
+                ver,
+                gen_id: now.manifest_gen,
+                part_id: now.part_id,
+                appends: app,
+                view: tv,
             };
-            if c && cacheable {
-                *tail = CPointTailHolder {
-                    ver,
-                    gen_id: now.manifest_gen,
-                    part_id: now.part_id,
-                    appends: app,
-                    view: tv,
-                };
-            }
         }
-        if c {
-            unsafe {
-                sift_rs_col_delta_scan_granule_tv(
-                    ds.cast::<SiftColDeltaScanRs>(),
-                    ptr::from_ref(&now).cast(),
-                    gb.pin.cast(),
-                    gb.granule_id,
-                    ptr::from_ref(&tv).cast(),
-                    0,
-                    mo,
-                )
-            }?;
-        }
-        unsafe { *cur = c };
-        Ok(())
-    })
+    }
+    if c {
+        unsafe {
+            sift_rs_col_delta_scan_granule_tv(
+                ds.cast::<SiftColDeltaScanRs>(),
+                ptr::from_ref(&now).cast(),
+                gb.pin.cast(),
+                gb.granule_id,
+                ptr::from_ref(&tv).cast(),
+                0,
+                mo,
+            )
+        }?;
+    }
+    unsafe { *cur = c };
+    Ok(())
 }
 
 pub unsafe fn sift_col_delta_writers_of(

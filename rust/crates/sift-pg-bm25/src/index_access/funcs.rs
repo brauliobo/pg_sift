@@ -20,8 +20,8 @@ use crate::index_access::host_system::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_analyze_tokens_try, bm25a_analyzer_cfg_lookup_try,
     bm25a_analyzer_create_try, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try,
     bm25a_fcinfo_inspect, bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_limit,
-    bm25a_matchsel_extract_try, bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_reset,
-    bm25a_pfree, bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
+    bm25a_matchsel_extract_try, bm25a_mcxt_current, bm25a_mcxt_reset, bm25a_pfree,
+    bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
     bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_release_varstats,
     bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_sel_try,
     bm25a_support_set_sel, bm25a_text_slice, bm25a_validate_fields_try,
@@ -112,10 +112,7 @@ fn get_match_cache<'a>(
     index: u32,
 ) -> Result<&'a mut MatchCache, SiftError> {
     let raw = if args.fn_extra.is_null() {
-        let mut mcxt = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_mcxt_create_try(args.fn_mcxt, c"sift match".as_ptr(), false, &mut mcxt, eb)
-        })?;
+        let mcxt = super::create_child_mcxt(args.fn_mcxt, c"sift match", false)?;
         let p = unsafe {
             register_box_drop(
                 args.fn_mcxt,

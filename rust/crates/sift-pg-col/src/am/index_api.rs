@@ -105,8 +105,8 @@ pub unsafe extern "C" fn sift_col_format_major(idx: *mut HostRel) -> u16 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
-            sift_rs_col_oid_format(oid, true, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |out| {
+            sift_rs_col_oid_format(oid, true, out)
         })
     }
 }
@@ -117,8 +117,8 @@ pub unsafe fn sift_col_rekey(
     to: *const c_char,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(idx, false, |out, eb| {
-            sift_rs_col_rekey(idx, attno, from, to, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, false, |out| {
+            sift_rs_col_rekey(idx, attno, from, to, out)
         })
     }
 }
@@ -297,7 +297,9 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_end(started: bool) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_plan_end(started, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_plan_end(started))
+    };
 }
 pub unsafe extern "C" fn sift_col_plan_cache_memo(epoch: *mut u64) -> *mut c_void {
     unsafe {
@@ -314,8 +316,8 @@ pub unsafe extern "C" fn sift_col_plan_cache_memo(epoch: *mut u64) -> *mut c_voi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut HostRel) -> *const c_void {
     unsafe {
-        pg_rs_call_out(idx, ptr::null(), |out, eb| {
-            sift_rs_col_plan_rel(idx, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, ptr::null(), |out| {
+            sift_rs_col_plan_rel(idx, out)
         })
     }
 }
@@ -362,8 +364,8 @@ pub unsafe extern "C" fn sift_col_eq_pred(
     v: *mut SiftColValue,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_col_eq_pred(leaf, eq, p.cast(), v.cast(), out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_col_eq_pred(leaf, eq, p.cast(), v.cast(), out)
         })
     }
 }
@@ -392,13 +394,13 @@ pub unsafe extern "C" fn scan_preds(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jrnl_on(idx: *mut HostRel) -> bool {
-    unsafe { pg_rs_call_out(idx, false, |out, eb| sift_rs_jrnl_on(idx, out, eb)) }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(idx, false, |out| sift_rs_jrnl_on(idx, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut c_void, idx: *mut HostRel) -> bool {
     unsafe {
-        pg_rs_call_out(idx, false, |out, eb| {
-            sift_rs_jrnl_covers_rows(h.cast(), idx, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, false, |out| {
+            sift_rs_jrnl_covers_rows(h.cast(), idx, out)
         })
     }
 }
@@ -410,8 +412,8 @@ pub unsafe extern "C" fn sift_jrnl_take(
     st: *mut SiftConnStampC,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_take(h.cast(), idx, s, st.cast(), out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
+            sift_rs_jrnl_take(h.cast(), idx, s, st.cast(), out)
         })
     }
 }
@@ -422,8 +424,8 @@ pub unsafe extern "C" fn sift_jrnl_vouches(
     s: *mut c_void,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_vouches(h.cast(), idx, st.cast(), s, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
+            sift_rs_jrnl_vouches(h.cast(), idx, st.cast(), s, out)
         })
     }
 }
@@ -434,8 +436,8 @@ pub unsafe extern "C" fn sift_scope_journal_read_stamp(
     s: *mut c_void,
 ) -> SiftConnStampC {
     unsafe {
-        pg_rs_call_out(rel, SiftConnStampC::default(), |out, eb| {
-            sift_rs_scope_journal_read_stamp(rel, st.cast(), s, ptr::from_mut(out).cast(), eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, SiftConnStampC::default(), |out| {
+            sift_rs_scope_journal_read_stamp(rel, st.cast(), s, ptr::from_mut(out).cast())
         })
     }
 }
@@ -446,8 +448,8 @@ pub unsafe extern "C" fn sift_jrnl_inserted_rows(
     s: *mut c_void,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_inserted_rows(h.cast(), idx, st.cast(), s, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
+            sift_rs_jrnl_inserted_rows(h.cast(), idx, st.cast(), s, out)
         })
     }
 }
@@ -461,8 +463,8 @@ pub unsafe extern "C" fn sift_jrnl_changed(
     keys: *mut c_void,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_jrnl_changed(h.cast(), idx, st.cast(), s, cap, hr, keys, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
+            sift_rs_jrnl_changed(h.cast(), idx, st.cast(), s, cap, hr, keys, out)
         })
     }
 }
@@ -474,8 +476,8 @@ pub unsafe extern "C" fn sift_jrnl_unchanged(
     s: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(idx, false, |out, eb| {
-            sift_rs_jrnl_unchanged(h.cast(), idx, st.cast(), s, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, false, |out| {
+            sift_rs_jrnl_unchanged(h.cast(), idx, st.cast(), s, out)
         })
     }
 }

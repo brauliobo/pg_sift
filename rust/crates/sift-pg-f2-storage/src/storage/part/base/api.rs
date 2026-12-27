@@ -28,8 +28,8 @@ pub unsafe extern "C" fn sift_part_read_bytes(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_part_read_bytes(rel, part, off, len, dst, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_r3_part_read_bytes(rel, part, off, len, dst)
         });
     }
 }
@@ -63,8 +63,8 @@ pub unsafe extern "C" fn sift_part_section_length(
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0u64, |l, eb| {
-            sift_r3_part_section_length(rel, part, sec, l, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |l| {
+            sift_r3_part_section_length(rel, part, sec, l)
         })
     }
 }
@@ -143,8 +143,8 @@ pub unsafe extern "C" fn sift_part_read_section_bytes(
 pub unsafe extern "C" fn sift_part_blocks(part: *const c_void, n: *mut c_int) -> *mut CExtent {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |e, eb| {
-            sift_r3_part_blocks(part, n, e, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |e| {
+            sift_r3_part_blocks(part, n, e)
         })
     }
 }
@@ -161,8 +161,8 @@ pub unsafe extern "C" fn sift_wide_read_bytes(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_wide_read_bytes(rel, part, off, len, dst, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_r3_wide_read_bytes(rel, part, off, len, dst)
         });
     }
 }
@@ -192,8 +192,8 @@ pub unsafe extern "C" fn sift_part_in_memory(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |p, eb| {
-            super::sift_r3_part_in_memory(rel, input, d, p, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |p| {
+            super::sift_r3_part_in_memory(rel, input, d, p)
         })
     }
 }
@@ -226,8 +226,8 @@ pub unsafe fn sift_part_move_tail_guarded(
 ) -> super::format_abi::CPartMove {
     // SAFETY: `CPartMove` is POD; `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, core::mem::zeroed(), |mv, eb| {
-            super::sift_r3_part_move_tail_guarded(rel, part, cut, to, nto, guard, mv, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |mv| {
+            super::sift_r3_part_move_tail_guarded(rel, part, cut, to, nto, guard, mv)
         })
     }
 }

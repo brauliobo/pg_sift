@@ -391,34 +391,31 @@ pub unsafe fn sift_rs_part_col_stats(
     part: *const c_void,
     cs: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        *ok_out = false;
-        // SAFETY: checks whether `SEC_COL_STATS` exists.
-        if unsafe { sift_f2d_part_section(part, SEC_COL_STATS) }.is_null() {
-            return Ok(());
-        }
-        let mut blob: *mut c_void = ptr::null_mut();
-        let mut len = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `SEC_COL_STATS` under SIFT_HOST_TRY.
-            unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, &mut len, &mut blob, eb) }
-        })?;
-        // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
-        let hdr = unsafe { &*part.cast::<CPartHeaderData>() };
-        // SAFETY: opens col stats section.
-        let emsg = unsafe { sift_f2d_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs) };
-        if !emsg.is_null() {
-            // SAFETY: `emsg` is NUL-terminated.
-            let s = unsafe { core::ffi::CStr::from_ptr(emsg) }
-                .to_str()
-                .unwrap_or("corrupt col stats");
-            return Err(corrupt_err(format!("{s}.")));
-        }
-        *ok_out = true;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    *ok_out = false;
+    // SAFETY: checks whether `SEC_COL_STATS` exists.
+    if unsafe { sift_f2d_part_section(part, SEC_COL_STATS) }.is_null() {
+        return Ok(());
+    }
+    let mut blob: *mut c_void = ptr::null_mut();
+    let mut len = 0u64;
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads `SEC_COL_STATS` under SIFT_HOST_TRY.
+        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, &mut len, &mut blob, eb) }
+    })?;
+    // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
+    let hdr = unsafe { &*part.cast::<CPartHeaderData>() };
+    // SAFETY: opens col stats section.
+    let emsg = unsafe { sift_f2d_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs) };
+    if !emsg.is_null() {
+        // SAFETY: `emsg` is NUL-terminated.
+        let s = unsafe { core::ffi::CStr::from_ptr(emsg) }
+            .to_str()
+            .unwrap_or("corrupt col stats");
+        return Err(corrupt_err(format!("{s}.")));
+    }
+    *ok_out = true;
+    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_marks_join(

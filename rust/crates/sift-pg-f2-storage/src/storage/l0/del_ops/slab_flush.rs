@@ -106,19 +106,12 @@ fn collect_slab_tids(
     let mut is_href = false;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: checks whether `head` is an href slab.
-    let st = unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href) }?;
     let mut tids = if is_href {
         let mut n = 0u32;
         let mut refs_ptr: *mut CL0HeapRef = ptr::null_mut();
         // SAFETY: reads href references via Rust `sift_r3_l0_href_refs`.
-        let st2 =
-            unsafe { sift_r3_l0_href_refs(rel, part_id, head, &mut n, &mut refs_ptr, &mut eb) };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
+        unsafe { sift_r3_l0_href_refs(rel, part_id, head, &mut n, &mut refs_ptr) }?;
         let _rg = ScopePtrGuard(refs_ptr.cast());
         // SAFETY: `refs_ptr` holds `n` `CL0HeapRef` items.
         unsafe { opt_slice(refs_ptr, n as usize) }
@@ -316,7 +309,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
     }?;
     let mut pub_ok = false;
     // SAFETY: publishes sorted L0 part and releases slab pages.
-    let st_pub = unsafe {
+    unsafe {
         sift_r3_l0_slab_publish(
             rel,
             part_id,
@@ -327,12 +320,8 @@ pub(crate) unsafe fn del_slab_flush_impl(
             npages as c_int,
             ptr::null(),
             &mut pub_ok,
-            &mut eb,
         )
-    };
-    if st_pub != SiftStatus::Ok {
-        return Err(err_from_buf(st_pub, &eb));
-    }
+    }?;
     for i in 0..nu {
         done[i] |= settled[i];
     }
@@ -481,25 +470,27 @@ pub(crate) unsafe fn next_forced_blocker_impl(
         let mut foldable = false;
         if st_op == SiftStatus::Ok && tv.pd_head() != INVALID_BLOCK_NO {
             let mut stamp = CChainStamp::default();
-            st_op = sift_r3_pend_del_stamp(
-                rel,
-                pid,
-                tv.pd_head(),
-                SIFT_PD_CHAIN_UNSETTLED,
-                (&raw mut stamp).cast(),
-                err,
-            );
-            if st_op == SiftStatus::Ok && stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
-                st_op = sift_r3_pend_del_foldable(
+            st_op = sift_pg_base::guard::run_ffi(err, || {
+                sift_r3_pend_del_stamp(
                     rel,
                     pid,
-                    e.key_lo(),
-                    0,
-                    false,
-                    blocked_slab,
-                    &mut foldable,
-                    err,
-                );
+                    tv.pd_head(),
+                    SIFT_PD_CHAIN_UNSETTLED,
+                    (&raw mut stamp).cast(),
+                )
+            });
+            if st_op == SiftStatus::Ok && stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
+                st_op = sift_pg_base::guard::run_ffi(err, || {
+                    sift_r3_pend_del_foldable(
+                        rel,
+                        pid,
+                        e.key_lo(),
+                        0,
+                        false,
+                        blocked_slab,
+                        &mut foldable,
+                    )
+                });
             }
         }
         if st_op == SiftStatus::Ok {

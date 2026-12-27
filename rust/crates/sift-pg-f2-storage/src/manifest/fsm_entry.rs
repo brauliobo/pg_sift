@@ -105,8 +105,8 @@ pub unsafe extern "C" fn sift_uncommitted_guard_alloc_meta(
     let mut b = INVALID_BLOCK_NUMBER;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_uncommitted_guard_alloc_meta(g, rel, &mut b, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_uncommitted_guard_alloc_meta(g, rel, &mut b)
         })
     };
     b
@@ -142,8 +142,8 @@ pub unsafe extern "C" fn sift_uncommitted_guard_track_blocks(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_uncommitted_guard_track_blocks(g, blks, n, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_uncommitted_guard_track_blocks(g, blks, n)
         })
     };
 }
@@ -187,9 +187,7 @@ pub unsafe fn sift_fsm_slab_room_below(rel: *mut sift_abi::HostRel, from: u32) -
     let mut ok = false;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_slab_room_below(rel, from, &mut ok, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_fsm_slab_room_below(rel, from, &mut ok))
     };
     ok
 }
@@ -224,7 +222,9 @@ pub unsafe extern "C" fn sift_fsm_rehome_list_page(
 pub unsafe fn sift_fsm_rehome_lists(rel: *mut sift_abi::HostRel, from: u32) -> u32 {
     let mut m = 0u32;
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_rehome_lists(rel, from, &mut m, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_fsm_rehome_lists(rel, from, &mut m))
+    };
     m
 }
 
@@ -261,8 +261,8 @@ pub unsafe extern "C" fn sift_fsm_suffix_blocks(
     let mut b = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_suffix_blocks(rel, nblocks, matured, &mut b, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_fsm_suffix_blocks(rel, nblocks, matured, &mut b)
         })
     };
     b
@@ -298,9 +298,7 @@ pub unsafe fn sift_fsm_tail_shrink(
     let mut r = CSiftTailShrinkResult::default();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_tail_shrink(rel, relocated, &mut r, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_fsm_tail_shrink(rel, relocated, &mut r))
     };
     r
 }

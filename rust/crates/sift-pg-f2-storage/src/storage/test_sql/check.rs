@@ -5,9 +5,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::{ptr, slice};
 
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
@@ -29,7 +29,7 @@ use crate::f2::storage::test_sql::common::{
 use crate::f2::storage::test_sql::core::CScopeRef;
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_i32,
-    check_st, err_msg, host_call,
+    err_msg, host_call,
 };
 use crate::host::SiftDerivedLedger;
 
@@ -256,36 +256,24 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
     let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
     // SAFETY: `CGranuleView` is POD.
     let mut v: CGranuleView = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_granule_open_part` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_rs_granule_open_part(rel, part.cast(), rec, gd.data_len, &gd, &mut v, &mut eb)
-        },
-        &eb,
-    )?;
+    unsafe { sift_rs_granule_open_part(rel, part.cast(), rec, gd.data_len, &gd, &mut v) }?;
     // SAFETY: `v.hdr` is valid.
     let nchunks = unsafe { i32::from((*v.hdr).nchunks) };
     let mut blk = INVALID_BLOCK_NUMBER;
     let mut stopped = false;
-    // SAFETY: `sift_rs_granule_visit_wide` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_rs_granule_visit_wide(
-                &v,
-                0,
-                nchunks - 1,
-                ptr::null(),
-                0,
-                c_int::from(gd.nrows),
-                first_wide_block_cb,
-                (&raw mut blk).cast(),
-                &mut stopped,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_granule_visit_wide(
+            &v,
+            0,
+            nchunks - 1,
+            ptr::null(),
+            0,
+            c_int::from(gd.nrows),
+            first_wide_block_cb,
+            (&raw mut blk).cast(),
+            &mut stopped,
+        )
+    }?;
     if stopped {
         Ok(blk)
     } else {

@@ -17,7 +17,6 @@ use crate::f2::gcache::{
 };
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use sift_pg_base::c_host::sift_host_free;
-use sift_pg_base::guard::host_try;
 
 /// Entrypoint for `sift_f2_gcache_frame_new`.
 pub fn sift_rs_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
@@ -97,23 +96,19 @@ fn frame_get_rs(
     let mut nstr = 0u32;
     let mut f8: *mut f64 = ptr::null_mut();
     let mut entry_bytes: usize = 0;
-    host_try(|eb| {
-        // SAFETY: inflates frame into `fcache_cx` inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_gc_f_inflate_try(
-                gb,
-                kind,
-                key.col,
-                key.frame,
-                &mut off,
-                &mut bytes_buf,
-                &mut nstr,
-                &mut f8,
-                &mut entry_bytes,
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        sift_r3_gc_f_inflate_try(
+            gb,
+            kind,
+            key.col,
+            key.frame,
+            &mut off,
+            &mut bytes_buf,
+            &mut nstr,
+            &mut f8,
+            &mut entry_bytes,
+        )
+    }?;
     let (limit, now_tick) = (sift_cache_limit_bytes() / 2, sift_cache_tick());
     let slot = HostFSlot {
         key,
@@ -140,21 +135,17 @@ fn frame_get_rs(
         let mut u_off: *mut u32 = ptr::null_mut();
         let mut u_bytes: *mut c_char = ptr::null_mut();
         let mut u_f8: *mut f64 = ptr::null_mut();
-        let res = host_try(|eb| {
-            // SAFETY: copies frame into `TopTransactionContext` unkept context inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_gc_f_install_unkept_try(
-                    off,
-                    bytes_buf,
-                    nstr,
-                    f8,
-                    &mut u_off,
-                    &mut u_bytes,
-                    &mut u_f8,
-                    eb,
-                )
-            }
-        });
+        let res = unsafe {
+            sift_r3_gc_f_install_unkept_try(
+                off,
+                bytes_buf,
+                nstr,
+                f8,
+                &mut u_off,
+                &mut u_bytes,
+                &mut u_f8,
+            )
+        };
         let removed = GC.with(|c| c.borrow_mut().f_remove(&key));
         drop_f_slot(removed);
         res?;
@@ -193,22 +184,18 @@ fn frame_of_rs(
             if !keep.valid {
                 let e = frame_get_rs(gb, kind, key, relhash)?;
                 frame_drop_keep(keep);
-                host_try(|eb| {
-                    // SAFETY: copies frame into `keep.cx` inside `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_gc_f_copy_keep_try(
-                            keep.cx,
-                            e.off,
-                            e.bytes_buf,
-                            e.nstr,
-                            e.f8,
-                            &mut keep.off,
-                            &mut keep.bytes,
-                            &mut keep.f8,
-                            eb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    sift_r3_gc_f_copy_keep_try(
+                        keep.cx,
+                        e.off,
+                        e.bytes_buf,
+                        e.nstr,
+                        e.f8,
+                        &mut keep.off,
+                        &mut keep.bytes,
+                        &mut keep.f8,
+                    )
+                }?;
                 keep.key = e.key;
                 keep.valid = true;
             }
@@ -303,10 +290,7 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         sift_cache_limit_bytes()
     };
     if limit == 0 || uncached {
-        host_try(|eb| {
-            // SAFETY: reads block into unkept context inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out, eb) }
-        })?;
+        unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out) }?;
         return Ok(());
     }
     let key = to_bkey(raw_key);
@@ -324,10 +308,7 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         return Ok(());
     }
     let mut block: *mut c_void = ptr::null_mut();
-    host_try(|eb| {
-        // SAFETY: reads row-pack block into `bcache_cx` inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_gc_b_read_cached_try(rel, pin, blk, &mut block, eb) }
-    })?;
+    unsafe { sift_r3_gc_b_read_cached_try(rel, pin, blk, &mut block) }?;
     let now_tick = sift_cache_tick();
     let displaced = GC.with(|c| {
         c.borrow_mut().b_insert(
@@ -344,10 +325,7 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
     if !unsafe { sift_cache_commit() } {
         let removed = GC.with(|c| c.borrow_mut().b_remove(&key));
         drop_b_slot(removed);
-        host_try(|eb| {
-            // SAFETY: falls back to unkept block read inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out, eb) }
-        })?;
+        unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out) }?;
         return Ok(());
     }
     // SAFETY: caller provides writable `out`.

@@ -6,7 +6,6 @@ use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::ops::hot::{
     sift_r3_l0_dir_pages, sift_r3_l0_lock_range, sift_r3_l0_slab_is_dir,
 };
@@ -45,8 +44,8 @@ pub unsafe fn sift_l0_slab_flush_at(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, expect_head, ok, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
+            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, expect_head, ok)
         })
     }
 }
@@ -73,8 +72,8 @@ pub unsafe extern "C" fn sift_l0_slab_is_dir(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_r3_l0_slab_is_dir(rel, part_id, blk, ok, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
+            sift_r3_l0_slab_is_dir(rel, part_id, blk, ok)
         })
     }
 }
@@ -108,8 +107,8 @@ pub unsafe extern "C" fn sift_l0_lock_range(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, e, ok, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
+            sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, e, ok)
         })
     }
 }
@@ -144,8 +143,8 @@ pub unsafe extern "C" fn sift_l0_scan(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_l0_scan(io, anchor, v, follow_draining, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_l0_scan(io, anchor, v, follow_draining)
         });
     }
 }

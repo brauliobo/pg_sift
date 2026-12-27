@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                     )
                 }?;
                 // SAFETY: decodes full batch via Rust `sift_rs_l0_decode_batch_cols`.
-                let rc2 = unsafe {
+                unsafe {
                     sift_rs_l0_decode_batch_cols(
                         index,
                         rb_ptr.cast(),
@@ -267,12 +267,8 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                         bptr.cast::<u8>(),
                         0,
                         ptr::null(),
-                        &mut eb,
                     )
-                };
-                if rc2 != SiftStatus::Ok {
-                    return Err(err_from_buf(rc2, &eb));
-                }
+                }?;
                 // SAFETY: `bptr` is validated; `bytes` field is at offset 4.
                 let bbytes = unsafe { *bptr.byte_add(4).cast::<u32>() };
                 off = off.saturating_add(bbytes);
@@ -293,12 +289,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
     } else {
         let mut fwd_stamp = CChainStamp::default();
         // SAFETY: computes forward chain stamp via Rust `sift_r3_l0_slab_stamp`.
-        let rc_s = unsafe {
-            sift_r3_l0_slab_stamp(index, part_id, tail, (&raw mut fwd_stamp).cast(), &mut eb)
-        };
-        if rc_s != SiftStatus::Ok {
-            return Err(err_from_buf(rc_s, &eb));
-        }
+        unsafe { sift_r3_l0_slab_stamp(index, part_id, tail, (&raw mut fwd_stamp).cast()) }?;
         if s_stamped
             && s_blk == tail
             && s_stamp.lsn == fwd_stamp.lsn

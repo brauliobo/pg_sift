@@ -131,26 +131,23 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     index_out: *mut *mut HostRel,
     ncols_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut idx = core::ptr::null_mut();
-            let mut blocks_out = 0;
-            crate::guard::host_try(|eb| f2e_open(fcinfo, 0, &mut idx, &mut blocks_out, eb))?;
+        let mut idx = core::ptr::null_mut();
+        let mut blocks_out = 0;
+        crate::guard::host_try(|eb| f2e_open(fcinfo, 0, &mut idx, &mut blocks_out, eb))?;
 
-            let mut result_out = core::ptr::null_mut();
-            if let Err(e) = crate::guard::host_try(|eb| f2e_srf(fcinfo, 0, &mut result_out, eb)) {
-                f2e_close(idx.cast(), true, core::ptr::null_mut());
-                return Err(e);
-            }
+        let mut result_out = core::ptr::null_mut();
+        if let Err(e) = crate::guard::host_try(|eb| f2e_srf(fcinfo, 0, &mut result_out, eb)) {
+            f2e_close(idx.cast(), true, core::ptr::null_mut());
+            return Err(e);
+        }
 
-            let mut simd = core::ptr::null();
-            crate::guard::host_try(|eb| f2e_schema(idx.cast(), ncols_out, &mut simd, eb))?;
-            *index_out = idx.cast();
+        let mut simd = core::ptr::null();
+        crate::guard::host_try(|eb| f2e_schema(idx.cast(), ncols_out, &mut simd, eb))?;
+        *index_out = idx.cast();
 
-            Ok(())
-        })
+        Ok(())
     }
 }
 
@@ -196,14 +193,9 @@ pub(super) unsafe fn sift_f2s3_maint_verify_try(
 pub(super) unsafe fn sift_f2s3_pack_due_try(
     rel: *mut HostRel,
     due_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *due_out = crate::f2::manifest::mf_rt_read::manifest_pack_due_inner(rel)?;
-            Ok(())
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    *due_out = crate::f2::manifest::mf_rt_read::manifest_pack_due_inner(rel)?;
+    Ok(())
 }
 
 pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
@@ -250,13 +242,9 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
             return SiftStatus::Ok;
         }
         let mut item: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
-        let st = crate::f2::storage::part::packed::sift_rs_pack_item(
-            rel,
-            d.cast(),
-            part_id,
-            &mut item,
-            err,
-        );
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::packed::sift_rs_pack_item(rel, d.cast(), part_id, &mut item)
+        });
         if st == SiftStatus::Ok {
             *len_out = u32::from(item.len);
         }
@@ -287,33 +275,25 @@ pub(super) unsafe fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
 pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
     rel: *mut HostRel,
     compat_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-            *compat_out = m.common.compat_flags;
-            Ok(())
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+    *compat_out = m.common.compat_flags;
+    Ok(())
 }
 
 pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let edit = crate::f2::manifest::mf_io::CSiftManifestEdit {
-                part_id: (*e).part_id,
-                key_lo: (*e).key_lo.as_ptr(),
-                ..Default::default()
-            };
-            let _ = crate::f2::manifest::mf_rt_write::manifest_commit_inner(rel, &edit)?;
-            let _ = crate::f2::manifest::fsm_rt_release::reclaim_rel_inner(rel, true, true)?;
-            Ok(())
-        })
+        let edit = crate::f2::manifest::mf_io::CSiftManifestEdit {
+            part_id: (*e).part_id,
+            key_lo: (*e).key_lo.as_ptr(),
+            ..Default::default()
+        };
+        let _ = crate::f2::manifest::mf_rt_write::manifest_commit_inner(rel, &edit)?;
+        let _ = crate::f2::manifest::fsm_rt_release::reclaim_rel_inner(rel, true, true)?;
+        Ok(())
     }
 }
 
@@ -356,44 +336,39 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     is_derived: bool,
     guarded_out: *mut bool,
     meta_out: &mut CInspFastMeta,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut blocks_out = 0;
-            crate::guard::host_try(|eb| {
-                f2e_guard(rel, is_derived, guarded_out, &mut blocks_out, eb)
-            })?;
+        let mut blocks_out = 0;
+        crate::guard::host_try(|eb| f2e_guard(rel, is_derived, guarded_out, &mut blocks_out, eb))?;
 
-            let nb = blocks_out;
-            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-            let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
-            crate::guard::host_try(|eb| {
-                crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut st, eb)
-            })?;
-            let mut hw = 0u32;
-            crate::guard::host_try(|eb| {
-                crate::f2::manifest::fsm_check::sift_rs_fsm_effective_high_water(
-                    rel.cast(),
-                    m.high_water,
-                    nb,
-                    &mut hw,
-                    eb,
-                )
-            })?;
-            let mut fb = (st.quarantine_blocks + st.struct_pending_blocks) as i64 + i64::from(nb)
-                - i64::from(hw);
-            for cb in st.class_blocks {
-                fb += cb as i64;
-            }
-            *meta_out = CInspFastMeta {
-                total_rows: m.total_rows,
-                high_water: m.high_water,
-                nblocks: nb,
-                free_blocks: fb.max(0) as u64,
-            };
-            Ok(())
-        })
+        let nb = blocks_out;
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+        let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
+        crate::guard::host_try(|eb| {
+            crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut st, eb)
+        })?;
+        let mut hw = 0u32;
+        crate::guard::host_try(|eb| {
+            crate::f2::manifest::fsm_check::sift_rs_fsm_effective_high_water(
+                rel.cast(),
+                m.high_water,
+                nb,
+                &mut hw,
+                eb,
+            )
+        })?;
+        let mut fb = (st.quarantine_blocks + st.struct_pending_blocks) as i64 + i64::from(nb)
+            - i64::from(hw);
+        for cb in st.class_blocks {
+            fb += cb as i64;
+        }
+        *meta_out = CInspFastMeta {
+            total_rows: m.total_rows,
+            high_water: m.high_water,
+            nblocks: nb,
+            free_blocks: fb.max(0) as u64,
+        };
+        Ok(())
     }
 }
 
@@ -480,22 +455,19 @@ pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
     out: *mut CInspScopeLens,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut opened_out = false;
-            crate::guard::host_try(|eb| {
-                f2e_scope_lens(rel, part.cast_mut().cast(), out, &mut opened_out, eb)
-            })?;
-            if !opened_out {
-                return Err(sift_host::SiftError::CorruptIndex {
-                    msg: "The scope summary is damaged.".to_owned(),
-                    detail: String::new(),
-                });
-            }
-            Ok(())
-        })
+        let mut opened_out = false;
+        crate::guard::host_try(|eb| {
+            f2e_scope_lens(rel, part.cast_mut().cast(), out, &mut opened_out, eb)
+        })?;
+        if !opened_out {
+            return Err(sift_host::SiftError::CorruptIndex {
+                msg: "The scope summary is damaged.".to_owned(),
+                detail: String::new(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -522,14 +494,11 @@ pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     npages_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let a = crate::f2::manifest::mf_rt_aux::read_col_delta_inner(rel, &*e.cast())?;
-            *npages_out = u64::from(a.npages);
-            Ok(())
-        })
+        let a = crate::f2::manifest::mf_rt_aux::read_col_delta_inner(rel, &*e.cast())?;
+        *npages_out = u64::from(a.npages);
+        Ok(())
     }
 }
 

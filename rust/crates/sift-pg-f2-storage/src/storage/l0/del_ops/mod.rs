@@ -298,8 +298,8 @@ pub unsafe extern "C" fn sift_pend_del_stamp(
     scope: c_int,
 ) -> CChainStamp {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, core::mem::zeroed(), |st, eb| {
-            pend::sift_r3_pend_del_stamp(rel, part_id, head, scope, st, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |st| {
+            pend::sift_r3_pend_del_stamp(rel, part_id, head, scope, st)
         })
     }
 }
@@ -356,7 +356,11 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to Rust `sift_r3_pend_del_stamp` with `SIFT_PD_CHAIN_UNSETTLED (1)`.
-    unsafe { pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out)
+        })
+    }
 }
 
 /// Pure-Rust replacement for `sift_r3_del_bulk_try`.
@@ -375,7 +379,9 @@ pub(crate) unsafe fn sift_r3_del_bulk_try(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust `sift_r3_del_bulk_range` (handles both null and non-null `key_hi`).
     unsafe {
-        delete::sift_r3_del_bulk_range(rel, part_id, key_lo, key_hi, recs, n, fold, spec, out, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            delete::sift_r3_del_bulk_range(rel, part_id, key_lo, key_hi, recs, n, fold, spec, out)
+        })
     }
 }
 
@@ -391,15 +397,16 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
     let mut ignored = false;
     // SAFETY: delegates to Rust `sift_r3_l0_slab_flush_at`.
     unsafe {
-        crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-            rel,
-            part_id,
-            key_lo,
-            spec,
-            blk,
-            &mut ignored,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
+                rel,
+                part_id,
+                key_lo,
+                spec,
+                blk,
+                &mut ignored,
+            )
+        })
     }
 }
 

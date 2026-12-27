@@ -1,4 +1,3 @@
-use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
@@ -275,7 +274,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
                 let mut nrows_ok = false;
                 // SAFETY: loads selective chunks for granule `gl` into `load_cx`.
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
                         pp.part,
@@ -286,9 +285,8 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         pv.load_cx,
                         view.as_mut_ptr(),
                         &mut nrows_ok,
-                        eb,
                     )
-                })?;
+                }?;
                 if !nrows_ok {
                     if !why.is_null() {
                         // SAFETY: `why` is writable.

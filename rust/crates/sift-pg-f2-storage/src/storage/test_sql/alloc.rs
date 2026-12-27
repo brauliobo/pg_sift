@@ -211,7 +211,9 @@ pub fn sql_f2_release_uncommitted(
     let st = (0..arg_i32(fcinfo, 1)?).fold(sift_abi::SiftStatus::Ok, |st, _| match st {
         // SAFETY: `guard` is armed and `blk` is writable.
         sift_abi::SiftStatus::Ok => unsafe {
-            sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk, &mut eb)
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk)
+            })
         },
         failed => failed,
     });
@@ -285,8 +287,11 @@ pub fn sql_f2_tail_shrink(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     // SAFETY: `CSiftTailShrinkResult` is POD.
     let mut r: CSiftTailShrinkResult = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_fsm_tail_shrink` returns `SiftStatus`.
-    let st = unsafe { sift_rs_fsm_tail_shrink(rel.raw(), false, &mut r, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_fsm_tail_shrink(rel.raw(), false, &mut r)
+        })
+    };
     check_st(st, &eb)?;
     let m = col_meta_read(rel.raw())?;
     let nblocks = rel_info(rel.raw(), false)?.nblocks;
@@ -499,7 +504,6 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     let mut bad = 0u64;
     let mut rows = 0u64;
     let mut encs = String::new();
-    let mut eb = SiftErrBuf::zeroed();
 
     for g in 0..ng {
         let (_rec, gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
@@ -516,26 +520,11 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mut s: Vec<CStrCell> = vec![unsafe { zeroed() }; nr];
         // SAFETY: granule readers return `SiftStatus`.
         unsafe {
-            check_st(
-                sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr(), &mut eb),
-                &eb,
-            )?;
-            check_st(
-                sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr(), &mut eb),
-                &eb,
-            )?;
-            check_st(
-                sift_rs_granule_strs_range(&v, 1, 0, nr as c_int, true, s.as_mut_ptr(), &mut eb),
-                &eb,
-            )?;
-            check_st(
-                sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr(), &mut eb),
-                &eb,
-            )?;
-            check_st(
-                sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr(), &mut eb),
-                &eb,
-            )?;
+            sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr())?;
+            sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr())?;
+            sift_rs_granule_strs_range(&v, 1, 0, nr as c_int, true, s.as_mut_ptr())?;
+            sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr())?;
+            sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr())?;
         }
         // SAFETY: `tids_ptr` has `nr` entries.
         let tids = unsafe { slice::from_raw_parts(tids_ptr, nr) };

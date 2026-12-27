@@ -155,14 +155,14 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
     let flags = crate::pg_leaf::rel_flags(rel);
     if unsafe { sift_f2_pg_rel_needs_wal(rel) } && (flags & 32) == 0 {
         let mut x = crate::types::CSiftXlog::default();
-        host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(rel, &mut x, eb) })?;
+        unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
         let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
-        host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0, eb) })?;
+        unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0) }?;
         if dbuf != 0 {
-            host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1, eb) })?;
+            unsafe { sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1) }?;
         }
         unsafe { sift_rs_cdxl_apply(p0.cast(), p1.cast(), b_ptr) };
-        host_try(|eb| unsafe { sift_f2_pg_xlog_finish_try(&mut x, eb) })?;
+        unsafe { sift_f2_pg_xlog_finish_try(&mut x) }?;
         return Ok(());
     }
     // SAFETY: `b_ptr` is valid non-null pointer.
@@ -339,18 +339,16 @@ pub unsafe fn sift_rs_cddir_xlog_append(
     if unsafe { sift_f2_pg_rel_needs_wal(rel) } && (flags & 32) == 0 {
         let dblk = unsafe { sift_f2_pg_buf_blkno(dbuf) };
         let mut x = crate::types::CSiftXlog::default();
-        host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(rel, &mut x, eb) })?;
+        unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
         let (mut dp, mut tp) = (ptr::null_mut(), ptr::null_mut());
-        host_try(|eb| unsafe {
-            sift_f2_pg_xlog_register_try(&mut x, dbuf, if is_new { 1 } else { 0 }, &mut dp, eb)
-        })?;
+        unsafe { sift_f2_pg_xlog_register_try(&mut x, dbuf, if is_new { 1 } else { 0 }, &mut dp) }?;
         if has_tail {
-            host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(&mut x, tbuf, 0, &mut tp, eb) })?;
+            unsafe { sift_f2_pg_xlog_register_try(&mut x, tbuf, 0, &mut tp) }?;
         }
         unsafe {
             sift_rs_cddir_apply_both(dp, dblk, tp, rec, newhdr, ents.cast(), cov.cast(), ncov)
         };
-        host_try(|eb| unsafe { sift_f2_pg_xlog_finish_try(&mut x, eb) })?;
+        unsafe { sift_f2_pg_xlog_finish_try(&mut x) }?;
     } else {
         let mut dummy_pid = 0u32;
         crate::guard::host_try(|eb| {

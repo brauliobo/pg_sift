@@ -304,17 +304,10 @@ pub unsafe fn sift_r3_l0_slab_is_dir(
     _part_id: u64,
     blk: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0_hot_is_dir_try(rel, blk, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_l0_hot_is_dir_try(rel, blk, out) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -637,13 +630,10 @@ pub unsafe fn sift_r3_l0_lock_range(
     key_hi: *const u8,
     entry_out: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = lock_range_impl(rel, part_id, key_lo, key_hi, entry_out)? };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = lock_range_impl(rel, part_id, key_lo, key_hi, entry_out)? };
+    Ok(())
 }
 
 /// # Safety

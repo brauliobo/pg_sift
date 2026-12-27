@@ -11,7 +11,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use super::map_cells::CSiftStrCell;
 use super::over_core::CSiftF2ScopeCell;
 use super::{host_out, host_palloc};
-use crate::ffi_guard;
 
 const MEM_STR_CACHE_SIZE: usize = 256;
 const MEM_STR_CACHE_MASK: usize = MEM_STR_CACHE_SIZE - 1;
@@ -82,48 +81,45 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
     sc: *const c_void,
     write: bool,
     out: *mut *mut CSiftF2Mem,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut map: *mut c_void = ptr::null_mut();
-        let mut store_oid = 0u32;
-        let (map_out, oid_out) = (&raw mut map, &raw mut store_oid);
-        let ok: bool = host_out(|ok, eb| {
-            // SAFETY: opens scope relation, keymap, and finds keystore oid.
-            unsafe {
-                sift_f2b_hook_mem_open_init(
-                    heap,
-                    index,
-                    store.cast(),
-                    sc.cast(),
-                    write,
-                    map_out,
-                    oid_out,
-                    ok,
-                    eb,
-                )
-            }
-        })?;
-        if !ok {
-            // SAFETY: writes null output.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
-        let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem;
-        // SAFETY: initializes `SiftF2Mem`.
+) -> Result<(), sift_host::SiftError> {
+    let mut map: *mut c_void = ptr::null_mut();
+    let mut store_oid = 0u32;
+    let (map_out, oid_out) = (&raw mut map, &raw mut store_oid);
+    let ok: bool = host_out(|ok, eb| {
+        // SAFETY: opens scope relation, keymap, and finds keystore oid.
         unsafe {
-            *mem = CSiftF2Mem {
-                map,
-                store_oid,
-                pad0: 0,
-                store: ptr::null_mut(),
-                holds: 0,
-                pad1: 0,
-            };
-            *out = mem;
+            sift_f2b_hook_mem_open_init(
+                heap,
+                index,
+                store.cast(),
+                sc.cast(),
+                write,
+                map_out,
+                oid_out,
+                ok,
+                eb,
+            )
         }
-        Ok(())
-    })
+    })?;
+    if !ok {
+        // SAFETY: writes null output.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem;
+    // SAFETY: initializes `SiftF2Mem`.
+    unsafe {
+        *mem = CSiftF2Mem {
+            map,
+            store_oid,
+            pad0: 0,
+            store: ptr::null_mut(),
+            holds: 0,
+            pad1: 0,
+        };
+        *out = mem;
+    }
+    Ok(())
 }
 
 #[inline]

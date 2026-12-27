@@ -329,7 +329,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             let attlen = unsafe { *att.byte_add(pg_layout().att_len).cast::<i16>() };
             if attlen == -1 {
                 let mut d = 0u64;
-                host_try(|eb| unsafe { sift_r3_rs_num64_datum(io.i0, io.c as u8, &mut d, eb) })?;
+                unsafe { sift_r3_rs_num64_datum(io.i0, io.c as u8, &mut d) }?;
                 io.u0 = d;
             } else {
                 io.u0 = match attlen {

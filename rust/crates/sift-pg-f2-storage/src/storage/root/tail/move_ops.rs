@@ -99,9 +99,7 @@ unsafe fn find_part(
     let mut left = SIFT_TAIL_LIST_PAGES;
     let mut np: c_int = 0;
     let mut parts_ptr = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_f2s3_tail_mf_parts_bounded_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe {
+    unsafe {
         sift_f2s3_tail_mf_parts_bounded_try(
             rel,
             &entry,
@@ -109,12 +107,8 @@ unsafe fn find_part(
             &mut left,
             ptr::null_mut(),
             &mut parts_ptr,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     if parts_ptr.is_null() {
         return Ok(None);
     }
@@ -144,13 +138,11 @@ unsafe fn alloc_pieces(
     whole: Option<&Pick>,
     out: &mut [CExtent],
 ) -> Result<usize, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
     let mut n: c_int = 0;
     let max = out.len() as c_int;
     let first_cut = whole.map_or(cut, |w| w.below_part);
     let exact = whole.is_none();
-    // SAFETY: `sift_f2s3_tail_fsm_alloc_below_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe {
+    unsafe {
         sift_f2s3_tail_fsm_alloc_below_try(
             rel,
             want,
@@ -159,16 +151,12 @@ unsafe fn alloc_pieces(
             out.as_mut_ptr(),
             max,
             &mut n,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     if n == 0 {
         if let Some(w) = whole {
             if w.below_cut > w.below_part {
-                let st = unsafe {
+                unsafe {
                     sift_f2s3_tail_fsm_alloc_below_try(
                         rel,
                         want,
@@ -177,12 +165,8 @@ unsafe fn alloc_pieces(
                         out.as_mut_ptr(),
                         max,
                         &mut n,
-                        &mut eb,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                }?;
             }
         }
     }
@@ -223,16 +207,17 @@ unsafe fn alloc_below_extents(
     let mut n: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_f2s3_tail_fsm_alloc_below_try(
-            rel,
-            blocks,
-            below,
-            false,
-            ext.as_mut_ptr(),
-            ext.len() as c_int,
-            &mut n,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_f2s3_tail_fsm_alloc_below_try(
+                rel,
+                blocks,
+                below,
+                false,
+                ext.as_mut_ptr(),
+                ext.len() as c_int,
+                &mut n,
+            )
+        })
     };
     check_eb(st, &eb)?;
     Ok(n)
@@ -269,16 +254,17 @@ unsafe fn move_dv(
         let mut dst: CExtent = unsafe { zeroed() };
         let mut got: c_int = 0;
         let st = unsafe {
-            sift_f2s3_tail_fsm_alloc_below_try(
-                rel,
-                u64::from(ex.nblocks),
-                cut,
-                true,
-                &mut dst,
-                1,
-                &mut got,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_f2s3_tail_fsm_alloc_below_try(
+                    rel,
+                    u64::from(ex.nblocks),
+                    cut,
+                    true,
+                    &mut dst,
+                    1,
+                    &mut got,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             let _ = unsafe { release_extents(rel, &to) };

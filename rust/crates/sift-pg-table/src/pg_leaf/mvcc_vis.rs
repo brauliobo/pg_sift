@@ -126,7 +126,7 @@ pub unsafe fn vis_dirty_point_try(
         return Ok(());
     }
     let mut guarded = false;
-    host_try(|eb| unsafe { sift_rs_r3_horizon_read_guard(vr.rel, &mut guarded, eb) })?;
+    unsafe { sift_rs_r3_horizon_read_guard(vr.rel, &mut guarded) }?;
     let dead = {
         let _hg = HorizonGuard {
             rel: vr.rel,

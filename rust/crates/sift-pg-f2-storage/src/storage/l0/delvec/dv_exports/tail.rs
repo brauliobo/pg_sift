@@ -127,12 +127,9 @@ pub unsafe fn sift_r3_dv_walk_begin(
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        dv_walk_begin_impl(unsafe { &mut *w }, rel, desc, granule_rows)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    dv_walk_begin_impl(unsafe { &mut *w }, rel, desc, granule_rows)
 }
 
 /// # Safety
@@ -141,15 +138,12 @@ pub unsafe fn sift_r3_dv_walk_next(
     w: *mut CDvWalk,
     g: *mut CDvGran,
     out_more: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let more = dv_walk_next_impl(unsafe { &mut *w }, unsafe { &mut *g })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_more = more };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let more = dv_walk_next_impl(unsafe { &mut *w }, unsafe { &mut *g })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_more = more };
+    Ok(())
 }
 
 /// # Safety
@@ -160,85 +154,81 @@ pub unsafe fn sift_r3_dv_read_masks(
     dir: *const CGranuleDesc,
     ngranules: u32,
     out: *mut *mut CDvMask,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let caller = unsafe { sift_r3_mcxt_current() };
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let scratch =
+        unsafe { sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr(), &mut eb) };
+    if scratch.is_null() {
+        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+    }
+    let masks = scope_alloc(
+        (ngranules.max(1) as usize) * core::mem::size_of::<CDvMask>(),
+        true,
+    )?
+    .cast::<CDvMask>();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        let _ = sift_r3_mcxt_switch(scratch);
+    }
+    let res = (|| -> Result<(), SiftError> {
+        let rows = scope_alloc((ngranules.max(1) as usize) * 2, false)?.cast::<u16>();
+        for i in 0..ngranules as usize {
+            // `nrows` is at offset 12 in `SiftGranuleDesc` (64 bytes).
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let nr = unsafe { *dir.byte_add(i * 64 + 12).cast::<u16>() };
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *rows.add(i) = nr };
+        }
+        let mut hc = CXidHorizonCacheBuf([0; 528]);
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let caller = unsafe { sift_r3_mcxt_current() };
-        let mut eb = SiftErrBuf::zeroed();
+        unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let scratch = unsafe {
-            sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr(), &mut eb)
-        };
-        if scratch.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
-        let masks = scope_alloc(
-            (ngranules.max(1) as usize) * core::mem::size_of::<CDvMask>(),
-            true,
-        )?
-        .cast::<CDvMask>();
+        let mut walk = unsafe { core::mem::zeroed::<CDvWalk>() };
+        dv_walk_begin_impl(&mut walk, rel, desc, rows)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            let _ = sift_r3_mcxt_switch(scratch);
-        }
-        let res = (|| -> Result<(), SiftError> {
-            let rows = scope_alloc((ngranules.max(1) as usize) * 2, false)?.cast::<u16>();
-            for i in 0..ngranules as usize {
-                // `nrows` is at offset 12 in `SiftGranuleDesc` (64 bytes).
+        let mut g = unsafe { core::mem::zeroed::<CDvGran>() };
+        while dv_walk_next_impl(&mut walk, &mut g)? {
+            let _ = gran_unabort(&mut g, &mut hc)?;
+            if g.ndead > 0 {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let nr = unsafe { *dir.byte_add(i * 64 + 12).cast::<u16>() };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *rows.add(i) = nr };
-            }
-            let mut hc = CXidHorizonCacheBuf([0; 528]);
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let mut walk = unsafe { core::mem::zeroed::<CDvWalk>() };
-            dv_walk_begin_impl(&mut walk, rel, desc, rows)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let mut g = unsafe { core::mem::zeroed::<CDvGran>() };
-            while dv_walk_next_impl(&mut walk, &mut g)? {
-                let _ = gran_unabort(&mut g, &mut hc)?;
-                if g.ndead > 0 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        let _ = sift_r3_mcxt_switch(caller);
-                    }
-                    let words = (g.granule_rows as usize).div_ceil(64);
-                    let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-                    for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
-                    }
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        *masks.add(g.granule_id as usize) = CDvMask {
-                            bits,
-                            ndead: g.ndead,
-                            _pad: 0,
-                        };
-                        let _ = sift_r3_mcxt_switch(scratch);
-                    }
+                unsafe {
+                    let _ = sift_r3_mcxt_switch(caller);
                 }
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_dv_gran_free(&mut g) };
+                let words = (g.granule_rows as usize).div_ceil(64);
+                let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
+                for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
+                }
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    *masks.add(g.granule_id as usize) = CDvMask {
+                        bits,
+                        ndead: g.ndead,
+                        _pad: 0,
+                    };
+                    let _ = sift_r3_mcxt_switch(scratch);
+                }
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_dv_walk_end(&mut walk) };
-            Ok(())
-        })();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            let _ = sift_r3_mcxt_switch(caller);
-            sift_r3_dv_delete_release_cx(scratch);
+            unsafe { sift_dv_gran_free(&mut g) };
         }
-        res?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = masks };
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_dv_walk_end(&mut walk) };
         Ok(())
-    })
+    })();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        let _ = sift_r3_mcxt_switch(caller);
+        sift_r3_dv_delete_release_cx(scratch);
+    }
+    res?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = masks };
+    Ok(())
 }
 
 /// # Safety
@@ -249,71 +239,68 @@ pub unsafe fn sift_r3_dv_image_read(
     granule_rows: *const u16,
     unaborted: *mut bool,
     out: *mut *mut CDvImage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_dv_count_image_walk() };
-        let img = scope_alloc(core::mem::size_of::<CDvImage>(), true)?.cast::<CDvImage>();
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_dv_count_image_walk() };
+    let img = scope_alloc(core::mem::size_of::<CDvImage>(), true)?.cast::<CDvImage>();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut w = unsafe { core::mem::zeroed::<CDvWalk>() };
+    dv_walk_begin_impl(&mut w, rel, desc, granule_rows)?;
+    let mut hc = CXidHorizonCacheBuf([0; 528]);
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let h = unsafe { &*w.bytes.cast::<CDvHeaderData>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let cap = (h.ndirty_granules as usize) + (unsafe { (*w.tail).ndirty } as usize) + 1;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        (*img).bytes = w.bytes;
+        (*img).base_len = w.base_len;
+        (*img).g = alloc_huge(cap * core::mem::size_of::<ImageGran>(), false)?.cast();
+        *unaborted = false;
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut g = unsafe { core::mem::zeroed::<CDvGran>() };
+    while dv_walk_next_impl(&mut w, &mut g)? {
+        let dropped = gran_unabort(&mut g, &mut hc)?;
+        let whole = !w.patched && !dropped;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut w = unsafe { core::mem::zeroed::<CDvWalk>() };
-        dv_walk_begin_impl(&mut w, rel, desc, granule_rows)?;
-        let mut hc = CXidHorizonCacheBuf([0; 528]);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let h = unsafe { &*w.bytes.cast::<CDvHeaderData>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cap = (h.ndirty_granules as usize) + (unsafe { (*w.tail).ndirty } as usize) + 1;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            (*img).bytes = w.bytes;
-            (*img).base_len = w.base_len;
-            (*img).g = alloc_huge(cap * core::mem::size_of::<ImageGran>(), false)?.cast();
-            *unaborted = false;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut g = unsafe { core::mem::zeroed::<CDvGran>() };
-        while dv_walk_next_impl(&mut w, &mut g)? {
-            let dropped = gran_unabort(&mut g, &mut hc)?;
-            let whole = !w.patched && !dropped;
+        unsafe { *unaborted |= dropped };
+        if g.ndead > 0 {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *unaborted |= dropped };
-            if g.ndead > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let idx = unsafe { (*img).n as usize };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    (*img).n += 1;
-                    *(*img).g.add(idx) = if whole {
-                        ImageGran {
-                            granule_id: g.granule_id,
-                            _pad: 0,
-                            ent: w.ent,
-                            patch: core::mem::zeroed(),
-                        }
-                    } else {
-                        ImageGran {
-                            granule_id: g.granule_id,
-                            _pad: 0,
-                            ent: ptr::null(),
-                            patch: g,
-                        }
-                    };
-                }
-            }
-            if g.ndead == 0 || whole {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_dv_gran_free(&mut g) };
+            let idx = unsafe { (*img).n as usize };
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                (*img).n += 1;
+                *(*img).g.add(idx) = if whole {
+                    ImageGran {
+                        granule_id: g.granule_id,
+                        _pad: 0,
+                        ent: w.ent,
+                        patch: core::mem::zeroed(),
+                    }
+                } else {
+                    ImageGran {
+                        granule_id: g.granule_id,
+                        _pad: 0,
+                        ent: ptr::null(),
+                        patch: g,
+                    }
+                };
             }
         }
-        w.bytes = ptr::null();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_dv_walk_end(&mut w) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = img };
-        Ok(())
-    })
+        if g.ndead == 0 || whole {
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_dv_gran_free(&mut g) };
+        }
+    }
+    w.bytes = ptr::null();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_dv_walk_end(&mut w) };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = img };
+    Ok(())
 }
 
 /// # Safety

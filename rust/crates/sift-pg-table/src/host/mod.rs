@@ -4,6 +4,8 @@
 use std::sync::OnceLock;
 
 macro_rules! host_type {
+    (rs_try, ($($t:ty),*), $r:ty) => { unsafe fn($($t,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };
+    (c_try, ($($t:ty),*), $r:ty) => { unsafe extern "C" fn($($t,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };
     (c_unsafe, ($($t:ty),*), $r:ty) => { unsafe extern "C" fn($($t),*) -> $r };
     (c_safe, ($($t:ty),*), $r:ty) => { extern "C" fn($($t),*) -> $r };
     (rs_unsafe, ($($t:ty),*), $r:ty) => { unsafe fn($($t),*) -> $r };
@@ -11,6 +13,17 @@ macro_rules! host_type {
 }
 
 macro_rules! host_call {
+    (rs_try $($rest:tt)*) => { host_call!(@fallible $($rest)*); };
+    (c_try $($rest:tt)*) => { host_call!(@fallible $($rest)*); };
+    (@fallible $g:ident $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
+        $(#[$m])*
+        #[inline]
+        /// # Safety
+        /// The contract of the registered target.
+        pub unsafe fn $n($($a: $t),*) -> Result<(), sift_host::SiftError> {
+            sift_pg_base::guard::host_try(|err| unsafe { ($crate::host::host().$g.$n)($($a,)* err) })
+        }
+    };
     (@unsafe [$($abi:tt)*] $g:ident $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
         $(#[$m])*
         #[inline]

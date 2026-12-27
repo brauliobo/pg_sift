@@ -11,7 +11,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC, err_from_buf};
-use sift_pg_base::guard::host_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -359,9 +358,7 @@ fn scan_granule_impl(
         };
         let mut keyed = false;
         // SAFETY: computes current map key inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_cds_map_key_now_try(s.rel, s.vis, entry, pin, tv, &mut now, &mut keyed, eb)
-        })?;
+        unsafe { sift_r3_cds_map_key_now_try(s.rel, s.vis, entry, pin, tv, &mut now, &mut keyed) }?;
         now.one_granule = !whole;
         now.granule = if whole { 0 } else { granule_id };
 
@@ -518,7 +515,7 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     let s = unsafe { &mut *ds };
     s.cur_key = None;
     // SAFETY: executes point tail read under `SiftStructRead` inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_cds_point_read_try(
             s.rel,
             s.vis,
@@ -529,9 +526,8 @@ pub unsafe fn sift_rs_col_delta_scan_point(
             ds.cast(),
             map_out,
             current_out,
-            eb,
         )
-    })?;
+    }?;
     Ok(())
 }
 

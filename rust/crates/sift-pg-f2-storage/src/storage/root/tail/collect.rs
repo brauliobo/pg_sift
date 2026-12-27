@@ -176,12 +176,8 @@ pub(super) unsafe fn part_blocks_try(
 ) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_part_blocks` returns `SiftStatus` without longjmping.
-    let st = unsafe { sift_r3_part_blocks(part.cast(), &mut n, &mut ext, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_part_blocks(part.cast(), &mut n, &mut ext) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
 
@@ -373,13 +369,7 @@ pub(super) unsafe fn tail_collect(
             // SAFETY: `CSiftManifestRead` is POD.
             let mut leaf: CSiftManifestRead = unsafe { zeroed() };
             let mut path_hi = 0u32;
-            // SAFETY: `sift_f2s3_tail_mf_leaf_from_try` uses `SIFT_HOST_TRY`.
-            let st = unsafe {
-                sift_f2s3_tail_mf_leaf_from_try(rel, key.as_ptr(), &mut leaf, &mut path_hi, &mut eb)
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2s3_tail_mf_leaf_from_try(rel, key.as_ptr(), &mut leaf, &mut path_hi) }?;
             let mut full = false;
             let leaf_res = (|| -> Result<(), SiftError> {
                 let nleaf = usize::try_from(leaf.n).unwrap_or(0);
@@ -408,8 +398,7 @@ pub(super) unsafe fn tail_collect(
                     };
                     let (pages, streamed) = if resuming {
                         let mut reads: c_int = 0;
-                        // SAFETY: `sift_f2s3_tail_mf_stream_partlist_try` uses `SIFT_HOST_TRY`.
-                        let st = unsafe {
+                        unsafe {
                             sift_f2s3_tail_mf_stream_partlist_try(
                                 rel,
                                 e,
@@ -419,18 +408,13 @@ pub(super) unsafe fn tail_collect(
                                 &mut list.nparts,
                                 &mut list.highest,
                                 &mut reads,
-                                &mut eb,
                             )
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        }?;
                         left -= left.min(reads);
                         (reads, true)
                     } else {
                         let mut avail = left;
-                        // SAFETY: `sift_f2s3_tail_mf_parts_bounded_try` uses `SIFT_HOST_TRY`.
-                        let st = unsafe {
+                        unsafe {
                             sift_f2s3_tail_mf_parts_bounded_try(
                                 rel,
                                 e,
@@ -438,12 +422,8 @@ pub(super) unsafe fn tail_collect(
                                 &mut avail,
                                 &mut list.highest,
                                 &mut list.parts,
-                                &mut eb,
                             )
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        }?;
                         left = avail;
                         (before - left, false)
                     };
@@ -598,12 +578,7 @@ pub(super) unsafe fn tail_relist(
     // SAFETY: testing phase counter.
     unsafe { sift_f2s3_tail_visit(4) };
     let mut committed = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_f2s3_tail_mf_relist_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_tail_mf_relist_try(rel, e, version, &mut committed, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_tail_mf_relist_try(rel, e, version, &mut committed) }?;
     Ok(committed)
 }
 
@@ -646,20 +621,15 @@ pub(super) unsafe fn tail_rehome_manifest(
                 return Ok(false);
             }
         } else {
-            // SAFETY: `sift_f2s3_tail_mf_commit_flag_try` uses `SIFT_HOST_TRY`.
-            let st = unsafe {
+            unsafe {
                 sift_f2s3_tail_mf_commit_flag_try(
                     rel,
                     e.part_id,
                     e.key_lo.as_ptr(),
                     act == 3,
                     false,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
         }
         // action 3 = `sift_fsm_reclaim_exclusive(rel, true)`.
         let st = unsafe {
@@ -678,19 +648,9 @@ pub(super) unsafe fn tail_rehome_manifest(
         }
         if has_sdir {
             let e = &lists[0].entry;
-            let st = unsafe {
-                sift_f2s3_tail_mf_commit_flag_try(
-                    rel,
-                    e.part_id,
-                    e.key_lo.as_ptr(),
-                    false,
-                    true,
-                    &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe {
+                sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), false, true)
+            }?;
             let st = unsafe {
                 sift_f2s3_tail_fsm_action_try(
                     rel,

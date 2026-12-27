@@ -167,7 +167,7 @@ unsafe fn pin_tidx_res(
     pin: *mut c_void,
 ) -> Result<*const CSiftTidIndexEntry, SiftError> {
     let mut out: *const c_void = ptr::null();
-    host_try(|eb| unsafe { sift_r3_pin_tidx(rel, pin, &mut out, eb) })?;
+    unsafe { sift_r3_pin_tidx(rel, pin, &mut out) }?;
     Ok(out.cast())
 }
 
@@ -251,7 +251,7 @@ unsafe fn pend_dead_res(
         0
     };
     let mut log: *const c_void = ptr::null();
-    host_try(|eb| unsafe { sift_rs_pend_del_log(vr.rel, e.cast(), ver, epoch, &mut log, eb) })?;
+    unsafe { sift_rs_pend_del_log(vr.rel, e.cast(), ver, epoch, &mut log) }?;
     let mut i = if log.is_null() {
         -1
     } else {
@@ -401,7 +401,7 @@ pub unsafe fn pending_index_head_res(
     let mut recs: *mut CPendDelRec = ptr::null_mut();
     let res = (|| -> Result<*mut c_void, SiftError> {
         if head != INVALID_BLOCK_NUMBER {
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_pend_del_read_chain(
                     rel,
                     pid,
@@ -415,9 +415,8 @@ pub unsafe fn pending_index_head_res(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     &mut recs,
-                    eb,
                 )
-            })?;
+            }?;
         }
         let mut dead = Vec::with_capacity((n.max(0) + nst.max(0)) as usize);
         for &rec in unsafe { sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) } {
@@ -439,9 +438,7 @@ pub unsafe fn pending_index_head_res(
             return Ok(ptr::null_mut());
         }
         let mut idx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as c_int, &mut idx, eb)
-        })?;
+        unsafe { sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as c_int, &mut idx) }?;
         Ok(idx.cast())
     })();
     if !recs.is_null() {

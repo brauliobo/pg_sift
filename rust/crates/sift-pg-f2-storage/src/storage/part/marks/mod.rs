@@ -615,8 +615,8 @@ pub unsafe extern "C" fn sift_part_key_marks(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_rs_part_key_marks(p_0, p_1, p_2, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
+            sift_rs_part_key_marks(p_0, p_1, p_2, out)
         })
     }
 }
@@ -626,26 +626,22 @@ pub unsafe fn sift_rs_part_key_marks(
     cpart: *const c_void,
     f: *const c_void,
     km_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut spec = CKeySpec::default();
-        // SAFETY: checks whether relation has a key spec.
-        if !unsafe { sift_f2_rel_key_spec(f, &mut spec) } {
-            // SAFETY: `km_out` is writable.
-            unsafe { *km_out = ptr::null() };
-            return Ok(());
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads/caches key marks under SIFT_HOST_TRY.
-        let st = unsafe {
-            sift_f2d_part_key_marks_load_try(rel, cpart.cast_mut(), &spec, km_out, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut spec = CKeySpec::default();
+    // SAFETY: checks whether relation has a key spec.
+    if !unsafe { sift_f2_rel_key_spec(f, &mut spec) } {
+        // SAFETY: `km_out` is writable.
+        unsafe { *km_out = ptr::null() };
+        return Ok(());
+    }
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reads/caches key marks under SIFT_HOST_TRY.
+    let st =
+        unsafe { sift_f2d_part_key_marks_load_try(rel, cpart.cast_mut(), &spec, km_out, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 #[inline]

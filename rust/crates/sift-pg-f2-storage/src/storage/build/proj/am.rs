@@ -84,8 +84,7 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     xmin: u32,
     key: *const u8,
     cells: *const CCell,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
             rb.cast(),
@@ -96,7 +95,6 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
             key,
             cells,
             ptr::null(),
-            err,
         )
     }
 }
@@ -426,19 +424,15 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             if cur_n > 0 && cur_mem >= budget {
                 spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: appends row into `rows`.
-                unsafe {
-                    sift_r3_pa_rowbuf_add_try(
-                        rows,
-                        tid,
-                        FROZEN_TRANSACTION_ID,
-                        key.as_ptr(),
-                        cells.as_ptr(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_r3_pa_rowbuf_add_try(
+                    rows,
+                    tid,
+                    FROZEN_TRANSACTION_ID,
+                    key.as_ptr(),
+                    cells.as_ptr(),
+                )
+            }?;
         }
         // SAFETY: closes cursor after reading all rows.
         unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
@@ -483,19 +477,15 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     )?;
                 }
                 let run = &mut runs[idx];
-                crate::guard::host_try(|eb| {
-                    // SAFETY: adds run head row into `rows`.
-                    unsafe {
-                        sift_r3_pa_rowbuf_add_try(
-                            rows,
-                            run.tid,
-                            FROZEN_TRANSACTION_ID,
-                            run.key.as_ptr(),
-                            run.cells.as_ptr(),
-                            eb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    sift_r3_pa_rowbuf_add_try(
+                        rows,
+                        run.tid,
+                        FROZEN_TRANSACTION_ID,
+                        run.key.as_ptr(),
+                        run.cells.as_ptr(),
+                    )
+                }?;
                 if run_read_row(run, &kinds)? {
                     heap_m.update_head(run.key, run.tid);
                 } else {

@@ -7,10 +7,8 @@ use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shred::jsonb::shred_held_int as rs_shred_held_int;
 
-use crate::ffi_guard;
 use crate::host::types::CSiftShredSpec;
 #[cfg(not(feature = "host-pg"))]
 use crate::shred::abi::SIFT_SHRED_SKIP;
@@ -309,65 +307,54 @@ pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut
 // ---- Fallible `SiftStatus` exports (called via `SIFT_RS_CALL` on PG, or direct on host-embed) ----
 
 /// # Safety
-/// `spec` valid; `limits` null or valid; `out` and `err` writable.
+/// `spec` valid; `limits` null or valid; `out` writable.
 pub unsafe fn sift_rs_shred_create(
     spec: *const CSiftShredSpec,
     limits: *const CSiftShredLimits,
     cached: bool,
     out: *mut *mut CSiftShred,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `spec`, `limits`, `out`.
-        let sh = unsafe { shred_create_impl(spec, limits, cached)? };
-        // SAFETY: caller guarantees `out` is writable.
-        unsafe { *out = sh };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `spec`, `limits`, `out`.
+    let sh = unsafe { shred_create_impl(spec, limits, cached)? };
+    // SAFETY: caller guarantees `out` is writable.
+    unsafe { *out = sh };
+    Ok(())
 }
 
 /// # Safety
 /// `sh` valid; `err` null or writable.
-pub unsafe fn sift_rs_shred_begin(sh: *mut CSiftShred, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh`.
-        unsafe { shred_begin_impl(sh) }
-    })
+pub unsafe fn sift_rs_shred_begin(sh: *mut CSiftShred) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh`.
+    unsafe { shred_begin_impl(sh) }
 }
 
 /// # Safety
-/// `sh` valid; `key[..len]` readable; `out` and `err` writable.
+/// `sh` valid; `key[..len]` readable; `out` writable.
 pub unsafe fn sift_rs_shred_key(
     sh: *mut CSiftShred,
     key: *const c_char,
     len: c_int,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh` and `key[..len]`.
-        let act = unsafe { shred_key_impl(sh, key, len)? };
-        // SAFETY: caller guarantees `out` is writable.
-        unsafe { *out = act };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh` and `key[..len]`.
+    let act = unsafe { shred_key_impl(sh, key, len)? };
+    // SAFETY: caller guarantees `out` is writable.
+    unsafe { *out = act };
+    Ok(())
 }
 
 /// # Safety
-/// `sh` valid; `out` and `err` writable.
+/// `sh` valid; `out` writable.
 pub unsafe fn sift_rs_shred_enter(
     sh: *mut CSiftShred,
     is_array: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh`.
-        let entered = unsafe { shred_enter_impl(sh, is_array)? };
-        // SAFETY: caller guarantees `out` is writable.
-        unsafe { *out = entered };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh`.
+    let entered = unsafe { shred_enter_impl(sh, is_array)? };
+    // SAFETY: caller guarantees `out` is writable.
+    unsafe { *out = entered };
+    Ok(())
 }
 
 /// # Safety
@@ -408,11 +395,9 @@ pub unsafe fn sift_rs_shred_number(
 
 /// # Safety
 /// `sh` valid; `err` null or writable.
-pub unsafe fn sift_rs_shred_finish(sh: *mut CSiftShred, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh`.
-        unsafe { shred_finish_impl(sh) }
-    })
+pub unsafe fn sift_rs_shred_finish(sh: *mut CSiftShred) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh`.
+    unsafe { shred_finish_impl(sh) }
 }
 
 // ---- Embedded host (`host-embed`) direct C-ABI symbols ----

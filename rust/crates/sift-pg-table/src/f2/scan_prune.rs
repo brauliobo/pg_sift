@@ -3,9 +3,7 @@
 
 use core::ffi::c_void;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::ffi_guard;
+use sift_abi::HostRel;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -60,12 +58,9 @@ pub unsafe fn sift_rs_tbl_f2_prune_granule(
     g: u32,
     gm: *const c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { pr_granule_try(p, rel, store, pin, g, gm, out) }?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { pr_granule_try(p, rel, store, pin, g, gm, out) }?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_prune_rows`.
@@ -78,10 +73,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_rows(
     sel: *mut u64,
     out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: evaluates pre-slot row predicates inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pr_rows_try(p, gb, sel, out, eb) }
-    })?;
+    unsafe { sift_r3_pr_rows_try(p, gb, sel, out) }?;
     Ok(())
 }
 

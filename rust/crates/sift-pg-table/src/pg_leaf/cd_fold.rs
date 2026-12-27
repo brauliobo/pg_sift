@@ -346,7 +346,7 @@ pub unsafe fn cd_fo_open_hook_try(
         if is_pace {
             host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
             sift_f2_pace_pages(1);
-            host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?;
+            unsafe { sift_r3_l0_pace_pay_try() }?;
         } else if !pt.is_null() {
             let mut g = FoGrpCtx {
                 folded_leaf: fl,
@@ -437,13 +437,9 @@ pub unsafe fn cd_fo_apply_gran(
                 let mut eb = SiftErrBuf::zeroed();
                 let mut vec_buf = [0u64; 3];
                 let _ = unsafe {
-                    sift_rs_tbl_blob_release_ref(
-                        rel,
-                        old,
-                        oldlen,
-                        vec_buf.as_mut_ptr().cast(),
-                        &mut eb,
-                    )
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_rs_tbl_blob_release_ref(rel, old, oldlen, vec_buf.as_mut_ptr().cast())
+                    })
                 };
                 let ext_ptr = vec_buf[0] as *mut CSiftExtent;
                 let n_add = vec_buf[1] as usize;

@@ -375,7 +375,11 @@ pub unsafe fn sift_r3_l0_href_append(
                 let mut is_dir = false;
                 let mut is_href = false;
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let rc1 = unsafe { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir, &mut eb) };
+                let rc1 = unsafe {
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)
+                    })
+                };
                 let rc2 = if rc1 == SiftStatus::Ok && !is_dir {
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                     unsafe { sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href, &mut eb) }
@@ -395,12 +399,7 @@ pub unsafe fn sift_r3_l0_href_append(
                     }
                     let mut fl = false;
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let rc = unsafe {
-                        sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, head, &mut fl, &mut eb)
-                    };
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    unsafe { sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, head, &mut fl) }?;
                     continue;
                 }
             }

@@ -159,18 +159,15 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 }
             }
 
-            host_try(|eb| {
-                wr_probe_index_parts_rs(
-                    irel.cast(),
-                    heaprel.cast(),
-                    stats,
-                    if custom { ptr::null() } else { callback },
-                    callback_state,
-                    report_progress,
-                    false,
-                    eb,
-                )
-            })?;
+            wr_probe_index_parts_rs(
+                irel.cast(),
+                heaprel.cast(),
+                stats,
+                if custom { ptr::null() } else { callback },
+                callback_state,
+                report_progress,
+                false,
+            )?;
 
             if report_progress {
                 let mut replaced = false;

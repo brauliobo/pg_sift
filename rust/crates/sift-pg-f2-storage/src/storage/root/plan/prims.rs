@@ -24,29 +24,26 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
     state_flags_out: &mut u32,
     ntier_out: &mut c_int,
     remote_only_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel.cast())?;
-            let mut refs = core::ptr::null_mut();
-            let mut nt: c_int = 0;
-            crate::f2::manifest::aux::sift_rs_tierdir_read(rel.cast(), &m, &mut refs, &mut nt)?;
-            let mut only: c_int = 0;
-            for i in 0..(nt.max(0) as usize) {
-                if ((*refs.add(i)).flags & 1) != 0 {
-                    only += 1;
-                }
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel.cast())?;
+        let mut refs = core::ptr::null_mut();
+        let mut nt: c_int = 0;
+        crate::f2::manifest::aux::sift_rs_tierdir_read(rel.cast(), &m, &mut refs, &mut nt)?;
+        let mut only: c_int = 0;
+        for i in 0..(nt.max(0) as usize) {
+            if ((*refs.add(i)).flags & 1) != 0 {
+                only += 1;
             }
-            let mut c = leaf::RootIndexSize::default();
-            crate::guard::host_try(|eb| leaf::f2r_index_size(rel, is_index, &mut c, eb))?;
-            *ncols_out = c.ncols;
-            *nblocks_out = c.blocks;
-            *state_flags_out = m.state_flags;
-            *ntier_out = nt;
-            *remote_only_out = only;
-            Ok(())
-        })
+        }
+        let mut c = leaf::RootIndexSize::default();
+        crate::guard::host_try(|eb| leaf::f2r_index_size(rel, is_index, &mut c, eb))?;
+        *ncols_out = c.ncols;
+        *nblocks_out = c.blocks;
+        *state_flags_out = m.state_flags;
+        *ntier_out = nt;
+        *remote_only_out = only;
+        Ok(())
     }
 }
 
@@ -117,28 +114,25 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
     cb: unsafe extern "C" fn(*mut HostRel, u64, *const CSiftPartDesc, c_int, *mut c_void) -> bool,
     arg: *mut c_void,
     ncols_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut c = leaf::RootIndexSize::default();
-            crate::guard::host_try(|eb| leaf::f2r_index_size(index, true, &mut c, eb))?;
-            *ncols_out = c.ncols;
-            let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
-                index,
-                true,
-                |e, _tail, parts| {
-                    Ok(cb(
-                        index.cast(),
-                        e.part_id,
-                        parts.as_ptr().cast(),
-                        parts.len() as c_int,
-                        arg,
-                    ))
-                },
-            )?;
-            Ok(())
-        })
+        let mut c = leaf::RootIndexSize::default();
+        crate::guard::host_try(|eb| leaf::f2r_index_size(index, true, &mut c, eb))?;
+        *ncols_out = c.ncols;
+        let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
+            index,
+            true,
+            |e, _tail, parts| {
+                Ok(cb(
+                    index.cast(),
+                    e.part_id,
+                    parts.as_ptr().cast(),
+                    parts.len() as c_int,
+                    arg,
+                ))
+            },
+        )?;
+        Ok(())
     }
 }
 
@@ -152,28 +146,25 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
     exc_out: *mut *const CVariantExcSummary,
     nexc_out: &mut c_int,
     gdir_out: *mut *const CGranuleDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut pin = core::ptr::null_mut();
-            crate::guard::host_try(|eb| leaf::f2r_pin_part(index, desc, part_id, &mut pin, eb))?;
-            *pin_out = pin;
-            let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
-            let mut exc = core::ptr::null();
-            let mut nexc: c_int = 0;
-            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-                index,
-                pin.cast(),
-                &mut nexc,
-                &mut exc,
-            )?;
-            *zones_out = zptr.cast();
-            *exc_out = exc;
-            *nexc_out = nexc;
-            *gdir_out = (*pin).gdir;
-            Ok(())
-        })
+        let mut pin = core::ptr::null_mut();
+        crate::guard::host_try(|eb| leaf::f2r_pin_part(index, desc, part_id, &mut pin, eb))?;
+        *pin_out = pin;
+        let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
+        let mut exc = core::ptr::null();
+        let mut nexc: c_int = 0;
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
+            index,
+            pin.cast(),
+            &mut nexc,
+            &mut exc,
+        )?;
+        *zones_out = zptr.cast();
+        *exc_out = exc;
+        *nexc_out = nexc;
+        *gdir_out = (*pin).gdir;
+        Ok(())
     }
 }
 
@@ -213,122 +204,117 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     pass_kind: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut tbls = [0u32; 32];
-            let mut idxs = [0u32; 32];
-            let mut atts = [0i16; 32];
-            let mut lc = 0;
-            crate::guard::host_try(|eb| {
-                leaf::f2r_parents(
-                    heap,
-                    index.cast(),
-                    tbls.as_mut_ptr(),
-                    idxs.as_mut_ptr(),
-                    atts.as_mut_ptr(),
-                    &mut lc,
-                    eb,
+        let mut tbls = [0u32; 32];
+        let mut idxs = [0u32; 32];
+        let mut atts = [0i16; 32];
+        let mut lc = 0;
+        crate::guard::host_try(|eb| {
+            leaf::f2r_parents(
+                heap,
+                index.cast(),
+                tbls.as_mut_ptr(),
+                idxs.as_mut_ptr(),
+                atts.as_mut_ptr(),
+                &mut lc,
+                eb,
+            )
+        })?;
+        let n = lc.max(0) as usize;
+        for i in 0..n {
+            let mut oc = leaf::RootOpenParent::default();
+            crate::guard::host_try(|eb| leaf::f2r_open_parent(tbls[i], idxs[i], &mut oc, eb))?;
+            let parent = oc.parent;
+            let pindex = oc.idx;
+            let track_on = oc.tracking;
+            let wanted_res = if pass_kind == 2 {
+                Ok(!track_on)
+            } else {
+                crate::f2::storage::root::journal::ops::journal_ready_inner(
+                    parent.cast(),
+                    pindex.cast(),
                 )
-            })?;
-            let n = lc.max(0) as usize;
-            for i in 0..n {
-                let mut oc = leaf::RootOpenParent::default();
-                crate::guard::host_try(|eb| leaf::f2r_open_parent(tbls[i], idxs[i], &mut oc, eb))?;
-                let parent = oc.parent;
-                let pindex = oc.idx;
-                let track_on = oc.tracking;
-                let wanted_res = if pass_kind == 2 {
-                    Ok(!track_on)
-                } else {
-                    crate::f2::storage::root::journal::ops::journal_ready_inner(
-                        parent.cast(),
-                        pindex.cast(),
-                    )
-                    .map(|r| !r)
-                };
-                let wanted = match wanted_res {
-                    Ok(w) => w,
-                    Err(e) => {
-                        leaf::f2r_close_parent(parent.cast(), pindex, true);
-                        return Err(e);
-                    }
-                };
-                if pass_kind == 1 && wanted {
-                    let pname = crate::f2::storage::root::journal::prims::rel_or_att_name(
-                        pindex.cast(),
-                        0,
-                    )?;
-
+                .map(|r| !r)
+            };
+            let wanted = match wanted_res {
+                Ok(w) => w,
+                Err(e) => {
                     leaf::f2r_close_parent(parent.cast(), pindex, true);
-                    return Err(crate::f2::storage::root::host::pg_sqlstate_err(
-                        *b"55000",
-                        format!("parent index \"{pname}\" has no current key journal"),
-                        "Repair the parent journal before reindexing the connected index concurrently.",
-                    ));
+                    return Err(e);
                 }
+            };
+            if pass_kind == 1 && wanted {
+                let pname =
+                    crate::f2::storage::root::journal::prims::rel_or_att_name(pindex.cast(), 0)?;
 
-                leaf::f2r_close_parent(core::ptr::null_mut(), pindex, true);
-                let step_res: Result<(), sift_host::SiftError> = (|| {
-                    if wanted && (pass_kind == 0 || pass_kind == 3) {
-                        let mut lk = false;
-                        crate::guard::host_try(|eb| {
-                            leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, &mut lk, eb)
-                        })?;
-                        if !lk {
-                            let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
-                                parent.cast(),
-                                0,
-                            )?;
-                            return Err(crate::f2::storage::root::host::pg_sqlstate_err(
-                                *b"55P03",
-                                format!(
-                                    "could not lock table \"{tname}\" to make the key journal of its index"
-                                ),
-                                "Run the statement again.",
-                            ));
-                        }
+                leaf::f2r_close_parent(parent.cast(), pindex, true);
+                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
+                    *b"55000",
+                    format!("parent index \"{pname}\" has no current key journal"),
+                    "Repair the parent journal before reindexing the connected index concurrently.",
+                ));
+            }
+
+            leaf::f2r_close_parent(core::ptr::null_mut(), pindex, true);
+            let step_res: Result<(), sift_host::SiftError> = (|| {
+                if wanted && (pass_kind == 0 || pass_kind == 3) {
+                    let mut lk = false;
+                    crate::guard::host_try(|eb| {
+                        leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, &mut lk, eb)
+                    })?;
+                    if !lk {
+                        let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
+                            parent.cast(),
+                            0,
+                        )?;
+                        return Err(crate::f2::storage::root::host::pg_sqlstate_err(
+                            *b"55P03",
+                            format!(
+                                "could not lock table \"{tname}\" to make the key journal of its index"
+                            ),
+                            "Run the statement again.",
+                        ));
                     }
-                    if wanted && (pass_kind == 2 || pass_kind == 3) {
-                        let mut ac = core::ptr::null_mut();
-                        crate::guard::host_try(|eb| {
-                            leaf::f2r_parent_index(
-                                parent.cast(),
-                                idxs[i],
-                                atts[i],
-                                pass_kind == 2,
-                                &mut ac,
-                                eb,
-                            )
-                        })?;
-                        if pass_kind == 3 {
-                            let pi = ac;
-                            let r = (|| {
-                                crate::guard::host_try(|eb| {
-                                    crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
+                }
+                if wanted && (pass_kind == 2 || pass_kind == 3) {
+                    let mut ac = core::ptr::null_mut();
+                    crate::guard::host_try(|eb| {
+                        leaf::f2r_parent_index(
+                            parent.cast(),
+                            idxs[i],
+                            atts[i],
+                            pass_kind == 2,
+                            &mut ac,
+                            eb,
+                        )
+                    })?;
+                    if pass_kind == 3 {
+                        let pi = ac;
+                        let r = (|| {
+                            crate::guard::host_try(|eb| {
+                                crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
                                         parent.cast(), pi.cast(), false, eb,
                                     )
-                                })?;
-                                crate::f2::storage::root::journal::ops::journal_enable_inner(
-                                    parent.cast(),
-                                    pi.cast(),
-                                    atts[i],
-                                )
-                            })();
+                            })?;
+                            crate::f2::storage::root::journal::ops::journal_enable_inner(
+                                parent.cast(),
+                                pi.cast(),
+                                atts[i],
+                            )
+                        })();
 
-                            leaf::f2r_close_parent(core::ptr::null_mut(), pi, false);
-                            r?;
-                        }
+                        leaf::f2r_close_parent(core::ptr::null_mut(), pi, false);
+                        r?;
                     }
-                    Ok(())
-                })();
+                }
+                Ok(())
+            })();
 
-                leaf::f2r_close_parent(parent.cast(), core::ptr::null_mut(), false);
-                step_res?;
-            }
-            Ok(())
-        })
+            leaf::f2r_close_parent(parent.cast(), core::ptr::null_mut(), false);
+            step_res?;
+        }
+        Ok(())
     }
 }
 
@@ -356,62 +342,56 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     is_ric_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut c = leaf::RootJournalInfo::default();
-            crate::guard::host_try(|eb| leaf::f2r_journal_info(heap, index.cast(), &mut c, eb))?;
-            let idx_oid = c.index_oid;
-            let hoid = c.heap_oid;
-            let track_on = c.tracking;
-            *is_ric_out = c.has_origin;
-            let mut origin = idx_oid;
-            let mut wanted = false;
-            for pass in 0..2 {
-                if pass == 1 {
-                    let mut sc = 0;
-                    crate::guard::host_try(|eb| {
-                        leaf::f2r_swap_origin(heap, index.cast(), &mut sc, eb)
-                    })?;
-                    origin = sc;
-                    if origin == 0 {
-                        break;
-                    }
-                }
-                wanted = crate::f2::storage::root::journal::host_ops::has_consumer(origin, hoid)?;
-                if wanted {
+        let mut c = leaf::RootJournalInfo::default();
+        crate::guard::host_try(|eb| leaf::f2r_journal_info(heap, index.cast(), &mut c, eb))?;
+        let idx_oid = c.index_oid;
+        let hoid = c.heap_oid;
+        let track_on = c.tracking;
+        *is_ric_out = c.has_origin;
+        let mut origin = idx_oid;
+        let mut wanted = false;
+        for pass in 0..2 {
+            if pass == 1 {
+                let mut sc = 0;
+                crate::guard::host_try(|eb| {
+                    leaf::f2r_swap_origin(heap, index.cast(), &mut sc, eb)
+                })?;
+                origin = sc;
+                if origin == 0 {
                     break;
                 }
             }
-            if wanted && track_on {
-                let mut bound: i16 = 0;
-                if origin != idx_oid {
-                    let mut oc = core::ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        leaf::f2r_try_index_open(origin, true, &mut oc, eb)
-                    })?;
-                    if !oc.is_null() {
-                        let r =
-                            crate::f2::storage::root::journal::identity::peek_bound_att(oc.cast());
-
-                        leaf::f2r_index_close(oc.cast(), true);
-                        bound = r?;
-                    }
-                }
-                if bound == 0 {
-                    crate::guard::host_try(|eb| {
-                        crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_consumer_key_try(
-                            origin, heap, &mut bound, eb,
-                        )
-                    })?;
-                }
-                let _ = crate::f2::storage::root::journal::ops::make_journal_impl(
-                    heap, index, false, bound,
-                )?;
+            wanted = crate::f2::storage::root::journal::host_ops::has_consumer(origin, hoid)?;
+            if wanted {
+                break;
             }
-            Ok(())
-        })
+        }
+        if wanted && track_on {
+            let mut bound: i16 = 0;
+            if origin != idx_oid {
+                let mut oc = core::ptr::null_mut();
+                crate::guard::host_try(|eb| leaf::f2r_try_index_open(origin, true, &mut oc, eb))?;
+                if !oc.is_null() {
+                    let r = crate::f2::storage::root::journal::identity::peek_bound_att(oc.cast());
+
+                    leaf::f2r_index_close(oc.cast(), true);
+                    bound = r?;
+                }
+            }
+            if bound == 0 {
+                crate::guard::host_try(|eb| {
+                    crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_consumer_key_try(
+                        origin, heap, &mut bound, eb,
+                    )
+                })?;
+            }
+            let _ = crate::f2::storage::root::journal::ops::make_journal_impl(
+                heap, index, false, bound,
+            )?;
+        }
+        Ok(())
     }
 }
 

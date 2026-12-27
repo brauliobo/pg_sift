@@ -786,7 +786,7 @@ pub unsafe fn sift_f2d_tier_release_one_try(
             })?;
             let mut nb: c_int = 0;
             let mut blocks: *mut CExtent = ptr::null_mut();
-            host_try(|eb| unsafe { sift_r3_part_blocks(part, &mut nb, &mut blocks, eb) })?;
+            unsafe { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;
             unsafe { sift_ext_append(ext_vec.cast(), ext_n, blocks.cast(), nb) };
         }
         if dropped {

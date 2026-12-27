@@ -464,9 +464,7 @@ pub unsafe extern "C" fn sift_r3_build_cb(
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
         if !(*b_unique(b)).is_null() && tuple_is_alive {
-            crate::guard::host_try(|eb| {
-                sift_r3_bld_unique_add_try(*b_unique(b), values, isnull, eb)
-            })?;
+            sift_r3_bld_unique_add_try(*b_unique(b), values, isnull)?;
         }
         let mut del = CPendDelRec {
             tid: 0,
@@ -545,22 +543,18 @@ unsafe fn push_shredded_row(
     cmin: u32,
     key: &[u8; SIFT_BOUND_BYTES],
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_st_rowbuf_add_try(
-                rb,
-                tid64,
-                xmin,
-                cmin,
-                0,
-                key.as_ptr(),
-                *b_cells(b),
-                (*b_elem(b)).cast(),
-                eb,
-            )
-        }
-    })
+    unsafe {
+        sift_r3_st_rowbuf_add_try(
+            rb,
+            tid64,
+            xmin,
+            cmin,
+            0,
+            key.as_ptr(),
+            *b_cells(b),
+            (*b_elem(b)).cast(),
+        )
+    }
 }
 
 /// # Safety

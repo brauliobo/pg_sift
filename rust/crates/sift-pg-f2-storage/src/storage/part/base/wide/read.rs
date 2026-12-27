@@ -340,9 +340,8 @@ pub unsafe fn sift_r3_wide_read_bytes(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, { wide_read_bytes_impl(rel, part, off, len, dst) })
+) -> Result<(), sift_host::SiftError> {
+    wide_read_bytes_impl(rel, part, off, len, dst)
 }
 
 /// # Safety

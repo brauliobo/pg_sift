@@ -412,13 +412,10 @@ pub unsafe fn sift_r3_l0_dir_read(
     io: *const CL0PageIO,
     blk: u32,
     out: *mut CL0ShardDirData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = dir_read_impl(io, blk)? };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = dir_read_impl(io, blk)? };
+    Ok(())
 }
 
 /// # Safety
@@ -452,12 +449,9 @@ pub unsafe fn sift_r3_l0_scan(
     anchor: u32,
     v: *const CL0ScanVisitor,
     follow_draining: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        l0_scan_impl(io, anchor, unsafe { &*v }, follow_draining)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    l0_scan_impl(io, anchor, unsafe { &*v }, follow_draining)
 }
 
 /// # Safety

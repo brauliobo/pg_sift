@@ -588,13 +588,10 @@ pub unsafe fn sift_r3_part_codecs_train(
     promos: *const CColPromo,
     adopt: *const CPartDicts,
     out: *mut *mut CPartCodecs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pc = part_codecs_train_impl(unsafe { &*rows }, tier, dicts, promos, adopt)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = pc };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let pc = part_codecs_train_impl(unsafe { &*rows }, tier, dicts, promos, adopt)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = pc };
+    Ok(())
 }

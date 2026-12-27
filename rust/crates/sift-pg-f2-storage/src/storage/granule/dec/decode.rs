@@ -91,10 +91,7 @@ pub(crate) fn chunk_strs_own_impl(
         }
         SIFT_CENC_STR_FSST => {
             let b_out = own_slot0(own);
-            crate::guard::host_try(|eb| {
-                // SAFETY: `sift_rs_fsst_chunk_range` is a pure Rust FFI function.
-                unsafe { sift_rs_fsst_chunk_range(c, k0, k1, p, len, b_out, eb) }
-            })
+            unsafe { sift_rs_fsst_chunk_range(c, k0, k1, p, len, b_out) }
         }
         SIFT_CENC_DICT_CODE => {
             let mut d = granule_dict_zeroed();
@@ -111,8 +108,11 @@ pub(crate) fn chunk_strs_own_impl(
             if k0 == 0 && k1 == nn {
                 let code = scope_alloc_t::<u32>(cc_cap32(nn as u32), false)?;
                 // SAFETY: `code` has `cc_cap32(nn)` slots.
-                let st =
-                    unsafe { sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code, &mut eb) };
+                let st = unsafe {
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
+                    })
+                };
                 if st != SiftStatus::Ok {
                     // SAFETY: `code` was allocated by `scope_alloc_t`.
                     unsafe { scope_free(code.cast()) };

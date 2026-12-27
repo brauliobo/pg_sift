@@ -198,49 +198,46 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
 pub unsafe fn sift_rs_fsst_chunk_offsets(
     f: *mut CFsstChunk,
     nn: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `f` is valid.
-        let fr = unsafe { &mut *f };
-        if fr.all_offsets {
-            return Ok(());
-        }
-        let n = nn as usize;
-        // SAFETY: allocates `clen` and `off` in current scope.
-        unsafe { ensure_fsst_clen_off(fr, n)? };
-        let mut deb = SiftErrBuf::zeroed();
-        // SAFETY: decodes all `nn` lengths into `fr.clen`.
-        let dst = unsafe { sift_f2d_gran_cc_decode_try(fr.lens, fr.clen, &mut deb) };
-        if dst != SiftStatus::Ok {
-            return Err(err_from_buf(dst, &deb));
-        }
-        bump_fsst_len_decoded(u64::from(nn));
-        // SAFETY: `fr.off` has `n + 1` entries and `fr.clen` has `n` entries.
-        unsafe { *fr.off = 0 };
-        for (k, &cl) in unsafe { sift_pg_base::guard::opt_slice(fr.clen, n) }
-            .iter()
-            .enumerate()
-        {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let cur = unsafe { *fr.off.add(k) };
-            if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
-                return Err(corrupt_err(
-                    "sift: a coded string is past the end of its chunk",
-                ));
-            }
-            // SAFETY: `k + 1 <= n`.
-            unsafe { *fr.off.add(k + 1) = cur + (cl as u32) };
-        }
-        // SAFETY: `fr.off[n]` is valid.
-        if unsafe { *fr.off.add(n) } != fr.coded_bytes {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `f` is valid.
+    let fr = unsafe { &mut *f };
+    if fr.all_offsets {
+        return Ok(());
+    }
+    let n = nn as usize;
+    // SAFETY: allocates `clen` and `off` in current scope.
+    unsafe { ensure_fsst_clen_off(fr, n)? };
+    let mut deb = SiftErrBuf::zeroed();
+    // SAFETY: decodes all `nn` lengths into `fr.clen`.
+    let dst = unsafe { sift_f2d_gran_cc_decode_try(fr.lens, fr.clen, &mut deb) };
+    if dst != SiftStatus::Ok {
+        return Err(err_from_buf(dst, &deb));
+    }
+    bump_fsst_len_decoded(u64::from(nn));
+    // SAFETY: `fr.off` has `n + 1` entries and `fr.clen` has `n` entries.
+    unsafe { *fr.off = 0 };
+    for (k, &cl) in unsafe { sift_pg_base::guard::opt_slice(fr.clen, n) }
+        .iter()
+        .enumerate()
+    {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let cur = unsafe { *fr.off.add(k) };
+        if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
             return Err(corrupt_err(
-                "sift: the coded string lengths do not match their chunk",
+                "sift: a coded string is past the end of its chunk",
             ));
         }
-        fr.all_offsets = true;
-        Ok(())
-    })
+        // SAFETY: `k + 1 <= n`.
+        unsafe { *fr.off.add(k + 1) = cur + (cl as u32) };
+    }
+    // SAFETY: `fr.off[n]` is valid.
+    if unsafe { *fr.off.add(n) } != fr.coded_bytes {
+        return Err(corrupt_err(
+            "sift: the coded string lengths do not match their chunk",
+        ));
+    }
+    fr.all_offsets = true;
+    Ok(())
 }
 
 unsafe fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::SiftError> {
@@ -289,117 +286,105 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
     f: *mut CFsstChunk,
     nn: u32,
     probe: *const u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `f` is valid.
-        let fr = unsafe { &mut *f };
-        if fr.all_offsets || nn == 0 {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `f` is valid.
+    let fr = unsafe { &mut *f };
+    if fr.all_offsets || nn == 0 {
+        return Ok(());
+    }
+    if fr.checkpoint.is_null() || probe.is_null() {
+        unsafe { sift_rs_fsst_chunk_offsets(f, nn) }?;
+        return Ok(());
+    }
+    let nframes = nn.div_ceil(SIFT_FSST_CHECKPOINT_ROWS);
+    let words = nn.div_ceil(64);
+    if nframes > 64 {
+        unsafe { sift_rs_fsst_chunk_offsets(f, nn) }?;
+        return Ok(());
+    }
+    let mut need = 0u64;
+    let mut touched = 0u32;
+    for fr_idx in 0..nframes {
+        let w0 = fr_idx * (SIFT_FSST_CHECKPOINT_ROWS / 64);
+        let w1 = (w0 + (SIFT_FSST_CHECKPOINT_ROWS / 64)).min(words);
+        let mut any = 0u64;
+        for w in w0..w1 {
+            // SAFETY: `probe` holds `words` u64s.
+            any |= unsafe { *probe.add(w as usize) };
         }
-        if fr.checkpoint.is_null() || probe.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: falls back to full offset decode.
-                unsafe { sift_rs_fsst_chunk_offsets(f, nn, eb) }
-            })?;
-            return Ok(());
+        if any != 0 && ((fr.frame_ready >> fr_idx) & 1) == 0 {
+            need |= 1u64 << fr_idx;
+            touched += 1;
         }
-        let nframes = nn.div_ceil(SIFT_FSST_CHECKPOINT_ROWS);
-        let words = nn.div_ceil(64);
-        if nframes > 64 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: falls back to full offset decode.
-                unsafe { sift_rs_fsst_chunk_offsets(f, nn, eb) }
-            })?;
-            return Ok(());
+    }
+    if need == 0 {
+        return Ok(());
+    }
+    if touched * 2 >= nframes {
+        unsafe { sift_rs_fsst_chunk_offsets(f, nn) }?;
+        return Ok(());
+    }
+    let n = nn as usize;
+    // SAFETY: allocates `clen` and `off` in current scope.
+    unsafe { ensure_fsst_clen_off(fr, n)? };
+    let mut bits = need;
+    while bits != 0 {
+        let fr_idx = bits.trailing_zeros();
+        bits &= bits - 1;
+        let base = fr_idx * SIFT_FSST_CHECKPOINT_ROWS;
+        let cnt = SIFT_FSST_CHECKPOINT_ROWS.min(nn - base);
+        let end_off = if fr_idx + 1 < nframes {
+            // SAFETY: `fr_idx + 1 < nframes`.
+            unsafe { *fr.checkpoint.add((fr_idx + 1) as usize) }
+        } else {
+            fr.coded_bytes
+        };
+        let mut deb = SiftErrBuf::zeroed();
+        // SAFETY: decodes checkpoint frame range `[base..base+cnt)`.
+        let dst = unsafe {
+            sift_f2d_gran_cc_decode_range_try(
+                fr.lens,
+                base,
+                cnt,
+                fr.clen.add(base as usize),
+                &mut deb,
+            )
+        };
+        if dst != SiftStatus::Ok {
+            return Err(err_from_buf(dst, &deb));
         }
-        let mut need = 0u64;
-        let mut touched = 0u32;
-        for fr_idx in 0..nframes {
-            let w0 = fr_idx * (SIFT_FSST_CHECKPOINT_ROWS / 64);
-            let w1 = (w0 + (SIFT_FSST_CHECKPOINT_ROWS / 64)).min(words);
-            let mut any = 0u64;
-            for w in w0..w1 {
-                // SAFETY: `probe` holds `words` u64s.
-                any |= unsafe { *probe.add(w as usize) };
-            }
-            if any != 0 && ((fr.frame_ready >> fr_idx) & 1) == 0 {
-                need |= 1u64 << fr_idx;
-                touched += 1;
-            }
-        }
-        if need == 0 {
-            return Ok(());
-        }
-        if touched * 2 >= nframes {
-            crate::guard::host_try(|eb| {
-                // SAFETY: dense probe uses full decode.
-                unsafe { sift_rs_fsst_chunk_offsets(f, nn, eb) }
-            })?;
-            return Ok(());
-        }
-        let n = nn as usize;
-        // SAFETY: allocates `clen` and `off` in current scope.
-        unsafe { ensure_fsst_clen_off(fr, n)? };
-        let mut bits = need;
-        while bits != 0 {
-            let fr_idx = bits.trailing_zeros();
-            bits &= bits - 1;
-            let base = fr_idx * SIFT_FSST_CHECKPOINT_ROWS;
-            let cnt = SIFT_FSST_CHECKPOINT_ROWS.min(nn - base);
-            let end_off = if fr_idx + 1 < nframes {
-                // SAFETY: `fr_idx + 1 < nframes`.
-                unsafe { *fr.checkpoint.add((fr_idx + 1) as usize) }
-            } else {
-                fr.coded_bytes
-            };
-            let mut deb = SiftErrBuf::zeroed();
-            // SAFETY: decodes checkpoint frame range `[base..base+cnt)`.
-            let dst = unsafe {
-                sift_f2d_gran_cc_decode_range_try(
-                    fr.lens,
-                    base,
-                    cnt,
-                    fr.clen.add(base as usize),
-                    &mut deb,
-                )
-            };
-            if dst != SiftStatus::Ok {
-                return Err(err_from_buf(dst, &deb));
-            }
-            bump_fsst_len_decoded(u64::from(cnt));
-            let base_off = if fr_idx == 0 {
-                0
-            } else {
-                // SAFETY: `fr_idx < nframes`.
-                unsafe { *fr.checkpoint.add(fr_idx as usize) }
-            };
-            // SAFETY: `base <= n`.
-            unsafe { *fr.off.add(base as usize) = base_off };
-            for j in 0..cnt {
-                let k = (base + j) as usize;
-                // SAFETY: `k < n`.
-                let cl = unsafe { *fr.clen.add(k) };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let cur = unsafe { *fr.off.add(k) };
-                if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
-                    return Err(corrupt_err(
-                        "sift: a coded string is past the end of its chunk",
-                    ));
-                }
-                // SAFETY: `k + 1 <= n`.
-                unsafe { *fr.off.add(k + 1) = cur + (cl as u32) };
-            }
-            // SAFETY: `base + cnt <= n`.
-            if unsafe { *fr.off.add((base + cnt) as usize) } != end_off {
+        bump_fsst_len_decoded(u64::from(cnt));
+        let base_off = if fr_idx == 0 {
+            0
+        } else {
+            // SAFETY: `fr_idx < nframes`.
+            unsafe { *fr.checkpoint.add(fr_idx as usize) }
+        };
+        // SAFETY: `base <= n`.
+        unsafe { *fr.off.add(base as usize) = base_off };
+        for j in 0..cnt {
+            let k = (base + j) as usize;
+            // SAFETY: `k < n`.
+            let cl = unsafe { *fr.clen.add(k) };
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let cur = unsafe { *fr.off.add(k) };
+            if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
                 return Err(corrupt_err(
-                    "sift: the coded string lengths do not match their checkpoint",
+                    "sift: a coded string is past the end of its chunk",
                 ));
             }
-            fr.frame_ready |= 1u64 << fr_idx;
+            // SAFETY: `k + 1 <= n`.
+            unsafe { *fr.off.add(k + 1) = cur + (cl as u32) };
         }
-        Ok(())
-    })
+        // SAFETY: `base + cnt <= n`.
+        if unsafe { *fr.off.add((base + cnt) as usize) } != end_off {
+            return Err(corrupt_err(
+                "sift: the coded string lengths do not match their checkpoint",
+            ));
+        }
+        fr.frame_ready |= 1u64 << fr_idx;
+    }
+    Ok(())
 }
 
 unsafe fn checkpoint_offsets(
@@ -450,10 +435,7 @@ unsafe fn selected_offsets(
         }
     }
     if f.checkpoint.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes all offsets when no checkpoints exist.
-            unsafe { sift_rs_fsst_chunk_offsets(f, nn, eb) }
-        })?;
+        unsafe { sift_rs_fsst_chunk_offsets(f, nn) }?;
         for (i, &id) in idx.iter().enumerate() {
             // SAFETY: `id < nn` verified above.
             start[i] = unsafe { *f.off.add(id as usize) };
@@ -575,82 +557,79 @@ pub unsafe fn sift_rs_fsst_chunk_range(
     out: *mut *const c_char,
     len: *mut u32,
     own: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n = k1 - k0;
-        if n <= 0 {
-            return Ok(());
-        }
-        // SAFETY: `c` is valid.
-        let cr = unsafe { &*c };
-        if k0 < 0 || k1 > cr.nnonnull {
-            return Err(corrupt_err(format!(
-                "sift: strings [{k0}, {k1}) are read of a chunk that holds {}",
-                cr.nnonnull
-            )));
-        }
-        let mut f = core::mem::MaybeUninit::<CFsstChunk>::zeroed();
-        // SAFETY: opens FSST chunk.
-        let fr = unsafe { open_fsst_chunk(c, &mut f)? };
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            let cnt = n as usize;
-            let idx: Vec<u32> = ((k0 as u32)..(k1 as u32)).collect();
-            let mut start = vec![0u32; cnt];
-            let mut off = vec![0u32; cnt + 1];
-            let mut outoff = vec![0u32; cnt + 1];
-            // SAFETY: `len` holds `cnt` writable u32s.
-            let len_slice = unsafe { slice::from_raw_parts_mut(len, cnt) };
-            // SAFETY: computes coded ranges for `[k0..k1)`.
-            unsafe { selected_offsets(fr, cr.nnonnull as u32, &idx, &mut start, len_slice)? };
-            off[0] = 0;
-            for k in 0..cnt {
-                if u64::from(start[0]) + u64::from(off[k]) != u64::from(start[k]) {
-                    return Err(corrupt_err(
-                        "sift: the string checkpoints of a chunk do not follow its coded lengths",
-                    ));
-                }
-                off[k + 1] = off[k] + len_slice[k];
-            }
-            if u64::from(start[0]) + u64::from(off[cnt]) > u64::from(fr.coded_bytes) {
+) -> Result<(), sift_host::SiftError> {
+    let n = k1 - k0;
+    if n <= 0 {
+        return Ok(());
+    }
+    // SAFETY: `c` is valid.
+    let cr = unsafe { &*c };
+    if k0 < 0 || k1 > cr.nnonnull {
+        return Err(corrupt_err(format!(
+            "sift: strings [{k0}, {k1}) are read of a chunk that holds {}",
+            cr.nnonnull
+        )));
+    }
+    let mut f = core::mem::MaybeUninit::<CFsstChunk>::zeroed();
+    // SAFETY: opens FSST chunk.
+    let fr = unsafe { open_fsst_chunk(c, &mut f)? };
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        let cnt = n as usize;
+        let idx: Vec<u32> = ((k0 as u32)..(k1 as u32)).collect();
+        let mut start = vec![0u32; cnt];
+        let mut off = vec![0u32; cnt + 1];
+        let mut outoff = vec![0u32; cnt + 1];
+        // SAFETY: `len` holds `cnt` writable u32s.
+        let len_slice = unsafe { slice::from_raw_parts_mut(len, cnt) };
+        // SAFETY: computes coded ranges for `[k0..k1)`.
+        unsafe { selected_offsets(fr, cr.nnonnull as u32, &idx, &mut start, len_slice)? };
+        off[0] = 0;
+        for k in 0..cnt {
+            if u64::from(start[0]) + u64::from(off[k]) != u64::from(start[k]) {
                 return Err(corrupt_err(
-                    "sift: a coded string is past the end of its chunk",
+                    "sift: the string checkpoints of a chunk do not follow its coded lengths",
                 ));
             }
-            let cap = (u64::from(off[cnt]) * 8).min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
-            let mut aeb = SiftErrBuf::zeroed();
-            // SAFETY: allocates output slab in caller's scope.
-            let bytes = unsafe { sift_f2d_scope_alloc(cap as usize, false, &mut aeb) }.cast::<u8>();
-            if bytes.is_null() {
-                return Err(oom_err());
-            }
-            // SAFETY: batch-decodes `[k0..k1)` into `bytes`.
-            if !unsafe {
-                sift_fsst_decode_strs(
-                    fr.t,
-                    fr.coded.add(start[0] as usize),
-                    off.as_ptr(),
-                    cnt as u32,
-                    bytes,
-                    cap,
-                    outoff.as_mut_ptr(),
-                )
-            } {
-                return Err(corrupt_err("sift: a coded string does not decode"));
-            }
-            for k in 0..cnt {
-                // SAFETY: writes `out[k]` and `len[k]`.
-                unsafe { *out.add(k) = bytes.add(outoff[k] as usize).cast::<c_char>() };
-                len_slice[k] = outoff[k + 1] - outoff[k];
-            }
-            if !own.is_null() {
-                // SAFETY: `own` is writable.
-                unsafe { *own = bytes.cast::<c_void>() };
-            }
-            Ok(())
-        })();
-        // SAFETY: closes FSST chunk.
-        unsafe { sift_fsst_chunk_close(fr) };
-        res
-    })
+            off[k + 1] = off[k] + len_slice[k];
+        }
+        if u64::from(start[0]) + u64::from(off[cnt]) > u64::from(fr.coded_bytes) {
+            return Err(corrupt_err(
+                "sift: a coded string is past the end of its chunk",
+            ));
+        }
+        let cap = (u64::from(off[cnt]) * 8).min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
+        let mut aeb = SiftErrBuf::zeroed();
+        // SAFETY: allocates output slab in caller's scope.
+        let bytes = unsafe { sift_f2d_scope_alloc(cap as usize, false, &mut aeb) }.cast::<u8>();
+        if bytes.is_null() {
+            return Err(oom_err());
+        }
+        // SAFETY: batch-decodes `[k0..k1)` into `bytes`.
+        if !unsafe {
+            sift_fsst_decode_strs(
+                fr.t,
+                fr.coded.add(start[0] as usize),
+                off.as_ptr(),
+                cnt as u32,
+                bytes,
+                cap,
+                outoff.as_mut_ptr(),
+            )
+        } {
+            return Err(corrupt_err("sift: a coded string does not decode"));
+        }
+        for k in 0..cnt {
+            // SAFETY: writes `out[k]` and `len[k]`.
+            unsafe { *out.add(k) = bytes.add(outoff[k] as usize).cast::<c_char>() };
+            len_slice[k] = outoff[k + 1] - outoff[k];
+        }
+        if !own.is_null() {
+            // SAFETY: `own` is writable.
+            unsafe { *own = bytes.cast::<c_void>() };
+        }
+        Ok(())
+    })();
+    // SAFETY: closes FSST chunk.
+    unsafe { sift_fsst_chunk_close(fr) };
+    res
 }

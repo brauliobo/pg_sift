@@ -47,7 +47,6 @@ use crate::shared::CPreaggBuild;
 use crate::shared::CPreaggGran;
 use crate::shared::CPreaggPart;
 use crate::shared::pg_rs_seg_call;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::decl::SiftPreaggDecl;
 use super::super::distinct::SiftDictEnc;
@@ -190,7 +189,9 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     // SAFETY: delegates directly to `sift_rs_preagg_part_open_embedded`.
     unsafe {
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_part_open_embedded(rel, part, tag, off, len, nvirtual, &mut pp, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_part_open_embedded(rel, part, tag, off, len, nvirtual, &mut pp)
+            })
         });
     }
     pp
@@ -476,8 +477,8 @@ pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
     let mut sec: *mut c_void = ptr::null_mut();
     // SAFETY: delegates directly to `sift_rs_preagg_v2_finish_ng`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_v2_finish_ng(b, ng, len, &mut sec, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_v2_finish_ng(b, ng, len, &mut sec)
         });
     }
     sec
@@ -489,7 +490,9 @@ pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
 /// `b` must be valid.
 pub unsafe extern "C" fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
     // SAFETY: delegates directly to `sift_rs_preagg_v2_grow`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_preagg_v2_grow(b, new_ng, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_preagg_v2_grow(b, new_ng))
+    };
 }
 
 /// Marks granule `g` skipped in `b` (`sift_preagg_v2_skip_granule`).
@@ -624,8 +627,8 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     let mut sec: *mut c_void = ptr::null_mut();
     // SAFETY: delegates directly to `sift_rs_preagg_v2_join`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_preagg_v2_join(rel, src, n, dir.cast(), decl.cast(), len, &mut sec, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_preagg_v2_join(rel, src, n, dir.cast(), decl.cast(), len, &mut sec)
         });
     }
     sec

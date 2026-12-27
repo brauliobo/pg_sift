@@ -90,7 +90,11 @@ pub unsafe fn sql_resolve_major(indexoid: u32, err: *mut SiftErrBuf) -> Result<u
     let derived = amc_b0;
     let mut idx_maj = 0u16;
     if !derived {
-        let st = unsafe { sift_rs_col_oid_format(indexoid, false, &mut idx_maj, err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_col_oid_format(indexoid, false, &mut idx_maj)
+            })
+        };
         if st != SiftStatus::Ok {
             return Err(st);
         }

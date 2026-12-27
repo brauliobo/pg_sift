@@ -47,7 +47,6 @@ const UNION_BLOCKS_MIN: u32 = 1024;
 const UNION_BLOCKS_MAX: u32 = 262_144;
 const UNION_BITS_PER_KEY: u64 = 8;
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct Covered {
     id: CUniqPartId,

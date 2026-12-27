@@ -488,7 +488,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     ..Default::default()
                 },
             )?;
-            host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?;
+            unsafe { sift_r3_l0_pace_pay_try() }?;
         }
         33 => {
             if !vr.pcx.is_null() {

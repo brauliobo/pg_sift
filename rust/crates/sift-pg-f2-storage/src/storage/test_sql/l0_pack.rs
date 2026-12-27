@@ -244,9 +244,10 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         if l0_head != INVALID_BLOCK_NUMBER {
             let mut is_dir = false;
             let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `sift_r3_l0_slab_is_dir` returns `SiftStatus`.
             let st = unsafe {
-                sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir, &mut eb)
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir)
+                })
             };
             check_st(st, &eb)?;
             n += i32::from(is_dir);
@@ -315,15 +316,18 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     // SAFETY: `CChainStamp` is POD.
     let mut walked: CChainStamp = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_l0_slab_stamp` returns `SiftStatus`.
-    let st =
-        unsafe { sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)
+        })
+    };
     check_st(st, &eb)?;
 
     let mut is_dir = false;
     let st2 = unsafe {
-        // SAFETY: `sift_r3_l0_slab_is_dir` returns `SiftStatus`.
-        sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir, &mut eb)
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir)
+        })
     };
     check_st(st2, &eb)?;
     let mut draining = INVALID_BLOCK_NUMBER;

@@ -108,7 +108,7 @@ pub(super) fn run_seg_srf(
         }
         let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
         let mcxt = unsafe { sift_cpg_mcxt_current() };
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_test_seg_inspect(
                 which,
                 rsi,
@@ -121,9 +121,8 @@ pub(super) fn run_seg_srf(
                 sp,
                 slen,
                 op_code,
-                eb,
             )
-        })
+        }
     })();
     unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int) };
     res
@@ -233,17 +232,9 @@ fn run_section_damage(
             }?;
             let entry = entry.cast_mut().cast();
             let (mut off, mut len, mut used, mut has) = (0u64, 0u64, ptr::null_mut::<u8>(), false);
-            let sr = host_try(|eb| unsafe {
-                sift_rs_test_seg_span(
-                    which,
-                    seg.cast(),
-                    &mut off,
-                    &mut len,
-                    &mut used,
-                    &mut has,
-                    eb,
-                )
-            });
+            let sr = unsafe {
+                sift_rs_test_seg_span(which, seg.cast(), &mut off, &mut len, &mut used, &mut has)
+            };
             let cr = unsafe { pg_leaf!(crate::host::f1::sift_rs_cseg_close, seg) };
             sr.and(cr)?;
             if !has {
@@ -377,17 +368,9 @@ fn dispatch_store(
                     let Some((seg, u)) = next_stored_unit(ts)? else {
                         break;
                     };
-                    host_try(|eb| unsafe {
-                        sift_rs_test_unit_cube_damage(
-                            seg.cast(),
-                            u,
-                            rows,
-                            pagg.cast(),
-                            cx,
-                            &mut r,
-                            eb,
-                        )
-                    })?;
+                    unsafe {
+                        sift_rs_test_unit_cube_damage(seg.cast(), u, rows, pagg.cast(), cx, &mut r)
+                    }?;
                 }
                 Ok(())
             })?;
@@ -426,7 +409,7 @@ fn dispatch_store(
             with_test_scan(oid, ptr::null_mut(), TEST_NOWBUF, false, |sc| {
                 let (ts, schema) = (sc.ts, sc.schema);
                 if sec == 2 {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_test_col_damage_step(
                             sec,
                             schema.cast(),
@@ -434,9 +417,8 @@ fn dispatch_store(
                             0,
                             tally.as_mut_ptr(),
                             &mut flags,
-                            eb,
                         )
-                    })?;
+                    }?;
                 } else {
                     let mut units = 0i64;
                     while units < i64::from(maxunits) {
@@ -444,7 +426,7 @@ fn dispatch_store(
                             break;
                         };
                         units += 1;
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_test_col_damage_step(
                                 sec,
                                 schema.cast(),
@@ -452,9 +434,8 @@ fn dispatch_store(
                                 u,
                                 tally.as_mut_ptr(),
                                 &mut flags,
-                                eb,
                             )
-                        })?;
+                        }?;
                     }
                 }
                 Ok(())
@@ -500,7 +481,7 @@ fn dispatch_store(
                 match id {
                     41 => {
                         let scan = unsafe { &*ts.cast::<super::misc_pg::TestScanRs>() };
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_test_col_tids(
                                 rsi,
                                 src,
@@ -511,9 +492,8 @@ fn dispatch_store(
                                 flags as c_int,
                                 scan.sb_shift as u32,
                                 qtcbs.cast(),
-                                eb,
                             )
-                        })
+                        }
                     }
                     42 => {
                         let leaf = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
@@ -524,7 +504,7 @@ fn dispatch_store(
                         let mask = unsafe { sift_cpg_arg_i32(fcinfo, 2) } as u32;
                         let deftag = unsafe { sift_cpg_arg_i32(fcinfo, 3) };
                         let mixed = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_test_col_types(
                                 rsi,
                                 src,
@@ -534,15 +514,14 @@ fn dispatch_store(
                                 deftag,
                                 mixed,
                                 qtcbs.cast(),
-                                eb,
                             )
-                        })
+                        }
                     }
                     44 => {
                         let dim = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
                         let meas = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
                         let (mut u, mut a, mut ng, mut r, mut tot) = (0i64, 0i64, 0i32, 0i64, 0i64);
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_test_col_pagg_fold(
                                 src,
                                 schema.cast(),
@@ -555,9 +534,8 @@ fn dispatch_store(
                                 &mut r,
                                 &mut tot,
                                 qtcbs.cast(),
-                                eb,
                             )
-                        })?;
+                        }?;
                         out_d = store_ops::fold_result(fcinfo, tot, u, a, ng, r)?;
                         Ok(())
                     }
@@ -687,7 +665,7 @@ fn dispatch_store(
                     )
                 }?;
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_test_part_bounds(
                         pc_p2,
                         index.cast(),
@@ -696,9 +674,8 @@ fn dispatch_store(
                         pc_p4.cast(),
                         pc_i0 as c_int,
                         sift_cpg_f1t_rows_within,
-                        eb,
                     )
-                })
+                }
             })();
             unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int) };
             work?;

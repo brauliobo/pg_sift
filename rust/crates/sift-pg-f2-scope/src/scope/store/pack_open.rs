@@ -83,25 +83,22 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
 /// Replaces `sift_f2_scope_open_part` (`src/col/f2/scope/pack.c`).
 ///
 /// # Safety
-/// `rel`, `part`, `m`, `ok_out`, and `err` must be valid pointers.
+/// `rel`, `part`, `m`, `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     rel: *mut HostRel,
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded open inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_scope_open_part_run(rel, part, m, flags, &mut ok, eb) }
-        })?;
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut ok = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: guarded open inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_scope_open_part_run(rel, part, m, flags, &mut ok, eb) }
+    })?;
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 pub(crate) use super::cow_rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_scope_open_ref;

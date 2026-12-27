@@ -32,7 +32,6 @@ use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op, st_op_res, stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create,
     stor_mcxt_reg_cb, stor_rel_info, stor_store_info,
 };
-use crate::guard::host_try;
 use crate::host::sift_cache_delete_context;
 use crate::host::sift_cache_tick;
 use crate::host::sift_mem_release_os;
@@ -719,24 +718,21 @@ unsafe fn gbuf_make_inner(
             let lg = unsafe { stor_mcxt_alloc_zero(cx, size_of::<CLazyGranule>())? }
                 .cast::<CLazyGranule>();
             unsafe { *gb.add(GB_LAZY).cast::<*mut CLazyGranule>() = lg };
-            host_try(|eb| unsafe {
-                sift_r3_lazy_granule_open_desc(rel, part, g, gdir.add(g as usize).cast(), lg, eb)
-            })?;
+            unsafe {
+                sift_r3_lazy_granule_open_desc(rel, part, g, gdir.add(g as usize).cast(), lg)
+            }?;
             unsafe {
                 let gd: CGranuleDesc = ptr::read((&raw const (*lg).gd).cast());
                 *gb.add(GB_GDESC).cast::<CGranuleDesc>() = gd;
                 *gb.add(GB_REC).cast::<*mut c_char>() = (*lg).rec;
-                host_try(|eb| {
-                    sift_rs_granule_open_part(
-                        rel,
-                        part.cast(),
-                        (*lg).rec,
-                        gd.data_len,
-                        gb.add(GB_GDESC).cast(),
-                        gb.add(GB_VIEW).cast(),
-                        eb,
-                    )
-                })?;
+                sift_rs_granule_open_part(
+                    rel,
+                    part.cast(),
+                    (*lg).rec,
+                    gd.data_len,
+                    gb.add(GB_GDESC).cast(),
+                    gb.add(GB_VIEW).cast(),
+                )?;
             }
         } else {
             unsafe {
@@ -761,9 +757,7 @@ unsafe fn gbuf_make_inner(
             }
         } else if !all_frozen {
             let mut vers = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_r3_part_read_vers(rel, part, gdir.cast(), g, &mut vers, eb)
-            })?;
+            unsafe { sift_r3_part_read_vers(rel, part, gdir.cast(), g, &mut vers) }?;
             unsafe { *gb.add(GB_VERS).cast::<*mut c_void>() = vers.cast() };
         }
         let vers_null = unsafe { (*gb.add(GB_VERS).cast::<*mut c_void>()).is_null() };
@@ -874,8 +868,8 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
         let lg = *gb.byte_add(GB_LAZY).cast::<*mut CLazyGranule>();
         let tid_chunk = SIFT_COL_TID_IDX;
         let mut bytes: u64 = 0;
-        crate::f2::storage::common::pg_rs_call(rel, |eb| {
-            sift_r3_lazy_granule_load(rel, lg, &tid_chunk, 1, &mut bytes, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_r3_lazy_granule_load(rel, lg, &tid_chunk, 1, &mut bytes)
         });
         let _ = sift_f2_gbuf_tids(gb);
         gb

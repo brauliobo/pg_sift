@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) 
 /// Entrypoint for `xtime_bound`.
 ///
 /// # Safety
-/// `strat`, `v`, `out_rc`, and `err` must be valid writable pointers.
+/// `strat`, `v`, `out_rc` must be valid writable pointers.
 pub unsafe fn sift_rs_col_xtime_bound(
     coltype: u32,
     argtype: u32,
@@ -131,22 +131,19 @@ pub unsafe fn sift_rs_col_xtime_bound(
     strat: *mut c_int,
     v: *mut i64,
     out_rc: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `strat` and `v` are valid non-null pointers.
-        let mut s = unsafe { *strat };
-        // SAFETY: `v` is valid non-null pointer.
-        let mut val = unsafe { *v };
-        let rc = xtime_bound_impl(coltype, argtype, d, &mut s, &mut val)?;
-        // SAFETY: caller provides writable `strat`, `v`, and `out_rc`.
-        unsafe {
-            *strat = s;
-            *v = val;
-            *out_rc = rc;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `strat` and `v` are valid non-null pointers.
+    let mut s = unsafe { *strat };
+    // SAFETY: `v` is valid non-null pointer.
+    let mut val = unsafe { *v };
+    let rc = xtime_bound_impl(coltype, argtype, d, &mut s, &mut val)?;
+    // SAFETY: caller provides writable `strat`, `v`, and `out_rc`.
+    unsafe {
+        *strat = s;
+        *v = val;
+        *out_rc = rc;
+    }
+    Ok(())
 }
 
 /// Entrypoint for `key_value`.
@@ -291,56 +288,53 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
 /// Entrypoint for `sift_col_eq_pred`.
 ///
 /// # Safety
-/// `eq`, `p`, `v`, `out_ok`, and `err` must be valid pointers.
+/// `eq`, `p`, `v`, `out_ok` must be valid pointers.
 pub unsafe fn sift_rs_col_eq_pred(
     leaf: c_int,
     eq: *const c_void,
     p: *mut SiftColPred,
     v: *mut SiftColValue,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut collid = 0u32;
-        let mut basetype = 0u32;
-        let mut typmod = 0i32;
-        let mut val = 0usize;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_pred_eq_info_try(eq, &mut collid, &mut basetype, &mut typmod, &mut val, eb)
-            }
-        })?;
-        if collid != 0 {
-            let mut det = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_pred_coll_deterministic_try(collid, &mut det, eb) }
-            })?;
-            if !det {
-                // SAFETY: caller provides writable `out_ok`.
-                unsafe { *out_ok = false };
-                return Ok(());
-            }
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v.cast(), eb) }
-        })?;
-        // SAFETY: caller provides writable `p` and `out_ok`.
+) -> Result<(), sift_host::SiftError> {
+    let mut collid = 0u32;
+    let mut basetype = 0u32;
+    let mut typmod = 0i32;
+    let mut val = 0usize;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
-            *p = SiftColPred {
-                col: leaf,
-                op: SIFT_COLOP_EQ,
-                nvals: 1,
-                vals: v.cast_const(),
-                collid,
-                exc_pass: false,
-            };
-            *out_ok = true;
+            sift_r3_pred_eq_info_try(eq, &mut collid, &mut basetype, &mut typmod, &mut val, eb)
         }
-        Ok(())
-    })
+    })?;
+    if collid != 0 {
+        let mut det = false;
+        crate::guard::host_try(|eb| {
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_pred_coll_deterministic_try(collid, &mut det, eb) }
+        })?;
+        if !det {
+            // SAFETY: caller provides writable `out_ok`.
+            unsafe { *out_ok = false };
+            return Ok(());
+        }
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v.cast(), eb) }
+    })?;
+    // SAFETY: caller provides writable `p` and `out_ok`.
+    unsafe {
+        *p = SiftColPred {
+            col: leaf,
+            op: SIFT_COLOP_EQ,
+            nvals: 1,
+            vals: v.cast_const(),
+            collid,
+            exc_pass: false,
+        };
+        *out_ok = true;
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_key_preds`.

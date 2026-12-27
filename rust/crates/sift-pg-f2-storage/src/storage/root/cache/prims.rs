@@ -65,50 +65,47 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
     nscopes: *mut c_int,
     keep_struct: bool,
     sread: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            if keep_struct {
-                crate::f2::manifest::mf_rt_read::struct_read_push_inner(
-                    rel,
-                    &mut *sread.cast(),
-                    false,
-                )?;
-            }
-
-            leaf::f2r_read_leaf_dir();
-            let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
-            let mut sc_ptr = ptr::null_mut();
-            let mut ns: c_int = 0;
-            let want_scopes = !scopes.is_null();
-            let r = crate::f2::manifest::mf_rt_read::read_range_guarded(
+        if keep_struct {
+            crate::f2::manifest::mf_rt_read::struct_read_push_inner(
                 rel,
-                ptr::null(),
-                ptr::null(),
+                &mut *sread.cast(),
                 false,
-                &mut page,
-                if want_scopes {
-                    &mut sc_ptr
-                } else {
-                    ptr::null_mut()
-                },
-                if want_scopes {
-                    &mut ns
-                } else {
-                    ptr::null_mut()
-                },
             )?;
-            ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), mr, 1);
-            *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
+        }
+
+        leaf::f2r_read_leaf_dir();
+        let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
+        let mut sc_ptr = ptr::null_mut();
+        let mut ns: c_int = 0;
+        let want_scopes = !scopes.is_null();
+        let r = crate::f2::manifest::mf_rt_read::read_range_guarded(
+            rel,
+            ptr::null(),
+            ptr::null(),
+            false,
+            &mut page,
             if want_scopes {
-                *scopes = sc_ptr.cast();
-                if !nscopes.is_null() {
-                    *nscopes = ns;
-                }
+                &mut sc_ptr
+            } else {
+                ptr::null_mut()
+            },
+            if want_scopes {
+                &mut ns
+            } else {
+                ptr::null_mut()
+            },
+        )?;
+        ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), mr, 1);
+        *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
+        if want_scopes {
+            *scopes = sc_ptr.cast();
+            if !nscopes.is_null() {
+                *nscopes = ns;
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 
@@ -121,14 +118,11 @@ pub(super) unsafe fn sift_f2s3_cache_struct_end(sread: *mut c_void) {
 pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
     rel: *mut HostRel,
     out: *mut CShmIndexMeta,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-            *out = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &m);
-            Ok(())
-        })
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+        *out = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &m);
+        Ok(())
     }
 }
 
@@ -242,7 +236,9 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
         let mut raw = ptr::null_mut();
-        let st = sift_f2s3_tail_mcxt_alloc_in_try((*s).cx, total, true, &mut raw, err);
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            sift_f2s3_tail_mcxt_alloc_in_try((*s).cx, total, true, &mut raw)
+        });
         if st != SiftStatus::Ok {
             return st;
         }
@@ -262,13 +258,14 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         }
         if !phys.is_null() && nphys > 0 {
             let mut prow = ptr::null_mut();
-            let st2 = sift_f2s3_tail_mcxt_alloc_in_try(
-                (*s).cx,
-                (nphys as usize) * size_of::<i16>(),
-                false,
-                &mut prow,
-                err,
-            );
+            let st2 = sift_pg_base::guard::run_ffi(err, || {
+                sift_f2s3_tail_mcxt_alloc_in_try(
+                    (*s).cx,
+                    (nphys as usize) * size_of::<i16>(),
+                    false,
+                    &mut prow,
+                )
+            });
             if st2 != SiftStatus::Ok {
                 pg_free(raw);
                 return st2;

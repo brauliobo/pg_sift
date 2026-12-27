@@ -383,18 +383,14 @@ pub(crate) fn put_block(
                 bytes: bytes.cast_const(),
                 pol: &pol,
             };
-            crate::guard::host_try(|eb| {
-                // SAFETY: `sift_rs_frames_put` calls `put_block_frame_cb`.
-                unsafe {
-                    sift_rs_frames_put(
-                        s,
-                        nn,
-                        put_block_frame_cb,
-                        (&mut bf as *mut BlockFrames).cast(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_rs_frames_put(
+                    s,
+                    nn,
+                    put_block_frame_cb,
+                    (&mut bf as *mut BlockFrames).cast(),
+                )
+            }?;
             return Ok(SIFT_ENC_FRAMED);
         }
         let mut blob = CStringInfoData {
@@ -462,13 +458,14 @@ pub(crate) fn put_block(
                 let mut eb = SiftErrBuf::zeroed();
                 // SAFETY: `sift_rs_frames_put` calls `put_block_frame_cb`.
                 let st = unsafe {
-                    sift_rs_frames_put(
-                        &mut framed,
-                        nn,
-                        put_block_frame_cb,
-                        (&mut bf as *mut BlockFrames).cast(),
-                        &mut eb,
-                    )
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_rs_frames_put(
+                            &mut framed,
+                            nn,
+                            put_block_frame_cb,
+                            (&mut bf as *mut BlockFrames).cast(),
+                        )
+                    })
                 };
                 if st != SiftStatus::Ok {
                     sb_free(&mut framed);

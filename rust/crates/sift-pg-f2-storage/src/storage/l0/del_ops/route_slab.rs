@@ -417,8 +417,8 @@ pub unsafe fn sift_pend_del_foldable(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_pend_del_foldable(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, false, |out| {
+            sift_r3_pend_del_foldable(p_0, p_1, p_2, p_3, p_4, p_5, out)
         })
     }
 }
@@ -431,15 +431,11 @@ pub unsafe fn sift_r3_pend_del_foldable(
     may_flush_slab: bool,
     blocked_slab: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let r =
-            pend_del_foldable_impl(rel, part_id, key_lo, growing, may_flush_slab, blocked_slab)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = pend_del_foldable_impl(rel, part_id, key_lo, growing, may_flush_slab, blocked_slab)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = r };
+    Ok(())
 }
 
 /// # Safety
@@ -560,11 +556,9 @@ pub unsafe extern "C" fn sift_del_route(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            p_0,
-            sift_abi::pg::INVALID_BLOCK_NUMBER,
-            |out, eb| sift_r3_del_route(p_0, p_1, p_2, p_3, p_4, p_5, out, eb),
-        )
+        sift_pg_base::pg::frame::pg_result_out(p_0, sift_abi::pg::INVALID_BLOCK_NUMBER, |out| {
+            sift_r3_del_route(p_0, p_1, p_2, p_3, p_4, p_5, out)
+        })
     }
 }
 
@@ -576,117 +570,105 @@ pub unsafe fn sift_r3_del_route(
     n: c_int,
     spec: *const c_void,
     out_blk: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let maint = unsafe { sift_r3_del_maint_here_available() };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let may_flush_slab = !unsafe { sift_r3_del_part_lock_held(rel, part_id) };
-        let mut blocked_slab = INVALID_BLOCK_NUMBER;
-        let bulk_now = n >= SIFT_BULK_DEL_MIN
-            || (!maint
-                && fills_last_page(rel, part_id, key_lo, n)?
-                && pend_del_foldable_impl(
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let maint = unsafe { sift_r3_del_maint_here_available() };
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let may_flush_slab = !unsafe { sift_r3_del_part_lock_held(rel, part_id) };
+    let mut blocked_slab = INVALID_BLOCK_NUMBER;
+    let bulk_now = n >= SIFT_BULK_DEL_MIN
+        || (!maint
+            && fills_last_page(rel, part_id, key_lo, n)?
+            && pend_del_foldable_impl(rel, part_id, key_lo, 1, may_flush_slab, ptr::null_mut())?);
+    if bulk_now {
+        let mut resolved = 0;
+        crate::guard::host_try(|eb| {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_r3_del_bulk_try(
                     rel,
                     part_id,
                     key_lo,
-                    1,
-                    may_flush_slab,
-                    ptr::null_mut(),
-                )?);
-        if bulk_now {
-            let mut resolved = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_bulk_try(
-                        rel,
-                        part_id,
-                        key_lo,
-                        ptr::null(),
-                        recs,
-                        n,
-                        true,
-                        spec,
-                        &mut resolved,
-                        eb,
-                    )
-                }
-            })?;
-            if !may_flush_slab {
-                blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
+                    ptr::null(),
+                    recs,
+                    n,
+                    true,
+                    spec,
+                    &mut resolved,
+                    eb,
+                )
             }
+        })?;
+        if !may_flush_slab {
+            blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
+        }
+    } else {
+        let mut pages = 0;
+        crate::guard::host_try(|eb| {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, 0, &mut pages, eb) }
+        })?;
+        let forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
+        let watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
+        if maint && pages < SIFT_PEND_DEL_FOLD_PAGES {
+            request_fold_if_chain_ready(rel, part_id, key_lo)?;
         } else {
-            let mut pages = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, 0, &mut pages, eb)
-                }
-            })?;
-            let forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
-            let watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
-            if maint && pages < SIFT_PEND_DEL_FOLD_PAGES {
-                request_fold_if_chain_ready(rel, part_id, key_lo)?;
+            let bptr = if forced && !may_flush_slab {
+                &mut blocked_slab as *mut u32
             } else {
-                let bptr = if forced && !may_flush_slab {
-                    &mut blocked_slab as *mut u32
-                } else {
-                    ptr::null_mut()
-                };
-                if pend_del_foldable_impl(
-                    rel,
-                    part_id,
-                    key_lo,
-                    0,
-                    may_flush_slab || (maint && !forced),
-                    bptr,
-                )? {
-                    let mut requested = false;
-                    if !forced {
+                ptr::null_mut()
+            };
+            if pend_del_foldable_impl(
+                rel,
+                part_id,
+                key_lo,
+                0,
+                may_flush_slab || (maint && !forced),
+                bptr,
+            )? {
+                let mut requested = false;
+                if !forced {
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe {
+                        sift_r3_del_maint_request_fold_try(
+                            rel,
+                            part_id,
+                            key_lo,
+                            watchdog,
+                            &mut requested,
+                        )
+                    }?;
+                }
+                if forced || !requested {
+                    let mut resolved = 0;
+                    crate::guard::host_try(|eb| {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         unsafe {
-                            sift_r3_del_maint_request_fold_try(
+                            sift_r3_del_bulk_try(
                                 rel,
                                 part_id,
                                 key_lo,
-                                watchdog,
-                                &mut requested,
+                                ptr::null(),
+                                ptr::null(),
+                                0,
+                                true,
+                                spec,
+                                &mut resolved,
+                                eb,
                             )
-                        }?;
-                    }
-                    if forced || !requested {
-                        let mut resolved = 0;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe {
-                                sift_r3_del_bulk_try(
-                                    rel,
-                                    part_id,
-                                    key_lo,
-                                    ptr::null(),
-                                    ptr::null(),
-                                    0,
-                                    true,
-                                    spec,
-                                    &mut resolved,
-                                    eb,
-                                )
-                            }
-                        })?;
-                        if forced && !may_flush_slab {
-                            blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
                         }
+                    })?;
+                    if forced && !may_flush_slab {
+                        blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
                     }
                 }
             }
         }
-        note_dead(rel, part_id, key_lo)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_blk = blocked_slab };
-        Ok(())
-    })
+    }
+    note_dead(rel, part_id, key_lo)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_blk = blocked_slab };
+    Ok(())
 }
 
 /// # Safety

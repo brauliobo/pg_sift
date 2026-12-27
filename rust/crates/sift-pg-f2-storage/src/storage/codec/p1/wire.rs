@@ -369,18 +369,15 @@ pub unsafe fn sift_r3_shared_codecs_serialize(
     sc: *const CBuildSharedCodecs,
     out_ptr: *mut *mut c_void,
     out_len: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let (p, l) = shared_codecs_serialize_impl(unsafe { &*sc })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *out_ptr = p;
-            *out_len = l;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let (p, l) = shared_codecs_serialize_impl(unsafe { &*sc })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *out_ptr = p;
+        *out_len = l;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -390,15 +387,12 @@ pub unsafe fn sift_r3_shared_codecs_deserialize(
     blob: *const c_void,
     len: usize,
     out: *mut *mut CBuildSharedCodecs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sc = shared_codecs_deserialize_impl(unsafe { &*f }, blob, len)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = sc };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let sc = shared_codecs_deserialize_impl(unsafe { &*f }, blob, len)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = sc };
+    Ok(())
 }
 
 /// # Safety

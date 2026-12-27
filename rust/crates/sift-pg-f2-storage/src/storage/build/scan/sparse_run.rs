@@ -63,12 +63,7 @@ unsafe fn slab_href_wanted(
 ) -> Result<bool, SiftError> {
     let mut n = 0u32;
     let mut refs_ptr: *mut CL0HeapRef = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st =
-        unsafe { sift_r3_l0_href_refs(rel, (*e).part_id, l0_head, &mut n, &mut refs_ptr, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_l0_href_refs(rel, (*e).part_id, l0_head, &mut n, &mut refs_ptr) }?;
     let refs = unsafe { crate::guard::opt_slice(refs_ptr, n as usize) };
     let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
     let blks: Vec<u32> = refs
@@ -176,20 +171,12 @@ pub(crate) unsafe fn slab_wanted_impl(
     }
     let pid = unsafe { (*e).part_id };
     let mut is_dir = false;
-    let mut eb1 = SiftErrBuf::zeroed();
-    let st1 = unsafe { sift_r3_l0_slab_is_dir(rel, pid, l0_head, &mut is_dir, &mut eb1) };
-    if st1 != SiftStatus::Ok {
-        return Err(err_from_buf(st1, &eb1));
-    }
+    unsafe { sift_r3_l0_slab_is_dir(rel, pid, l0_head, &mut is_dir) }?;
     if is_dir {
         return Ok(true);
     }
     let mut is_href = false;
-    let mut eb2 = SiftErrBuf::zeroed();
-    let st2 = unsafe { sift_r3_l0_slab_is_href(rel, pid, l0_head, &mut is_href, &mut eb2) };
-    if st2 != SiftStatus::Ok {
-        return Err(err_from_buf(st2, &eb2));
-    }
+    unsafe { sift_r3_l0_slab_is_href(rel, pid, l0_head, &mut is_href) }?;
     if (info.flag(FLG_TID_RANGE) || !info.bridge.is_null()) && is_href {
         return unsafe { slab_href_wanted(rel, &info, e, l0_head) };
     }

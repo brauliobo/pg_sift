@@ -491,109 +491,106 @@ pub unsafe fn vac_spool_io_try(
     pool: *mut c_void,
     op: c_int,
     io_p: *mut CVacSpoolIo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let io = unsafe { &mut *io_p };
-        match op {
-            1 => io.p0 = unsafe { sift_spool_pool(pool.cast()) },
-            2 => unsafe { sift_spool_close(io.p0) },
-            3 => unsafe { sift_spool_rewind(io.p0) },
-            4 => io.a = unsafe { sift_spool_len(io.p0) } / (size_of::<CSiftVacItem>() as u64),
-            5 => unsafe { sift_spool_seek(io.p0, io.a * (size_of::<CSiftVacItem>() as u64)) },
-            6 => {
-                let it = unsafe { &mut *io.p1.cast::<CSiftVacItem>() };
-                unsafe { sift_spool_read(io.p0, io.p1, size_of::<CSiftVacItem>()) };
-                io.meta = CVacItemMeta {
-                    nbytes: it.part.nbytes,
-                    xid: it.xid,
-                    gen_id: it.gen_id,
-                    part_xid: it.part.min_xid,
-                    part_gen: it.part.part_gen,
-                    lo: it.part.key_lo,
-                    hi: it.part.key_hi,
-                };
+) -> Result<(), sift_host::SiftError> {
+    let io = unsafe { &mut *io_p };
+    match op {
+        1 => io.p0 = unsafe { sift_spool_pool(pool.cast()) },
+        2 => unsafe { sift_spool_close(io.p0) },
+        3 => unsafe { sift_spool_rewind(io.p0) },
+        4 => io.a = unsafe { sift_spool_len(io.p0) } / (size_of::<CSiftVacItem>() as u64),
+        5 => unsafe { sift_spool_seek(io.p0, io.a * (size_of::<CSiftVacItem>() as u64)) },
+        6 => {
+            let it = unsafe { &mut *io.p1.cast::<CSiftVacItem>() };
+            unsafe { sift_spool_read(io.p0, io.p1, size_of::<CSiftVacItem>()) };
+            io.meta = CVacItemMeta {
+                nbytes: it.part.nbytes,
+                xid: it.xid,
+                gen_id: it.gen_id,
+                part_xid: it.part.min_xid,
+                part_gen: it.part.part_gen,
+                lo: it.part.key_lo,
+                hi: it.part.key_hi,
+            };
+        }
+        7 => {
+            let it = unsafe { &*io.p1.cast::<CSiftVacItem>() };
+            unsafe {
+                sift_spool_write(
+                    io.p0,
+                    ptr::from_ref(&it.part).cast(),
+                    size_of::<CSiftPartDesc>(),
+                );
+                sift_spool_write(io.p0, ptr::from_ref(&io.a).cast(), 8);
+                sift_spool_write(io.p0, ptr::from_ref(&io.b).cast(), 8);
             }
-            7 => {
-                let it = unsafe { &*io.p1.cast::<CSiftVacItem>() };
-                unsafe {
-                    sift_spool_write(
-                        io.p0,
-                        ptr::from_ref(&it.part).cast(),
-                        size_of::<CSiftPartDesc>(),
-                    );
-                    sift_spool_write(io.p0, ptr::from_ref(&io.a).cast(), 8);
-                    sift_spool_write(io.p0, ptr::from_ref(&io.b).cast(), 8);
+        }
+        8 => crate::pg_leaf::check_interrupts()?,
+        9..=11 => c_op(
+            27,
+            &mut CSiftF2PgIo {
+                a: op as u32,
+                u0: io.a,
+                u1: io.b,
+                ..Default::default()
+            },
+        )?,
+        12 => {
+            let tb = if io.a as usize <= 16 * 1024 / size_of::<CStrayRange>() {
+                StrayTreeBuf::Mem(vec![
+                    CStrayRange {
+                        lo: [0; SIFT_BOUND_BYTES],
+                        hi: [0; SIFT_BOUND_BYTES],
+                        live: false
+                    };
+                    io.a as usize
+                ])
+            } else {
+                let mut f = CSiftF2PgIo::default();
+                c_op(24, &mut f)?;
+                StrayTreeBuf::Disk(f.p1)
+            };
+            io.p0 = Box::into_raw(Box::new(tb)).cast();
+        }
+        13 => {
+            let tb = unsafe { Box::from_raw(io.p0.cast::<StrayTreeBuf>()) };
+            if let StrayTreeBuf::Disk(f) = *tb {
+                c_op(
+                    25,
+                    &mut CSiftF2PgIo {
+                        p1: f,
+                        ..Default::default()
+                    },
+                )?;
+            }
+        }
+        14 | 15 => {
+            let tb = unsafe { &mut *io.p0.cast::<StrayTreeBuf>() };
+            match tb {
+                StrayTreeBuf::Mem(v) => {
+                    if op == 15 {
+                        v[io.a as usize] = io.range;
+                    } else {
+                        io.range = v[io.a as usize];
+                    }
                 }
-            }
-            8 => crate::pg_leaf::check_interrupts()?,
-            9..=11 => c_op(
-                27,
-                &mut CSiftF2PgIo {
-                    a: op as u32,
-                    u0: io.a,
-                    u1: io.b,
-                    ..Default::default()
-                },
-            )?,
-            12 => {
-                let tb = if io.a as usize <= 16 * 1024 / size_of::<CStrayRange>() {
-                    StrayTreeBuf::Mem(vec![
-                        CStrayRange {
-                            lo: [0; SIFT_BOUND_BYTES],
-                            hi: [0; SIFT_BOUND_BYTES],
-                            live: false
-                        };
-                        io.a as usize
-                    ])
-                } else {
-                    let mut f = CSiftF2PgIo::default();
-                    c_op(24, &mut f)?;
-                    StrayTreeBuf::Disk(f.p1)
-                };
-                io.p0 = Box::into_raw(Box::new(tb)).cast();
-            }
-            13 => {
-                let tb = unsafe { Box::from_raw(io.p0.cast::<StrayTreeBuf>()) };
-                if let StrayTreeBuf::Disk(f) = *tb {
+                StrayTreeBuf::Disk(f) => {
+                    let sz = size_of::<CStrayRange>() as u64;
                     c_op(
-                        25,
+                        26,
                         &mut CSiftF2PgIo {
-                            p1: f,
+                            p1: *f,
+                            cp0: ptr::from_ref(&io.range).cast(),
+                            p2: ptr::from_mut(&mut io.range).cast(),
+                            u0: io.a * sz,
+                            u1: sz,
+                            b0: op == 15,
                             ..Default::default()
                         },
                     )?;
                 }
             }
-            14 | 15 => {
-                let tb = unsafe { &mut *io.p0.cast::<StrayTreeBuf>() };
-                match tb {
-                    StrayTreeBuf::Mem(v) => {
-                        if op == 15 {
-                            v[io.a as usize] = io.range;
-                        } else {
-                            io.range = v[io.a as usize];
-                        }
-                    }
-                    StrayTreeBuf::Disk(f) => {
-                        let sz = size_of::<CStrayRange>() as u64;
-                        c_op(
-                            26,
-                            &mut CSiftF2PgIo {
-                                p1: *f,
-                                cp0: ptr::from_ref(&io.range).cast(),
-                                p2: ptr::from_mut(&mut io.range).cast(),
-                                u0: io.a * sz,
-                                u1: sz,
-                                b0: op == 15,
-                                ..Default::default()
-                            },
-                        )?;
-                    }
-                }
-            }
-            _ => {}
         }
-        Ok(())
-    })
+        _ => {}
+    }
+    Ok(())
 }

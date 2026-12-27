@@ -14,7 +14,6 @@ use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CStageSliceCursor,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
-use crate::ffi_guard;
 
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
 use crate::f2::consts::{
@@ -500,9 +499,7 @@ pub unsafe extern "C" fn sift_tier_host_read(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_tier_host_read(p_0, p_1, p_2, p_3, p_4, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_tier_host_read(p_0, p_1, p_2, p_3, p_4))
     };
 }
 
@@ -512,17 +509,14 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads remote bytes under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reads remote bytes under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 pub unsafe fn sift_rs_tier_host_read_ranges(

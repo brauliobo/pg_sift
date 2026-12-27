@@ -154,10 +154,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
             }
             sb_init(&mut st.slice_buf)?;
             let mut p1 = ptr::null_mut();
-            check_host(
-                sift_r3_p1_summary_begin(f, budget, (worker_id as u64) + 1, &mut p1, &mut eb),
-                &eb,
-            )?;
+            sift_r3_p1_summary_begin(f, budget, (worker_id as u64) + 1, &mut p1)?;
             st.p1 = p1.cast();
             Ok(st_ptr)
         })();
@@ -269,10 +266,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
             }
             let mut eb = SiftErrBuf::zeroed();
             if !st.p1.is_null() {
-                check_host(
-                    sift_r3_p1_summary_observe_rowbuf(st.p1.cast(), rb_ptr, &mut eb),
-                    &eb,
-                )?;
+                sift_r3_p1_summary_observe_rowbuf(st.p1.cast(), rb_ptr)?;
             }
             if rb.n > st.perm_cap {
                 let bytes = ((rb.max as usize) + (st.epoch_rows as usize)) * 4;
@@ -304,10 +298,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                 mask: 0,
             };
             if nended > 0 {
-                check_host(
-                    sift_r3_stage_del_hash_build(ended, nended, &mut dh, &mut eb),
-                    &eb,
-                )?;
+                sift_r3_stage_del_hash_build(ended, nended, &mut dh)?;
             }
             let flush_res = (|| -> Result<(), SiftError> {
                 let mut cur_lo = 0;
@@ -384,10 +375,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
         if !st.p1.is_null() && st.worker_id != 0 {
             let mut p1_blob = ptr::null_mut();
             let mut p1_len = 0usize;
-            check_host(
-                sift_r3_p1_summary_serialize(st.p1.cast(), &mut p1_blob, &mut p1_len, &mut eb),
-                &eb,
-            )?;
+            sift_r3_p1_summary_serialize(st.p1.cast(), &mut p1_blob, &mut p1_len)?;
             let mut dp = INVALID_DSA_POINTER;
             let alloc_st = sift_r3_bs_dsa_alloc_try(st.dsa, p1_len, &mut dp, &mut eb);
             if alloc_st != SiftStatus::Ok {

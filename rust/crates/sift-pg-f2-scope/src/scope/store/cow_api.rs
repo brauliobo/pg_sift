@@ -64,8 +64,8 @@ pub(crate) unsafe extern "C" fn sift_scope_cow_needs_repack(
     let mut need = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_cow_needs_repack(rel, root, &mut need, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_f2b_cow_needs_repack(rel, root, &mut need)
         })
     };
     need
@@ -143,8 +143,8 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_scope_open_part(rel, part, m, flags, &mut ok, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_f2b_scope_open_part(rel, part, m, flags, &mut ok)
         });
     }
     ok
@@ -182,7 +182,7 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
     // SAFETY: reads `r->rel` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
         let rel = (*r).rel;
-        pg_rs_call(rel, |eb| sift_rs_f2b_ctree_read(r, off, len, out, eb));
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, len, out.cast()));
     }
 }
 

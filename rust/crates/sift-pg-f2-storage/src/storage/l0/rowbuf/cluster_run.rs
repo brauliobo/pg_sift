@@ -250,10 +250,7 @@ fn granule_key_range_impl(
     let mut tids = vec![0u64; n.max(1)];
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let st = unsafe { sift_rs_granule_tids_head(v, n as c_int, tids.as_mut_ptr(), &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_rs_granule_tids_head(v, n as c_int, tids.as_mut_ptr()) }?;
     let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
     let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
     for k in 0..nint {
@@ -263,7 +260,7 @@ fn granule_key_range_impl(
         let col = unsafe { *spec.sort_cols.add(k) } as c_int;
         let st2 =
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr(), &mut eb) };
+            unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())) };
         if st2 != SiftStatus::Ok {
             return Err(err_from_buf(st2, &eb));
         }
@@ -314,24 +311,21 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     allow_morton: bool,
     cross_out: *mut bool,
     moved_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let moved = cluster_internal(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *rb },
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*spec },
-            tier,
-            gate,
-            orig_kinds,
-            allow_morton,
-            cross_out,
-        )?;
+) -> Result<(), sift_host::SiftError> {
+    let moved = cluster_internal(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *moved_out = moved };
-        Ok(())
-    })
+        unsafe { &mut *rb },
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { &*spec },
+        tier,
+        gate,
+        orig_kinds,
+        allow_morton,
+        cross_out,
+    )?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *moved_out = moved };
+    Ok(())
 }
 
 /// # Safety

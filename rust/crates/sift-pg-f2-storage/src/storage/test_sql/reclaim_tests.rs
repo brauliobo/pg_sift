@@ -208,23 +208,17 @@ pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         .collect();
     let spec = make_test_spec(false);
     let mut out_blk = INVALID_BLOCK_NUMBER;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_del_route` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_r3_del_route(
-                rel.raw(),
-                part_id,
-                lo.as_ptr(),
-                recs.as_ptr(),
-                count,
-                (&raw const spec).cast(),
-                &mut out_blk,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_r3_del_route(
+            rel.raw(),
+            part_id,
+            lo.as_ptr(),
+            recs.as_ptr(),
+            count,
+            (&raw const spec).cast(),
+            &mut out_blk,
+        )
+    }?;
     Ok(SqlRet::Void)
 }
 
@@ -271,20 +265,15 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let mut unaborted = false;
     let mut image = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_dv_image_read` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_r3_dv_image_read(
-                rel.raw(),
-                (&raw const d).cast::<CPartDesc>(),
-                rows.as_ptr(),
-                &mut unaborted,
-                &mut image,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_r3_dv_image_read(
+            rel.raw(),
+            (&raw const d).cast::<CPartDesc>(),
+            rows.as_ptr(),
+            &mut unaborted,
+            &mut image,
+        )
+    }?;
     let mut append = ptr::null_mut();
     if !unaborted {
         let mark = CDvMark {
@@ -600,7 +589,6 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let plan = unsafe { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
 
     let mut tested = false;
-    let mut eb = SiftErrBuf::zeroed();
     for i in 0..plan.npartitions as usize {
         if tested {
             break;
@@ -626,19 +614,9 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let (view, gdesc) = unsafe { (gptr.view(), *gptr.gdesc()) };
                     let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                     let mut nulls = vec![false; SIFT_GRANULE_ROWS];
-                    // SAFETY: `sift_rs_granule_ints` returns `SiftStatus`.
-                    check_st(
-                        unsafe {
-                            sift_rs_granule_ints(
-                                view,
-                                0,
-                                vals.as_mut_ptr(),
-                                nulls.as_mut_ptr(),
-                                &mut eb,
-                            )
-                        },
-                        &eb,
-                    )?;
+                    unsafe {
+                        sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr())
+                    }?;
                     // SAFETY: `pin` is held and valid.
                     let (part_ptr, has_loaded) = unsafe {
                         let pp = (*pin).part;

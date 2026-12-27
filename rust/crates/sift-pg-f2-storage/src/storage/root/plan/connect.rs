@@ -19,16 +19,10 @@ unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
         return Err(err_from_buf(st, &eb));
     }
     if is_ric {
-        let st = unsafe { sift_f2s3_connect_each_parent_try(heap, index, 1, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2s3_connect_each_parent_try(heap, index, 1) }?;
     } else {
         for pass in [0, 2] {
-            let st = unsafe { sift_f2s3_connect_each_parent_try(heap, index, pass, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2s3_connect_each_parent_try(heap, index, pass) }?;
         }
     }
     let st = unsafe { sift_f2s3_connect_resolve_finish_try(heap, index, &mut eb) };
@@ -58,17 +52,10 @@ pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut H
     unsafe {
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
                 let mut is_ric = false;
-                let st = sift_f2s3_connect_build_journal_try(heap, index, &mut is_ric, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_f2s3_connect_build_journal_try(heap, index, &mut is_ric)?;
                 let pass = if is_ric { 1 } else { 3 };
-                let st = sift_f2s3_connect_each_parent_try(heap, index, pass, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_f2s3_connect_each_parent_try(heap, index, pass)?;
                 Ok(())
             })
         });
@@ -84,11 +71,7 @@ pub unsafe extern "C" fn sift_f2_connect_alter(heap: *mut HostRel, index: *mut H
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
                 connect_resolve_impl(heap, index)?;
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_connect_each_parent_try(heap, index, 3, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_f2s3_connect_each_parent_try(heap, index, 3)?;
                 Ok(())
             })
         });

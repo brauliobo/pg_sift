@@ -150,14 +150,9 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
                 let info = inspect_slab_page(bg.page(), blk, part_id as u32, true)?;
                 let found =
                     visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: decodes batch via Rust `sift_rs_l0_decode_batch_cols`.
-                            unsafe {
-                                sift_rs_l0_decode_batch_cols(
-                                    rel, rb, spec, bptr, tid, want_cols, eb,
-                                )
-                            }
-                        })?;
+                        unsafe {
+                            sift_rs_l0_decode_batch_cols(rel, rb, spec, bptr, tid, want_cols)
+                        }?;
                         // SAFETY: checks `rb.n > start_n`.
                         Ok(tid != 0 && unsafe { (*rb.cast::<CRowBuf>()).n } > start_n)
                     })?;
@@ -193,117 +188,106 @@ pub unsafe fn sift_r3_l0_slab_write_part(
     d: *mut CPartDesc,
     admission: *const CPartAdmission,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `rb_ptr` is a valid `CRowBuf`.
-        let rb = unsafe { &*rb_ptr.cast::<CRowBuf>() };
-        let tier = if rb.n >= SIFT_L0_TO_L1_DIRECT_ROWS {
-            SIFT_TIER_WARM_L1
-        } else {
-            SIFT_TIER_HOT_L0
-        };
-        let mut ok = true;
-        let mut eb = SiftErrBuf::zeroed();
-        if rb.n == 0 {
-            // SAFETY: `d` is writable.
-            unsafe { (*d).header_blk = INVALID_BLOCK_NUMBER };
-            if !admission.is_null() {
-                let mut acc = false;
-                // SAFETY: calls Rust `sift_r3_part_admission_accept`.
-                unsafe { sift_r3_part_admission_accept(rel, admission.cast(), 0, &mut acc) }?;
-                if !acc {
-                    ok = false;
-                }
-            }
-        } else {
-            // SAFETY: `spec` is `SiftPartSpec`, first `c_int` field is `ncols`.
-            let ncols = unsafe { *spec.cast::<c_int>() }.max(1) as usize;
-            let cols = scope_alloc(
-                ncols * core::mem::size_of::<crate::f2::storage::abi::base::CColIn>(),
-                false,
-            )?;
-            let res: Result<(), SiftError> = (|| {
-                // SAFETY: sorts, clusters, builds `SiftRows`, writes part via Rust `rowbuf_ffi` + `granule_part_ffi`.
-                let _ = unsafe { sift_rowbuf_sort(rb_ptr.cast(), spec.cast()) };
-                let mut moved = false;
-                // SAFETY: calls Rust `sift_r3_rowbuf_cluster_ex`.
-                let st2 = unsafe {
-                    sift_r3_rowbuf_cluster_ex(
-                        rb_ptr.cast(),
-                        spec.cast(),
-                        tier,
-                        ptr::null_mut(),
-                        ptr::null(),
-                        true,
-                        ptr::null_mut(),
-                        &mut moved,
-                        &mut eb,
-                    )
-                };
-                if st2 != SiftStatus::Ok {
-                    return Err(err_from_buf(st2, &eb));
-                }
-                // SAFETY: builds `CRows` view via Rust `sift_rowbuf_rows`.
-                let mut rows = unsafe { sift_rowbuf_rows(rb_ptr.cast(), cols.cast(), spec.cast()) };
-                rows.admission = admission.cast();
-                let pgen = if admission.is_null() {
-                    let mut g = 0u64;
-                    // SAFETY: allocates 1 part generation under `SIFT_HOST_TRY`.
-                    let stg = unsafe { sift_r3_pf_manifest_new_gen_try(rel, &mut g, &mut eb) };
-                    if stg != SiftStatus::Ok {
-                        return Err(err_from_buf(stg, &eb));
-                    }
-                    g
-                } else {
-                    0
-                };
-                let level = if tier == SIFT_TIER_WARM_L1 {
-                    1u16
-                } else {
-                    0u16
-                };
-                // SAFETY: writes part via Rust `sift_r3_part_write_rows`.
-                let st4 = unsafe {
-                    sift_r3_part_write_rows(
-                        rel,
-                        part_id as u32,
-                        pgen,
-                        level,
-                        tier,
-                        (&raw const rows).cast(),
-                        ptr::null_mut(),
-                        d,
-                        &mut eb,
-                    )
-                };
-                if st4 != SiftStatus::Ok {
-                    return Err(err_from_buf(st4, &eb));
-                }
-                // SAFETY: reads `d.header_blk`.
-                if unsafe { (*d).header_blk } == INVALID_BLOCK_NUMBER {
-                    ok = false;
-                } else if tier == SIFT_TIER_WARM_L1 {
-                    // SAFETY: notes direct L1 stat event.
-                    unsafe { sift_r3_l0c_note_direct_l1() };
-                }
-                Ok(())
-            })();
-            // SAFETY: frees `cols` allocated by `scope_alloc`.
-            unsafe { scope_free(cols) };
-            res?;
-        }
-        if ok && rb.dropped_refs {
-            // SAFETY: emits standby snapshot conflict record under `SIFT_HOST_TRY`.
-            let st = unsafe { sift_r3_l0c_slab_dropped_refs_conflict_try(rel, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rb_ptr` is a valid `CRowBuf`.
+    let rb = unsafe { &*rb_ptr.cast::<CRowBuf>() };
+    let tier = if rb.n >= SIFT_L0_TO_L1_DIRECT_ROWS {
+        SIFT_TIER_WARM_L1
+    } else {
+        SIFT_TIER_HOT_L0
+    };
+    let mut ok = true;
+    let mut eb = SiftErrBuf::zeroed();
+    if rb.n == 0 {
+        // SAFETY: `d` is writable.
+        unsafe { (*d).header_blk = INVALID_BLOCK_NUMBER };
+        if !admission.is_null() {
+            let mut acc = false;
+            // SAFETY: calls Rust `sift_r3_part_admission_accept`.
+            unsafe { sift_r3_part_admission_accept(rel, admission.cast(), 0, &mut acc) }?;
+            if !acc {
+                ok = false;
             }
         }
-        // SAFETY: `out` is null-checked before writing.
-        unsafe { write_opt(out, ok) };
-        Ok(())
-    })
+    } else {
+        // SAFETY: `spec` is `SiftPartSpec`, first `c_int` field is `ncols`.
+        let ncols = unsafe { *spec.cast::<c_int>() }.max(1) as usize;
+        let cols = scope_alloc(
+            ncols * core::mem::size_of::<crate::f2::storage::abi::base::CColIn>(),
+            false,
+        )?;
+        let res: Result<(), SiftError> = (|| {
+            // SAFETY: sorts, clusters, builds `SiftRows`, writes part via Rust `rowbuf_ffi` + `granule_part_ffi`.
+            let _ = unsafe { sift_rowbuf_sort(rb_ptr.cast(), spec.cast()) };
+            let mut moved = false;
+            // SAFETY: calls Rust `sift_r3_rowbuf_cluster_ex`.
+            unsafe {
+                sift_r3_rowbuf_cluster_ex(
+                    rb_ptr.cast(),
+                    spec.cast(),
+                    tier,
+                    ptr::null_mut(),
+                    ptr::null(),
+                    true,
+                    ptr::null_mut(),
+                    &mut moved,
+                )
+            }?;
+            // SAFETY: builds `CRows` view via Rust `sift_rowbuf_rows`.
+            let mut rows = unsafe { sift_rowbuf_rows(rb_ptr.cast(), cols.cast(), spec.cast()) };
+            rows.admission = admission.cast();
+            let pgen = if admission.is_null() {
+                let mut g = 0u64;
+                // SAFETY: allocates 1 part generation under `SIFT_HOST_TRY`.
+                let stg = unsafe { sift_r3_pf_manifest_new_gen_try(rel, &mut g, &mut eb) };
+                if stg != SiftStatus::Ok {
+                    return Err(err_from_buf(stg, &eb));
+                }
+                g
+            } else {
+                0
+            };
+            let level = if tier == SIFT_TIER_WARM_L1 {
+                1u16
+            } else {
+                0u16
+            };
+            // SAFETY: writes part via Rust `sift_r3_part_write_rows`.
+            unsafe {
+                sift_r3_part_write_rows(
+                    rel,
+                    part_id as u32,
+                    pgen,
+                    level,
+                    tier,
+                    (&raw const rows).cast(),
+                    ptr::null_mut(),
+                    d,
+                )
+            }?;
+            // SAFETY: reads `d.header_blk`.
+            if unsafe { (*d).header_blk } == INVALID_BLOCK_NUMBER {
+                ok = false;
+            } else if tier == SIFT_TIER_WARM_L1 {
+                // SAFETY: notes direct L1 stat event.
+                unsafe { sift_r3_l0c_note_direct_l1() };
+            }
+            Ok(())
+        })();
+        // SAFETY: frees `cols` allocated by `scope_alloc`.
+        unsafe { scope_free(cols) };
+        res?;
+    }
+    if ok && rb.dropped_refs {
+        // SAFETY: emits standby snapshot conflict record under `SIFT_HOST_TRY`.
+        let st = unsafe { sift_r3_l0c_slab_dropped_refs_conflict_try(rel, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+    }
+    // SAFETY: `out` is null-checked before writing.
+    unsafe { write_opt(out, ok) };
+    Ok(())
 }
 
 struct EncodedBatchesGuard {
@@ -420,7 +404,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                     unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy) }?;
                     let mut locked = false;
                     // SAFETY: acquires partition range lock via Rust `sift_r3_l0_lock_range`.
-                    let st_l = unsafe {
+                    unsafe {
                         sift_r3_l0_lock_range(
                             rel,
                             part_id,
@@ -428,12 +412,8 @@ pub unsafe fn sift_r3_l0_slab_append(
                             key_hi,
                             entry_buf.as_mut_ptr().cast(),
                             &mut locked,
-                            &mut eb,
                         )
-                    };
-                    if st_l != SiftStatus::Ok {
-                        return Err(err_from_buf(st_l, &eb));
-                    }
+                    }?;
                     if !locked {
                         res = SIFT_L0_MOVED;
                         ready = true;
@@ -494,7 +474,9 @@ pub unsafe fn sift_r3_l0_slab_append(
                         let mut is_dir = false;
                         // SAFETY: checks if head is a shard directory.
                         let st_d = unsafe {
-                            sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir, &mut eb)
+                            sift_pg_base::guard::run_ffi(&mut eb, || {
+                                sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir)
+                            })
                         };
                         if st_d != SiftStatus::Ok {
                             // SAFETY: releases partition lock before returning error.
@@ -533,20 +515,9 @@ pub unsafe fn sift_r3_l0_slab_append(
                     }
                     let mut flushed = false;
                     // SAFETY: flushes full slab chain via Rust `sift_r3_l0_slab_flush_at`.
-                    let st_f = unsafe {
-                        sift_r3_l0_slab_flush_at(
-                            rel,
-                            part_id,
-                            key_lo,
-                            spec,
-                            l0_head,
-                            &mut flushed,
-                            &mut eb,
-                        )
-                    };
-                    if st_f != SiftStatus::Ok {
-                        return Err(err_from_buf(st_f, &eb));
-                    }
+                    unsafe {
+                        sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)
+                    }?;
                 }
                 if !ready {
                     let first = chain.tail == INVALID_BLOCK_NUMBER;
@@ -637,16 +608,13 @@ pub unsafe fn sift_r3_l0_slab_publish(
     npages: c_int,
     started: *const u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_l0c_slab_publish_try(
-                    rel, part_id, key_lo, spec, rb, pages, npages, started, out, eb,
-                )
-            }
-        })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_l0c_slab_publish_try(
+                rel, part_id, key_lo, spec, rb, pages, npages, started, out, eb,
+            )
+        }
     })
 }

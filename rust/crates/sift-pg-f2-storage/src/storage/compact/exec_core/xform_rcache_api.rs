@@ -137,12 +137,8 @@ pub(crate) fn open_part_try(
 pub(crate) fn part_blocks_raw_try(part: *const c_void) -> Result<(*mut CExtent, c_int), SiftError> {
     let mut n = 0;
     let mut exts = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
     // SAFETY: collects part block extents via Rust `sift_r3_part_blocks`.
-    let st = unsafe { sift_r3_part_blocks(part, &mut n, &mut exts, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_part_blocks(part, &mut n, &mut exts) }?;
     Ok((exts, n))
 }
 

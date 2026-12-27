@@ -113,7 +113,6 @@ use crate::shared::CSiftPart;
 use crate::shared::SiftDepsRefIter;
 use crate::shared::SiftDepsRefRec;
 use crate::shared::copy_hdr_and_dicts;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use crate::f2::consts::{SEC_DERIVED_LIST, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
@@ -464,7 +463,7 @@ unsafe fn derived_list_open_impl(
         let pa_off = u64::from(dh.preagg_off);
         let pa_len = u64::from(dh.preagg_len);
         let n_out = c_int::from(dh.n_out);
-        pg_rs_call(rel, |eb| {
+        sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_preagg_part_open_embedded(
                 rel,
                 part.cast(),
@@ -473,7 +472,6 @@ unsafe fn derived_list_open_impl(
                 pa_len,
                 n_out,
                 &mut pa_out,
-                eb,
             )
         });
         (*dlp).preagg = pa_out.cast();

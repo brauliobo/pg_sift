@@ -188,19 +188,20 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
                         }
                     }
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    let step =
-                        if !rel.is_null() && !unsafe { sift_r3_stg_quarantine_skips(rel.cast()) } {
-                            flush_rows_and_deletes_impl(rel.cast(), st, true, true)
-                        } else {
-                            let rc =
+                    let step = if !rel.is_null()
+                        && !unsafe { sift_r3_stg_quarantine_skips(rel.cast()) }
+                    {
+                        flush_rows_and_deletes_impl(rel.cast(), st, true, true)
+                    } else {
+                        let rc =
                             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                            unsafe { sift_r3_stage_drain_updates(ptr::null_mut(), st, &mut eb) };
-                            if rc != SiftStatus::Ok {
-                                Err(err_from_buf(rc, &eb))
-                            } else {
-                                Ok(())
-                            }
-                        };
+                            unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_stage_drain_updates(ptr::null_mut(), st)) };
+                        if rc != SiftStatus::Ok {
+                            Err(err_from_buf(rc, &eb))
+                        } else {
+                            Ok(())
+                        }
+                    };
                     if !rel.is_null() {
                         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                         unsafe { sift_r3_stg_rel_close(rel.cast()) };
@@ -429,7 +430,6 @@ pub unsafe extern "C" fn sift_r3_stage_add(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         if by.provisional && st_row_source(st) == SIFT_STAGE_HEAP_REFS {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let wm = unsafe { sift_r3_stg_work_mem_bytes() };
@@ -441,10 +441,7 @@ pub unsafe extern "C" fn sift_r3_stage_add(
         }
         let mut p = ptr::null_mut();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_stage_part_get(rel, st, key, &mut p, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_stage_part_get(rel, st, key, &mut p) }?;
         stage_row_impl(
             rel,
             st,

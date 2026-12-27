@@ -536,14 +536,11 @@ pub unsafe fn sift_r3_p1_build_shared_codecs(
     blob_lens: *const usize,
     n: c_int,
     out: *mut *mut CBuildSharedCodecs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let sc =
+) -> Result<(), sift_host::SiftError> {
+    let sc =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             p1_build_shared_codecs_impl(unsafe { &*f }, tier, local_sums, blobs, blob_lens, n)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = sc };
-        Ok(())
-    })
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = sc };
+    Ok(())
 }

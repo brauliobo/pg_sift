@@ -315,33 +315,25 @@ unsafe fn slab_view_impl(
         }
         if view.is_null() {
             let mut vp = ptr::null_mut();
-            let st = unsafe {
+            unsafe {
                 sift_f2s3_tail_mcxt_alloc_in_try(
                     mcxt,
                     size_of::<CSiftPlanSnapshot>(),
                     false,
                     &mut vp,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
             view = vp.cast::<CSiftPlanSnapshot>();
             unsafe { *view = *sr };
             let mut plp = ptr::null_mut();
-            let st = unsafe {
+            unsafe {
                 sift_f2s3_tail_mcxt_alloc_in_try(
                     mcxt,
                     npart.max(1) * size_of::<CPlanPartList>(),
                     false,
                     &mut plp,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
             unsafe {
                 ptr::copy_nonoverlapping(sr.partlists, plp.cast::<CPlanPartList>(), npart);
                 (*view).fingerprinted = false;
@@ -352,18 +344,14 @@ unsafe fn slab_view_impl(
         let list = unsafe { &mut *(*view).partlists.add(i) };
         let old_n = usize::try_from(list.nparts).unwrap_or(0);
         let mut pp = ptr::null_mut();
-        let st = unsafe {
+        unsafe {
             sift_f2s3_tail_mcxt_alloc_in_try(
                 mcxt,
                 (old_n + 1) * size_of::<CSiftPartDesc>(),
                 false,
                 &mut pp,
-                &mut eb,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        }?;
         let parts = pp.cast::<CSiftPartDesc>();
         unsafe {
             if old_n > 0 {

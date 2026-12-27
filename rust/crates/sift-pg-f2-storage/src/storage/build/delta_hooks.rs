@@ -378,16 +378,17 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     let at_void: Vec<*const c_void> = at.iter().map(|p| p.cast()).collect();
     let mut joinable = false;
     let st = unsafe {
-        crate::f2::storage::compact::exec_core::sift_rs_compact_parts_joinable(
-            rel,
-            src.as_ptr(),
-            at_void.as_ptr(),
-            n,
-            freeze,
-            allow_micro,
-            &mut joinable,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::compact::exec_core::sift_rs_compact_parts_joinable(
+                rel,
+                src.as_ptr(),
+                at_void.as_ptr(),
+                n,
+                freeze,
+                allow_micro,
+                &mut joinable,
+            )
+        })
     };
     if st != SiftStatus::Ok || !joinable {
         return st;

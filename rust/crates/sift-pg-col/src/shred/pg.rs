@@ -475,12 +475,9 @@ pub unsafe fn sift_rs_shred_value_rc(
     sh: *mut CSiftShred,
     jb: *const c_void,
     rc: *mut CSiftShredRecheck,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid pointers.
-        unsafe { shred_value_rc_impl(sh, jb, rc) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid pointers.
+    unsafe { shred_value_rc_impl(sh, jb, rc) }
 }
 
 /// # Safety
@@ -488,16 +485,13 @@ pub unsafe fn sift_rs_shred_value_rc(
 pub unsafe fn sift_rs_shred_jsonb(
     sh: *mut CSiftShred,
     jb: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh` and `jb`.
-        unsafe {
-            shred_begin_impl(sh)?;
-            shred_value_rc_impl(sh, jb, ptr::null_mut())?;
-            shred_finish_impl(sh)
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh` and `jb`.
+    unsafe {
+        shred_begin_impl(sh)?;
+        shred_value_rc_impl(sh, jb, ptr::null_mut())?;
+        shred_finish_impl(sh)
+    }
 }
 
 /// # Safety

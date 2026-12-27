@@ -103,13 +103,10 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_parts_gen_map(
     parts: *const CSiftScopePartMapEntry,
     nparts: u32,
     gm: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: populates `SiftGenMap` from `parts[..nparts]`.
-            unsafe { sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts, eb) }
-        })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: populates `SiftGenMap` from `parts[..nparts]`.
+        unsafe { sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts, eb) }
     })
 }
 

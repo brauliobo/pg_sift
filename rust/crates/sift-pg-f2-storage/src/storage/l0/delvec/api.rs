@@ -7,7 +7,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::delvec::dv_delta_exports::{
     sift_r3_dv_consolidate, sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead,
     sift_r3_dv_refresh_desc, sift_r3_dv_stamp, sift_r3_dvd_deserialize,
@@ -164,8 +164,8 @@ pub unsafe fn sift_dv_walk_begin(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_dv_walk_begin(w, rel, desc, granule_rows, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_r3_dv_walk_begin(w, rel, desc, granule_rows)
         });
     }
 }
@@ -176,7 +176,9 @@ pub unsafe fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
     // SAFETY: `w` is a valid initialized `SiftDvWalk`.
     let rel = unsafe { (*w).rel };
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call_out(rel, false, |more, eb| sift_r3_dv_walk_next(w, g, more, eb)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |more| sift_r3_dv_walk_next(w, g, more))
+    }
 }
 
 /// # Safety
@@ -189,8 +191,8 @@ pub unsafe fn sift_dv_image_read(
 ) -> *mut CDvImage {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |i, eb| {
-            sift_r3_dv_image_read(rel, desc, granule_rows, unaborted, i, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |i| {
+            sift_r3_dv_image_read(rel, desc, granule_rows, unaborted, i)
         })
     }
 }

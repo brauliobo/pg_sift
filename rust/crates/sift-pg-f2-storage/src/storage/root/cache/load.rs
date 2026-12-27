@@ -53,7 +53,7 @@ unsafe fn load_snap(
 
     let res = (|| -> Result<bool, SiftError> {
         let mut mr: CSiftManifestRead = unsafe { zeroed() };
-        let st = unsafe {
+        unsafe {
             sift_f2s3_cache_read_dir_try(
                 rel,
                 &mut at,
@@ -62,12 +62,8 @@ unsafe fn load_snap(
                 &mut nscopes,
                 true,
                 sread.as_mut_ptr().cast(),
-                &mut eb,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        }?;
         struct_active = true;
 
         let sn = usize::try_from(unsafe { (*src).npartitions }).unwrap_or(0);

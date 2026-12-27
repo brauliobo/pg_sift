@@ -168,13 +168,13 @@ pub unsafe extern "C" fn sift_rs_test_shred(
         };
         let mut sh = ptr::null_mut();
         // SAFETY: creates shredder and initializes SRF.
-        host_try(|eb| unsafe { sift_rs_shred_create(spec, &lim, false, &mut sh, eb) })?;
+        unsafe { sift_rs_shred_create(spec, &lim, false, &mut sh) }?;
         let mut rsi = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: initializes PG SRF.
             host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
             // SAFETY: shreds JSONB document.
-            host_try(|eb| unsafe { sift_rs_shred_jsonb(sh, jb, eb) })?;
+            unsafe { sift_rs_shred_jsonb(sh, jb) }?;
             // SAFETY: walks shredded columns, lists, and overflow masks.
             let (sh_ref, sp_ref) = unsafe { (&*sh, &*spec) };
             for c in 0..(sp_ref.ncols as usize) {
@@ -292,25 +292,25 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
         let spec = parse_spec(spec_text)?;
         let mut sh = ptr::null_mut();
         // SAFETY: creates shredder.
-        host_try(|eb| unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh, eb) })?;
+        unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
         let res = (|| -> Result<(), SiftError> {
             let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             unsafe { (*sh).pay_fn = Some(sift_shred_pay_jsonb) };
-            host_try(|eb| unsafe { sift_rs_shred_begin(sh, eb) })?;
+            unsafe { sift_rs_shred_begin(sh) }?;
             let mut entered = false;
-            host_try(|eb| unsafe { sift_rs_shred_enter(sh, false, &mut entered, eb) })?;
+            unsafe { sift_rs_shred_enter(sh, false, &mut entered) }?;
             unsafe {
                 sift_shred_in_row(sh);
                 (*sh).ev = ptr::null();
             }
             let att_len = unsafe { CStr::from_ptr(attname) }.to_bytes().len() as c_int;
             let mut key_res = SIFT_SHRED_SKIP;
-            host_try(|eb| unsafe { sift_rs_shred_key(sh, attname, att_len, &mut key_res, eb) })?;
+            unsafe { sift_rs_shred_key(sh, attname, att_len, &mut key_res) }?;
             if key_res != SIFT_SHRED_SKIP {
-                host_try(|eb| unsafe { sift_rs_shred_value_rc(sh, jb, ptr::null_mut(), eb) })?;
+                unsafe { sift_rs_shred_value_rc(sh, jb, ptr::null_mut()) }?;
             }
             unsafe { sift_shred_leave(sh) };
-            host_try(|eb| unsafe { sift_rs_shred_finish(sh, eb) })?;
+            unsafe { sift_rs_shred_finish(sh) }?;
             let sh_ref = unsafe { &*sh };
             for pay_rec in
                 unsafe { sift_pg_base::guard::opt_slice(sh_ref.doc.pay, sh_ref.doc.npay as usize) }
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
         let spec = parse_spec(spec_text)?;
         let mut sh = ptr::null_mut();
         // SAFETY: creates shredder and recheck handle.
-        host_try(|eb| unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh, eb) })?;
+        unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
         let res = (|| -> Result<(), SiftError> {
             let cur = unsafe { sift_cpg_mcxt_current() };
             let mut rc: *mut CSiftShredRecheck = ptr::null_mut();
@@ -375,9 +375,9 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
             unsafe { ptr::write_bytes((*rc).col, mode_byte, ncols) };
             let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             unsafe { sift_shred_recheck_begin(rc) };
-            host_try(|eb| unsafe { sift_rs_shred_begin(sh, eb) })?;
-            host_try(|eb| unsafe { sift_rs_shred_value_rc(sh, jb, rc, eb) })?;
-            host_try(|eb| unsafe { sift_rs_shred_finish(sh, eb) })?;
+            unsafe { sift_rs_shred_begin(sh) }?;
+            unsafe { sift_rs_shred_value_rc(sh, jb, rc) }?;
+            unsafe { sift_rs_shred_finish(sh) }?;
             let (sh_ref, sp_ref, rc_ref) = unsafe { (&*sh, &*spec, &*rc) };
             let err_msg = if rc_ref.err.is_null() {
                 None
@@ -432,7 +432,7 @@ where
 {
     let spec = parse_spec(spec_text)?;
     let mut sh = ptr::null_mut();
-    host_try(|eb| unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh, eb) })?;
+    unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
     let res = (|| -> Result<(), SiftError> {
         let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         f(spec, sh, rsi)
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_summary(
     ffi_guard!(err, {
         unsafe {
             with_shred_srf(fcinfo, spec_text, |spec, sh, rsi| {
-                host_try(|eb| sift_rs_shred_jsonb(sh, jb, eb))?;
+                sift_rs_shred_jsonb(sh, jb)?;
                 let (sh_ref, sp_ref) = (&*sh, &*spec);
                 for c in 0..(sp_ref.ncols as usize) {
                     let (cd, col, n) = {
@@ -712,7 +712,7 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
             } else {
                 let jb = unsafe { *jbs.add(i) };
                 let jl = unsafe { *jblens.add(i) };
-                host_try(|eb| unsafe { sift_rs_dyn_builder_add_jsonb_bytes(b, jb, jl, eb) })?;
+                unsafe { sift_rs_dyn_builder_add_jsonb_bytes(b, jb, jl) }?;
             }
         }
         let part = unsafe { sift_rs_dyn_builder_finish(b) };
@@ -728,11 +728,11 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
             }
             let (mut found, mut gp, mut gl, mut gc) =
                 (false, ptr::null_mut::<u8>(), 0usize, 0usize);
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_dyn_reconstruct_jsonb(
-                    wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc, eb,
+                    wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc,
                 )
-            })?;
+            }?;
             if !found || gp.is_null() || !unsafe { jsonb_eq_cb(*jbs.add(i), gp, gl) } {
                 reconstructed_ok = false;
             }

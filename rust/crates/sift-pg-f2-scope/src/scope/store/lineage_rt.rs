@@ -158,7 +158,9 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_read_run(
     }
     let mut parsed = false;
     crate::try_status!(unsafe {
-        sift_rs_f2b_lineage_parse_bytes(raw.cast(), len, log, &mut parsed, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_lineage_parse_bytes(raw.cast(), len, log, &mut parsed)
+        })
     });
     if parsed {
         unsafe { *ok_out = true };
@@ -328,7 +330,9 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
     }
     let mut log: CSiftLineageLog = unsafe { core::mem::zeroed() };
     let mut got = false;
-    crate::try_status!(unsafe { sift_rs_f2b_lineage_read(rel, &mut log, &mut got, err) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, &mut log, &mut got))
+    });
     if got {
         let fm = if donly {
             SIFT_LINEAGE_F_FOLDED_DELTA
@@ -411,7 +415,11 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
     }
     let mut log: CSiftLineageLog = unsafe { core::mem::zeroed() };
     let mut got_log = false;
-    crate::try_status!(unsafe { sift_rs_f2b_lineage_read(rel, &mut log, &mut got_log, err) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_lineage_read(rel, &mut log, &mut got_log)
+        })
+    });
     let lf = SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW;
     let xl = SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
     let ok = unsafe {
@@ -683,7 +691,9 @@ unsafe fn lineage_prune_in_cx(
         };
     }
     let mut got = false;
-    let rs = unsafe { sift_rs_f2b_lineage_read(rel, log, &mut got, err) };
+    let rs = unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, log, &mut got))
+    };
     if rs != SiftStatus::Ok || !got || log.hdr.nevents == 0 {
         return rs;
     }

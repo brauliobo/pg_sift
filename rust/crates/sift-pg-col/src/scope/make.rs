@@ -316,9 +316,7 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
 pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
     let mut raw: *mut u32 = ptr::null_mut();
     let mut n = 0u32;
-    crate::guard::host_try(|heb| unsafe {
-        sift_rs_f2b_pending_journal_list(&mut raw, &mut n, heb)
-    })?;
+    unsafe { sift_rs_f2b_pending_journal_list(&mut raw, &mut n) }?;
     if n == 0 {
         return Ok(());
     }

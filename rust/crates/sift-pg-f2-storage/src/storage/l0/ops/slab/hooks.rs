@@ -65,9 +65,11 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     let mut nrecs = 0;
     let mut ok = false;
     let st = unsafe {
-        crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
-            rows, sbufs, &mut nrecs, &mut ok, err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
+                rows, sbufs, &mut nrecs, &mut ok,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return st;
@@ -158,7 +160,9 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
     };
     let mut admitted = false;
     let st = unsafe {
-        sift_r3_l0_slab_write_part(rel, part_id, spec, rb, &mut d, adm_p, &mut admitted, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_l0_slab_write_part(rel, part_id, spec, rb, &mut d, adm_p, &mut admitted)
+        })
     };
     if st != SiftStatus::Ok {
         let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };

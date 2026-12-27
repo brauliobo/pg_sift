@@ -481,66 +481,55 @@ pub(super) unsafe fn sift_f2s3_trk_readiness_info_try(
     heap: *mut HostRel,
     snap: *mut c_void,
     info_out: &mut CTrackReadinessInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut c = leaf::RootSnapshotInfo::default();
-            leaf::f2r_snapshot_info(snap, &mut c);
-            let serializable = c.serializable;
-            let snap_mvcc = c.mvcc;
-            let inline_seal = c.inline_seal;
-            let mut info = CTrackReadinessInfo {
-                serializable,
-                snap_mvcc,
-                meta_ok: false,
-                manifest_version: 0,
-                state_flags: 0,
-                track_witness: 0,
-                track_xid: 0,
-                indisvalid: false,
-                inline_seal,
-                can_inline_try: false,
-                index_out: false,
-                xid_ended_before: false,
-                after_trig_pending: false,
+        let mut c = leaf::RootSnapshotInfo::default();
+        leaf::f2r_snapshot_info(snap, &mut c);
+        let serializable = c.serializable;
+        let snap_mvcc = c.mvcc;
+        let inline_seal = c.inline_seal;
+        let mut info = CTrackReadinessInfo {
+            serializable,
+            snap_mvcc,
+            meta_ok: false,
+            manifest_version: 0,
+            state_flags: 0,
+            track_witness: 0,
+            track_xid: 0,
+            indisvalid: false,
+            inline_seal,
+            can_inline_try: false,
+            index_out: false,
+            xid_ended_before: false,
+            after_trig_pending: false,
+        };
+        if !serializable && snap_mvcc {
+            let mut m = SiftColMetaPageData::default();
+            let ok = if inline_seal {
+                read_meta_now_inner(index, &mut m)?
+            } else {
+                m = read_meta_inner(index)?;
+                true
             };
-            if !serializable && snap_mvcc {
-                let mut m = SiftColMetaPageData::default();
-                let ok = if inline_seal {
-                    read_meta_now_inner(index, &mut m)?
-                } else {
-                    m = read_meta_inner(index)?;
-                    true
-                };
-                info.meta_ok = ok;
-                if ok {
-                    info.manifest_version = m.manifest_version;
-                    info.state_flags = m.state_flags;
-                    info.track_witness = m.track_witness;
-                    info.track_xid = m.track_xid;
-                    let mut c2 = leaf::RootReadiness::default();
-                    crate::guard::host_try(|eb| {
-                        leaf::f2r_readiness(
-                            index,
-                            heap,
-                            snap,
-                            m.state_flags,
-                            m.track_xid,
-                            &mut c2,
-                            eb,
-                        )
-                    })?;
-                    info.indisvalid = c2.valid;
-                    info.can_inline_try = c2.can_inline;
-                    info.index_out = c2.index_out;
-                    info.xid_ended_before = c2.ended;
-                    info.after_trig_pending = c2.pending;
-                }
+            info.meta_ok = ok;
+            if ok {
+                info.manifest_version = m.manifest_version;
+                info.state_flags = m.state_flags;
+                info.track_witness = m.track_witness;
+                info.track_xid = m.track_xid;
+                let mut c2 = leaf::RootReadiness::default();
+                crate::guard::host_try(|eb| {
+                    leaf::f2r_readiness(index, heap, snap, m.state_flags, m.track_xid, &mut c2, eb)
+                })?;
+                info.indisvalid = c2.valid;
+                info.can_inline_try = c2.can_inline;
+                info.index_out = c2.index_out;
+                info.xid_ended_before = c2.ended;
+                info.after_trig_pending = c2.pending;
             }
-            *info_out = info;
-            Ok(())
-        })
+        }
+        *info_out = info;
+        Ok(())
     }
 }
 
@@ -550,15 +539,12 @@ pub(super) unsafe fn sift_f2s3_trk_inline_seal_try(
     witness: CTrackWitness,
     track_xid: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut c = false;
-            crate::guard::host_try(|eb| leaf::f2r_removable(heap, witness.xmin, &mut c, eb))?;
-            *ok_out = c && try_heard_inner(index, witness.id, track_xid)?;
-            Ok(())
-        })
+        let mut c = false;
+        crate::guard::host_try(|eb| leaf::f2r_removable(heap, witness.xmin, &mut c, eb))?;
+        *ok_out = c && try_heard_inner(index, witness.id, track_xid)?;
+        Ok(())
     }
 }
 

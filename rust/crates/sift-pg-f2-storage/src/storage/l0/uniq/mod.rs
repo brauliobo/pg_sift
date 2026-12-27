@@ -583,7 +583,11 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
     }
     wr.steps += 1;
     if wr.steps > wr.bound {
-        let st = unsafe { crate::f2::storage::root::entry::sift_rs_walk_grow(wr, blk, err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::root::entry::sift_rs_walk_grow(wr, blk)
+            })
+        };
         if st != SiftStatus::Ok {
             return st;
         }

@@ -277,18 +277,14 @@ unsafe fn leader_publish_codecs(
         }
         let mut eb = SiftErrBuf::zeroed();
         let mut sc = ptr::null_mut();
-        check_host(
-            sift_r3_p1_build_shared_codecs(
-                sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
-                SIFT_TIER_COLD_L2,
-                local_sums.as_ptr(),
-                blobs.as_ptr(),
-                lens.as_ptr(),
-                npart,
-                &mut sc,
-                &mut eb,
-            ),
-            &eb,
+        sift_r3_p1_build_shared_codecs(
+            sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
+            SIFT_TIER_COLD_L2,
+            local_sums.as_ptr(),
+            blobs.as_ptr(),
+            lens.as_ptr(),
+            npart,
+            &mut sc,
         )?;
         for w in 1..npart as usize {
             let sl = &mut *slots.add(w);
@@ -299,10 +295,7 @@ unsafe fn leader_publish_codecs(
         }
         let mut sc_blob = ptr::null_mut();
         let mut sc_len = 0usize;
-        check_host(
-            sift_r3_shared_codecs_serialize(sc, &mut sc_blob, &mut sc_len, &mut eb),
-            &eb,
-        )?;
+        sift_r3_shared_codecs_serialize(sc, &mut sc_blob, &mut sc_len)?;
         let mut sc_dp = INVALID_DSA_POINTER;
         let ast = sift_r3_bs_dsa_alloc_try(dsa, sc_len, &mut sc_dp, &mut eb);
         if ast != SiftStatus::Ok {
@@ -361,15 +354,11 @@ unsafe fn worker_take_codecs(
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut sc = ptr::null_mut();
-        check_host(
-            sift_r3_shared_codecs_deserialize(
-                sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
-                sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp),
-                sh.shared_codecs_len,
-                &mut sc,
-                &mut eb,
-            ),
-            &eb,
+        sift_r3_shared_codecs_deserialize(
+            sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
+            sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp),
+            sh.shared_codecs_len,
+            &mut sc,
         )?;
         sift_r3_f2_build_stage_set_shared_codecs(bs, sc.cast());
         if sh.fuse_dp != INVALID_DSA_POINTER {

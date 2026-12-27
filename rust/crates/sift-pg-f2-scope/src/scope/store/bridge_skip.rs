@@ -282,31 +282,28 @@ pub(crate) unsafe fn sift_f2s_bridge_unpin(owner: *const c_void) {
 /// Replaces `sift_f2s_bridge_mark_replacements` (`src/col/f2/scope/bridge_skip.c`).
 ///
 /// # Safety
-/// `owner`, `cx`, `new_gens` (`nnew` items), and `err` must be valid.
+/// `owner`, `cx`, `new_gens` (`nnew` items) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
     owner: *const c_void,
     cx: *mut c_void,
     new_gens: *const u64,
     nnew: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if nnew == 0 || new_gens.is_null() {
-            return Ok(());
-        }
-        ensure_entry(owner, cx)?;
-        let key = owner as usize;
-        // SAFETY: `new_gens` holds `nnew` entries.
-        let gens = unsafe { core::slice::from_raw_parts(new_gens, nnew as usize) };
-        SKIP_LIST.with(|cell| {
-            if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
-                for &g in gens {
-                    let _ = e.repl_set.add(g);
-                }
+) -> Result<(), sift_host::SiftError> {
+    if nnew == 0 || new_gens.is_null() {
+        return Ok(());
+    }
+    ensure_entry(owner, cx)?;
+    let key = owner as usize;
+    // SAFETY: `new_gens` holds `nnew` entries.
+    let gens = unsafe { core::slice::from_raw_parts(new_gens, nnew as usize) };
+    SKIP_LIST.with(|cell| {
+        if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
+            for &g in gens {
+                let _ = e.repl_set.add(g);
             }
-        });
-        Ok(())
-    })
+        }
+    });
+    Ok(())
 }
 
 /// Replaces `sift_f2s_bridge_is_replacement` (`src/col/f2/scope/bridge_skip.c`).
@@ -326,7 +323,7 @@ pub(crate) unsafe fn sift_f2s_bridge_is_replacement(owner: *const c_void, part_g
 /// Replaces `sift_f2s_bridge_mark_unnamed` (`src/col/f2/scope/bridge_skip.c`).
 ///
 /// # Safety
-/// `owner`, `cx`, `desc` (312 bytes), and `err` must be valid.
+/// `owner`, `cx`, `desc` (312 bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     owner: *const c_void,
     cx: *mut c_void,
@@ -334,28 +331,25 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     part_gen: u64,
     part_id: u64,
     dead: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        ensure_entry(owner, cx)?;
-        let key = owner as usize;
-        let mut desc_copy = [0u8; 312];
-        // SAFETY: `desc` points to a valid `SiftPartDesc` (312 bytes).
-        unsafe { ptr::copy_nonoverlapping(desc, desc_copy.as_mut_ptr(), 312) };
-        SKIP_LIST.with(|cell| {
-            if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key)
-                && e.unnamed_set.add(part_gen)
-            {
-                e.unnamed.push(CSiftBridgeUnnamed {
-                    desc: desc_copy,
-                    part_id,
-                    dead,
-                });
-            }
-        });
-        let _ = host_palloc;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    ensure_entry(owner, cx)?;
+    let key = owner as usize;
+    let mut desc_copy = [0u8; 312];
+    // SAFETY: `desc` points to a valid `SiftPartDesc` (312 bytes).
+    unsafe { ptr::copy_nonoverlapping(desc, desc_copy.as_mut_ptr(), 312) };
+    SKIP_LIST.with(|cell| {
+        if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key)
+            && e.unnamed_set.add(part_gen)
+        {
+            e.unnamed.push(CSiftBridgeUnnamed {
+                desc: desc_copy,
+                part_id,
+                dead,
+            });
+        }
+    });
+    let _ = host_palloc;
+    Ok(())
 }
 
 /// Replaces `sift_f2s_bridge_unnamed` (`src/col/f2/scope/bridge_skip.c`).

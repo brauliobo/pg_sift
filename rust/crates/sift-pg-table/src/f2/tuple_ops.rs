@@ -14,7 +14,6 @@ use crate::host::{mcxt_delete, sift_key_from_tid, sift_key_to_tid};
 use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use crate::types::CF1IndexDelItem;
 use crate::types::{rd_at, wr_at};
-use sift_pg_base::guard::host_try;
 
 unsafe extern "C" {
 
@@ -64,9 +63,7 @@ pub fn parse_order(spec: *mut c_void, items: *mut c_void) -> Result<ParseOrder, 
         {
             let mut n: c_int = 0;
             let mut syn: *const c_char = ptr::null();
-            let r = host_try(|eb| {
-                sift_rs_key_order_parse(spec.cast(), items.cast(), &mut n, true, &mut syn, eb)
-            });
+            let r = sift_rs_key_order_parse(spec.cast(), items.cast(), &mut n, true, &mut syn);
             output.syntax = syn.cast_mut().cast();
             output.count = i64::from(n);
 
@@ -148,18 +145,15 @@ pub fn delete_build(build: *mut c_void) -> Result<(), SiftError> {
         let b = &*build.cast::<BuildSnapshotRs>();
         let parent = MemoryContextGetParent(b.cx);
         let mut held = [0u8; 160];
-        let r = host_try(|eb| {
-            sift_rs_r3_mem_init(
-                held.as_mut_ptr().cast(),
-                c"concurrent validation".as_ptr(),
-                parent,
-                false,
-                1,
-                1,
-                1,
-                eb,
-            )
-        });
+        let r = sift_rs_r3_mem_init(
+            held.as_mut_ptr().cast(),
+            c"concurrent validation".as_ptr(),
+            parent,
+            false,
+            1,
+            1,
+            1,
+        );
         if r.is_ok() {
             let _ = sift_mem_used(held.as_mut_ptr().cast());
             sift_mem_end(held.as_mut_ptr().cast());

@@ -4,8 +4,6 @@ use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::CSiftScopeSection;
 use super::dims_p1::{
     CSiftDimCand, CSiftScopeDimPlan, sift_rs_f2b_dim_plan_read_fs, sift_rs_f2b_dim_plan_unpack,
@@ -221,8 +219,8 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
 ) {
     // SAFETY: invokes `sift_rs_f2b_handoff_rewrite_ent_route` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_handoff_rewrite_ent_route(out, old_sec, plan, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_handoff_rewrite_ent_route(out, old_sec, plan)
         });
     }
 }
@@ -341,8 +339,8 @@ pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_parse_bytes` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val)
         });
     }
     ret_val
@@ -359,8 +357,8 @@ pub(crate) unsafe fn sift_f2s_lineage_read(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_read` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_lineage_read(rel, log, &mut ret_val, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_f2b_lineage_read(rel, log, &mut ret_val)
         });
     }
     ret_val

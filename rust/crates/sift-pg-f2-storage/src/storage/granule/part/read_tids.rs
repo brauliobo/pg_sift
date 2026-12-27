@@ -118,10 +118,7 @@ pub unsafe fn sift_r3_part_read_tids(
         let v = tid_view(part, gd, g, rec.as_mut_ptr().cast(), end)?;
         let nrows = gd_nrows(gd);
         let res = scope_alloc((nrows as usize).max(1) * 8, false)?.cast::<u64>();
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_granule_tids_head(&v, nrows as c_int, res, eb) }
-        })?;
+        unsafe { sift_rs_granule_tids_head(&v, nrows as c_int, res) }?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = res };
         Ok(())
@@ -207,10 +204,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             };
             let v = tid_view(part, gd, g, rec, end)?;
             let nr = gd_nrows(gd);
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr(), eb) }
-            })?;
+            unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr()) }?;
             crate::guard::host_try(|eb| {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { sift_r3_gp_visit_tids_cb_try(visit, arg, g, tids.as_ptr(), nr, eb) }

@@ -22,7 +22,6 @@ use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor_pg::{SiftF2StorReq, st_op_res, stor_rel_info};
-use crate::guard::host_try;
 use crate::host::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -77,7 +76,7 @@ unsafe fn rs_cur_project(
         ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch((*st.rb).cx) };
-    let ar = host_try(|eb| unsafe {
+    let ar = unsafe {
         sift_r3_rowbuf_add(
             st.rb,
             tid64,
@@ -91,9 +90,8 @@ unsafe fn rs_cur_project(
             },
             st.cells.as_ptr(),
             st.elem.as_ptr().cast(),
-            eb,
         )
-    });
+    };
     unsafe {
         sift_r3_mcxt_switch(old);
         crate::f2::storage::build::du_pg::reset_mcxt(st.rowcxt);

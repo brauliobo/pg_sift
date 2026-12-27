@@ -532,14 +532,14 @@ pub unsafe fn ft_flush_host_pending_try(
         unsafe { *s.byte_add(584).cast::<u64>() }
     };
     *any = hp > 0;
-    host_try(|eb| unsafe { sift_r3_stage_flush_host_pending(rel, eb) })
+    unsafe { sift_r3_stage_flush_host_pending(rel) }
 }
 
 pub unsafe fn ft_index_begin_try(
     rel: *mut sift_abi::HostRel,
     o: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    host_try(|eb| unsafe { sift_r3_stage_flush_host_pending(rel, eb) })?;
+    unsafe { sift_r3_stage_flush_host_pending(rel) }?;
     let cur = unsafe { sift_r3_mcxt_current() };
     let cx = crate::pg_leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
     unsafe { *o = ft_new(rel, cx, true)? };

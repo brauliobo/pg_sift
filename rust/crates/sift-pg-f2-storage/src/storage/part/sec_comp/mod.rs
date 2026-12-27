@@ -185,12 +185,7 @@ unsafe fn read_sec_raw(
         };
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: SIFT_HOST_TRY-guarded part byte read.
-        unsafe {
-            sift_f2d_part_read_bytes_try(rel, part, sec.off + off, len, dst.cast::<c_void>(), eb)
-        }
-    })?;
+    unsafe { sift_f2d_part_read_bytes_try(rel, part, sec.off + off, len, dst.cast::<c_void>()) }?;
     Ok(())
 }
 

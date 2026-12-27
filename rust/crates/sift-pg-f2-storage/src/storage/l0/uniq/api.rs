@@ -5,7 +5,6 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::uniq::shm::sift_r3_uniq_shm_reserve;
 use crate::f2::storage::l0::uniq::unique::{
     CUniqueOrdered, sift_r3_f2_unique_build_add, sift_r3_f2_unique_build_begin,
@@ -38,8 +37,8 @@ pub unsafe extern "C" fn sift_f2_unique_order_matches(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(index, false, |ok, eb| {
-            sift_r3_f2_unique_order_matches(index, f, ok, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |ok| {
+            sift_r3_f2_unique_order_matches(index, f, ok)
         })
     }
 }
@@ -65,8 +64,8 @@ pub unsafe fn sift_f2_unique_order_begin(
 pub unsafe extern "C" fn sift_f2_unique_order_visit(u: *mut CUniqueOrdered, cur: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_f2_unique_order_visit(u, cur, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_f2_unique_order_visit(u, cur)
         });
     }
 }
@@ -118,8 +117,8 @@ pub unsafe extern "C" fn sift_f2_unique_build_add(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_f2_unique_build_add(u, values, isnull, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_f2_unique_build_add(u, values, isnull)
         });
     }
 }

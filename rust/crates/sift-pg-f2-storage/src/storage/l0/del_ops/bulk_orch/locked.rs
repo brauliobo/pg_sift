@@ -28,14 +28,9 @@ pub(super) unsafe fn del_bulk_locked(
 
     if !key_hi.is_null() {
         let mut ok = false;
-        check_st(
-            unsafe {
-                sift_r3_del_l0_lock_range_try(
-                    rel, part_id, key_lo, key_hi, &mut entry, &mut ok, &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_del_l0_lock_range_try(rel, part_id, key_lo, key_hi, &mut entry, &mut ok)
+        }?;
         if !ok {
             guard.disarm();
             return Ok(-1);

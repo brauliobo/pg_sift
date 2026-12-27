@@ -114,14 +114,15 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     pcopy.read_page_mask = 0;
     // SAFETY: direct Rust call to `sift_r3_part_read_bytes`.
     unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
-            rel,
-            (&raw const pcopy).cast(),
-            off,
-            len,
-            dst,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
+                rel,
+                (&raw const pcopy).cast(),
+                off,
+                len,
+                dst,
+            )
+        })
     }
 }
 

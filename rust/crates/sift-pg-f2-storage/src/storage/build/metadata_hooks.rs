@@ -211,32 +211,36 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     let mut v: CGranuleView = unsafe { zeroed() };
     let mut er: CExcReader = unsafe { zeroed() };
     let mut st = unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-            rel,
-            part,
-            g,
-            want.as_ptr(),
-            gd,
-            rec.cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
+                rel,
+                part,
+                g,
+                want.as_ptr(),
+                gd,
+                rec.cast(),
+            )
+        })
     };
     if st == SiftStatus::Ok {
         st = unsafe {
-            crate::f2::storage::granule::core::sift_rs_granule_open_part(
-                rel,
-                part,
-                rec.cast(),
-                (*gd).data_len,
-                gd,
-                &mut v,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::core::sift_rs_granule_open_part(
+                    rel,
+                    part,
+                    rec.cast(),
+                    (*gd).data_len,
+                    gd,
+                    &mut v,
+                )
+            })
         };
     }
     if st == SiftStatus::Ok {
         st = unsafe {
-            crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er)
+            })
         };
     }
     if st != SiftStatus::Ok {

@@ -116,8 +116,8 @@ pub(crate) unsafe fn sift_f2s_fuse_parts_gen_map(
 ) {
     // SAFETY: invokes `sift_rs_f2b_fuse_parts_gen_map` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_fuse_parts_gen_map(parts, nparts, gm, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_fuse_parts_gen_map(parts, nparts, gm)
         });
     }
 }
@@ -497,8 +497,8 @@ pub(crate) unsafe fn sift_f2s_commit_scopes_cas(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_commit_scopes_cas` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_commit_scopes_cas(rel, refs, expect, nrefs, &mut ret_val, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_f2b_commit_scopes_cas(rel, refs, expect, nrefs, &mut ret_val)
         });
     }
     ret_val

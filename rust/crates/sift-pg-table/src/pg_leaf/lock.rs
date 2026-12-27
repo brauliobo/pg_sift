@@ -627,9 +627,7 @@ pub unsafe fn ask_answer_try(a: *mut CSiftXidAsk) -> Result<(), sift_host::SiftE
     }
     if ask.gone_q != 0 {
         let mut rem = false;
-        host_try(|eb| unsafe {
-            sift_r3_host_horizon_removable(ask.rel, ask.gone_q, &mut rem, eb)
-        })?;
+        unsafe { sift_r3_host_horizon_removable(ask.rel, ask.gone_q, &mut rem) }?;
         ask.gone = rem;
         ask.gone_fxid = ask.gone_q;
     }
@@ -643,40 +641,37 @@ pub unsafe fn hold_do_try(
     o_p: *mut CSiftHoldOutside,
     mode: c_int,
     grow: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::pg_leaf::check_interrupts()?;
-        let o = unsafe { &mut *o_p };
-        if o.answer {
-            unsafe { ask_answer_try(&mut o.ask) }?;
-        }
-        if o.read != 0 {
-            unsafe { mx_read_try(&mut o.seen, o.read) }?;
-        }
-        if o.grow && o.grow_lock.is_null() {
-            unsafe { sift_shm_host_lwlock_acq(grow, true) };
-            o.grow_lock = grow;
-        } else if o.grow {
-            let st = sift_rs_mx_status_of(mode);
-            let fst = sift_rs_mx_status_of(o.first_mode);
-            let mut io = CSiftF2PgIo {
-                a: 2,
-                b: o.base,
-                c: o.first,
-                u0: (u64::from(fst) << 32) | u64::from(st),
-                ..Default::default()
-            };
-            lock_op(10, &mut io)?;
-            o.grown = io.u1 as u32;
-            o.grown_from = o.base;
-            o.grown_first = o.first;
-        }
-        o.read = 0;
-        o.grow = false;
-        o.answer = false;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::pg_leaf::check_interrupts()?;
+    let o = unsafe { &mut *o_p };
+    if o.answer {
+        unsafe { ask_answer_try(&mut o.ask) }?;
+    }
+    if o.read != 0 {
+        unsafe { mx_read_try(&mut o.seen, o.read) }?;
+    }
+    if o.grow && o.grow_lock.is_null() {
+        unsafe { sift_shm_host_lwlock_acq(grow, true) };
+        o.grow_lock = grow;
+    } else if o.grow {
+        let st = sift_rs_mx_status_of(mode);
+        let fst = sift_rs_mx_status_of(o.first_mode);
+        let mut io = CSiftF2PgIo {
+            a: 2,
+            b: o.base,
+            c: o.first,
+            u0: (u64::from(fst) << 32) | u64::from(st),
+            ..Default::default()
+        };
+        lock_op(10, &mut io)?;
+        o.grown = io.u1 as u32;
+        o.grown_from = o.base;
+        o.grown_first = o.first;
+    }
+    o.read = 0;
+    o.grow = false;
+    o.answer = false;
+    Ok(())
 }
 
 pub unsafe fn hold_done(o_p: *mut CSiftHoldOutside) {

@@ -186,21 +186,17 @@ c_unsafe fn sift_r3_part_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_r3_part_open_desc(
+c_try fn sift_r3_part_open_desc(
     rel: *mut HostRel,
     d: *const CPartDesc,
     a2: u32,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-c_unsafe fn sift_r3_part_read_section(
+    out: *mut *mut c_void);
+c_try fn sift_r3_part_read_section(
     rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: *mut u64,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out: *mut *mut c_void);
 c_unsafe fn sift_r3_part_read_section_bytes(
     rel: *mut HostRel,
     part: *const c_void,
@@ -219,9 +215,7 @@ rs_unsafe fn sift_rs_granule_frame_f8(
     v: *const CGranuleView,
     col: c_int,
     frame: u32,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out: *mut f64) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_granule_frame_ref(
     v: *const CGranuleView,
     col: c_int,
@@ -236,9 +230,7 @@ rs_unsafe fn sift_rs_granule_frame_str(
     frame: u32,
     off: *mut *mut u32,
     bytes: *mut *mut c_char,
-    n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    n_out: *mut c_int) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_tier_pf_close(pf: *mut c_void);
 rs_unsafe fn sift_tier_pf_table_step(
     rel: *mut HostRel,

@@ -568,8 +568,8 @@ pub(crate) unsafe fn sift_extlist_write_guarded(
     let mut head = INVALID_BLOCK_NUMBER;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext, n, guard, &mut head, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext, n, guard, &mut head)
         })
     };
     head
@@ -609,8 +609,8 @@ pub unsafe extern "C" fn sift_extlist_read(
     let mut out: *mut CSiftExtent = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_extlist_read(rel, head, part_gen, part_id, n, pages, npages, &mut out, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_extlist_read(rel, head, part_gen, part_id, n, pages, npages, &mut out)
         })
     };
     out

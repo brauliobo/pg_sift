@@ -119,9 +119,7 @@ c_unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog);
 rs_unsafe fn sift_rs_f2b_lineage_read(
     rel: *mut sift_abi::HostRel,
     log: *mut CSiftLineageLog,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    ok_out: *mut bool) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> i32;
 c_unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32;
 rs_unsafe fn sift_f2_scope_build_member_router_storage(

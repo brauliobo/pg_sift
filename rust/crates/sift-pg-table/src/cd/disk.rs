@@ -170,16 +170,17 @@ impl PgDiskDirHost {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `blks + at` and `parts + at` have `len` readable entries.
         let st = unsafe {
-            sift_rs_cddir_cov_batches_extract(
-                self.rel,
-                self.blks.add(at),
-                self.parts.add(at),
-                len as c_int,
-                first_ord,
-                &mut ncov,
-                &mut cov,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cddir_cov_batches_extract(
+                    self.rel,
+                    self.blks.add(at),
+                    self.parts.add(at),
+                    len as c_int,
+                    first_ord,
+                    &mut ncov,
+                    &mut cov,
+                )
+            })
         };
         self.check(st, &eb)?;
         Ok((cov, ncov))

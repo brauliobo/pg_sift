@@ -451,14 +451,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 break;
             }
             status = unsafe {
-                sift_rs_f2b_scope_open_part(
-                    rel,
-                    pt_ptr,
-                    (&raw mut m).cast(),
-                    SIFT_SMETA_OPEN_LAZY_TOPK,
-                    &mut op,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_f2b_scope_open_part(
+                        rel,
+                        pt_ptr,
+                        (&raw mut m).cast(),
+                        SIFT_SMETA_OPEN_LAZY_TOPK,
+                        &mut op,
+                    )
+                })
             };
             if status != SiftStatus::Ok || !op {
                 break;

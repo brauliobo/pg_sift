@@ -20,9 +20,8 @@ use crate::index_access::host_build::{
     bm25a_facet_stat_inc,
 };
 use crate::index_access::host_system::{
-    bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit,
-    bm25a_mcxt_create_try, bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_pfree, bm25a_phase_visit,
-    bm25a_text_slice, bm25a_work_mem_kb,
+    bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit, bm25a_mcxt_delete,
+    bm25a_mcxt_reset, bm25a_pfree, bm25a_phase_visit, bm25a_text_slice, bm25a_work_mem_kb,
 };
 use crate::index_access::{block_sb, with_mcxt};
 
@@ -237,16 +236,7 @@ pub(crate) fn try_f2_facets(
         return Ok(false);
     }
 
-    let mut chunkcx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(
-            mcxt,
-            c"sift f2 facet chunk".as_ptr(),
-            true,
-            &mut chunkcx,
-            eb,
-        )
-    })?;
+    let chunkcx = super::create_child_mcxt(mcxt, c"sift f2 facet chunk", true)?;
     let wm = unsafe { bm25a_work_mem_kb() }.max(0) as usize;
     let chunk_sbs = unsafe { bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) } as u32;
     let mut st = F2FacetState {

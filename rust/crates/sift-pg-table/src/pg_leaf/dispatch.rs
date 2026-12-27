@@ -192,15 +192,14 @@ where
 {
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_f2_pg_col_meta_lock_try(
             rel,
             i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE),
             &mut buf,
             &mut page,
-            eb,
         )
-    })?;
+    }?;
     let mut cur = unsafe {
         ptr::read(
             page.add(usize::from(SIFT_PAGE_DATA_OFFSET))
@@ -213,9 +212,9 @@ where
     }
     let mut x = crate::types::CSiftXlog::default();
     let r = (|| -> Result<(), SiftError> {
-        host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(rel, &mut x, eb) })?;
+        unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
         let mut p0 = ptr::null_mut();
-        host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0, eb) })?;
+        unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0) }?;
         let m = unsafe {
             &mut *p0
                 .add(usize::from(SIFT_PAGE_DATA_OFFSET))
@@ -554,12 +553,8 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             Ok(())
         }
-        42 if io.a == 0 => {
-            host_try(|eb| unsafe { sift_r3_rs_store_scopes_inner(io.p0.cast(), io.p1, eb) })
-        }
-        42 if io.a != 1 => {
-            host_try(|eb| unsafe { sift_r3_rs_store_hydrate_inner(io.p0.cast(), io.p1, eb) })
-        }
+        42 if io.a == 0 => unsafe { sift_r3_rs_store_scopes_inner(io.p0.cast(), io.p1) },
+        42 if io.a != 1 => unsafe { sift_r3_rs_store_hydrate_inner(io.p0.cast(), io.p1) },
         43 if io.a != 0 => {
             unsafe {
                 if let Some(cb) = crate::common::cast_fn_ptr(io.cp1) {

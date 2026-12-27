@@ -15,42 +15,39 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
     part: *const CSiftPart,
     rv_out: *mut CSiftTransformRootView,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            *ok_out = false;
-            let hblk = (*part).header_blk;
-            let pgen = (*part).hdr.part_gen;
-            if crate::f2::storage::compact::exec_core::xform_rcache_api::rcache_lookup_part_try(
-                rel, hblk, pgen, rv_out,
+        *ok_out = false;
+        let hblk = (*part).header_blk;
+        let pgen = (*part).hdr.part_gen;
+        if crate::f2::storage::compact::exec_core::xform_rcache_api::rcache_lookup_part_try(
+            rel, hblk, pgen, rv_out,
+        )? {
+            *ok_out = true;
+            return Ok(());
+        }
+        let mut raw = core::ptr::null_mut();
+        let mut len = 0u64;
+        crate::guard::host_try(|eb| {
+            crate::f2::storage::part::base::read::sift_r3_part_read_section(
+                rel,
+                part.cast(),
+                sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
+                &mut len,
+                &mut raw,
+                eb,
+            )
+        })?;
+        if !raw.is_null() {
+            if crate::f2::storage::compact::exec_core::xform_rcache_api::parse_root_bytes_try(
+                raw, len, rv_out,
             )? {
                 *ok_out = true;
-                return Ok(());
+            } else {
+                crate::f2::storage::abi::base::pg_free(raw);
             }
-            let mut raw = core::ptr::null_mut();
-            let mut len = 0u64;
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::part::base::read::sift_r3_part_read_section(
-                    rel,
-                    part.cast(),
-                    sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
-                    &mut len,
-                    &mut raw,
-                    eb,
-                )
-            })?;
-            if !raw.is_null() {
-                if crate::f2::storage::compact::exec_core::xform_rcache_api::parse_root_bytes_try(
-                    raw, len, rv_out,
-                )? {
-                    *ok_out = true;
-                } else {
-                    crate::f2::storage::abi::base::pg_free(raw);
-                }
-            }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 

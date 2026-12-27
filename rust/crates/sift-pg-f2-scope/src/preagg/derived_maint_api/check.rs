@@ -39,7 +39,6 @@ use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use std::collections::HashMap;
 
 use crate::host::sift_horizon_read_unguard;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
@@ -61,7 +60,7 @@ use crate::f2::preagg::lookup_route::sift_lookup_route_validate;
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPartDesc;
 
-use crate::f2::consts::{SEC_DELVEC, SEC_LOOKUP_ROUTE, SIFT_DERIVED_BATCH_DV};
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_DERIVED_GRANULE_LINKS, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
 };
@@ -90,13 +89,6 @@ pub struct CCheckMetaTotals {
     pub total_bytes: u64,
     pub ro_compat_flags: u64,
     pub manifest_version: u64,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct BasePartEntry {
-    desc: SiftPartDesc,
-    part_id: u32,
 }
 
 unsafe extern "C" {
@@ -400,11 +392,6 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             );
         }
         sift_horizon_read_unguard(index, guarded);
-        let _ = (
-            SEC_DELVEC,
-            SEC_LOOKUP_ROUTE,
-            HashMap::<u64, BasePartEntry>::new,
-        );
     }
 }
 

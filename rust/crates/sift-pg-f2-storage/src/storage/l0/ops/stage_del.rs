@@ -148,8 +148,8 @@ pub unsafe extern "C" fn sift_stage_delete_sub(st: *const c_void, tid: u64) -> u
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_del_index_reset(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, { stage_del_index_reset_impl(st) })
+pub unsafe fn sift_r3_stage_del_index_reset(st: *mut c_void) -> Result<(), sift_host::SiftError> {
+    stage_del_index_reset_impl(st)
 }
 
 /// # Safety

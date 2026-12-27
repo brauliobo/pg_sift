@@ -110,11 +110,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
             rel,
             hdr.base_header_blk,
             hdr.base_part_gen,
-            m_ptr,
-            flags,
-            &mut ctree_ok,
             err,
-            sift_rs_f2b_ctree_open,
+            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr, flags, &mut ctree_ok, err),
         )
     });
     if !ctree_ok {

@@ -252,10 +252,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         cache_limit: 0,
         scan_bytes: 0,
     };
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads request metadata inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_mc_req_info_try(rel, entry, vis, &mut info, eb) }
-    })?;
+    unsafe { sift_r3_mc_req_info_try(rel, entry, vis, &mut info) }?;
     let snap_ok = !info.serializable
         && (info.snap_type == SNAPSHOT_MVCC
             || info.snap_type == SNAPSHOT_ANY
@@ -280,9 +277,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
     let mut have_tail = false;
     if !view_tail.is_null() {
         // SAFETY: extracts tail view info.
-        host_try(|eb| unsafe {
-            sift_r3_mc_tail_info_try(rel, entry, view_tail, &mut tail_info, eb)
-        })?;
+        unsafe { sift_r3_mc_tail_info_try(rel, entry, view_tail, &mut tail_info) }?;
         have_tail = true;
     }
     let shared = scope == PG_UINT32_MAX
@@ -338,10 +333,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
     }
 
     if !have_tail {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads part tail inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_mc_tail_info_try(rel, entry, ptr::null(), &mut tail_info, eb) }
-        })?;
+        unsafe { sift_r3_mc_tail_info_try(rel, entry, ptr::null(), &mut tail_info) }?;
     }
     if !tail_info.has_col_delta || !tail_info.anchor_ok {
         // SAFETY: caller provides writable `hit_out`.

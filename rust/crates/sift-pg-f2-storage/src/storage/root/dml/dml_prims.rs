@@ -66,17 +66,14 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
         crate::guard::run_ffi(err, || {
             let changed = if action == 0 {
                 let mut ok = false;
-                crate::guard::host_try(|eb| {
-                    crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-                        rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
-                        spec,
-                        sift_abi::pg::INVALID_BLOCK_NUMBER,
-                        &mut ok,
-                        eb,
-                    )
-                })?;
+                crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
+                    rel,
+                    (*e).part_id,
+                    (*e).key_lo.as_ptr(),
+                    spec,
+                    sift_abi::pg::INVALID_BLOCK_NUMBER,
+                    &mut ok,
+                )?;
                 ok
             } else if action == 1 {
                 let mut n = 0;
@@ -154,16 +151,17 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::write_host::wr_probe_index_parts_rs(
-            rel,
-            heap,
-            stats,
-            callback,
-            callback_state,
-            validate,
-            probe_all,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            super::write_host::wr_probe_index_parts_rs(
+                rel,
+                heap,
+                stats,
+                callback,
+                callback_state,
+                validate,
+                probe_all,
+            )
+        })
     }
 }
 

@@ -66,60 +66,54 @@ fn read_stamp(stamp: CSiftConnStamp, snap_xmin: u32) -> CSiftConnStamp {
 /// Entrypoint for `sift_jrnl_on`.
 ///
 /// # Safety
-/// `index`, `out`, and `err` must be valid pointers.
+/// `index`, `out` must be valid pointers.
 pub unsafe fn sift_rs_jrnl_on(
     index: *mut HostRel,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut on = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_jrnl_on_try(index, &mut on, eb) }
-        })?;
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = on };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut on = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_jrnl_on_try(index, &mut on, eb) }
+    })?;
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = on };
+    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_covers_rows`.
 ///
 /// # Safety
-/// `heap`, `index`, `out`, and `err` must be valid pointers.
+/// `heap`, `index`, `out` must be valid pointers.
 pub unsafe fn sift_rs_jrnl_covers_rows(
     heap: *mut HostRel,
     index: *mut HostRel,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut info = CJrnlCoversInfo::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_jrnl_covers_info_try(heap, index, &mut info, eb) }
-        })?;
-        let fmt = if info.format_major == SIFT_FORMAT2_MAJOR_ID {
-            FormatMajor::F2
-        } else {
-            FormatMajor::F1
-        };
-        let covers = jrnl_covers_rows(
-            info.index_ready,
-            info.indisvalid,
-            info.indislive,
-            info.is_col_index,
-            info.is_partial,
-            info.jrnl_on,
-            fmt,
-            info.track_ctid,
-            info.key_not_null_validated,
-        );
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = covers };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut info = CJrnlCoversInfo::default();
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_jrnl_covers_info_try(heap, index, &mut info, eb) }
+    })?;
+    let fmt = if info.format_major == SIFT_FORMAT2_MAJOR_ID {
+        FormatMajor::F2
+    } else {
+        FormatMajor::F1
+    };
+    let covers = jrnl_covers_rows(
+        info.index_ready,
+        info.indisvalid,
+        info.indislive,
+        info.is_col_index,
+        info.is_partial,
+        info.jrnl_on,
+        fmt,
+        info.track_ctid,
+        info.key_not_null_validated,
+    );
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = covers };
+    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_take`.
@@ -132,18 +126,15 @@ pub unsafe fn sift_rs_jrnl_take(
     snap: *mut c_void,
     stamp: *mut CSiftConnStamp,
     out_why: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut why = SIFT_CONN_OK;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_jrnl_take_try(heap, index, snap, stamp.cast(), &mut why, eb) }
-        })?;
-        // SAFETY: caller provides writable `out_why`.
-        unsafe { *out_why = why };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut why = SIFT_CONN_OK;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_jrnl_take_try(heap, index, snap, stamp.cast(), &mut why, eb) }
+    })?;
+    // SAFETY: caller provides writable `out_why`.
+    unsafe { *out_why = why };
+    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_vouches`.
@@ -156,65 +147,59 @@ pub unsafe fn sift_rs_jrnl_vouches(
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out_why: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut why = SIFT_CONN_OK;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_conn_jrnl_vouches_try(heap, index, stamp.cast(), snap, &mut why, eb)
-        })?;
-        // SAFETY: caller provides writable `out_why`.
-        unsafe { *out_why = why };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut why = SIFT_CONN_OK;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe {
+        sift_r3_conn_jrnl_vouches_try(heap, index, stamp.cast(), snap, &mut why, eb)
+    })?;
+    // SAFETY: caller provides writable `out_why`.
+    unsafe { *out_why = why };
+    Ok(())
 }
 
 /// Entrypoint for `sift_scope_journal_read_stamp`.
 ///
 /// # Safety
-/// `rel`, `stamp`, `snap`, `out`, and `err` must be valid pointers.
+/// `rel`, `stamp`, `snap`, `out` must be valid pointers.
 pub unsafe fn sift_rs_scope_journal_read_stamp(
     rel: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out: *mut CSiftConnStamp,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut is_f1_index = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_rel_is_f1_index_try(rel, &mut is_f1_index, eb) }
-        })?;
-        // SAFETY: `stamp` and `snap` are valid non-null PG pointers.
-        let s = unsafe { *stamp };
-        // SAFETY: `snap` is a valid PG Snapshot.
-        let xmin = unsafe { sift_r3_conn_snap_xmin(snap) };
-        let res = scope_journal_read_stamp(
-            is_f1_index,
-            if is_f1_index {
-                FormatMajor::F1
-            } else {
-                FormatMajor::F2
-            },
-            ConnStamp {
-                lineage: s.lineage,
-                xmin: s.xmin,
-                reserved: s.reserved,
-            },
-            xmin,
-        );
-        // SAFETY: caller provides writable `out`.
-        unsafe {
-            *out = CSiftConnStamp {
-                lineage: res.lineage,
-                xmin: res.xmin,
-                reserved: res.reserved,
-            };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut is_f1_index = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_rel_is_f1_index_try(rel, &mut is_f1_index, eb) }
+    })?;
+    // SAFETY: `stamp` and `snap` are valid non-null PG pointers.
+    let s = unsafe { *stamp };
+    // SAFETY: `snap` is a valid PG Snapshot.
+    let xmin = unsafe { sift_r3_conn_snap_xmin(snap) };
+    let res = scope_journal_read_stamp(
+        is_f1_index,
+        if is_f1_index {
+            FormatMajor::F1
+        } else {
+            FormatMajor::F2
+        },
+        ConnStamp {
+            lineage: s.lineage,
+            xmin: s.xmin,
+            reserved: s.reserved,
+        },
+        xmin,
+    );
+    // SAFETY: caller provides writable `out`.
+    unsafe {
+        *out = CSiftConnStamp {
+            lineage: res.lineage,
+            xmin: res.xmin,
+            reserved: res.reserved,
+        };
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_inserted_rows`.
@@ -227,26 +212,23 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out_rows: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `stamp` and `snap` are valid non-null pointers.
-        let from = read_stamp(unsafe { *stamp }, unsafe { sift_r3_conn_snap_xmin(snap) });
-        let mut rows = 0u64;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_conn_jrnl_inserted_rows_try(
-                heap,
-                index,
-                core::ptr::from_ref(&from).cast(),
-                &mut rows,
-                eb,
-            )
-        })?;
-        // SAFETY: caller provides writable `out_rows`.
-        unsafe { *out_rows = rows };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `stamp` and `snap` are valid non-null pointers.
+    let from = read_stamp(unsafe { *stamp }, unsafe { sift_r3_conn_snap_xmin(snap) });
+    let mut rows = 0u64;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe {
+        sift_r3_conn_jrnl_inserted_rows_try(
+            heap,
+            index,
+            core::ptr::from_ref(&from).cast(),
+            &mut rows,
+            eb,
+        )
+    })?;
+    // SAFETY: caller provides writable `out_rows`.
+    unsafe { *out_rows = rows };
+    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_changed`.
@@ -263,59 +245,53 @@ pub unsafe fn sift_rs_jrnl_changed(
     heap_rows: bool,
     out_keys: *mut c_void,
     out_why: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut why = SIFT_CONN_OK;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_conn_jrnl_changed_try(
-                    heap,
-                    index,
-                    stamp.cast(),
-                    snap,
-                    cap,
-                    heap_rows,
-                    out_keys,
-                    &mut why,
-                    eb,
-                )
-            }
-        })?;
-        // SAFETY: caller provides writable `out_why`.
-        unsafe { *out_why = why };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut why = SIFT_CONN_OK;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_conn_jrnl_changed_try(
+                heap,
+                index,
+                stamp.cast(),
+                snap,
+                cap,
+                heap_rows,
+                out_keys,
+                &mut why,
+                eb,
+            )
+        }
+    })?;
+    // SAFETY: caller provides writable `out_why`.
+    unsafe { *out_why = why };
+    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_unchanged`.
 ///
 /// # Safety
-/// `heap`, `index`, `snap`, `out_ok`, and `err` must be valid; `stamp` may be null.
+/// `heap`, `index`, `snap`, `out_ok` must be valid; `stamp` may be null.
 pub unsafe fn sift_rs_jrnl_unchanged(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if stamp.is_null() {
-            // SAFETY: caller provides writable `out_ok`.
-            unsafe { *out_ok = true };
-            return Ok(());
-        }
-        let mut ok = false;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, &mut ok, eb)
-        })?;
+) -> Result<(), sift_host::SiftError> {
+    if stamp.is_null() {
         // SAFETY: caller provides writable `out_ok`.
-        unsafe { *out_ok = ok };
-        Ok(())
-    })
+        unsafe { *out_ok = true };
+        return Ok(());
+    }
+    let mut ok = false;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe {
+        sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, &mut ok, eb)
+    })?;
+    // SAFETY: caller provides writable `out_ok`.
+    unsafe { *out_ok = ok };
+    Ok(())
 }
 
 fn serving_index_impl(

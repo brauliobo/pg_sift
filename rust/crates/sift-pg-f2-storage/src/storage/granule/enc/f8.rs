@@ -353,18 +353,9 @@ fn put_f8_pick(
                     vals,
                     alg: wrap_alg(opt),
                 };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_rs_frames_put` calls `put_bss_frame_cb`.
-                    unsafe {
-                        sift_rs_frames_put(
-                            s,
-                            nn,
-                            put_bss_frame_cb,
-                            (&mut bf as *mut BssFrames).cast(),
-                            eb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    sift_rs_frames_put(s, nn, put_bss_frame_cb, (&mut bf as *mut BssFrames).cast())
+                }?;
                 rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;
                 return Ok(true);
             }
@@ -730,18 +721,15 @@ pub unsafe fn sift_r3_chunk_put(
     n: c_int,
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        chunk_put_impl(
-            unsafe { &mut *body },
-            unsafe { &*col },
-            n,
-            unsafe { &mut *rf },
-            unsafe { &*opt },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    chunk_put_impl(
+        unsafe { &mut *body },
+        unsafe { &*col },
+        n,
+        unsafe { &mut *rf },
+        unsafe { &*opt },
+    )
 }
 
 // Keep `c_char` import clean.

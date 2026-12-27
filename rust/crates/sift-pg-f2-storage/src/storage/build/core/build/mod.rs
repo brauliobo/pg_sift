@@ -315,17 +315,18 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-            rb,
-            spec,
-            tier,
-            ptr::null_mut(),
-            ptr::null(),
-            false,
-            ptr::null_mut(),
-            &mut moved,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
+                rb,
+                spec,
+                tier,
+                ptr::null_mut(),
+                ptr::null(),
+                false,
+                ptr::null_mut(),
+                &mut moved,
+            )
+        })
     }
 }
 #[inline]
@@ -357,15 +358,9 @@ pub unsafe fn sift_r3_bld_unique_add_try(
     u: *mut c_void,
     values: *const c_void,
     isnull: *const bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_add(
-            u,
-            values.cast(),
-            isnull,
-            err,
-        )
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_add(u, values.cast(), isnull)
     }
 }
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;

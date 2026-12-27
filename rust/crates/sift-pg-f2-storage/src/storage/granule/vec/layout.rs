@@ -574,7 +574,7 @@ pub unsafe fn sift_r3_vec_cursor_decode(
 }
 
 /// # Safety
-/// `v`, `dst`, `exc_out`, `err` must be valid per the C-ABI contract.
+/// `v`, `dst`, `exc_out` must be valid per the C-ABI contract.
 pub unsafe fn sift_r3_granule_decode_vec(
     v: *const CGranuleView,
     col: c_int,
@@ -582,20 +582,17 @@ pub unsafe fn sift_r3_granule_decode_vec(
     nrows: u16,
     dst: *mut CSiftVec,
     exc_out: *mut *const CVariantExcStream,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        granule_decode_vec_impl(
-            // SAFETY: `v` is valid and properly aligned per caller contract.
-            unsafe { &*v },
-            col,
-            row_off,
-            nrows,
-            // SAFETY: `dst` is valid and properly aligned per caller contract.
-            unsafe { &mut *dst },
-            exc_out,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    granule_decode_vec_impl(
+        // SAFETY: `v` is valid and properly aligned per caller contract.
+        unsafe { &*v },
+        col,
+        row_off,
+        nrows,
+        // SAFETY: `dst` is valid and properly aligned per caller contract.
+        unsafe { &mut *dst },
+        exc_out,
+    )
 }
 
 /// # Safety
@@ -642,28 +639,25 @@ pub unsafe fn sift_r3_granule_dict_views(
 }
 
 /// # Safety
-/// `v`, `out`, `doc_valid`, `ok_out`, `err` must be valid per the C-ABI contract.
+/// `v`, `out`, `doc_valid`, `ok_out` must be valid per the C-ABI contract.
 pub unsafe fn sift_r3_granule_array_layout_valid(
     v: *const CGranuleView,
     col: c_int,
     out: *mut CArrayLayout,
     doc_valid: *mut u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ok = granule_array_layout_valid_impl(
-            // SAFETY: `v` is valid and properly aligned per caller contract.
-            unsafe { &*v },
-            col,
-            // SAFETY: `out` is valid and properly aligned per caller contract.
-            unsafe { &mut *out },
-            doc_valid,
-        )?;
-        // SAFETY: `ok_out` is valid and within bounds per caller contract.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ok = granule_array_layout_valid_impl(
+        // SAFETY: `v` is valid and properly aligned per caller contract.
+        unsafe { &*v },
+        col,
+        // SAFETY: `out` is valid and properly aligned per caller contract.
+        unsafe { &mut *out },
+        doc_valid,
+    )?;
+    // SAFETY: `ok_out` is valid and within bounds per caller contract.
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 /// # Safety

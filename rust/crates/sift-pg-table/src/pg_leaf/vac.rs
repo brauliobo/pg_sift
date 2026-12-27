@@ -326,7 +326,7 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
             ..Default::default()
         },
     )?;
-    host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?;
+    unsafe { sift_r3_l0_pace_pay_try() }?;
     Ok(!orphans.deferred)
 }
 
@@ -342,12 +342,8 @@ fn vc_chain_old(
         steps += 1;
         let mut buf = 0i32;
         let mut page = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page, eb)
-        })?;
-        let exp = host_try(|eb| unsafe {
-            sift_f2_pg_page_expect_try(rel, page, blk, tp, 0, pid as u32, eb)
-        });
+        unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
+        let exp = unsafe { sift_f2_pg_page_expect_try(rel, page, blk, tp, 0, pid as u32) };
         if let Err(e) = exp {
             unsafe { sift_f2_pg_buf_unlock_release(buf) };
             return Err(e);
@@ -416,17 +412,10 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
             if d.dv_blk != INVALID_BLOCK_NUMBER {
                 let mut buf = 0i32;
                 let mut page = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_f2_pg_blk_read_try(
-                        rel,
-                        d.dv_blk,
-                        BUFFER_LOCK_SHARE,
-                        &mut buf,
-                        &mut page,
-                        eb,
-                    )
-                })?;
-                let exp = host_try(|eb| unsafe {
+                unsafe {
+                    sift_f2_pg_blk_read_try(rel, d.dv_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)
+                }?;
+                let exp = unsafe {
                     sift_f2_pg_page_expect_try(
                         rel,
                         page,
@@ -434,9 +423,8 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
                         SIFT_PT_DELVEC,
                         d.dv_gen,
                         SIFT_PART_ID_ANY,
-                        eb,
                     )
-                });
+                };
                 if let Err(err) = exp {
                     unsafe { sift_f2_pg_buf_unlock_release(buf) };
                     unsafe { sift_source_close(&mut cur) };
@@ -508,16 +496,15 @@ fn vc_cmp_planned(
 ) -> Result<(), SiftError> {
     let mut e: CSiftPartitionEntry = unsafe { zeroed() };
     let mut found = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_del_manifest_find_entry_try(
             r.cast(),
             c.part_id,
             c.key_lo.as_ptr(),
             (&raw mut e).cast(),
             &mut found,
-            eb,
         )
-    })?;
+    }?;
     if !found {
         return Ok(());
     }
@@ -687,16 +674,15 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
         }
         let mut e: CSiftPartitionEntry = unsafe { zeroed() };
         let mut found = false;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_r3_del_manifest_find_entry_try(
                 vr.rel,
                 cand.part_id,
                 cand.key_lo.as_ptr(),
                 (&raw mut e).cast(),
                 &mut found,
-                eb,
             )
-        })?;
+        }?;
         if found {
             let mut cur: CSiftSourceCursor = unsafe { zeroed() };
             let mut pg: CSiftSourcePage = unsafe { zeroed() };
@@ -713,7 +699,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                         && (d.ndead > 0 || (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0)
                     {
                         let mut pin_raw = ptr::null_mut();
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_r3_pin_open(
                                 vr.rel,
                                 vr.store.cast(),
@@ -721,9 +707,8 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                 e.part_id as u32,
                                 true,
                                 &mut pin_raw,
-                                eb,
                             )
-                        })?;
+                        }?;
                         let pin_held = hold_pin_try(pin_raw)?;
                         let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
                         let ng = unsafe { (*pin.part).hdr.ngranules };
@@ -810,15 +795,14 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                     )
                                 };
                                 if nn > 0 {
-                                    host_try(|eb| unsafe {
+                                    unsafe {
                                         sift_r3_pin_granule_tids(
                                             vr.rel,
                                             pin_held,
                                             g,
                                             ts.as_mut_ptr(),
-                                            eb,
                                         )
-                                    })?;
+                                    }?;
                                     for k in 0..nn as usize {
                                         ts[k] = ts[usize::from(rs[k])];
                                     }
@@ -873,5 +857,5 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
         pg_mcxt_reset(vr.pcx);
     }
     res?;
-    host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })
+    unsafe { sift_r3_l0_pace_pay_try() }
 }

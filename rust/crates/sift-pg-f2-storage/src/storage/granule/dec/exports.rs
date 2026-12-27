@@ -63,12 +63,9 @@ pub unsafe fn sift_r3_chunk_open(
     v: *const CGranuleView,
     idx: c_int,
     c: *mut CChunk,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid view and output chunk.
-        chunk_open_impl(unsafe { &*v }, idx, unsafe { &mut *c })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid view and output chunk.
+    chunk_open_impl(unsafe { &*v }, idx, unsafe { &mut *c })
 }
 
 /// # Safety
@@ -77,15 +74,12 @@ pub unsafe fn sift_r3_chunk_validity_len(
     rf: *const CChunkRef,
     nrows: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk ref and output pointer.
-        let l = chunk_validity_len_impl(unsafe { &*rf }, nrows)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = l };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk ref and output pointer.
+    let l = chunk_validity_len_impl(unsafe { &*rf }, nrows)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = l };
+    Ok(())
 }
 
 /// # Safety
@@ -98,15 +92,12 @@ pub unsafe fn sift_r3_chunk_nonnull_rows(
     out: *mut u16,
     cap: u16,
     out_cnt: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let n = chunk_nonnull_rows_impl(unsafe { &*rf }, p, len, nrows, out, cap)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_cnt = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    let n = chunk_nonnull_rows_impl(unsafe { &*rf }, p, len, nrows, out, cap)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_cnt = n };
+    Ok(())
 }
 
 /// # Safety
@@ -117,15 +108,12 @@ pub unsafe fn sift_r3_granule_nonnull_rows(
     out: *mut u16,
     cap: u16,
     out_cnt: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid view and output buffer.
-        let n = granule_nonnull_rows_impl(unsafe { &*v }, col, out, cap)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_cnt = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid view and output buffer.
+    let n = granule_nonnull_rows_impl(unsafe { &*v }, col, out, cap)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_cnt = n };
+    Ok(())
 }
 
 /// # Safety
@@ -216,12 +204,9 @@ pub unsafe fn sift_r3_chunk_f8(
     k0: c_int,
     k1: c_int,
     out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk and output buffer.
-        chunk_f8_impl(unsafe { &*c }, k0, k1, out)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk and output buffer.
+    chunk_f8_impl(unsafe { &*c }, k0, k1, out)
 }
 
 /// # Safety
@@ -246,17 +231,14 @@ pub unsafe fn sift_r3_chunk_dict(
     d: *mut CGranuleDict,
     codes: *mut *const c_char,
     codes_len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk and output pointers.
-        chunk_dict_impl(
-            unsafe { &*c },
-            unsafe { &mut *d },
-            unsafe { &mut *codes },
-            unsafe { &mut *codes_len },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk and output pointers.
+    chunk_dict_impl(
+        unsafe { &*c },
+        unsafe { &mut *d },
+        unsafe { &mut *codes },
+        unsafe { &mut *codes_len },
+    )
 }
 
 /// # Safety
@@ -356,7 +338,11 @@ pub unsafe extern "C" fn sift_chunk_open_a(
     c: *mut CChunk,
 ) -> bool {
     // SAFETY: caller passes valid arena, err, view, and output chunk.
-    unsafe { run_in_arena(a, err, false, |eb| sift_r3_chunk_open(v, idx, c, eb)) }
+    unsafe {
+        run_in_arena(a, err, false, |eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_r3_chunk_open(v, idx, c))
+        })
+    }
 }
 
 /// # Safety
@@ -390,7 +376,7 @@ pub unsafe extern "C" fn sift_granule_ints_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_ints` inside arena scope.
     unsafe {
         run_in_arena(a, err, true, |eb| {
-            sift_rs_granule_ints(v, col, out, isnull, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_ints(v, col, out, isnull))
         })
     }
 }
@@ -409,7 +395,7 @@ pub unsafe extern "C" fn sift_granule_f8_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_f8` inside arena scope.
     unsafe {
         run_in_arena(a, err, true, |eb| {
-            sift_rs_granule_f8(v, col, out, isnull, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_f8(v, col, out, isnull))
         })
     }
 }
@@ -427,7 +413,7 @@ pub unsafe extern "C" fn sift_granule_strs_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_strs_range` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_rs_granule_strs_range(v, col, 0, 0, true, out, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_strs_range(v, col, 0, 0, true, out))
         })
     }
 }
@@ -448,7 +434,9 @@ pub unsafe extern "C" fn sift_granule_str_codes_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_str_codes_cap` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_rs_granule_str_codes_cap(v, col, codes, 0, isnull, dict, coded, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_granule_str_codes_cap(v, col, codes, 0, isnull, dict, coded)
+            })
         })
     }
 }
@@ -467,7 +455,7 @@ pub unsafe extern "C" fn sift_granule_tags_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_tags` inside arena scope.
     unsafe {
         run_in_arena(a, err, true, |eb| {
-            sift_rs_granule_tags(v, col, tag, &mut n, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_tags(v, col, tag, &mut n))
         })
     }
 }
@@ -485,7 +473,7 @@ pub unsafe extern "C" fn sift_granule_chunk_len_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_chunk_len` inside arena scope.
     unsafe {
         run_in_arena(a, err, true, |eb| {
-            sift_rs_granule_chunk_len(v, col, len, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_chunk_len(v, col, len))
         })
     }
 }
@@ -505,7 +493,9 @@ pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
     // SAFETY: delegates to pure Rust `sift_r3_granule_nonnull_rows` inside arena scope.
     unsafe {
         run_in_arena(a, err, true, |eb| {
-            sift_r3_granule_nonnull_rows(v, col, out, cap, count, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_r3_granule_nonnull_rows(v, col, out, cap, count)
+            })
         })
     }
 }
@@ -590,7 +580,9 @@ pub unsafe extern "C" fn sift_granule_point_str_codes_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_point_str_codes` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_rs_granule_point_str_codes(v, col, rows, nrows, codes, isnull, dict, coded, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_granule_point_str_codes(v, col, rows, nrows, codes, isnull, dict, coded)
+            })
         })
     }
 }
@@ -611,7 +603,9 @@ pub unsafe extern "C" fn sift_granule_point_str_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_point_str` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_rs_granule_point_str(v, col, row, p, len, valid, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_granule_point_str(v, col, row, p, len, valid)
+            })
         })
     }
 }
@@ -630,7 +624,7 @@ pub unsafe extern "C" fn sift_granule_point_tag_a(
     // SAFETY: delegates to pure Rust `sift_rs_granule_point_tag` inside arena scope.
     unsafe {
         run_in_arena(a, err, true, |eb| {
-            sift_rs_granule_point_tag(v, col, row, tag, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_point_tag(v, col, row, tag))
         })
     }
 }

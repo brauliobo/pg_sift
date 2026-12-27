@@ -547,41 +547,38 @@ pub unsafe fn sift_rs_col_hear_lock_briefly(
 }
 
 /// # Safety
-/// `index` valid; `what` NUL-terminated C string; `out_rel` and `err` writable.
+/// `index` valid; `what` NUL-terminated C string; `out_rel` writable.
 pub unsafe fn sift_rs_col_open_heap_briefly(
     index: *mut HostRel,
     mode: c_int,
     what: *const c_char,
     out_rel: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads `index->rd_index->indrelid`.
-        let heapid = unsafe { sift_r3_th_index_heap_oid(index) };
-        if !lock_briefly_impl(heapid, mode)? {
-            // SAFETY: reads index name and `what` strings.
-            let iname = unsafe { CStr::from_ptr(sift_r3_th_rel_name(index)) }.to_string_lossy();
-            // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
-            let what_s = unsafe { CStr::from_ptr(what) }.to_string_lossy();
-            let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: raises ERRCODE_LOCK_NOT_AVAILABLE under SIFT_HOST_TRY to capture exact PG ErrorData.
-            let st = unsafe {
-                sift_r3_th_lock_not_avail(
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads `index->rd_index->indrelid`.
+    let heapid = unsafe { sift_r3_th_index_heap_oid(index) };
+    if !lock_briefly_impl(heapid, mode)? {
+        // SAFETY: reads index name and `what` strings.
+        let iname = unsafe { CStr::from_ptr(sift_r3_th_rel_name(index)) }.to_string_lossy();
+        // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
+        let what_s = unsafe { CStr::from_ptr(what) }.to_string_lossy();
+        let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: raises ERRCODE_LOCK_NOT_AVAILABLE under SIFT_HOST_TRY to capture exact PG ErrorData.
+        let st = unsafe {
+            sift_r3_th_lock_not_avail(
                     msg.as_ptr().cast(),
                     c"A statement holds it, and this one holds the index, which that statement may be waiting for.".as_ptr(),
                     c"Run the statement again.".as_ptr(),
                     &mut eb,
                 )
-            };
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens already-locked `heapid` with `NoLock`.
-            unsafe { sift_r3_th_table_open_nolock(heapid, out_rel, eb) }
-        })?;
-        Ok(())
-    })
+        };
+        return Err(SiftError::from_err_buf(st, &eb));
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: opens already-locked `heapid` with `NoLock`.
+        unsafe { sift_r3_th_table_open_nolock(heapid, out_rel, eb) }
+    })?;
+    Ok(())
 }
 
 /// # Safety

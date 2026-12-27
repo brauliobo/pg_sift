@@ -102,9 +102,9 @@ pub unsafe fn sift_f2d_pin_zones_try(
 ) -> SiftStatus {
     unsafe {
         let mut out_c = ptr::null();
-        let st = crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(
-            index, pin, leaf, &mut out_c, err,
-        );
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf, &mut out_c)
+        });
         *out_ptr = out_c.cast_mut().cast();
         st
     }
@@ -118,7 +118,9 @@ pub unsafe fn sift_f2d_skip_open_try(
 ) -> SiftStatus {
     let mut r = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r)
+        })
     };
     unsafe { *out_ptr = r.cast() };
     st
@@ -135,15 +137,16 @@ pub unsafe fn sift_f2d_skip_query_try(
 ) -> SiftStatus {
     let mut q = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::part::skip_probe::sift_rs_skip_query(
-            skip.cast(),
-            col_def,
-            pred,
-            part_dict.cast(),
-            pset,
-            &mut q,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::skip_probe::sift_rs_skip_query(
+                skip.cast(),
+                col_def,
+                pred,
+                part_dict.cast(),
+                pset,
+                &mut q,
+            )
+        })
     };
     unsafe { *out_ptr = q.cast() };
     st
@@ -162,17 +165,18 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
-            index,
-            part,
-            skip.cast(),
-            sq.cast(),
-            g,
-            no_nulls,
-            kind_out,
-            out_res,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
+                index,
+                part,
+                skip.cast(),
+                sq.cast(),
+                g,
+                no_nulls,
+                kind_out,
+                out_res,
+            )
+        })
     }
 }
 #[inline]
@@ -189,14 +193,15 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
 ) -> SiftStatus {
     let mut bytes = 0u64;
     unsafe {
-        crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
-            rel,
-            lg.cast(),
-            chunks,
-            nc,
-            &mut bytes,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
+                rel,
+                lg.cast(),
+                chunks,
+                nc,
+                &mut bytes,
+            )
+        })
     }
 }
 #[inline]
@@ -232,16 +237,17 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
-        crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
-            entries.cast(),
-            nentries,
-            cols.cast(),
-            ncols,
-            hdr_flags,
-            &mut len,
-            out_ptr,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
+                entries.cast(),
+                nentries,
+                cols.cast(),
+                ncols,
+                hdr_flags,
+                &mut len,
+                out_ptr,
+            )
+        })
     }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
@@ -255,7 +261,9 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     let mut nb = 0;
     let mut exts = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts)
+        })
     };
     if st != SiftStatus::Ok {
         return st;
@@ -311,16 +319,17 @@ pub(crate) unsafe fn read_col_meta_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            ptr::null_mut(),
-            (meta as *mut sift_f2_manifest::wire::SiftColMetaPageData).cast::<u8>(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
+                rel,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                (meta as *mut sift_f2_manifest::wire::SiftColMetaPageData).cast::<u8>(),
+            )
+        })
     }
 }
 
@@ -547,7 +556,9 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
             (*part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).read_uncached = true;
         }
         let st = unsafe {
-            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(rel, part, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(rel, part)
+            })
         };
         if st != SiftStatus::Ok {
             return st;

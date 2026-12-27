@@ -603,17 +603,14 @@ pub unsafe fn sift_r3_part_stream_finish(
                     .min(*w.nextents() as u32);
                 let mut extlist = INVALID_BLOCK_NUMBER;
                 if (ninline as c_int) < *w.nextents() {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_extlist_write_try(
-                            *w.rel(),
-                            *w.part_gen(),
-                            *w.part_id(),
-                            (*w.extents()).add(ninline as usize),
-                            *w.nextents() - (ninline as c_int),
-                            &mut extlist,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_extlist_write_try(
+                        *w.rel(),
+                        *w.part_gen(),
+                        *w.part_id(),
+                        (*w.extents()).add(ninline as usize),
+                        *w.nextents() - (ninline as c_int),
+                        &mut extlist,
+                    )?;
                     *w.extlist_blk() = extlist;
                     *w.extlist_n() = *w.nextents() - (ninline as c_int);
                 }

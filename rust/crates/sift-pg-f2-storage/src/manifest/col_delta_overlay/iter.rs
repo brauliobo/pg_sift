@@ -256,12 +256,9 @@ pub unsafe extern "C" fn sift_col_delta_patches_of(
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
 }
 
-/// Direct C-ABI export replacing `sift_col_delta_find_row`.
-///
 /// # Safety
 /// `gm` must be valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_find_row(
+pub unsafe fn sift_col_delta_find_row(
     mut gm: *const CSiftColDeltaGranMap,
     attnum: i16,
     row: u16,

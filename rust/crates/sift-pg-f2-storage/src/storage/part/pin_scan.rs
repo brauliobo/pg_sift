@@ -23,7 +23,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
 use crate::f2::storage::common::err_from_buf;
-use crate::ffi_guard;
 
 const EXC_CLS_LOADED: u8 = 1 << 0;
 const EXC_CLS_WIDE_BLOB: u8 = 1 << 1;
@@ -567,7 +566,7 @@ pub(crate) unsafe fn pin_zones(
     col: c_int,
 ) -> Result<*const c_void, sift_host::SiftError> {
     let mut zones = core::ptr::null();
-    crate::guard::host_try(|eb| unsafe { sift_rs_f2_pin_zones(rel, pin, col, &mut zones, eb) })?;
+    unsafe { sift_rs_f2_pin_zones(rel, pin, col, &mut zones) }?;
     Ok(zones)
 }
 
@@ -578,83 +577,80 @@ pub unsafe fn sift_rs_f2_pin_zones(
     pin: *mut c_void,
     leaf: c_int,
     out_ptr: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *out_ptr = ptr::null() };
-        let pin_p = pin.cast::<CSiftF2PartPin>();
-        // SAFETY: `pin_p` and `pin_p->part` are valid.
-        let part = unsafe { (*pin_p).part };
-        // SAFETY: `part` points to a valid `SiftPart`.
-        let hdr = unsafe { (*part).hdr };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let zs = unsafe { sift_f2d_part_section(part.cast::<c_void>(), SEC_ZONES) };
-        let ng = hdr.ngranules;
-        let ncols = hdr.ncols;
-        if zs.is_null()
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *out_ptr = ptr::null() };
+    let pin_p = pin.cast::<CSiftF2PartPin>();
+    // SAFETY: `pin_p` and `pin_p->part` are valid.
+    let part = unsafe { (*pin_p).part };
+    // SAFETY: `part` points to a valid `SiftPart`.
+    let hdr = unsafe { (*part).hdr };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let zs = unsafe { sift_f2d_part_section(part.cast::<c_void>(), SEC_ZONES) };
+    let ng = hdr.ngranules;
+    let ncols = hdr.ncols;
+    if zs.is_null()
             || leaf < 0
             || leaf >= c_int::from(ncols)
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             || unsafe { (*zs).len } != u64::from(ncols) * u64::from(ng) * ZONE_SIZE
-        {
-            return Ok(());
-        }
-        // SAFETY: `pin_p` is valid.
-        let mut zones = unsafe { (*pin_p).zones };
-        if !zones.is_null() {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let z = unsafe { *zones.add(leaf as usize) };
-            if !z.is_null() {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
-                    sift_f2d_cache_stats_zone(true);
-                    *out_ptr = z;
-                }
-                return Ok(());
-            }
-        }
+    {
+        return Ok(());
+    }
+    // SAFETY: `pin_p` is valid.
+    let mut zones = unsafe { (*pin_p).zones };
+    if !zones.is_null() {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { sift_f2d_cache_stats_zone(false) };
-        // SAFETY: `pin_p` is valid.
-        let cx = unsafe { (*pin_p).cx };
-        let mut z: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let z = unsafe { *zones.add(leaf as usize) };
+        if !z.is_null() {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             unsafe {
-                sift_f2d_part_read_sec_kept_try(
-                    rel,
-                    part.cast::<c_void>(),
-                    zs,
-                    (leaf as u64) * u64::from(ng) * ZONE_SIZE,
-                    u64::from(ng) * ZONE_SIZE,
-                    cx,
-                    &mut z,
-                    eb,
-                )
+                sift_f2d_cache_stats_zone(true);
+                *out_ptr = z;
             }
-        })?;
-        if zones.is_null() {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            zones = unsafe {
-                pg_alloc(
-                    cx,
-                    usize::from(ncols) * core::mem::size_of::<*mut c_void>(),
-                    true,
-                )
-            }
-            .cast::<*mut c_void>();
-            // SAFETY: `pin_p` is writable.
-            unsafe { (*pin_p).zones = zones };
+            return Ok(());
         }
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { sift_f2d_cache_stats_zone(false) };
+    // SAFETY: `pin_p` is valid.
+    let cx = unsafe { (*pin_p).cx };
+    let mut z: *mut c_void = ptr::null_mut();
+    crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe {
-            *zones.add(leaf as usize) = z;
-            sift_f2d_pin_sync_growth(pin);
-            *out_ptr = z;
+            sift_f2d_part_read_sec_kept_try(
+                rel,
+                part.cast::<c_void>(),
+                zs,
+                (leaf as u64) * u64::from(ng) * ZONE_SIZE,
+                u64::from(ng) * ZONE_SIZE,
+                cx,
+                &mut z,
+                eb,
+            )
         }
-        Ok(())
-    })
+    })?;
+    if zones.is_null() {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        zones = unsafe {
+            pg_alloc(
+                cx,
+                usize::from(ncols) * core::mem::size_of::<*mut c_void>(),
+                true,
+            )
+        }
+        .cast::<*mut c_void>();
+        // SAFETY: `pin_p` is writable.
+        unsafe { (*pin_p).zones = zones };
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe {
+        *zones.add(leaf as usize) = z;
+        sift_f2d_pin_sync_growth(pin);
+        *out_ptr = z;
+    }
+    Ok(())
 }
 
 /// # Safety

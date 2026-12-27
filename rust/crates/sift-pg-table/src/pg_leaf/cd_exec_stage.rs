@@ -69,9 +69,7 @@ pub(super) fn cdi_read_typed_rs(
     }
     let mut buf = 0i32;
     let mut page = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_blk_read_try(d.rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page, eb)
-    })?;
+    unsafe { sift_f2_pg_blk_read_try(d.rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
     unsafe {
         ptr::copy_nonoverlapping(page, dst.cast::<u8>(), 8192);
         sift_f2_pg_buf_unlock_release(buf);
@@ -158,58 +156,55 @@ pub unsafe fn cdi_head_mask_read_try(
     d_p: *mut c_void,
     tv_p: *const c_void,
     o_p: *mut CHeadMaskInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let d = unsafe { &mut *d_p.cast::<CSiftColDeltaDiskReader>() };
-        let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
-        let o = unsafe { &mut *o_p };
-        *o = unsafe { zeroed() };
-        if tv.cd_mask != 0 {
-            o.has_tv_mask = true;
-            o.tv_mask = tv.cd_mask;
-        } else if !tv.cd_entries.is_null() {
-            o.has_tv_entries = true;
-        } else {
-            let a: CSiftColDeltaAnchor =
-                unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-            let dir = (a.flags & SIFT_CDLA_INDEXED_DIR) != 0;
-            o.is_dir = dir;
-            o.anchor_npages = u32::from(a.npages);
-            let mut blk = [0u8; 8192];
-            cdi_read_typed_rs(
-                d,
-                if dir {
-                    SIFT_PT_COL_DELTA_DIR
-                } else {
-                    SIFT_PT_COL_DELTA
-                },
-                a.delta_head_blkno,
-                blk.as_mut_ptr().cast(),
-                false,
-            )?;
-            let mut sio = CSiftF2PgIo {
-                a: 4,
-                cp0: blk.as_ptr().cast(),
-                ..Default::default()
-            };
-            cd_op(7, &mut sio)?;
-            o.sum_ok = sio.b1;
-            unsafe {
-                sift_rs_decode_head_mask_page(
-                    blk.as_ptr().cast(),
-                    dir,
-                    &mut o.used,
-                    &mut o.magic,
-                    &mut o.version,
-                    &mut o.flags,
-                    &mut o.count,
-                    &mut o.chain_mask,
-                );
-            }
+) -> Result<(), sift_host::SiftError> {
+    let d = unsafe { &mut *d_p.cast::<CSiftColDeltaDiskReader>() };
+    let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
+    let o = unsafe { &mut *o_p };
+    *o = unsafe { zeroed() };
+    if tv.cd_mask != 0 {
+        o.has_tv_mask = true;
+        o.tv_mask = tv.cd_mask;
+    } else if !tv.cd_entries.is_null() {
+        o.has_tv_entries = true;
+    } else {
+        let a: CSiftColDeltaAnchor =
+            unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
+        let dir = (a.flags & SIFT_CDLA_INDEXED_DIR) != 0;
+        o.is_dir = dir;
+        o.anchor_npages = u32::from(a.npages);
+        let mut blk = [0u8; 8192];
+        cdi_read_typed_rs(
+            d,
+            if dir {
+                SIFT_PT_COL_DELTA_DIR
+            } else {
+                SIFT_PT_COL_DELTA
+            },
+            a.delta_head_blkno,
+            blk.as_mut_ptr().cast(),
+            false,
+        )?;
+        let mut sio = CSiftF2PgIo {
+            a: 4,
+            cp0: blk.as_ptr().cast(),
+            ..Default::default()
+        };
+        cd_op(7, &mut sio)?;
+        o.sum_ok = sio.b1;
+        unsafe {
+            sift_rs_decode_head_mask_page(
+                blk.as_ptr().cast(),
+                dir,
+                &mut o.used,
+                &mut o.magic,
+                &mut o.version,
+                &mut o.flags,
+                &mut o.count,
+                &mut o.chain_mask,
+            );
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn cdi_read_cap_rs(
@@ -347,20 +342,17 @@ pub unsafe fn cdi_read_captured_try(
     p: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
     o: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let res = cdi_read_cap_rs(
-            r.cast(),
-            unsafe { &*e.cast::<CSiftPartitionEntry>() },
-            unsafe { &*tv.cast::<CSiftPartTailView>() },
-            smv,
-            p,
-            c,
-        )?;
-        unsafe { *o = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let res = cdi_read_cap_rs(
+        r.cast(),
+        unsafe { &*e.cast::<CSiftPartitionEntry>() },
+        unsafe { &*tv.cast::<CSiftPartTailView>() },
+        smv,
+        p,
+        c,
+    )?;
+    unsafe { *o = res };
+    Ok(())
 }
 
 pub unsafe fn cdi_load_pruned_try(
@@ -370,19 +362,16 @@ pub unsafe fn cdi_load_pruned_try(
     p: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
     o: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let res = cdi_load_pruned_rs(
-            r.cast(),
-            unsafe { &*e.cast::<CSiftPartitionEntry>() },
-            smv,
-            p,
-            c,
-        )?;
-        unsafe { *o = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let res = cdi_load_pruned_rs(
+        r.cast(),
+        unsafe { &*e.cast::<CSiftPartitionEntry>() },
+        smv,
+        p,
+        c,
+    )?;
+    unsafe { *o = res };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -396,71 +385,68 @@ pub unsafe fn cdi_load_map_pruned_try(
     smv: u64,
     set: *mut bool,
     mo: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ch: CSiftColDeltaChain = unsafe { zeroed() };
-        let loaded = if !tv.is_null() {
-            cdi_read_cap_rs(
-                r.cast(),
-                unsafe { &*e.cast::<CSiftPartitionEntry>() },
-                unsafe { &*tv.cast::<CSiftPartTailView>() },
-                smv,
-                p,
-                &mut ch,
-            )?
-        } else {
-            cdi_load_pruned_rs(
-                r.cast(),
-                unsafe { &*e.cast::<CSiftPartitionEntry>() },
-                smv,
-                p,
-                &mut ch,
-            )?
+) -> Result<(), sift_host::SiftError> {
+    let mut ch: CSiftColDeltaChain = unsafe { zeroed() };
+    let loaded = if !tv.is_null() {
+        cdi_read_cap_rs(
+            r.cast(),
+            unsafe { &*e.cast::<CSiftPartitionEntry>() },
+            unsafe { &*tv.cast::<CSiftPartTailView>() },
+            smv,
+            p,
+            &mut ch,
+        )?
+    } else {
+        cdi_load_pruned_rs(
+            r.cast(),
+            unsafe { &*e.cast::<CSiftPartitionEntry>() },
+            smv,
+            p,
+            &mut ch,
+        )?
+    };
+    let mut m: *mut c_void = ptr::null_mut();
+    if loaded {
+        let mut so = CdiSettledOps {
+            vis: v.cast(),
+            last: 0,
+            unsettled: false,
         };
-        let mut m: *mut c_void = ptr::null_mut();
-        if loaded {
-            let mut so = CdiSettledOps {
-                vis: v.cast(),
-                last: 0,
-                unsettled: false,
-            };
-            let mut ops_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
-            let ops = unsafe {
-                sift_col_delta_ops_make(
-                    ops_uninit.as_mut_ptr(),
-                    ptr::from_mut(&mut so).cast(),
-                    cdi_settled_vis_cb,
-                );
-                ops_uninit.assume_init()
-            };
-            let mut why: *const c_char = ptr::null();
-            m = unsafe {
-                sift_col_delta_build_part_map(
-                    ptr::from_mut(&mut ch).cast(),
-                    (*p).part_gen,
-                    ng,
-                    ptr::from_ref(&ops).cast(),
-                    &mut why,
-                    ptr::null_mut(),
-                )
-            }
-            .cast();
-            if !why.is_null() {
-                let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
-                let pid = unsafe { (*e.cast::<CSiftPartitionEntry>()).part_id };
-                return Err(cd_corrupt_err(
-                    r.cast(),
-                    &format!("{ws} (partition {pid})."),
-                ));
-            }
-            if !set.is_null() {
-                unsafe { *set = !so.unsettled };
-            }
+        let mut ops_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
+        let ops = unsafe {
+            sift_col_delta_ops_make(
+                ops_uninit.as_mut_ptr(),
+                ptr::from_mut(&mut so).cast(),
+                cdi_settled_vis_cb,
+            );
+            ops_uninit.assume_init()
+        };
+        let mut why: *const c_char = ptr::null();
+        m = unsafe {
+            sift_col_delta_build_part_map(
+                ptr::from_mut(&mut ch).cast(),
+                (*p).part_gen,
+                ng,
+                ptr::from_ref(&ops).cast(),
+                &mut why,
+                ptr::null_mut(),
+            )
         }
-        unsafe { *mo = m };
-        Ok(())
-    })
+        .cast();
+        if !why.is_null() {
+            let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
+            let pid = unsafe { (*e.cast::<CSiftPartitionEntry>()).part_id };
+            return Err(cd_corrupt_err(
+                r.cast(),
+                &format!("{ws} (partition {pid})."),
+            ));
+        }
+        if !set.is_null() {
+            unsafe { *set = !so.unsettled };
+        }
+    }
+    unsafe { *mo = m };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -473,36 +459,33 @@ pub unsafe fn cdi_part_att_bloom_try(
     ver: u64,
     inp: u64,
     bo: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let p = unsafe { &*part_p.cast::<CSiftPartDesc>() };
-        let pr = CSiftColDeltaPrune {
-            part_gen: p.part_gen,
-            by_granule: false,
-            granule_lo: 0,
-            granule_hi: 0,
-            attnum_bloom: inp,
+) -> Result<(), sift_host::SiftError> {
+    let p = unsafe { &*part_p.cast::<CSiftPartDesc>() };
+    let pr = CSiftColDeltaPrune {
+        part_gen: p.part_gen,
+        by_granule: false,
+        granule_lo: 0,
+        granule_hi: 0,
+        attnum_bloom: inp,
+    };
+    let m = unsafe {
+        sift_col_delta_load_map_pruned(r, e, tv, &pr, p.ngranules, v, ver, ptr::null_mut())
+    };
+    if !m.is_null() {
+        let mut io = CSiftF2PgIo {
+            a: 14,
+            cp0: m,
+            ..Default::default()
         };
-        let m = unsafe {
-            sift_col_delta_load_map_pruned(r, e, tv, &pr, p.ngranules, v, ver, ptr::null_mut())
-        };
-        if !m.is_null() {
-            let mut io = CSiftF2PgIo {
-                a: 14,
-                cp0: m,
-                ..Default::default()
-            };
-            cd_op(7, &mut io)?;
-            unsafe {
-                *bo = io.u0;
-                sift_col_delta_part_map_free(m.cast());
-            }
-        } else {
-            unsafe { *bo = 0 };
+        cd_op(7, &mut io)?;
+        unsafe {
+            *bo = io.u0;
+            sift_col_delta_part_map_free(m.cast());
         }
-        Ok(())
-    })
+    } else {
+        unsafe { *bo = 0 };
+    }
+    Ok(())
 }
 
 pub unsafe fn cdi_plan_try(
@@ -512,247 +495,236 @@ pub unsafe fn cdi_plan_try(
     old_sl: *mut c_void,
     nw_sl: *mut c_void,
     plan_p: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
-        let loc = unsafe { &*loc_p.cast::<CSiftF2Loc>() };
-        let plan = unsafe { &mut *plan_p.cast::<CSiftColDeltaPlan>() };
-        *plan = unsafe { zeroed() };
-        let x = unsafe { tbl_extra(store_p) };
-        let mut ts = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts, eb)
-        })?;
-        let stg = crate::pg_leaf::cd_stage_get_cd(ts)?;
-        let mut o_io = CSiftF2PgIo {
-            p1: old_sl,
-            ..Default::default()
-        };
-        d_op(1, &mut o_io)?;
-        let mut n_io = CSiftF2PgIo {
-            p1: nw_sl,
-            ..Default::default()
-        };
-        d_op(1, &mut n_io)?;
-        let ov_ptr = o_io.p2.cast::<usize>();
-        let on_ptr = o_io.p3.cast::<bool>();
-        let nv_ptr = n_io.p2.cast::<usize>();
-        let nn_ptr = n_io.p3.cast::<bool>();
-        let (mut nc, mut live) = (0i32, 0i32);
-        let (mut hi, mut hs, mut hp, mut ov) = (false, false, false, false);
-        let t0 = if store.spec.time_cols[0] > 0 {
-            c_int::from(unsafe { *store.leaf_attno.add((store.spec.time_cols[0] - 1) as usize) })
-        } else {
-            0
-        };
-        let t1 = if store.spec.time_cols[1] > 0 {
-            c_int::from(unsafe { *store.leaf_attno.add((store.spec.time_cols[1] - 1) as usize) })
-        } else {
-            0
-        };
-        for a in 1..=store.natts {
-            let lf = unsafe { *store.att_first.add(a as usize) };
-            if lf >= 0 {
-                live += 1;
-            }
-            if lf < 0 {
-                continue;
-            }
-            let au = (a - 1) as usize;
-            let mut eq = CSiftF2PgIo {
-                p0: rel.cast(),
-                a: a as u32,
-                u0: unsafe { *ov_ptr.add(au) } as u64,
-                u1: unsafe { *nv_ptr.add(au) } as u64,
-                b1: unsafe { *on_ptr.add(au) },
-                b2: unsafe { *nn_ptr.add(au) },
-                ..Default::default()
-            };
-            d_op(9, &mut eq)?;
-            if eq.b0 {
-                continue;
-            }
-            let mut bio = CSiftF2PgIo {
-                a: 1,
-                p0: rel.cast(),
-                p1: x.cast(),
-                b: a as u32,
-                ..Default::default()
-            };
-            cd_op(4, &mut bio)?;
-            hi |= bio.b1;
-            hs |= bio.b2;
-            hp |= (bio.u0 & 1) != 0;
-            let n_null = unsafe { *nn_ptr.add(au) };
-            let mut cell: CSiftCell = unsafe { zeroed() };
-            cell.isnull = n_null;
-            if !n_null {
-                let mut cio = CSiftF2PgIo {
-                    a: 0,
-                    p0: rel.cast(),
-                    p1: nw_sl,
-                    p2: ptr::from_mut(&mut cell).cast(),
-                    cp0: store_p,
-                    b: a as u32,
-                    b0: (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov,
-                    ..Default::default()
-                };
-                cd_op(4, &mut cio)?;
-                ov |= cio.b1;
-            }
-            plan.flags |= sift_rs_time_col_flags_for_att(a, t0, t1);
-            if (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov {
-                let c = &mut plan.cols[nc as usize];
-                c.attnum = a as i16;
-                c.kind = unsafe { *store.kinds.add(lf as usize) } as u32;
-                c.cell = cell;
-                c.key_absent = false;
-                c.group_replace = false;
-                ov |= c.cell.isnull != n_null;
-            }
-            nc += 1;
+) -> Result<(), sift_host::SiftError> {
+    let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
+    let loc = unsafe { &*loc_p.cast::<CSiftF2Loc>() };
+    let plan = unsafe { &mut *plan_p.cast::<CSiftColDeltaPlan>() };
+    *plan = unsafe { zeroed() };
+    let x = unsafe { tbl_extra(store_p) };
+    let mut ts = ptr::null_mut();
+    unsafe { sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts) }?;
+    let stg = crate::pg_leaf::cd_stage_get_cd(ts)?;
+    let mut o_io = CSiftF2PgIo {
+        p1: old_sl,
+        ..Default::default()
+    };
+    d_op(1, &mut o_io)?;
+    let mut n_io = CSiftF2PgIo {
+        p1: nw_sl,
+        ..Default::default()
+    };
+    d_op(1, &mut n_io)?;
+    let ov_ptr = o_io.p2.cast::<usize>();
+    let on_ptr = o_io.p3.cast::<bool>();
+    let nv_ptr = n_io.p2.cast::<usize>();
+    let nn_ptr = n_io.p3.cast::<bool>();
+    let (mut nc, mut live) = (0i32, 0i32);
+    let (mut hi, mut hs, mut hp, mut ov) = (false, false, false, false);
+    let t0 = if store.spec.time_cols[0] > 0 {
+        c_int::from(unsafe { *store.leaf_attno.add((store.spec.time_cols[0] - 1) as usize) })
+    } else {
+        0
+    };
+    let t1 = if store.spec.time_cols[1] > 0 {
+        c_int::from(unsafe { *store.leaf_attno.add((store.spec.time_cols[1] - 1) as usize) })
+    } else {
+        0
+    };
+    for a in 1..=store.natts {
+        let lf = unsafe { *store.att_first.add(a as usize) };
+        if lf >= 0 {
+            live += 1;
         }
-        let gb_p = loc.gb.cast::<CSiftF2GranuleBuf>();
-        let row_in_part =
-            !gb_p.is_null() && unsafe { !(*gb_p).pin.is_null() && (*(*gb_p).pin).part_gen != 0 };
-        let mut tio = CSiftF2PgIo {
+        if lf < 0 {
+            continue;
+        }
+        let au = (a - 1) as usize;
+        let mut eq = CSiftF2PgIo {
+            p0: rel.cast(),
+            a: a as u32,
+            u0: unsafe { *ov_ptr.add(au) } as u64,
+            u1: unsafe { *nv_ptr.add(au) } as u64,
+            b1: unsafe { *on_ptr.add(au) },
+            b2: unsafe { *nn_ptr.add(au) },
+            ..Default::default()
+        };
+        d_op(9, &mut eq)?;
+        if eq.b0 {
+            continue;
+        }
+        let mut bio = CSiftF2PgIo {
             a: 1,
             p0: rel.cast(),
             p1: x.cast(),
-            b: 0,
+            b: a as u32,
             ..Default::default()
         };
-        cd_op(4, &mut tio)?;
-        let after_upd = tio.b0;
-        let mut chain_pages = 0u32;
-        if row_in_part {
-            let mut cur: CSiftPartitionEntry = unsafe { zeroed() };
-            let mut found = false;
-            host_try(|eb| unsafe {
-                sift_r3_del_manifest_find_entry_try(
-                    rel,
-                    loc.entry.part_id,
-                    loc.entry.key_lo.as_ptr(),
-                    ptr::from_mut(&mut cur).cast(),
-                    &mut found,
-                    eb,
-                )
-            })?;
-            if found && (cur.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                chain_pages = u32::from(
-                    unsafe { sift_manifest_read_col_delta(rel, ptr::from_ref(&cur).cast()) }.npages,
-                );
-            } else if (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                chain_pages = u32::from(
-                    unsafe { sift_manifest_read_col_delta(rel, ptr::from_ref(&loc.entry).cast()) }
-                        .npages,
-                );
-            }
-        }
-        let mut cd_io = CSiftF2PgIo {
-            a: 15,
-            p1: ts,
-            ..Default::default()
-        };
-        let _ = cd_op(7, &mut cd_io);
-        let _ = cd_io;
-        plan.reason = unsafe {
-            sift_rs_cdi_admit_plan(
-                live,
-                row_in_part,
-                after_upd,
-                nc,
-                hi,
-                hp,
-                ov,
-                plan.cols.as_ptr().cast(),
-                chain_pages,
-                stg.cast(),
-                loc.entry.part_id,
-                u64::from(SIFT_COL_DELTA_PAGE_ROOM),
-            )
-        };
-        if plan.reason == SIFT_CD_OK {
-            plan.nchanged = nc;
-            plan.summarizing = hs;
-            plan.part_id = loc.entry.part_id;
-            plan.manifest_gen = loc.entry.manifest_gen;
-            plan.key_lo = loc.entry.key_lo;
-            plan.target = CSiftColDeltaTarget {
-                part_gen: unsafe { (*(*gb_p).pin).part_gen },
-                granule_id: unsafe { (*gb_p).granule_id },
-                row_ordinal: loc.row,
-                tid: unsafe { crate::pg_leaf::sift_f2_pg_slot_tid(old_sl) },
+        cd_op(4, &mut bio)?;
+        hi |= bio.b1;
+        hs |= bio.b2;
+        hp |= (bio.u0 & 1) != 0;
+        let n_null = unsafe { *nn_ptr.add(au) };
+        let mut cell: CSiftCell = unsafe { zeroed() };
+        cell.isnull = n_null;
+        if !n_null {
+            let mut cio = CSiftF2PgIo {
+                a: 0,
+                p0: rel.cast(),
+                p1: nw_sl,
+                p2: ptr::from_mut(&mut cell).cast(),
+                cp0: store_p,
+                b: a as u32,
+                b0: (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov,
+                ..Default::default()
             };
+            cd_op(4, &mut cio)?;
+            ov |= cio.b1;
         }
-        Ok(())
-    })
+        plan.flags |= sift_rs_time_col_flags_for_att(a, t0, t1);
+        if (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov {
+            let c = &mut plan.cols[nc as usize];
+            c.attnum = a as i16;
+            c.kind = unsafe { *store.kinds.add(lf as usize) } as u32;
+            c.cell = cell;
+            c.key_absent = false;
+            c.group_replace = false;
+            ov |= c.cell.isnull != n_null;
+        }
+        nc += 1;
+    }
+    let gb_p = loc.gb.cast::<CSiftF2GranuleBuf>();
+    let row_in_part =
+        !gb_p.is_null() && unsafe { !(*gb_p).pin.is_null() && (*(*gb_p).pin).part_gen != 0 };
+    let mut tio = CSiftF2PgIo {
+        a: 1,
+        p0: rel.cast(),
+        p1: x.cast(),
+        b: 0,
+        ..Default::default()
+    };
+    cd_op(4, &mut tio)?;
+    let after_upd = tio.b0;
+    let mut chain_pages = 0u32;
+    if row_in_part {
+        let mut cur: CSiftPartitionEntry = unsafe { zeroed() };
+        let mut found = false;
+        unsafe {
+            sift_r3_del_manifest_find_entry_try(
+                rel,
+                loc.entry.part_id,
+                loc.entry.key_lo.as_ptr(),
+                ptr::from_mut(&mut cur).cast(),
+                &mut found,
+            )
+        }?;
+        if found && (cur.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+            chain_pages = u32::from(
+                unsafe { sift_manifest_read_col_delta(rel, ptr::from_ref(&cur).cast()) }.npages,
+            );
+        } else if (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+            chain_pages = u32::from(
+                unsafe { sift_manifest_read_col_delta(rel, ptr::from_ref(&loc.entry).cast()) }
+                    .npages,
+            );
+        }
+    }
+    let mut cd_io = CSiftF2PgIo {
+        a: 15,
+        p1: ts,
+        ..Default::default()
+    };
+    let _ = cd_op(7, &mut cd_io);
+    let _ = cd_io;
+    plan.reason = unsafe {
+        sift_rs_cdi_admit_plan(
+            live,
+            row_in_part,
+            after_upd,
+            nc,
+            hi,
+            hp,
+            ov,
+            plan.cols.as_ptr().cast(),
+            chain_pages,
+            stg.cast(),
+            loc.entry.part_id,
+            u64::from(SIFT_COL_DELTA_PAGE_ROOM),
+        )
+    };
+    if plan.reason == SIFT_CD_OK {
+        plan.nchanged = nc;
+        plan.summarizing = hs;
+        plan.part_id = loc.entry.part_id;
+        plan.manifest_gen = loc.entry.manifest_gen;
+        plan.key_lo = loc.entry.key_lo;
+        plan.target = CSiftColDeltaTarget {
+            part_gen: unsafe { (*(*gb_p).pin).part_gen },
+            granule_id: unsafe { (*gb_p).granule_id },
+            row_ordinal: loc.row,
+            tid: unsafe { crate::pg_leaf::sift_f2_pg_slot_tid(old_sl) },
+        };
+    }
+    Ok(())
 }
 
 pub unsafe fn cdi_stage_plan_try(
     rel: *mut sift_abi::HostRel,
     plan_p: *const c_void,
     cid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let plan = unsafe { &*plan_p.cast::<CSiftColDeltaPlan>() };
-        let store = store_open_impl(rel)?;
-        let mut ts = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_stage_get(rel, ptr::from_ref(&(*store).spec).cast(), &mut ts, eb)
-        })?;
-        let mut env = CSiftF2PgIo::default();
-        cd_op(1, &mut env)?;
-        let mut xio = CSiftF2PgIo {
-            a: 0,
-            ..Default::default()
-        };
-        crate::pg_leaf::lock_op(8, &mut xio)?;
-        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as c_int, plan.nchanged);
-        let mut rec = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
-        let n = unsafe {
-            sift_col_delta_encode(
-                rec.as_mut_ptr(),
-                rec.len() as u32,
-                ptr::from_ref(&plan.target).cast(),
-                xio.u0 as u32,
-                cid,
-                fl,
-                plan.cols.as_ptr().cast(),
-                plan.nchanged,
-            )
-        };
-        if n == 0 {
-            return Err(SiftError::invariant(
-                "an admitted column delta does not fit a record",
-            ));
+) -> Result<(), sift_host::SiftError> {
+    let plan = unsafe { &*plan_p.cast::<CSiftColDeltaPlan>() };
+    let store = store_open_impl(rel)?;
+    let mut ts = ptr::null_mut();
+    unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*store).spec).cast(), &mut ts) }?;
+    let mut env = CSiftF2PgIo::default();
+    cd_op(1, &mut env)?;
+    let mut xio = CSiftF2PgIo {
+        a: 0,
+        ..Default::default()
+    };
+    crate::pg_leaf::lock_op(8, &mut xio)?;
+    let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as c_int, plan.nchanged);
+    let mut rec = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
+    let n = unsafe {
+        sift_col_delta_encode(
+            rec.as_mut_ptr(),
+            rec.len() as u32,
+            ptr::from_ref(&plan.target).cast(),
+            xio.u0 as u32,
+            cid,
+            fl,
+            plan.cols.as_ptr().cast(),
+            plan.nchanged,
+        )
+    };
+    if n == 0 {
+        return Err(SiftError::invariant(
+            "an admitted column delta does not fit a record",
+        ));
+    }
+    let mut stg_io = CSiftF2PgIo {
+        a: 15,
+        p1: ts,
+        ..Default::default()
+    };
+    cd_op(7, &mut stg_io)?;
+    if !stg_io.p2.is_null() {
+        let bytes = unsafe { (*stg_io.p2.cast::<CStagePrefix>()).bytes };
+        if bytes + u64::from(n) >= SIFT_COL_DELTA_TBL_STAGE_BYTES {
+            unsafe { cdf_flush_rs(rel, ts, false, false)? };
         }
-        let mut stg_io = CSiftF2PgIo {
-            a: 15,
-            p1: ts,
-            ..Default::default()
-        };
-        cd_op(7, &mut stg_io)?;
-        if !stg_io.p2.is_null() {
-            let bytes = unsafe { (*stg_io.p2.cast::<CStagePrefix>()).bytes };
-            if bytes + u64::from(n) >= SIFT_COL_DELTA_TBL_STAGE_BYTES {
-                unsafe { cdf_flush_rs(rel, ts, false, false)? };
-            }
-        }
-        unsafe {
-            cdf_stage_rs(
-                ts,
-                plan.part_id,
-                plan.key_lo.as_ptr(),
-                plan.manifest_gen,
-                rec.as_ptr(),
-                plan.target.tid,
-            )?
-        };
-        Ok(())
-    })
+    }
+    unsafe {
+        cdf_stage_rs(
+            ts,
+            plan.part_id,
+            plan.key_lo.as_ptr(),
+            plan.manifest_gen,
+            rec.as_ptr(),
+            plan.target.tid,
+        )?
+    };
+    Ok(())
 }
 
 pub unsafe fn cdi_fresh_entry_try(
@@ -760,26 +732,21 @@ pub unsafe fn cdi_fresh_entry_try(
     pid: u64,
     klo: *const u8,
     o: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut found = false;
-        host_try(|eb| unsafe {
-            sift_r3_del_manifest_find_entry_try(rel, pid, klo, o.cast(), &mut found, eb)
-        })?;
-        if !found {
-            cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    a: 6,
-                    b: 4,
-                    cp0: c"sift: partition is not in the manifest".as_ptr().cast(),
-                    ..Default::default()
-                },
-            )?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut found = false;
+    unsafe { sift_r3_del_manifest_find_entry_try(rel, pid, klo, o.cast(), &mut found) }?;
+    if !found {
+        cd_op(
+            2,
+            &mut CSiftF2PgIo {
+                a: 6,
+                b: 4,
+                cp0: c"sift: partition is not in the manifest".as_ptr().cast(),
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /* ---- 5. Writers / Protected Attrs / ChainOut / Entry / Verdict ---- */

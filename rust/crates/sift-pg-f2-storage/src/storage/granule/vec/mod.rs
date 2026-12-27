@@ -313,19 +313,15 @@ fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int) -> Result<*const u32, 
         if cur.chunk.nnonnull > 0 {
             let cap = cc_cap32(cur.chunk.nnonnull as u32);
             cur.dict_codes = scope_alloc_t::<u32>(cap, false)?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_rs_cc_blob_u32(
-                        codes,
-                        codes_len,
-                        cur.chunk.nnonnull as u32,
-                        cur.dict.n,
-                        cur.dict_codes,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_rs_cc_blob_u32(
+                    codes,
+                    codes_len,
+                    cur.chunk.nnonnull as u32,
+                    cur.dict.n,
+                    cur.dict_codes,
+                )
+            }?;
         }
         cur.prepared = true;
     }

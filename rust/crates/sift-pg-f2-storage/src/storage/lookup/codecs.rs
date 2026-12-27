@@ -36,7 +36,6 @@ use crate::host::sift_format_version;
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{SiftColIn, SiftPreaggPlan};
 
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::lookup::raw_map::{
     CDerivedListHdr, CRawCubeMap, sift_raw_cube_map_build, sift_raw_cube_source_view,
 };
@@ -557,7 +556,9 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         }
         if ok {
             let pa = (*rc).pa;
-            pg_rs_call(ptr::null_mut(), |eb| sift_rs_preagg_v2_grow(pa, g + 1, eb));
+            sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+                sift_rs_preagg_v2_grow(pa, g + 1)
+            });
             let mut add_ok = false;
             pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_v2_add_selected(
@@ -791,8 +792,8 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         );
         let mut pa_ptr: *mut c_void = ptr::null_mut();
         let mut pa_len: u64 = 0;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr)
         });
         for r in rank {
             if !r.is_null() {
@@ -912,7 +913,7 @@ pub unsafe fn sift_lookup_raw_open(
         let pa_off = u64::from((*rcp).hdr.preagg_off);
         let pa_len = u64::from((*rcp).hdr.preagg_len);
         let n_raw = c_int::from((*rcp).hdr.n_raw);
-        pg_rs_call(rel, |eb| {
+        sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_preagg_part_open_embedded(
                 rel,
                 part.cast(),
@@ -921,7 +922,6 @@ pub unsafe fn sift_lookup_raw_open(
                 pa_len,
                 n_raw,
                 &mut preagg_out,
-                eb,
             )
         });
         (*rcp).preagg = preagg_out;

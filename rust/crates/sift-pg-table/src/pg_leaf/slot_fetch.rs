@@ -345,7 +345,7 @@ fn fill_att(
             false
         } else {
             let mut dec_out = false;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_gbuf_cell(
                     rel,
                     (*src.gb).cast(),
@@ -354,9 +354,8 @@ fn fill_att(
                     src.row,
                     ptr::from_mut(&mut cell).cast(),
                     &mut dec_out,
-                    eb,
                 )
-            })?;
+            }?;
             dec_out
         };
     }

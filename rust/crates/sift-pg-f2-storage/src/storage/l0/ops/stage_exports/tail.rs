@@ -18,16 +18,12 @@ pub unsafe extern "C" fn sift_r3_stage_add_batch(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let nc = spec_ncols(st_spec(st)) as usize;
-        let mut eb = SiftErrBuf::zeroed();
         for i in 0..n as usize {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let key = unsafe { keys.add(i).cast::<u8>() };
             let mut p = ptr::null_mut();
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_stage_part_get(rel, st, key, &mut p, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            unsafe { sift_r3_stage_part_get(rel, st, key, &mut p) }?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let c_ptr = unsafe { cells.add(i * nc * SIZEOF_SIFT_CELL) };
             let e_ptr = if !elem.is_null() {
@@ -423,12 +419,8 @@ pub unsafe extern "C" fn sift_r3_stage_flush(
     crate::ffi_guard!(err, {
         let st = stage_of(rel);
         if !st.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_stage_drain_updates(rel, st, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            unsafe { sift_r3_stage_drain_updates(rel, st) }?;
             flush_stage_rows_impl(rel, st, false)?;
         }
         Ok(())

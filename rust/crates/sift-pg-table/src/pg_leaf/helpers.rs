@@ -274,8 +274,8 @@ pub fn find_manifest_entry_res(
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     let mut e: CSiftPartitionEntry = unsafe { core::mem::zeroed() };
     let mut found = false;
-    host_try(|eb| unsafe {
-        sift_r3_del_manifest_find_entry_try(rel, pid, key_lo, (&raw mut e).cast(), &mut found, eb)
-    })?;
+    unsafe {
+        sift_r3_del_manifest_find_entry_try(rel, pid, key_lo, (&raw mut e).cast(), &mut found)
+    }?;
     Ok(if found { Some(e) } else { None })
 }

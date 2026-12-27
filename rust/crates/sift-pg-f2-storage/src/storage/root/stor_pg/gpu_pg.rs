@@ -909,31 +909,41 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
     unsafe { *nrows_ok_out = false };
     let mut lg = unsafe { core::mem::zeroed::<CLazyGranule>() };
     let mut gd = unsafe { core::mem::zeroed::<crate::f2::storage::abi::base::CGranuleDesc>() };
-    let st = unsafe { sift_r3_part_read_gdesc(rel, part, gl, &mut gd, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_r3_part_read_gdesc(rel, part, gl, &mut gd))
+    };
     if st != SiftStatus::Ok {
         return st;
     }
-    let st = unsafe { sift_r3_lazy_granule_open_desc(rel, part, gl, &gd, &mut lg, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_lazy_granule_open_desc(rel, part, gl, &gd, &mut lg)
+        })
+    };
     if st != SiftStatus::Ok {
         return st;
     }
     if u32::from(lg.gd.nrows) == expected_nrows {
         let mut bytes: u64 = 0;
-        let st =
-            unsafe { sift_r3_lazy_granule_load(rel, &mut lg, chunks, nchunks, &mut bytes, err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_r3_lazy_granule_load(rel, &mut lg, chunks, nchunks, &mut bytes)
+            })
+        };
         if st != SiftStatus::Ok {
             return st;
         }
         let st = unsafe {
-            sift_rs_granule_open_part(
-                rel,
-                part.cast(),
-                lg.rec,
-                lg.gd.data_len,
-                (&raw const lg.gd).cast(),
-                view_out,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_granule_open_part(
+                    rel,
+                    part.cast(),
+                    lg.rec,
+                    lg.gd.data_len,
+                    (&raw const lg.gd).cast(),
+                    view_out,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             return st;

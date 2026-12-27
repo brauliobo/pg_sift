@@ -11,6 +11,18 @@ macro_rules! host_group {
         }
         $(host_group!(@call [$(#[$meta])*] $kind $group $name($($arg: $ty),*) $(-> $ret)?);)*
     };
+    (@ptr fallible ($($ty:ty),*)) => { unsafe fn($($ty,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };
+    (@ptr fallible_c ($($ty:ty),*)) => { unsafe extern "C" fn($($ty,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };
+    (@call [$($head:tt)*] fallible_c $($rest:tt)*) => { host_group!(@call [$($head)*] fallible $($rest)*); };
+    (@call [$($head:tt)*] fallible $group:ident $name:ident($($arg:ident: $ty:ty),*)) => {
+        $($head)*
+        /// # Safety
+        /// The contract of the registered target.
+        #[inline]
+        pub unsafe fn $name($($arg: $ty),*) -> Result<(), sift_host::SiftError> {
+            sift_pg_base::guard::host_try(|err| unsafe { (crate::host::get().$group.$name)($($arg,)* err) })
+        }
+    };
     (@ptr safe $args:tt $(-> $ret:ty)?) => { host_group!(@fn [] $args $(-> $ret)?) };
     (@ptr safe_c $args:tt $(-> $ret:ty)?) => { host_group!(@fn [extern "C"] $args $(-> $ret)?) };
     (@ptr raw $args:tt $(-> $ret:ty)?) => { host_group!(@fn [unsafe] $args $(-> $ret)?) };

@@ -26,7 +26,7 @@ use crate::f2::storage::root::dml::write::{
 };
 
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_switch;
-use crate::guard::{host_try, run_ffi};
+use crate::guard::host_try;
 
 use crate::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 
@@ -227,296 +227,283 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
     cb_state: *mut c_void,
     validate: bool,
     probe_all: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let stats = stats_raw.cast::<CIndexBulkDeleteResult>();
-            let use_probe = validate || cb.is_null();
-            let mut spec = ptr::null_mut();
-            let mut part_cx = ptr::null_mut();
-            let mut p_cx = ptr::null_mut();
-            let mut vm_ptr = ptr::null_mut();
-            let mut dead_max = 0;
-            let mut batch_granules = 0;
-            let mut sparse_out = false;
-            let mut tids_out = ptr::null_mut();
-            let mut ntids = 0;
-            host_try(|eb| {
-                f2e_vac_prepare(
-                    rel,
-                    heap,
-                    cb.cast_mut(),
-                    cb_state,
-                    validate,
-                    use_probe,
-                    &mut spec,
-                    &mut part_cx,
-                    &mut p_cx,
-                    &mut vm_ptr,
-                    &mut dead_max,
-                    &mut batch_granules,
-                    &mut sparse_out,
-                    &mut tids_out,
-                    &mut ntids,
-                    eb,
-                )
-            })?;
-
-            let bg = batch_granules;
-            let use_sparse = sparse_out;
-            let sparse_tids = tids_out;
-            let sparse_ntids = ntids;
-
-            let mut env = ProbeEnvGuard {
-                part_cx,
-                p_cx,
-                vm_ptr,
-                sparse_tids,
-                dead_max,
-                probe: None,
-                old_cx: ptr::null_mut(),
-            };
-            let mut apply_ctx = Box::new(WrApplyCtx {
+        let stats = stats_raw.cast::<CIndexBulkDeleteResult>();
+        let use_probe = validate || cb.is_null();
+        let mut spec = ptr::null_mut();
+        let mut part_cx = ptr::null_mut();
+        let mut p_cx = ptr::null_mut();
+        let mut vm_ptr = ptr::null_mut();
+        let mut dead_max = 0;
+        let mut batch_granules = 0;
+        let mut sparse_out = false;
+        let mut tids_out = ptr::null_mut();
+        let mut ntids = 0;
+        host_try(|eb| {
+            f2e_vac_prepare(
                 rel,
-                spec,
-                stats: stats_raw,
-                slots: Vec::new(),
-            });
+                heap,
+                cb.cast_mut(),
+                cb_state,
+                validate,
+                use_probe,
+                &mut spec,
+                &mut part_cx,
+                &mut p_cx,
+                &mut vm_ptr,
+                &mut dead_max,
+                &mut batch_granules,
+                &mut sparse_out,
+                &mut tids_out,
+                &mut ntids,
+                eb,
+            )
+        })?;
+
+        let bg = batch_granules;
+        let use_sparse = sparse_out;
+        let sparse_tids = tids_out;
+        let sparse_ntids = ntids;
+
+        let mut env = ProbeEnvGuard {
+            part_cx,
+            p_cx,
+            vm_ptr,
+            sparse_tids,
+            dead_max,
+            probe: None,
+            old_cx: ptr::null_mut(),
+        };
+        let mut apply_ctx = Box::new(WrApplyCtx {
+            rel,
+            spec,
+            stats: stats_raw,
+            slots: Vec::new(),
+        });
+        if use_probe {
+            env.probe = Some(HeapVisibilityProbe::new(
+                heap,
+                !probe_all,
+                wr_apply_probe_cb,
+                (&raw mut *apply_ctx).cast(),
+            )?);
+        }
+        let dirty_vm = if !cb.is_null() {
+            vm_ptr
+        } else {
+            env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const())
+        };
+
+        let mr = read_range_guarded(
+            rel,
+            ptr::null(),
+            ptr::null(),
+            false,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )?;
+        let mut scanned = 0u64;
+        let nents = mr.n.max(0) as usize;
+        for i in 0..nents {
+            let e = mr.entries.add(i).cast::<CSiftPartitionEntry>();
+            let prev_cx = sift_f2s3_chk_mcxt_switch(p_cx);
+            env.old_cx = prev_cx;
+
+            let mut rm = ptr::null_mut();
+            host_try(|eb| crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(eb))?;
+            host_try(|eb| f2e_vac_remap(rel, e.cast(), mr.version, &mut rm, eb))?;
+
+            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
+            let l0_head = tv.l0_head;
+            let pd_head = tv.pd_head;
+
+            let mut part_slot = 0u16;
             if use_probe {
-                env.probe = Some(HeapVisibilityProbe::new(
-                    heap,
-                    !probe_all,
-                    wr_apply_probe_cb,
-                    (&raw mut *apply_ctx).cast(),
-                )?);
+                if apply_ctx.slots.len() >= usize::from(u16::MAX) {
+                    sift_f2s3_chk_mcxt_switch(prev_cx);
+                    env.old_cx = ptr::null_mut();
+                    if let Some(pr) = env.probe.as_mut() {
+                        pr.flush()?;
+                    }
+                    apply_ctx.slots.clear();
+                    env.old_cx = sift_f2s3_chk_mcxt_switch(p_cx);
+                }
+                part_slot = apply_ctx.slots.len() as u16;
+                apply_ctx.slots.push(*e);
             }
-            let dirty_vm = if !cb.is_null() {
-                vm_ptr
-            } else {
-                env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const())
+
+            let mut dead = WrDeadBuf {
+                recs: Vec::new(),
+                probe_tids: Vec::new(),
+                max: dead_max,
+                rel,
+                entry: e,
+                spec,
+                stats,
+                use_probe,
+                part_slot,
+                folded: false,
             };
 
-            let mr = read_range_guarded(
-                rel,
-                ptr::null(),
-                ptr::null(),
-                false,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
-            let mut scanned = 0u64;
-            let nents = mr.n.max(0) as usize;
-            for i in 0..nents {
-                let e = mr.entries.add(i).cast::<CSiftPartitionEntry>();
-                let prev_cx = sift_f2s3_chk_mcxt_switch(p_cx);
-                env.old_cx = prev_cx;
-
-                let mut rm = ptr::null_mut();
-                host_try(|eb| {
-                    crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(eb)
-                })?;
-                host_try(|eb| f2e_vac_remap(rel, e.cast(), mr.version, &mut rm, eb))?;
-
-                let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-                crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
-                let l0_head = tv.l0_head;
-                let pd_head = tv.pd_head;
-
-                let mut part_slot = 0u16;
-                if use_probe {
-                    if apply_ctx.slots.len() >= usize::from(u16::MAX) {
-                        sift_f2s3_chk_mcxt_switch(prev_cx);
-                        env.old_cx = ptr::null_mut();
-                        if let Some(pr) = env.probe.as_mut() {
-                            pr.flush()?;
-                        }
-                        apply_ctx.slots.clear();
-                        env.old_cx = sift_f2s3_chk_mcxt_switch(p_cx);
-                    }
-                    part_slot = apply_ctx.slots.len() as u16;
-                    apply_ctx.slots.push(*e);
-                }
-
-                let mut dead = WrDeadBuf {
-                    recs: Vec::new(),
-                    probe_tids: Vec::new(),
-                    max: dead_max,
-                    rel,
-                    entry: e,
-                    spec,
-                    stats,
-                    use_probe,
-                    part_slot,
-                    folded: false,
-                };
-
-                if l0_head != INVALID_BLOCK_NUMBER {
-                    let probe_l0 = use_probe && probe_all;
-                    let n = if cb.is_null() && !probe_l0 {
-                        let mut nr = 0u64;
-                        crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
+            if l0_head != INVALID_BLOCK_NUMBER {
+                let probe_l0 = use_probe && probe_all;
+                let n = if cb.is_null() && !probe_l0 {
+                    let mut nr = 0u64;
+                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
+                        rel,
+                        (*e).part_id,
+                        l0_head,
+                        &mut nr,
+                    )?;
+                    nr
+                } else {
+                    let mut is_href = false;
+                    crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_slab_is_href(
+                        rel,
+                        (*e).part_id,
+                        l0_head,
+                        &mut is_href,
+                    )?;
+                    let mut tids: Vec<u64> = Vec::new();
+                    if is_href {
+                        let mut hn = 0u32;
+                        let mut refs = ptr::null_mut();
+                        crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_href_refs(
                             rel,
                             (*e).part_id,
                             l0_head,
-                            &mut nr,
+                            &mut hn,
+                            &mut refs,
                         )?;
-                        nr
+                        tids.reserve(hn as usize);
+                        for k in 0..(hn as usize) {
+                            let ct = (*refs.add(k)).ctid;
+                            let blk = (u32::from(ct.bi_hi) << 16) | u32::from(ct.bi_lo);
+                            tids.push((u64::from(blk) << 16) | u64::from(ct.ip_posid));
+                        }
+                        if !refs.is_null() {
+                            pg_free(refs.cast());
+                        }
                     } else {
-                        let mut is_href = false;
+                        let mut rb = ptr::null_mut();
                         host_try(|eb| {
-                            crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_slab_is_href(
-                                rel,
-                                (*e).part_id,
-                                l0_head,
-                                &mut is_href,
+                            crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
+                                spec.cast(),
+                                c"sift rowbuf".as_ptr(),
+                                &mut rb,
                                 eb,
                             )
                         })?;
-                        let mut tids: Vec<u64> = Vec::new();
-                        if is_href {
-                            let mut hn = 0u32;
-                            let mut refs = ptr::null_mut();
-                            host_try(|eb| {
-                                crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_href_refs(
-                                    rel,
-                                    (*e).part_id,
-                                    l0_head,
-                                    &mut hn,
-                                    &mut refs,
-                                    eb,
-                                )
-                            })?;
-                            tids.reserve(hn as usize);
-                            for k in 0..(hn as usize) {
-                                let ct = (*refs.add(k)).ctid;
-                                let blk = (u32::from(ct.bi_hi) << 16) | u32::from(ct.bi_lo);
-                                tids.push((u64::from(blk) << 16) | u64::from(ct.ip_posid));
-                            }
-                            if !refs.is_null() {
-                                pg_free(refs.cast());
-                            }
-                        } else {
-                            let mut rb = ptr::null_mut();
-                            host_try(|eb| {
-                                crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
-                                    spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, eb,
-                                )
-                            })?;
-                            struct RbDrop(*mut crate::f2::storage::l0::rowbuf::CRowBuf);
-                            impl Drop for RbDrop {
-                                fn drop(&mut self) {
-                                    if !self.0.is_null() {
-                                        unsafe {
-                                            crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(self.0)
-                                        };
-                                    }
+                        struct RbDrop(*mut crate::f2::storage::l0::rowbuf::CRowBuf);
+                        impl Drop for RbDrop {
+                            fn drop(&mut self) {
+                                if !self.0.is_null() {
+                                    unsafe {
+                                        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(self.0)
+                                    };
                                 }
                             }
-                            let rbg = RbDrop(rb);
-                            let mut ok_rd = false;
-                            host_try(|eb| {
-                                crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
-                                    rel,
-                                    (*e).part_id,
-                                    l0_head,
-                                    rbg.0.cast(),
-                                    spec,
-                                    ptr::null_mut(),
-                                    0,
-                                    ptr::null(),
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    &mut ok_rd,
-                                    eb,
-                                )
-                            })?;
-                            let nr = (*rbg.0).n.max(0) as usize;
-                            tids.extend_from_slice(core::slice::from_raw_parts((*rbg.0).tid, nr));
                         }
-                        wr_check_tids_cb(cb, cb_state, &tids, &mut dead, probe_l0)?;
-                        dead.drain_pending(env.probe.as_mut())?;
-                        tids.len() as u64
-                    };
-                    if !cb.is_null() || probe_all {
-                        sift_f2s3_vac_stat_bump_rs(6, n);
+                        let rbg = RbDrop(rb);
+                        let mut ok_rd = false;
+                        host_try(|eb| {
+                            crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
+                                rel,
+                                (*e).part_id,
+                                l0_head,
+                                rbg.0.cast(),
+                                spec,
+                                ptr::null_mut(),
+                                0,
+                                ptr::null(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                &mut ok_rd,
+                                eb,
+                            )
+                        })?;
+                        let nr = (*rbg.0).n.max(0) as usize;
+                        tids.extend_from_slice(core::slice::from_raw_parts((*rbg.0).tid, nr));
                     }
-                    if validate {
-                        scanned += n;
-
-                        f2e_vac_progress(scanned);
-                    }
-                    (*stats).num_index_tuples += n as f64;
+                    wr_check_tids_cb(cb, cb_state, &tids, &mut dead, probe_l0)?;
+                    dead.drain_pending(env.probe.as_mut())?;
+                    tids.len() as u64
+                };
+                if !cb.is_null() || probe_all {
+                    sift_f2s3_vac_stat_bump_rs(6, n);
                 }
+                if validate {
+                    scanned += n;
 
-                let mut np: c_int = 0;
-                let parts = read_parts_bounded_inner(
+                    f2e_vac_progress(scanned);
+                }
+                (*stats).num_index_tuples += n as f64;
+            }
+
+            let mut np: c_int = 0;
+            let parts =
+                read_parts_bounded_inner(rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut())?;
+            for p_idx in 0..(np.max(0) as usize) {
+                let d = parts.add(p_idx).cast::<CSiftPartDesc>();
+                sift_f2s3_chk_mcxt_switch(part_cx);
+                let live = wr_offer_part_rs(
                     rel,
-                    e.cast(),
-                    &mut np,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
+                    e,
+                    d,
+                    cb,
+                    cb_state,
+                    &mut dead,
+                    env.probe.as_mut(),
+                    dirty_vm,
+                    rm,
+                    sparse_tids,
+                    sparse_ntids,
+                    use_sparse,
+                    probe_all,
+                    bg,
                 )?;
-                for p_idx in 0..(np.max(0) as usize) {
-                    let d = parts.add(p_idx).cast::<CSiftPartDesc>();
-                    sift_f2s3_chk_mcxt_switch(part_cx);
-                    let live = wr_offer_part_rs(
+                if validate {
+                    scanned += live;
+
+                    f2e_vac_progress(scanned);
+                }
+                (*stats).num_index_tuples += live as f64;
+                sift_f2s3_chk_mcxt_switch(p_cx);
+                pg_mcxt_reset(part_cx);
+            }
+
+            dead.flush()?;
+            if !dead.folded && !use_probe && pd_head != INVALID_BLOCK_NUMBER {
+                let mut out_n = 0;
+                host_try(|eb| {
+                    crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                         rel,
-                        e,
-                        d,
-                        cb,
-                        cb_state,
-                        &mut dead,
-                        env.probe.as_mut(),
-                        dirty_vm,
-                        rm,
-                        sparse_tids,
-                        sparse_ntids,
-                        use_sparse,
-                        probe_all,
-                        bg,
-                    )?;
-                    if validate {
-                        scanned += live;
-
-                        f2e_vac_progress(scanned);
-                    }
-                    (*stats).num_index_tuples += live as f64;
-                    sift_f2s3_chk_mcxt_switch(p_cx);
-                    pg_mcxt_reset(part_cx);
-                }
-
-                dead.flush()?;
-                if !dead.folded && !use_probe && pd_head != INVALID_BLOCK_NUMBER {
-                    let mut out_n = 0;
-                    host_try(|eb| {
-                        crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
-                            rel,
-                            (*e).part_id,
-                            (*e).key_lo.as_ptr(),
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            true,
-                            spec,
-                            &mut out_n,
-                            eb,
-                        )
-                    })?;
-                }
-                sift_f2s3_chk_mcxt_switch(prev_cx);
-                env.old_cx = ptr::null_mut();
-                pg_mcxt_reset(p_cx);
+                        (*e).part_id,
+                        (*e).key_lo.as_ptr(),
+                        ptr::null(),
+                        ptr::null(),
+                        0,
+                        true,
+                        spec,
+                        &mut out_n,
+                        eb,
+                    )
+                })?;
             }
-            if let Some(pr) = env.probe.as_mut() {
-                pr.flush()?;
-            }
-            if !mr.entries.is_null() {
-                pg_free(mr.entries.cast());
-            }
-            Ok(())
-        })
+            sift_f2s3_chk_mcxt_switch(prev_cx);
+            env.old_cx = ptr::null_mut();
+            pg_mcxt_reset(p_cx);
+        }
+        if let Some(pr) = env.probe.as_mut() {
+            pr.flush()?;
+        }
+        if !mr.entries.is_null() {
+            pg_free(mr.entries.cast());
+        }
+        Ok(())
     }
 }
 
@@ -615,16 +602,13 @@ unsafe fn wr_offer_part_rs(
         }
         if (*d).dv_blk != INVALID_BLOCK_NUMBER && masks.is_null() {
             let mut m_raw = ptr::null_mut();
-            host_try(|eb| {
-                crate::f2::storage::l0::delvec::dv_exports::tail::sift_r3_dv_read_masks(
-                    rel,
-                    d.cast(),
-                    dir,
-                    (*part).hdr.ngranules,
-                    &mut m_raw,
-                    eb,
-                )
-            })?;
+            crate::f2::storage::l0::delvec::dv_exports::tail::sift_r3_dv_read_masks(
+                rel,
+                d.cast(),
+                dir,
+                (*part).hdr.ngranules,
+                &mut m_raw,
+            )?;
             masks = m_raw.cast();
         }
         let mut used_out = false;

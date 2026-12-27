@@ -501,7 +501,7 @@ fn flush_rows_and_deletes_impl(
     unsafe { sift_r3_stage_del_pages(st, &mut npages, &mut pages) }?;
     if drain {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::guard::host_try(|eb| unsafe { sift_r3_stage_drain_updates(rel, st, eb) })?;
+        unsafe { sift_r3_stage_drain_updates(rel, st) }?;
     }
     flush_stage_rows_impl(rel, st, at_end)?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -514,7 +514,9 @@ fn flush_rows_and_deletes_impl(
 fn free_stage(st: *mut c_void) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let _ = unsafe { sift_r3_stage_drain_updates(ptr::null_mut(), st, &mut eb) };
+    let _ = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_stage_drain_updates(ptr::null_mut(), st))
+    };
     if !st_host_stage(st).is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
@@ -771,7 +773,7 @@ fn stage_row_impl(
     let mut eb = SiftErrBuf::zeroed();
     let rc =
         // SAFETY: calls Rust `sift_r3_rowbuf_add` directly.
-        unsafe { sift_r3_rowbuf_add(rb.cast(), tid, xmin, cmin, sub, key, cells.cast(), elem.cast(), &mut eb) };
+        unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_rowbuf_add(rb.cast(), tid, xmin, cmin, sub, key, cells.cast(), elem.cast())) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_mcxt_switch(old) };
     if rc != SiftStatus::Ok {

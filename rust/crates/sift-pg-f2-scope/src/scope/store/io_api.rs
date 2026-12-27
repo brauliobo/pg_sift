@@ -149,9 +149,7 @@ pub(crate) unsafe fn sift_scope_dj_read_hdr(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_dj_read_hdr(rel, part, out, &mut ok, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_dj_read_hdr(rel, part, out, &mut ok))
     };
     ok
 }
@@ -304,8 +302,8 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_replacements(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_bridge_mark_replacements(owner, cx, new_gens, nnew, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_bridge_mark_replacements(owner, cx, new_gens, nnew)
         });
     }
 }
@@ -325,8 +323,8 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
     // SAFETY: reads `desc->part_gen` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
         let part_gen = (*desc).part_gen;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2b_bridge_mark_unnamed(owner, cx, desc.cast(), part_gen, part_id, dead, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f2b_bridge_mark_unnamed(owner, cx, desc.cast(), part_gen, part_id, dead)
         });
     }
 }

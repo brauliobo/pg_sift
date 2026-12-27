@@ -163,57 +163,50 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
     first_ord: u32,
     ncov_out: *mut u32,
     cov_out: *mut *mut CSiftCdCoverage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut all: Vec<CSiftCdCoverage> = Vec::with_capacity((n.max(0) as usize * 4).max(16));
-        let mut tmp = [crate::cd::dir_cov_pg::CSiftCdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
+) -> Result<(), sift_host::SiftError> {
+    let mut all: Vec<CSiftCdCoverage> = Vec::with_capacity((n.max(0) as usize * 4).max(16));
+    let mut tmp = [crate::cd::dir_cov_pg::CSiftCdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
 
-        for i in 0..n.max(0) {
-            let ord = (first_ord + i as u32) as u16;
-            // SAFETY: `parts` has `n` entries.
-            let part = unsafe { &*parts.add(i as usize) };
-            let k = if !part.bytes.is_null() {
-                // SAFETY: extracts coverage from in-memory batch bytes.
-                unsafe {
-                    sift_cddir_cov_extract_records(
-                        part.bytes,
-                        part.nbytes,
-                        ord,
-                        tmp.as_mut_ptr(),
-                        SIFT_CDCOV_PAGE_CAP as u32,
-                    )
-                }
-            } else {
-                let mut k_blk = 0u32;
-                // SAFETY: `blks` has `n` entries.
-                let blk = unsafe { *blks.add(i as usize) };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads block and extracts coverage inside `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_cdd_extract_blk_try(
-                            rel,
-                            blk,
-                            ord,
-                            tmp.as_mut_ptr(),
-                            SIFT_CDCOV_PAGE_CAP as u32,
-                            &mut k_blk,
-                            eb,
-                        )
-                    }
-                })?;
-                k_blk
-            };
-            all.extend_from_slice(&tmp[..(k as usize).min(SIFT_CDCOV_PAGE_CAP)]);
-        }
-        let (nmerged, out_ptr) = merge_cov_to_pg(&mut all)?;
-        // SAFETY: caller provides writable `ncov_out` and `cov_out`.
-        unsafe {
-            *ncov_out = nmerged;
-            *cov_out = out_ptr;
-        }
-        Ok(())
-    })
+    for i in 0..n.max(0) {
+        let ord = (first_ord + i as u32) as u16;
+        // SAFETY: `parts` has `n` entries.
+        let part = unsafe { &*parts.add(i as usize) };
+        let k = if !part.bytes.is_null() {
+            // SAFETY: extracts coverage from in-memory batch bytes.
+            unsafe {
+                sift_cddir_cov_extract_records(
+                    part.bytes,
+                    part.nbytes,
+                    ord,
+                    tmp.as_mut_ptr(),
+                    SIFT_CDCOV_PAGE_CAP as u32,
+                )
+            }
+        } else {
+            let mut k_blk = 0u32;
+            // SAFETY: `blks` has `n` entries.
+            let blk = unsafe { *blks.add(i as usize) };
+            unsafe {
+                sift_r3_cdd_extract_blk_try(
+                    rel,
+                    blk,
+                    ord,
+                    tmp.as_mut_ptr(),
+                    SIFT_CDCOV_PAGE_CAP as u32,
+                    &mut k_blk,
+                )
+            }?;
+            k_blk
+        };
+        all.extend_from_slice(&tmp[..(k as usize).min(SIFT_CDCOV_PAGE_CAP)]);
+    }
+    let (nmerged, out_ptr) = merge_cov_to_pg(&mut all)?;
+    // SAFETY: caller provides writable `ncov_out` and `cov_out`.
+    unsafe {
+        *ncov_out = nmerged;
+        *cov_out = out_ptr;
+    }
+    Ok(())
 }
 
 fn merge_cov_to_pg(
@@ -283,14 +276,11 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         while take > 1 {
             let mut ncov = 0u32;
             let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: extracts coverage for `take` batches.
-                unsafe {
-                    sift_rs_cddir_cov_batches_extract(
-                        rel, blks, parts, take, first_ord, &mut ncov, &mut cov, eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_rs_cddir_cov_batches_extract(
+                    rel, blks, parts, take, first_ord, &mut ncov, &mut cov,
+                )
+            }?;
             let need = size_of::<CSiftColDeltaDirHdr>()
                 + (take as usize) * size_of::<CSiftColDeltaDirEntry>()
                 + size_of::<CSiftCdCovHdr>()
@@ -308,14 +298,9 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
             unsafe { crate::c_host::sift_host_free(cov.cast()) };
             take = (take / 2).max(1);
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: extracts single-batch coverage.
-            unsafe {
-                sift_rs_cddir_cov_batches_extract(
-                    rel, blks, parts, 1, first_ord, ncov_out, cov_out, eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_rs_cddir_cov_batches_extract(rel, blks, parts, 1, first_ord, ncov_out, cov_out)
+        }?;
         // SAFETY: caller provides writable `take_out`.
         unsafe { *take_out = 1 };
         Ok(())

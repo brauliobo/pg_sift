@@ -122,14 +122,9 @@ pub(crate) unsafe fn ctree_verify_part(
     let mut opened = false;
     // SAFETY: opens `part` into `m`.
     crate::try_status!(unsafe {
-        sift_rs_f2b_scope_open_part(
-            rel,
-            part,
-            (&raw mut m).cast::<c_void>(),
-            0,
-            &mut opened,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast::<c_void>(), 0, &mut opened)
+        })
     });
     if !opened {
         // SAFETY: raises `SIFT_SEG_CORRUPT`.
@@ -163,7 +158,11 @@ pub(crate) unsafe fn ctree_verify_part(
         }
         let n = (SIFT_SCOPE_CHUNK_BYTES as u64).min(r.rawlen - off);
         // SAFETY: reads `n` bytes directly via `sift_rs_f2b_ctree_read`.
-        let st = unsafe { sift_rs_f2b_ctree_read(r, off, n, buf.as_mut_ptr().cast(), err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f2b_ctree_read(r, off, n, buf.as_mut_ptr().cast())
+            })
+        };
         if st != SiftStatus::Ok {
             let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut m, err) };
             return st;

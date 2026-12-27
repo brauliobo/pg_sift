@@ -519,7 +519,11 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !guard.is_null() {
-        return unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, out, err) };
+        return unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, out)
+            })
+        };
     }
     let (v, st) = unsafe { res_to_status(alloc_meta_page_top_inner(rel), err) };
     if let Some(blk) = v {
@@ -557,17 +561,18 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         let mut eb = SiftErrBuf::zeroed();
         let mut exts_unused: *mut CExtent = ptr::null_mut();
         let st = unsafe {
-            sift_rs_extlist_read(
-                rel,
-                extlist,
-                part_gen,
-                part_id,
-                nlisted,
-                &mut pages,
-                &mut npages,
-                (&raw mut exts_unused).cast(),
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_extlist_read(
+                    rel,
+                    extlist,
+                    part_gen,
+                    part_id,
+                    nlisted,
+                    &mut pages,
+                    &mut npages,
+                    (&raw mut exts_unused).cast(),
+                )
+            })
         };
         if st == SiftStatus::Ok {
             let mut back: Vec<CExtent> =

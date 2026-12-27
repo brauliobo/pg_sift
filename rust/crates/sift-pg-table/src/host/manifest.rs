@@ -161,7 +161,7 @@ c_unsafe fn sift_col_delta_encode(
     cols: *const CSiftColDeltaCol,
     ncols: c_int,
 ) -> u32;
-c_unsafe fn sift_col_delta_find_row(
+rs_unsafe fn sift_col_delta_find_row(
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
     row: u16,

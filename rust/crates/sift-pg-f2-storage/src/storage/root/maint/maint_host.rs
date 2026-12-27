@@ -82,15 +82,12 @@ pub(super) unsafe fn pack_commit_batch_rs(
             for i in 0..nu {
                 let mut it: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
                 let cand = &*cands.add(i);
-                host_try(|eb| {
-                    crate::f2::storage::part::packed::sift_rs_pack_item(
-                        rel,
-                        (&raw const cand.d).cast(),
-                        cand.part_id as u32,
-                        &mut it,
-                        eb,
-                    )
-                })?;
+                crate::f2::storage::part::packed::sift_rs_pack_item(
+                    rel,
+                    (&raw const cand.d).cast(),
+                    cand.part_id as u32,
+                    &mut it,
+                )?;
                 items.push(it);
             }
             crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
@@ -318,15 +315,14 @@ unsafe fn load_col_stats(
         nulls: ptr::null(),
     };
     let mut has = false;
-    host_try(|eb| unsafe {
+    unsafe {
         crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(
             rel,
             part.cast(),
             (&raw mut cs).cast(),
             &mut has,
-            eb,
         )
-    })?;
+    }?;
     Ok(has.then_some(cs))
 }
 
@@ -402,14 +398,11 @@ pub(super) unsafe fn insp_gran_exact_rs(
                 let nchunks = usize::from((*v.hdr).nchunks);
                 for i in 0..nchunks {
                     let mut ch: CChunk = core::mem::zeroed();
-                    host_try(|eb| {
-                        crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
-                            (&raw const v).cast(),
-                            i as c_int,
-                            (&raw mut ch).cast(),
-                            eb,
-                        )
-                    })?;
+                    crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
+                        (&raw const v).cast(),
+                        i as c_int,
+                        (&raw mut ch).cast(),
+                    )?;
                     let clen = u64::from((*ch.ref_).len);
                     chs += clen;
                     if i >= 1 && (i as c_int) <= nleaf {

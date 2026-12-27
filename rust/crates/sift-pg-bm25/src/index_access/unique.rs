@@ -20,14 +20,13 @@ use crate::index_access::doc::keys_unique_impl;
 use crate::index_access::host_system::{
     Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
     bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try, bm25a_index_info,
-    bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated,
-    bm25a_mcxt_reset, bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree,
-    bm25a_phase_visit, bm25a_unique_dir_entry, bm25a_unique_dir_read_try,
-    bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try,
-    bm25a_unique_probe_row_try, bm25a_unique_prober_open_try, bm25a_unique_seg_close,
-    bm25a_unique_seg_open_try, bm25a_unique_tsort_begin_try, bm25a_unique_tsort_end,
-    bm25a_unique_tsort_next_try, bm25a_unique_tsort_perform_try, bm25a_unique_tsort_put_try,
-    bm25a_work_mem_kb,
+    bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
+    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_phase_visit,
+    bm25a_unique_dir_entry, bm25a_unique_dir_read_try, bm25a_unique_fetch_begin_try,
+    bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try, bm25a_unique_probe_row_try,
+    bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try,
+    bm25a_unique_tsort_begin_try, bm25a_unique_tsort_end, bm25a_unique_tsort_next_try,
+    bm25a_unique_tsort_perform_try, bm25a_unique_tsort_put_try, bm25a_work_mem_kb,
 };
 use crate::index_access::{
     check_interrupts, guarded_call, pack_tid, pg_call, register_box_drop, unpack_tid, with_mcxt,
@@ -299,10 +298,7 @@ fn scan_candidates(
     let mut meta = Bm25aDirMeta::default();
     unsafe { bm25a_unique_dir_read_try(p.index, layout, &mut dir, &mut meta) }?;
 
-    let mut segcx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(cx, c"sift unique key probe".as_ptr(), true, &mut segcx, eb)
-    })?;
+    let segcx = super::create_child_mcxt(cx, c"sift unique key probe", true)?;
 
     let res = (|| {
         let nsegs = meta.nsegs.max(0) as usize;
@@ -721,21 +717,9 @@ pub unsafe fn sift_bm25_unique_probe(
 ) -> *mut c_void {
     pg_call(index, || {
         with_mcxt(cx, || {
-            let mut segcx = ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_mcxt_create_try(cx, c"sift unique segments".as_ptr(), true, &mut segcx, eb)
-            })?;
+            let segcx = super::create_child_mcxt(cx, c"sift unique segments", true)?;
             let p = Prober::open(heap, index, segcx)?;
-            let mut clean_cx = ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_mcxt_create_try(
-                    cx,
-                    c"sift unique probe cleanup".as_ptr(),
-                    false,
-                    &mut clean_cx,
-                    eb,
-                )
-            })?;
+            let clean_cx = super::create_child_mcxt(cx, c"sift unique probe cleanup", false)?;
             let ptr = unsafe { register_box_drop(clean_cx, Box::new(p)) }?;
             Ok(ptr.cast::<c_void>())
         })

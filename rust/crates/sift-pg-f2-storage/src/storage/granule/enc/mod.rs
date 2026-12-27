@@ -644,18 +644,14 @@ pub(crate) fn chunk_put_int_impl(
                 let mut arg = IntFrameArg { vals, opt };
                 let mut framed = sb_zeroed();
                 sb_init(&mut framed)?;
-                let st_res = crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_rs_frames_put` calls `put_int_frame_cb`.
-                    unsafe {
-                        sift_rs_frames_put(
-                            &mut framed,
-                            nn,
-                            put_int_frame_cb,
-                            (&mut arg as *mut IntFrameArg).cast(),
-                            eb,
-                        )
-                    }
-                });
+                let st_res = unsafe {
+                    sift_rs_frames_put(
+                        &mut framed,
+                        nn,
+                        put_int_frame_cb,
+                        (&mut arg as *mut IntFrameArg).cast(),
+                    )
+                };
                 let fr = if let Err(e) = st_res {
                     Err(e)
                 } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {

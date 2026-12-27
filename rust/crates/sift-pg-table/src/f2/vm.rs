@@ -18,7 +18,7 @@ use crate::am::vm_recycle::{
 };
 use crate::common::{tbl_pg_ptr, tbl_pg_val};
 use sift_abi::ffi::CItemPointerData;
-use sift_pg_base::guard::{host_try, opt_slice};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 #[repr(C)]
@@ -215,7 +215,7 @@ struct PgVmHost {
 impl PgVmHost {
     fn io(&self, op: c_int, mut io: CVmIo) -> Result<CVmIo, SiftError> {
         // SAFETY: `sift_r3_vm_io_try` runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_vm_io_try(self.rel, self.ctx, op, &mut io, eb) })?;
+        unsafe { sift_r3_vm_io_try(self.rel, self.ctx, op, &mut io) }?;
         Ok(io)
     }
 

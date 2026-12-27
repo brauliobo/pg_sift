@@ -462,19 +462,15 @@ unsafe fn stage_fold_pend(
     ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
     if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
         let mut pst: CChainStamp = unsafe { zeroed() };
-        check_st(
-            unsafe {
-                sift_r3_pend_del_stamp(
-                    rel,
-                    part_id,
-                    ed.new_pend_del_blk,
-                    SIFT_PD_CHAIN_ALL,
-                    &mut pst,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_pend_del_stamp(
+                rel,
+                part_id,
+                ed.new_pend_del_blk,
+                SIFT_PD_CHAIN_ALL,
+                &mut pst,
+            )
+        }?;
         ed.new_pend_del_pages = pst.pages;
         ed.new_pend_del_recs = pst.count;
     }
@@ -779,20 +775,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             break;
         }
         let mut flushed_ign = false;
-        check_st(
-            unsafe {
-                sift_r3_l0_slab_flush_at(
-                    rel,
-                    part_id,
-                    key_lo,
-                    spec,
-                    flush,
-                    &mut flushed_ign,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe { sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, flush, &mut flushed_ign) }?;
     }
 
     Ok(resolved)

@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
     let mut kp_has_in = false;
     let mut kp_nkey = 0;
     // SAFETY: initializes key prune structures in `plan_cx`.
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_gpu_key_prune_begin(
             q,
             plan_cx,
@@ -501,9 +501,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             &mut kp_possible,
             &mut kp_has_in,
             &mut kp_nkey,
-            eb,
         )
-    })?;
+    }?;
 
     let mut has_staged = false;
     // SAFETY: checks staged pending rows/deletes.
@@ -516,7 +515,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
     } else {
         let mut vet = false;
         // SAFETY: checks whether relation requires heap visibility-map vetting.
-        host_try(|eb| unsafe { sift_r3_gpu_needs_heap_vet(q, &mut vet, eb) })?;
+        unsafe { sift_r3_gpu_needs_heap_vet(q, &mut vet) }?;
         if vet && qv.heap.is_null() {
             copy_why_str(&mut p.why, "the heap of the index is not at hand");
         } else {
@@ -525,7 +524,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             let mut npartitions = 0;
             let mut xmin = 0u64;
             // SAFETY: opens hydrated plan snapshot & VM guard.
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_gpu_plan_begin_walk(
                     q,
                     mcxt,
@@ -535,9 +534,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     &mut manifest_ver,
                     &mut npartitions,
                     &mut xmin,
-                    eb,
                 )
-            })?;
+            }?;
             pv.manifest = manifest_ver;
             let walk_res = (|| -> Result<(), SiftError> {
                 for pi in 0..npartitions {
@@ -545,20 +543,20 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     let mut has_l0 = false;
                     let mut has_cd = false;
                     // SAFETY: opens partition pending-delete index.
-                    host_try(|eb| unsafe {
-                        sift_r3_gpu_plan_part_begin(walk, pi, &mut np, &mut has_l0, &mut has_cd, eb)
-                    })?;
+                    unsafe {
+                        sift_r3_gpu_plan_part_begin(walk, pi, &mut np, &mut has_l0, &mut has_cd)
+                    }?;
                     p.cpu_rest |= has_l0;
                     let part_res = (|| -> Result<(), SiftError> {
                         for j in 0..np {
                             let mut desc: *const CPartDesc = ptr::null();
                             let mut skip = false;
                             // SAFETY: fetches `j`-th part descriptor and key-overlap test.
-                            host_try(|eb| unsafe {
+                            unsafe {
                                 sift_r3_gpu_plan_desc_at(
-                                    walk, pi, j, kp, kp_has_in, has_cd, &mut desc, &mut skip, eb,
+                                    walk, pi, j, kp, kp_has_in, has_cd, &mut desc, &mut skip,
                                 )
-                            })?;
+                            }?;
                             p.nparts += 1;
                             if skip {
                                 continue;
@@ -602,12 +600,11 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                             };
                             let mut ok = false;
                             // SAFETY: runs VM/pin/col-delta/col-map/zones/pending-mask admission.
-                            host_try(|eb| unsafe {
+                            unsafe {
                                 sift_r3_gpu_admit_part_pg(
-                                    walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why,
-                                    &mut ok, eb,
+                                    walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why, &mut ok,
                                 )
-                            })?;
+                            }?;
                             if !ok {
                                 copy_why(&mut p.why, why);
                                 p.cpu_rest = true;

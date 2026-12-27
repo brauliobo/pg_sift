@@ -21,7 +21,6 @@ use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
 };
-use crate::ffi_guard;
 use crate::host::SiftColIn;
 use crate::host::SiftDictEnc;
 use crate::host::SiftPreaggSketchRef;
@@ -231,12 +230,9 @@ pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u
 pub unsafe fn sift_rs_preagg_v2_grow(
     b: *mut CPreaggBuild,
     new_ng: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        grow_impl(unsafe { &mut *b }, new_ng)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` is valid.
+    grow_impl(unsafe { &mut *b }, new_ng)
 }
 
 /// # Safety

@@ -262,21 +262,18 @@ pub unsafe fn sift_rs_scope_path_index(
     a_out: *mut i16,
     b_out: *mut i16,
     bt_out: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut rel = ptr::null_mut();
-        let mut a = 0i16;
-        let mut b = 0i16;
-        let bt = path_index(heap, index, spec, path, &mut rel, &mut a, &mut b)?;
-        unsafe {
-            *rel_out = rel.cast();
-            *a_out = a;
-            *b_out = b;
-            *bt_out = bt;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut rel = ptr::null_mut();
+    let mut a = 0i16;
+    let mut b = 0i16;
+    let bt = path_index(heap, index, spec, path, &mut rel, &mut a, &mut b)?;
+    unsafe {
+        *rel_out = rel.cast();
+        *a_out = a;
+        *b_out = b;
+        *bt_out = bt;
+    }
+    Ok(())
 }
 
 struct JournalNeed {

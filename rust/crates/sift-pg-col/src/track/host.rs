@@ -417,8 +417,8 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
     what: *const c_char,
 ) -> *mut HostRel {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_col_open_heap_briefly(index, mode, what, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
+            sift_rs_col_open_heap_briefly(index, mode, what, out)
         })
     }
 }

@@ -5,11 +5,8 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::CSiftScopeSection;
 use super::lineage_remap::CSiftScopeGenSwap;
-use crate::ffi_guard;
 
 const LINEAGE_COPY_CHUNK: usize = 32768;
 use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
@@ -98,120 +95,117 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     out: *mut c_void,
     old_sec: *const CSiftScopeSection,
     plan: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut swaps_ptr: *const CSiftScopeGenSwap = ptr::null();
-        let mut nswaps = 0u32;
-        let mut new_max_gen = 0u64;
-        // SAFETY: reads gen swap table and `new_max_gen` from `plan`.
+) -> Result<(), sift_host::SiftError> {
+    let mut swaps_ptr: *const CSiftScopeGenSwap = ptr::null();
+    let mut nswaps = 0u32;
+    let mut new_max_gen = 0u64;
+    // SAFETY: reads gen swap table and `new_max_gen` from `plan`.
+    unsafe {
+        sift_f2b_hook_handoff_plan_swaps(
+            plan.cast(),
+            &mut swaps_ptr,
+            &mut nswaps,
+            &mut new_max_gen,
+        );
+    }
+    let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
+        // SAFETY: `swaps_ptr` has `nswaps` elements.
+        unsafe { slice::from_raw_parts(swaps_ptr, nswaps as usize) }
+    } else {
+        &[]
+    };
+    let mut base_len = 0u64;
+    let mut has_parts = false;
+    let mut hdr_size = 0u64;
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads and writes updated `SiftEntRouteHeader`.
         unsafe {
-            sift_f2b_hook_handoff_plan_swaps(
-                plan.cast(),
-                &mut swaps_ptr,
-                &mut nswaps,
-                &mut new_max_gen,
-            );
-        }
-        let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
-            // SAFETY: `swaps_ptr` has `nswaps` elements.
-            unsafe { slice::from_raw_parts(swaps_ptr, nswaps as usize) }
-        } else {
-            &[]
-        };
-        let mut base_len = 0u64;
-        let mut has_parts = false;
-        let mut hdr_size = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads and writes updated `SiftEntRouteHeader`.
-            unsafe {
-                sift_f2b_hook_ent_route_rewrite_hdr(
-                    out,
-                    old_sec,
-                    new_max_gen,
-                    &mut base_len,
-                    &mut has_parts,
-                    &mut hdr_size,
-                    eb,
-                )
-            }
-        })?;
-        if hdr_size == 0 {
-            // SAFETY: `old_sec` is valid.
-            let sec_len = unsafe { (*old_sec).len };
-            return copy_section_stream(out, old_sec, 0, sec_len);
-        }
-        if base_len > hdr_size {
-            copy_section_stream(out, old_sec, hdr_size, base_len - hdr_size)?;
-        }
-        if !has_parts {
-            return Ok(());
-        }
-        let mut ph = CSiftEntRoutePartsHdr::default();
-        unsafe {
-            super::read_section_into(
+            sift_f2b_hook_ent_route_rewrite_hdr(
+                out,
                 old_sec,
-                base_len,
-                size_of::<CSiftEntRoutePartsHdr>() as u64,
-                &raw mut ph as *mut c_void,
+                new_max_gen,
+                &mut base_len,
+                &mut has_parts,
+                &mut hdr_size,
+                eb,
             )
-        }?;
-        let gens_off = base_len + size_of::<CSiftEntRoutePartsHdr>() as u64;
-        let triples_off = gens_off + u64::from(ph.nparts) * size_of::<u64>() as u64;
-        let np = ph.nparts as usize;
-        let old_gens: Vec<u64> = read_typed_vec(old_sec, gens_off, np)?;
-        let mapped: Vec<u64> = old_gens.iter().map(|&g| resolve_gen(swaps, g)).collect();
-        let mut new_gens = mapped.clone();
-        new_gens.sort_unstable();
-        new_gens.dedup();
-        let mut old_to_new = Vec::with_capacity(np);
-        for &mg in &mapped {
-            match new_gens.binary_search(&mg) {
-                Ok(idx) => old_to_new.push(idx as u32),
-                Err(_) => {
-                    return crate::guard::host_try(|eb| {
-                        // SAFETY: raises `SIFT_INVARIANT`.
-                        unsafe {
-                            sift_f2b_hook_ent_route_invariant(
-                                c"handoff ent_route: resolved part_gen missing".as_ptr(),
-                                eb,
-                            )
-                        }
-                    });
-                }
-            }
         }
-        let nent = ph.nentries as usize;
-        let mut triples: Vec<CSiftEntRoutePartTriple> = read_typed_vec(old_sec, triples_off, nent)?;
-        for t in &mut triples {
-            if t.part_idx >= ph.nparts {
+    })?;
+    if hdr_size == 0 {
+        // SAFETY: `old_sec` is valid.
+        let sec_len = unsafe { (*old_sec).len };
+        return copy_section_stream(out, old_sec, 0, sec_len);
+    }
+    if base_len > hdr_size {
+        copy_section_stream(out, old_sec, hdr_size, base_len - hdr_size)?;
+    }
+    if !has_parts {
+        return Ok(());
+    }
+    let mut ph = CSiftEntRoutePartsHdr::default();
+    unsafe {
+        super::read_section_into(
+            old_sec,
+            base_len,
+            size_of::<CSiftEntRoutePartsHdr>() as u64,
+            &raw mut ph as *mut c_void,
+        )
+    }?;
+    let gens_off = base_len + size_of::<CSiftEntRoutePartsHdr>() as u64;
+    let triples_off = gens_off + u64::from(ph.nparts) * size_of::<u64>() as u64;
+    let np = ph.nparts as usize;
+    let old_gens: Vec<u64> = read_typed_vec(old_sec, gens_off, np)?;
+    let mapped: Vec<u64> = old_gens.iter().map(|&g| resolve_gen(swaps, g)).collect();
+    let mut new_gens = mapped.clone();
+    new_gens.sort_unstable();
+    new_gens.dedup();
+    let mut old_to_new = Vec::with_capacity(np);
+    for &mg in &mapped {
+        match new_gens.binary_search(&mg) {
+            Ok(idx) => old_to_new.push(idx as u32),
+            Err(_) => {
                 return crate::guard::host_try(|eb| {
                     // SAFETY: raises `SIFT_INVARIANT`.
                     unsafe {
                         sift_f2b_hook_ent_route_invariant(
-                            c"handoff ent_route: part_idx out of range".as_ptr(),
+                            c"handoff ent_route: resolved part_gen missing".as_ptr(),
                             eb,
                         )
                     }
                 });
             }
-            t.part_idx = old_to_new[t.part_idx as usize];
         }
-        triples.sort_unstable();
-        triples.dedup();
-        let out_ph = CSiftEntRoutePartsHdr {
-            magic: SIFT_ENT_ROUTE_PARTS_MAGIC,
-            nparts: new_gens.len() as u32,
-            nentries: triples.len() as u32,
-            pad: 0,
-        };
-        super::scope_write_slice(out, &[out_ph])?;
-        super::scope_write_slice(out, &new_gens)?;
-        super::scope_write_slice(out, &triples)?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: pads output to 8-byte boundary.
-            unsafe { sift_f2b_hook_scope_write_pad(out, eb) }
-        })
+    }
+    let nent = ph.nentries as usize;
+    let mut triples: Vec<CSiftEntRoutePartTriple> = read_typed_vec(old_sec, triples_off, nent)?;
+    for t in &mut triples {
+        if t.part_idx >= ph.nparts {
+            return crate::guard::host_try(|eb| {
+                // SAFETY: raises `SIFT_INVARIANT`.
+                unsafe {
+                    sift_f2b_hook_ent_route_invariant(
+                        c"handoff ent_route: part_idx out of range".as_ptr(),
+                        eb,
+                    )
+                }
+            });
+        }
+        t.part_idx = old_to_new[t.part_idx as usize];
+    }
+    triples.sort_unstable();
+    triples.dedup();
+    let out_ph = CSiftEntRoutePartsHdr {
+        magic: SIFT_ENT_ROUTE_PARTS_MAGIC,
+        nparts: new_gens.len() as u32,
+        nentries: triples.len() as u32,
+        pad: 0,
+    };
+    super::scope_write_slice(out, &[out_ph])?;
+    super::scope_write_slice(out, &new_gens)?;
+    super::scope_write_slice(out, &triples)?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: pads output to 8-byte boundary.
+        unsafe { sift_f2b_hook_scope_write_pad(out, eb) }
     })
 }
 

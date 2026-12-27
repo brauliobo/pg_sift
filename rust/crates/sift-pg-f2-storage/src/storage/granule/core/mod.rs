@@ -303,21 +303,18 @@ pub unsafe fn sift_rs_granule_open_part(
     len: u32,
     desc: *const CGranuleDesc,
     out_view: *mut CGranuleView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: validates granule record and populates `out_view`.
-            unsafe { sift_rs_granule_open(rec, len, desc, out_view, eb) }
-        })?;
-        // SAFETY: attaches lazy part dictionary loader to `out_view`.
-        unsafe {
-            (*out_view).dict_rel = rel.cast();
-            (*out_view).dict_part = part;
-            (*out_view).load_dict = sift_f2d_gran_part_dict_load_fn();
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: validates granule record and populates `out_view`.
+        unsafe { sift_rs_granule_open(rec, len, desc, out_view, eb) }
+    })?;
+    // SAFETY: attaches lazy part dictionary loader to `out_view`.
+    unsafe {
+        (*out_view).dict_rel = rel.cast();
+        (*out_view).dict_part = part;
+        (*out_view).load_dict = sift_f2d_gran_part_dict_load_fn();
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -326,31 +323,23 @@ pub unsafe fn sift_rs_granule_tids_head(
     v: *const CGranuleView,
     w: c_int,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: opens `_tid` chunk 0.
-        let st =
-            unsafe { sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, c.as_mut_ptr(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `c` and `v.hdr` are valid.
-        let cr = unsafe { c.assume_init_mut() };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let nrows = c_int::from(unsafe { (*(*v).hdr).nrows });
-        let mut teb = SiftErrBuf::zeroed();
-        // SAFETY: decodes first `w` TIDs.
-        let tst = unsafe { sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out, &mut teb) };
-        // SAFETY: closes chunk.
-        unsafe { sift_chunk_close(cr) };
-        if tst != SiftStatus::Ok {
-            return Err(err_from_buf(tst, &teb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+    // SAFETY: opens `_tid` chunk 0.
+    unsafe { sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, c.as_mut_ptr()) }?;
+    // SAFETY: `c` and `v.hdr` are valid.
+    let cr = unsafe { c.assume_init_mut() };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let nrows = c_int::from(unsafe { (*(*v).hdr).nrows });
+    let mut teb = SiftErrBuf::zeroed();
+    // SAFETY: decodes first `w` TIDs.
+    let tst = unsafe { sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out, &mut teb) };
+    // SAFETY: closes chunk.
+    unsafe { sift_chunk_close(cr) };
+    if tst != SiftStatus::Ok {
+        return Err(err_from_buf(tst, &teb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -360,39 +349,33 @@ pub unsafe fn sift_rs_granule_ints(
     col: c_int,
     out: *mut i64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens chunk `col + 1`.
-            unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr(), eb) }
-        })?;
-        // SAFETY: `c` is initialized.
-        let cr = unsafe { c.assume_init_mut() };
-        let mut k = cr.nnonnull as usize;
-        // SAFETY: decodes all non-null ints into `out[0..k)`.
-        let ist = unsafe { sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out) };
-        if ist.is_ok() {
-            for i in (0..(cr.nrows as usize)).rev() {
-                // SAFETY: checks validity and scatters non-nulls into `out[i]`.
-                let valid = unsafe { chunk_row_valid(cr, i as c_int) };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
-                    *isnull.add(i) = !valid;
-                    if valid {
-                        k -= 1;
-                        *out.add(i) = *out.add(k);
-                    } else {
-                        *out.add(i) = 0;
-                    }
+) -> Result<(), sift_host::SiftError> {
+    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
+    // SAFETY: `c` is initialized.
+    let cr = unsafe { c.assume_init_mut() };
+    let mut k = cr.nnonnull as usize;
+    // SAFETY: decodes all non-null ints into `out[0..k)`.
+    let ist = unsafe { sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out) };
+    if ist.is_ok() {
+        for i in (0..(cr.nrows as usize)).rev() {
+            // SAFETY: checks validity and scatters non-nulls into `out[i]`.
+            let valid = unsafe { chunk_row_valid(cr, i as c_int) };
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe {
+                *isnull.add(i) = !valid;
+                if valid {
+                    k -= 1;
+                    *out.add(i) = *out.add(k);
+                } else {
+                    *out.add(i) = 0;
                 }
             }
         }
-        // SAFETY: closes chunk.
-        unsafe { sift_chunk_close(cr) };
-        ist
-    })
+    }
+    // SAFETY: closes chunk.
+    unsafe { sift_chunk_close(cr) };
+    ist
 }
 
 unsafe fn valid_ranks(
@@ -430,10 +413,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
     sel_fn: unsafe fn(*const CChunk, *const u32, c_int, *mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens chunk `col + 1`.
-        unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr(), eb) }
-    })?;
+    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
     // SAFETY: `c` is initialized.
     let cr = unsafe { c.assume_init_mut() };
     let nr = usize::from(nrows);
@@ -558,42 +538,33 @@ pub unsafe fn sift_rs_granule_f8(
     col: c_int,
     out: *mut f64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens chunk `col + 1`.
-            unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr(), eb) }
-        })?;
-        // SAFETY: `c` is initialized.
-        let cr = unsafe { c.assume_init_mut() };
-        let mut vals = vec![0.0f64; (cr.nnonnull as usize).max(1)];
-        let res = crate::guard::host_try(|eb| {
-            // SAFETY: decodes all non-null doubles into `vals`.
-            unsafe { sift_f2d_gran_chunk_f8_try(cr, 0, cr.nnonnull, vals.as_mut_ptr(), eb) }
-        });
-        if res.is_ok() {
-            let mut k = 0usize;
-            for i in 0..(cr.nrows as usize) {
-                // SAFETY: scatters decoded doubles and null flags.
-                unsafe {
-                    let valid = chunk_row_valid(cr, i as c_int);
-                    *isnull.add(i) = !valid;
-                    *out.add(i) = if valid {
-                        let val = vals[k];
-                        k += 1;
-                        val
-                    } else {
-                        0.0
-                    };
-                }
+) -> Result<(), sift_host::SiftError> {
+    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
+    // SAFETY: `c` is initialized.
+    let cr = unsafe { c.assume_init_mut() };
+    let mut vals = vec![0.0f64; (cr.nnonnull as usize).max(1)];
+    let res = unsafe { sift_f2d_gran_chunk_f8_try(cr, 0, cr.nnonnull, vals.as_mut_ptr()) };
+    if res.is_ok() {
+        let mut k = 0usize;
+        for i in 0..(cr.nrows as usize) {
+            // SAFETY: scatters decoded doubles and null flags.
+            unsafe {
+                let valid = chunk_row_valid(cr, i as c_int);
+                *isnull.add(i) = !valid;
+                *out.add(i) = if valid {
+                    let val = vals[k];
+                    k += 1;
+                    val
+                } else {
+                    0.0
+                };
             }
         }
-        // SAFETY: closes chunk.
-        unsafe { sift_chunk_close(cr) };
-        res
-    })
+    }
+    // SAFETY: closes chunk.
+    unsafe { sift_chunk_close(cr) };
+    res
 }
 
 pub mod chunk_read;

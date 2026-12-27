@@ -593,10 +593,7 @@ fn dv_write_streams_body_impl(
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_r3_dv_fsm_alloc_meta(rel, &mut dir_blk, eb) }
             })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_dv_guard_track_blocks(g, &dir_blk, 1, eb) }
-            })?;
+            unsafe { sift_r3_dv_guard_track_blocks(g, &dir_blk, 1) }?;
             let mut next = 0;
             crate::guard::host_try(|eb| {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

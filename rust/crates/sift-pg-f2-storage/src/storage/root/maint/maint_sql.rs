@@ -619,7 +619,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         let part = part_raw.cast::<CSiftPart>();
                         let mut nb: c_int = 0;
                         let mut exts = ptr::null_mut();
-                        host_try(|eb| sift_r3_part_blocks(part.cast(), &mut nb, &mut exts, eb))?;
+                        sift_r3_part_blocks(part.cast(), &mut nb, &mut exts)?;
                         if !exts.is_null() {
                             pg_free(exts.cast());
                         }

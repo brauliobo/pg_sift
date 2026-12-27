@@ -628,7 +628,7 @@ pub(super) fn journals_changed(
         let mut m_kept: *mut bool = ptr::null_mut();
         let mut m_added: *mut bool = ptr::null_mut();
         let mut m_n: u32 = 0;
-        let merge_res = crate::guard::host_try(|heb| unsafe {
+        let merge_res = unsafe {
             sift_rs_f2b_journal_merge_two_path(
                 k[0].keys,
                 k[0].kept,
@@ -647,9 +647,8 @@ pub(super) fn journals_changed(
                 &mut m_kept,
                 &mut m_added,
                 &mut m_n,
-                heb,
             )
-        });
+        };
         if !gbuf_m.is_null() {
             unsafe { crate::pg_prim::sift_cpg_pfree(gbuf_m.cast()) };
         }
@@ -901,16 +900,15 @@ pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Resu
         if !all.is_empty() {
             let mut ordered = vec![0u32; all.len()];
             let mut nordered = 0u32;
-            crate::guard::host_try(|heb| unsafe {
+            unsafe {
                 sift_rs_f2b_journal_order_start(
                     rel_oids.as_ptr(),
                     jidx_oids.as_ptr(),
                     all.len() as u32,
                     ordered.as_mut_ptr(),
                     &mut nordered,
-                    heb,
                 )
-            })?;
+            }?;
             for &idx in &ordered[..nordered as usize] {
                 let (rel, jidx, skey) = all[idx as usize];
                 crate::guard::host_try(|eb| unsafe {

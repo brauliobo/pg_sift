@@ -415,35 +415,32 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
 /// Replaces `sift_scope_cow_needs_repack` (`src/col/f2/scope/chunk_cow.c`).
 ///
 /// # Safety
-/// `rel`, `root`, `need_out`, and `err` must be valid.
+/// `rel`, `root`, `need_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     rel: *mut HostRel,
     root: *const c_void,
     need_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut dir: *const CScopeCowDir = ptr::null();
-        let mut cx: *mut c_void = ptr::null_mut();
-        let mut prev: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev, eb) }
-        })?;
-        let need = if dir.is_null() {
-            false
-        } else {
-            // SAFETY: `dir` is valid until `cx` is deleted below.
-            let spans = unsafe { cow_spans(dir) };
-            !spans.is_empty() && cow_dir_select_slice(spans, None)
-        };
-        // SAFETY: switches back to `prev` and deletes scratch `cx`.
-        unsafe {
-            sift_f2b_hook_cow_root_close_cx(cx.cast(), prev);
-            *need_out = need;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut dir: *const CScopeCowDir = ptr::null();
+    let mut cx: *mut c_void = ptr::null_mut();
+    let mut prev: *mut c_void = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev, eb) }
+    })?;
+    let need = if dir.is_null() {
+        false
+    } else {
+        // SAFETY: `dir` is valid until `cx` is deleted below.
+        let spans = unsafe { cow_spans(dir) };
+        !spans.is_empty() && cow_dir_select_slice(spans, None)
+    };
+    // SAFETY: switches back to `prev` and deletes scratch `cx`.
+    unsafe {
+        sift_f2b_hook_cow_root_close_cx(cx.cast(), prev);
+        *need_out = need;
+    }
+    Ok(())
 }
 
 /// Replaces `sift_scope_cow_dead_bytes` (`src/col/f2/scope/chunk_cow.c`).

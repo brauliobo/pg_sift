@@ -28,7 +28,6 @@ use crate::f2::page_sample::{
     sift_rs_tbl_f2_scan_page_load, sift_rs_tbl_f2_scan_page_store, sift_rs_tbl_f2_scan_page_view,
 };
 use crate::f2::slot_fetch::sift_rs_f2_slot_store;
-use crate::ffi_guard;
 use crate::host::{
     new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend,
     sift_bulk_page, sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end,
@@ -207,156 +206,152 @@ fn visit_wide_raw(
 pub unsafe fn blob_spill_rows_try(
     rel: *mut HostRel,
     rb_p: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rb = unsafe { &mut *rb_p.cast::<CSiftRowBuf>() };
-        let mut nw = 0u32;
-        visit_wide_raw(rb_p, rb.n, blob_cnt_cb, ptr::from_mut(&mut nw).cast())?;
-        if nw == 0 {
-            return Ok(());
-        }
-        let gen0 = new_gen_inner(rel, nw)?;
-        let mut ctx = SpillCtx {
-            vals: Vec::with_capacity(nw as usize),
-            next_gen: gen0,
-            npages: 0,
-        };
-        visit_wide_raw(rb_p, rb.n, blob_col_cb, ptr::from_mut(&mut ctx).cast())?;
-        if ctx.npages > 0 {
-            let mx = (ctx.npages / 1024) as usize + 32;
-            let mut ext = vec![
-                CSiftExtent {
-                    start: 0,
-                    nblocks: 0
-                };
-                mx
-            ];
-            let mut cut = vec![
-                CSiftExtent {
-                    start: 0,
-                    nblocks: 0
-                };
-                mx
-            ];
-            let ne = unsafe {
-                sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr().cast(), mx as c_int)
+) -> Result<(), sift_host::SiftError> {
+    let rb = unsafe { &mut *rb_p.cast::<CSiftRowBuf>() };
+    let mut nw = 0u32;
+    visit_wide_raw(rb_p, rb.n, blob_cnt_cb, ptr::from_mut(&mut nw).cast())?;
+    if nw == 0 {
+        return Ok(());
+    }
+    let gen0 = new_gen_inner(rel, nw)?;
+    let mut ctx = SpillCtx {
+        vals: Vec::with_capacity(nw as usize),
+        next_gen: gen0,
+        npages: 0,
+    };
+    visit_wide_raw(rb_p, rb.n, blob_col_cb, ptr::from_mut(&mut ctx).cast())?;
+    if ctx.npages > 0 {
+        let mx = (ctx.npages / 1024) as usize + 32;
+        let mut ext = vec![
+            CSiftExtent {
+                start: 0,
+                nblocks: 0
             };
-            let mut w_buf = [0u8; 256];
-            unsafe { sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel) };
-            let mut run = ptr::null_mut();
-            let spill_res = (|| -> Result<(), SiftError> {
-                run = unsafe { sift_bulk_run_begin(rel, ext.as_ptr().cast(), ne) }?;
-                if run.is_null() {
-                    unsafe { sift_bulk_extend(rel, ext.as_ptr().cast(), ne) }?;
-                }
-                let (mut ei, mut off) = (0i32, 0u32);
-                for v in &mut ctx.vals {
-                    if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
-                        continue;
-                    }
-                    let need = payload_pages(v.stored_len);
-                    let k = unsafe {
-                        sift_rs_f2_blob_slice_extents(
-                            ext.as_ptr().cast(),
-                            ne,
-                            &mut ei,
-                            &mut off,
-                            u64::from(need),
-                            cut.as_mut_ptr().cast(),
-                            mx as c_int,
-                        )
-                    };
-                    let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
-                    v.blob_ref = refp;
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            cut.as_ptr(),
-                            refp.add(size_of::<BlobRefHdr>()).cast::<CSiftExtent>(),
-                            k as usize,
-                        );
-                    }
-                    let mut done = 0u64;
-                    let total = u64::from(v.stored_len);
-                    for e in cut.iter().take(k as usize) {
-                        for b in 0..e.nblocks {
-                            if done >= total {
-                                break;
-                            }
-                            let blk = e.start + b;
-                            let fr = !run.is_null() && unsafe { sift_bulk_run_fresh(run, blk) };
-                            let pg = if fr {
-                                unsafe { sift_bulk_run_page(run)? }
-                            } else {
-                                unsafe { sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)? }
-                            };
-                            let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
-                            unsafe {
-                                sift_page_init_part(pg.cast(), SIFT_PT_DATA as u32, v.page_gen, 0);
-                                ptr::copy_nonoverlapping(
-                                    v.stored.add(done as usize),
-                                    pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE),
-                                    nn as usize,
-                                );
-                                *pg.byte_add(12).cast::<u16>() =
-                                    (SIFT_PAGE_HDR_SIZE + nn as usize) as u16;
-                                if fr {
-                                    sift_bulk_run_write(run, blk, pg)?;
-                                }
-                            }
-                            done += u64::from(nn);
-                        }
-                    }
-                }
-                unsafe {
-                    sift_f2_pg_point(c"sift-table-blob-buffered".as_ptr());
-                    sift_bulk_end(w_buf.as_mut_ptr().cast())?;
-                    if !run.is_null() {
-                        sift_bulk_run_end(run)?;
-                    }
-                }
-                Ok(())
-            })();
-            if let Err(e) = spill_res {
-                unsafe {
-                    sift_bulk_abort(w_buf.as_mut_ptr().cast(), 0);
-                    if !run.is_null() {
-                        sift_bulk_run_abort(run);
-                    }
-                    sift_fsm_release_quiet(rel, ext.as_ptr().cast(), ne, 0);
-                }
-                return Err(e);
+            mx
+        ];
+        let mut cut = vec![
+            CSiftExtent {
+                start: 0,
+                nblocks: 0
+            };
+            mx
+        ];
+        let ne =
+            unsafe { sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr().cast(), mx as c_int) };
+        let mut w_buf = [0u8; 256];
+        unsafe { sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel) };
+        let mut run = ptr::null_mut();
+        let spill_res = (|| -> Result<(), SiftError> {
+            run = unsafe { sift_bulk_run_begin(rel, ext.as_ptr().cast(), ne) }?;
+            if run.is_null() {
+                unsafe { sift_bulk_extend(rel, ext.as_ptr().cast(), ne) }?;
             }
-        }
-        for v in &mut ctx.vals {
-            if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
-                let refp = alloc_blob_ref(rb, v, v.flags | SIFT_BLOB_FLAG_INLINE, 0)?;
+            let (mut ei, mut off) = (0i32, 0u32);
+            for v in &mut ctx.vals {
+                if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
+                    continue;
+                }
+                let need = payload_pages(v.stored_len);
+                let k = unsafe {
+                    sift_rs_f2_blob_slice_extents(
+                        ext.as_ptr().cast(),
+                        ne,
+                        &mut ei,
+                        &mut off,
+                        u64::from(need),
+                        cut.as_mut_ptr().cast(),
+                        mx as c_int,
+                    )
+                };
+                let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
                 v.blob_ref = refp;
                 unsafe {
                     ptr::copy_nonoverlapping(
-                        v.stored,
-                        refp.add(size_of::<BlobRefHdr>()),
-                        v.stored_len as usize,
+                        cut.as_ptr(),
+                        refp.add(size_of::<BlobRefHdr>()).cast::<CSiftExtent>(),
+                        k as usize,
                     );
                 }
+                let mut done = 0u64;
+                let total = u64::from(v.stored_len);
+                for e in cut.iter().take(k as usize) {
+                    for b in 0..e.nblocks {
+                        if done >= total {
+                            break;
+                        }
+                        let blk = e.start + b;
+                        let fr = !run.is_null() && unsafe { sift_bulk_run_fresh(run, blk) };
+                        let pg = if fr {
+                            unsafe { sift_bulk_run_page(run)? }
+                        } else {
+                            unsafe { sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)? }
+                        };
+                        let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
+                        unsafe {
+                            sift_page_init_part(pg.cast(), SIFT_PT_DATA as u32, v.page_gen, 0);
+                            ptr::copy_nonoverlapping(
+                                v.stored.add(done as usize),
+                                pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE),
+                                nn as usize,
+                            );
+                            *pg.byte_add(12).cast::<u16>() =
+                                (SIFT_PAGE_HDR_SIZE + nn as usize) as u16;
+                            if fr {
+                                sift_bulk_run_write(run, blk, pg)?;
+                            }
+                        }
+                        done += u64::from(nn);
+                    }
+                }
             }
-            let hdr = unsafe { &*v.blob_ref.cast::<BlobRefHdr>() };
-            let rsz = size_of::<BlobRefHdr>()
-                + usize::from(hdr.nextents) * size_of::<CSiftExtent>()
-                + if (hdr.flags & SIFT_BLOB_FLAG_INLINE) != 0 {
-                    hdr.stored_len as usize
-                } else {
-                    0
-                };
             unsafe {
-                *(*rb.xpay.add(v.col as usize)).add(v.row as usize) = v.blob_ref.cast();
-                *(*rb.xplen.add(v.col as usize)).add(v.row as usize) = rsz as u32;
-                *(*rb.tag.add(v.col as usize)).add(v.row as usize) = SIFT_COLTAG_WIDE_BLOB;
+                sift_f2_pg_point(c"sift-table-blob-buffered".as_ptr());
+                sift_bulk_end(w_buf.as_mut_ptr().cast())?;
+                if !run.is_null() {
+                    sift_bulk_run_end(run)?;
+                }
             }
-            drop(v.owned_buf.take());
+            Ok(())
+        })();
+        if let Err(e) = spill_res {
+            unsafe {
+                sift_bulk_abort(w_buf.as_mut_ptr().cast(), 0);
+                if !run.is_null() {
+                    sift_bulk_run_abort(run);
+                }
+                sift_fsm_release_quiet(rel, ext.as_ptr().cast(), ne, 0);
+            }
+            return Err(e);
         }
-        Ok(())
-    })
+    }
+    for v in &mut ctx.vals {
+        if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
+            let refp = alloc_blob_ref(rb, v, v.flags | SIFT_BLOB_FLAG_INLINE, 0)?;
+            v.blob_ref = refp;
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    v.stored,
+                    refp.add(size_of::<BlobRefHdr>()),
+                    v.stored_len as usize,
+                );
+            }
+        }
+        let hdr = unsafe { &*v.blob_ref.cast::<BlobRefHdr>() };
+        let rsz = size_of::<BlobRefHdr>()
+            + usize::from(hdr.nextents) * size_of::<CSiftExtent>()
+            + if (hdr.flags & SIFT_BLOB_FLAG_INLINE) != 0 {
+                hdr.stored_len as usize
+            } else {
+                0
+            };
+        unsafe {
+            *(*rb.xpay.add(v.col as usize)).add(v.row as usize) = v.blob_ref.cast();
+            *(*rb.xplen.add(v.col as usize)).add(v.row as usize) = rsz as u32;
+            *(*rb.tag.add(v.col as usize)).add(v.row as usize) = SIFT_COLTAG_WIDE_BLOB;
+        }
+        drop(v.owned_buf.take());
+    }
+    Ok(())
 }
 
 struct ReclaimCtx {
@@ -377,9 +372,7 @@ unsafe extern "C" fn blob_reclaim_cb(
     let x = unsafe { &mut *a.cast::<ReclaimCtx>() };
     let r = usize::from(row);
     if (unsafe { *x.mask.add(r / 64) } & (1u64 << (r % 64))) != 0 {
-        if let Err(e) =
-            host_try(|eb| unsafe { sift_rs_tbl_blob_release_ref(x.rel, b, l, x.relv, eb) })
-        {
+        if let Err(e) = unsafe { sift_rs_tbl_blob_release_ref(x.rel, b, l, x.relv) } {
             x.err = Some(e);
             return true;
         }
@@ -722,11 +715,11 @@ pub unsafe fn smp_sparse_part_try(
     push_fn: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut pin_raw = ptr::null_mut();
-    host_try(|eb| unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw, eb) })?;
+    unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw) }?;
     let pin_held = hold_pin_try(pin_raw)?;
     let res = (|| -> Result<(), SiftError> {
         let mut tidx_raw: *const c_void = ptr::null();
-        host_try(|eb| unsafe { sift_r3_pin_tidx(rel, pin_held, &mut tidx_raw, eb) })?;
+        unsafe { sift_r3_pin_tidx(rel, pin_held, &mut tidx_raw) }?;
         if tidx_raw.is_null() {
             let _ = unsafe { push_fn(ctx, flo, fhi) };
             return Ok(());
@@ -758,9 +751,7 @@ pub unsafe fn smp_sparse_part_try(
             if tids.is_empty() {
                 tids.resize(SIFT_GRANULE_ROWS, 0u64);
             }
-            host_try(|eb| unsafe {
-                sift_r3_pin_granule_tids(rel, pin_held, g, tids.as_mut_ptr(), eb)
-            })?;
+            unsafe { sift_r3_pin_granule_tids(rel, pin_held, g, tids.as_mut_ptr()) }?;
             let mut full = false;
             for &t in tids.iter().take(nr as usize) {
                 let blk = t >> 16;

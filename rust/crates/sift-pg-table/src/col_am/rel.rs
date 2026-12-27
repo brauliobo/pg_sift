@@ -231,38 +231,30 @@ pub unsafe fn sift_rs_col_rekey(
     from: *const c_char,
     to: *const c_char,
     out_rekeyed: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut rekeyed = false;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_rel_rekey_run_try(index, attno, from, to, &mut rekeyed, eb)
-        })?;
-        // SAFETY: caller provides writable `out_rekeyed`.
-        unsafe { *out_rekeyed = rekeyed };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut rekeyed = false;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { sift_r3_rel_rekey_run_try(index, attno, from, to, &mut rekeyed, eb) })?;
+    // SAFETY: caller provides writable `out_rekeyed`.
+    unsafe { *out_rekeyed = rekeyed };
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_index_oid_format` and `sift_col_index_oid_engine`.
 ///
 /// # Safety
-/// `out_major` and `err` must be valid writable pointers.
+/// `out_major` must be valid writable pointers.
 pub unsafe fn sift_rs_col_oid_format(
     indexoid: u32,
     serving: bool,
     out_major: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut major = 0u16;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_rel_oid_format_try(indexoid, serving, &mut major, eb) })?;
-        // SAFETY: caller provides writable `out_major`.
-        unsafe { *out_major = major };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut major = 0u16;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { sift_r3_rel_oid_format_try(indexoid, serving, &mut major, eb) })?;
+    // SAFETY: caller provides writable `out_major`.
+    unsafe { *out_major = major };
+    Ok(())
 }
 
 /// Reset callback invoked when PG deletes/resets the planning memo context.
@@ -299,38 +291,36 @@ pub extern "C" fn sift_col_plan_begin() -> bool {
 ///
 /// # Safety
 /// `err` must be writable.
-pub unsafe fn sift_rs_col_plan_end(started: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        if !started {
-            return Ok(());
-        }
-        // SAFETY: backend is single-threaded.
-        unsafe { am_leaf_plan = 0 };
-        let (cx, dirty_rel_cx) = PLAN_STATE.with(|cell| {
+pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError> {
+    if !started {
+        return Ok(());
+    }
+    // SAFETY: backend is single-threaded.
+    unsafe { am_leaf_plan = 0 };
+    let (cx, dirty_rel_cx) = PLAN_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.rel_cache_in_plan_used = false;
+        let dcx = if st.rel_cache_dirty {
+            st.rel_cache_cx
+        } else {
+            ptr::null_mut()
+        };
+        (st.plan_memo, dcx)
+    });
+    if !cx.is_null() {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        host_try(|eb| unsafe { sift_r3_rel_delete_mcxt_try(cx, eb) })?;
+    }
+    if !dirty_rel_cx.is_null() {
+        // SAFETY: host callback resets persistent relcache memo outside any active plan.
+        host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(dirty_rel_cx, eb) })?;
+        PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
-            st.rel_cache_in_plan_used = false;
-            let dcx = if st.rel_cache_dirty {
-                st.rel_cache_cx
-            } else {
-                ptr::null_mut()
-            };
-            (st.plan_memo, dcx)
+            st.rel_cache.clear();
+            st.rel_cache_dirty = false;
         });
-        if !cx.is_null() {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_rel_delete_mcxt_try(cx, eb) })?;
-        }
-        if !dirty_rel_cx.is_null() {
-            // SAFETY: host callback resets persistent relcache memo outside any active plan.
-            host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(dirty_rel_cx, eb) })?;
-            PLAN_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
-                st.rel_cache.clear();
-                st.rel_cache_dirty = false;
-            });
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn plan_memo_impl() -> Result<(*mut HostMemCtx, u64), sift_host::SiftError> {
@@ -440,179 +430,176 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
 /// Entrypoint for `sift_col_plan_rel` backed by Rust `HashMap`.
 ///
 /// # Safety
-/// `index`, `out_rel`, and `err` must be valid pointers.
+/// `index`, `out_rel` must be valid pointers.
 pub unsafe fn sift_rs_col_plan_rel(
     index: *mut HostRel,
     out_rel: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads `RelationGetRelid(index)` and backend cache state (non-throwing).
-        let (oid, inval, cid) = unsafe {
-            let oid = sift_cpg_rel_oid(index);
-            let mut inval = 0u64;
-            let mut cid = 0u32;
-            let mut dummy = 0u32;
-            sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut dummy, &mut dummy, &mut dummy);
-            (oid, inval, cid)
-        };
-        // Fast path: persistent cross-query cache keyed by `(oid, inval, cid, quar_gen)`.
-        // Bypassed whenever any index is quarantined so out-of-service transitions are never
-        // masked by a cached `SiftColRel`. Resetting only occurs when no pointer from
-        // `rel_cache_cx` has been handed out in the current plan.
-        let (quar_active, quar_gen) = quarantine_state();
-        // SAFETY: backend is single-threaded.
-        let in_plan = unsafe { am_leaf_plan } != 0;
-        let (hit, need_init, need_reset, can_store) = PLAN_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if quar_active {
-                if !st.rel_cache_cx.is_null() && !st.rel_cache.is_empty() {
-                    if !in_plan || !st.rel_cache_in_plan_used {
-                        return (None, false, true, false);
-                    }
-                    st.rel_cache_dirty = true;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads `RelationGetRelid(index)` and backend cache state (non-throwing).
+    let (oid, inval, cid) = unsafe {
+        let oid = sift_cpg_rel_oid(index);
+        let mut inval = 0u64;
+        let mut cid = 0u32;
+        let mut dummy = 0u32;
+        sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut dummy, &mut dummy, &mut dummy);
+        (oid, inval, cid)
+    };
+    // Fast path: persistent cross-query cache keyed by `(oid, inval, cid, quar_gen)`.
+    // Bypassed whenever any index is quarantined so out-of-service transitions are never
+    // masked by a cached `SiftColRel`. Resetting only occurs when no pointer from
+    // `rel_cache_cx` has been handed out in the current plan.
+    let (quar_active, quar_gen) = quarantine_state();
+    // SAFETY: backend is single-threaded.
+    let in_plan = unsafe { am_leaf_plan } != 0;
+    let (hit, need_init, need_reset, can_store) = PLAN_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if quar_active {
+            if !st.rel_cache_cx.is_null() && !st.rel_cache.is_empty() {
+                if !in_plan || !st.rel_cache_in_plan_used {
+                    return (None, false, true, false);
                 }
-                return (None, false, false, false);
+                st.rel_cache_dirty = true;
             }
-            if st.rel_cache_cx.is_null() {
-                return (None, true, false, true);
-            }
-            if !st.rel_cache_dirty
-                && st.rel_cache_inval == inval
-                && st.rel_cache_cid == cid
-                && st.rel_cache_quar_gen == quar_gen
-            {
-                if let Some(&rel) = st.rel_cache.get(&oid) {
-                    if in_plan {
-                        st.rel_cache_in_plan_used = true;
-                    }
-                    return (Some(rel), false, false, false);
-                }
-                return (None, false, false, st.rel_cache.len() < REL_CACHE_MAX);
-            }
-            if !in_plan || !st.rel_cache_in_plan_used {
-                return (None, false, true, true);
-            }
-            st.rel_cache_dirty = true;
-            (None, false, false, false)
-        });
-        if let Some(rel) = hit {
-            // SAFETY: caller provides writable `out_rel`.
-            unsafe { *out_rel = rel };
-            return Ok(());
+            return (None, false, false, false);
         }
-        if need_reset && !can_store {
+        if st.rel_cache_cx.is_null() {
+            return (None, true, false, true);
+        }
+        if !st.rel_cache_dirty
+            && st.rel_cache_inval == inval
+            && st.rel_cache_cid == cid
+            && st.rel_cache_quar_gen == quar_gen
+        {
+            if let Some(&rel) = st.rel_cache.get(&oid) {
+                if in_plan {
+                    st.rel_cache_in_plan_used = true;
+                }
+                return (Some(rel), false, false, false);
+            }
+            return (None, false, false, st.rel_cache.len() < REL_CACHE_MAX);
+        }
+        if !in_plan || !st.rel_cache_in_plan_used {
+            return (None, false, true, true);
+        }
+        st.rel_cache_dirty = true;
+        (None, false, false, false)
+    });
+    if let Some(rel) = hit {
+        // SAFETY: caller provides writable `out_rel`.
+        unsafe { *out_rel = rel };
+        return Ok(());
+    }
+    if need_reset && !can_store {
+        let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
+        // SAFETY: resets persistent cache memory context when no active plan pointer references it.
+        host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(existing, eb) })?;
+        PLAN_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.rel_cache.clear();
+            st.rel_cache_dirty = false;
+        });
+    }
+    if need_init || (need_reset && can_store) || can_store {
+        let rcx = if need_init {
+            let mut new_cx: *mut HostMemCtx = ptr::null_mut();
+            // SAFETY: allocates persistent cache memory context inside `SIFT_HOST_TRY`.
+            host_try(|eb| unsafe { sift_r3_rel_create_cache_memo_try(&mut new_cx, eb) })?;
+            PLAN_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.rel_cache_cx = new_cx;
+                st.rel_cache_inval = inval;
+                st.rel_cache_cid = cid;
+                st.rel_cache_quar_gen = quar_gen;
+                st.rel_cache_dirty = false;
+            });
+            new_cx
+        } else if need_reset {
             let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
             // SAFETY: resets persistent cache memory context when no active plan pointer references it.
             host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(existing, eb) })?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.rel_cache.clear();
+                st.rel_cache_inval = inval;
+                st.rel_cache_cid = cid;
+                st.rel_cache_quar_gen = quar_gen;
                 st.rel_cache_dirty = false;
             });
-        }
-        if need_init || (need_reset && can_store) || can_store {
-            let rcx = if need_init {
-                let mut new_cx: *mut HostMemCtx = ptr::null_mut();
-                // SAFETY: allocates persistent cache memory context inside `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { sift_r3_rel_create_cache_memo_try(&mut new_cx, eb) })?;
-                PLAN_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    st.rel_cache_cx = new_cx;
-                    st.rel_cache_inval = inval;
-                    st.rel_cache_cid = cid;
-                    st.rel_cache_quar_gen = quar_gen;
-                    st.rel_cache_dirty = false;
-                });
-                new_cx
-            } else if need_reset {
-                let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
-                // SAFETY: resets persistent cache memory context when no active plan pointer references it.
-                host_try(|eb| unsafe { sift_r3_rel_reset_mcxt_try(existing, eb) })?;
-                PLAN_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    st.rel_cache.clear();
-                    st.rel_cache_inval = inval;
-                    st.rel_cache_cid = cid;
-                    st.rel_cache_quar_gen = quar_gen;
-                    st.rel_cache_dirty = false;
-                });
-                existing
-            } else {
-                PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx)
-            };
-            let mut rel: *mut c_void = ptr::null_mut();
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_rel_private_try(index, rcx, &mut rel, eb) })?;
-            let (quar_after, quar_gen_after) = quarantine_state();
-            PLAN_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
-                if in_plan {
-                    st.rel_cache_in_plan_used = true;
-                }
-                if !quar_after
-                    && quar_gen_after == quar_gen
-                    && !st.rel_cache_dirty
-                    && st.rel_cache_inval == inval
-                    && st.rel_cache_cid == cid
-                    && st.rel_cache_quar_gen == quar_gen
-                    && st.rel_cache.len() < REL_CACHE_MAX
-                {
-                    st.rel_cache.insert(oid, rel.cast_const());
-                }
-            });
-            // SAFETY: caller provides writable `out_rel`.
-            unsafe { *out_rel = rel.cast_const() };
-            return Ok(());
-        }
-
-        let (cx, plan) = plan_memo_impl()?;
-        if cx.is_null() {
-            let mut rel: *mut c_void = ptr::null_mut();
-            // SAFETY: reads `CurrentMemoryContext`.
-            let cur = unsafe { sift_r3_rel_current_mcxt() };
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_rel_private_try(index, cur, &mut rel, eb) })?;
-            // SAFETY: caller provides writable `out_rel`.
-            unsafe { *out_rel = rel.cast_const() };
-            return Ok(());
-        }
-        let cached = PLAN_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if st.plan_rels_epoch != plan {
-                st.plan_rels.clear();
-                st.plan_rels_epoch = plan;
-            }
-            st.plan_rels
-                .get(&oid)
-                .filter(|e| e.inval == inval && e.cid == cid)
-                .map(|e| e.rel)
-        });
-        if let Some(rel) = cached {
-            // SAFETY: caller provides writable `out_rel`.
-            unsafe { *out_rel = rel };
-            return Ok(());
-        }
+            existing
+        } else {
+            PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx)
+        };
         let mut rel: *mut c_void = ptr::null_mut();
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_rel_private_try(index, cx, &mut rel, eb) })?;
+        host_try(|eb| unsafe { sift_r3_rel_private_try(index, rcx, &mut rel, eb) })?;
+        let (quar_after, quar_gen_after) = quarantine_state();
         PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
-            if st.plan_rels_epoch == plan {
-                st.plan_rels.insert(
-                    oid,
-                    PlanRelEntry {
-                        inval,
-                        cid,
-                        rel: rel.cast_const(),
-                    },
-                );
+            if in_plan {
+                st.rel_cache_in_plan_used = true;
+            }
+            if !quar_after
+                && quar_gen_after == quar_gen
+                && !st.rel_cache_dirty
+                && st.rel_cache_inval == inval
+                && st.rel_cache_cid == cid
+                && st.rel_cache_quar_gen == quar_gen
+                && st.rel_cache.len() < REL_CACHE_MAX
+            {
+                st.rel_cache.insert(oid, rel.cast_const());
             }
         });
         // SAFETY: caller provides writable `out_rel`.
         unsafe { *out_rel = rel.cast_const() };
-        Ok(())
-    })
+        return Ok(());
+    }
+
+    let (cx, plan) = plan_memo_impl()?;
+    if cx.is_null() {
+        let mut rel: *mut c_void = ptr::null_mut();
+        // SAFETY: reads `CurrentMemoryContext`.
+        let cur = unsafe { sift_r3_rel_current_mcxt() };
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        host_try(|eb| unsafe { sift_r3_rel_private_try(index, cur, &mut rel, eb) })?;
+        // SAFETY: caller provides writable `out_rel`.
+        unsafe { *out_rel = rel.cast_const() };
+        return Ok(());
+    }
+    let cached = PLAN_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.plan_rels_epoch != plan {
+            st.plan_rels.clear();
+            st.plan_rels_epoch = plan;
+        }
+        st.plan_rels
+            .get(&oid)
+            .filter(|e| e.inval == inval && e.cid == cid)
+            .map(|e| e.rel)
+    });
+    if let Some(rel) = cached {
+        // SAFETY: caller provides writable `out_rel`.
+        unsafe { *out_rel = rel };
+        return Ok(());
+    }
+    let mut rel: *mut c_void = ptr::null_mut();
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { sift_r3_rel_private_try(index, cx, &mut rel, eb) })?;
+    PLAN_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.plan_rels_epoch == plan {
+            st.plan_rels.insert(
+                oid,
+                PlanRelEntry {
+                    inval,
+                    cid,
+                    rel: rel.cast_const(),
+                },
+            );
+        }
+    });
+    // SAFETY: caller provides writable `out_rel`.
+    unsafe { *out_rel = rel.cast_const() };
+    Ok(())
 }
 
 use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};

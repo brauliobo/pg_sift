@@ -259,7 +259,7 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
 }
 
 pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError> {
-    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
     let mut cx_io = CSiftF2PgIo {
         p2: unsafe { crate::pg_leaf::sift_f2_pg_top_xact_cx() },
         cp0: c"sift table parallel scan units".as_ptr().cast(),

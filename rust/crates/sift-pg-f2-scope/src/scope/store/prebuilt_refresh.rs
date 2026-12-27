@@ -626,15 +626,9 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     }
     let mut mem_p: *mut super::mem_replace::CSiftF2Mem = ptr::null_mut();
     let rs = unsafe {
-        sift_rs_f2b_mem_open(
-            heap,
-            rel,
-            store,
-            (&raw const cfg).cast(),
-            true,
-            &mut mem_p,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_mem_open(heap, rel, store, (&raw const cfg).cast(), true, &mut mem_p)
+        })
     };
     if rs != SiftStatus::Ok {
         let _ = unsafe { sift_rs_f2a_spm_free(then_pm, err) };

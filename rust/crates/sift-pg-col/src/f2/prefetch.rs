@@ -6,7 +6,6 @@
 //! `sift_wide_prefetch_pages`, and `sift_part_read_ranges` go through tiny
 //! `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/prefetch/prefetch_pg.c`.
 
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
@@ -94,7 +93,7 @@ fn issue_pages(rel: *mut HostRel, part: *const c_void, pages: &[u64]) -> Result<
         blks[i] = unsafe { sift_part_page_block(part, pg) };
     }
     // SAFETY: `blks[..n]` is readable; `sift_f2d_prefetch_blocks_try` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_f2d_prefetch_blocks_try(rel, blks.as_ptr(), n as u32, eb) })?;
+    unsafe { sift_f2d_prefetch_blocks_try(rel, blks.as_ptr(), n as u32) }?;
     Ok(n as u64)
 }
 

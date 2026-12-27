@@ -55,10 +55,7 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
         let old = unsafe { sift_r3_mcxt_switch(gb.cx()) };
         let res = (|| -> Result<*mut u64, SiftError> {
             let tids = scope_alloc(nrows.max(1) * 8, false)?.cast::<u64>();
-            crate::guard::host_try(|eb| {
-                // SAFETY: `tids` holds `nrows` writable `u64` entries.
-                unsafe { sift_rs_granule_tids_head(gb.view(), nrows as c_int, tids, eb) }
-            })?;
+            unsafe { sift_rs_granule_tids_head(gb.view(), nrows as c_int, tids) }?;
             Ok(tids)
         })();
         // SAFETY: restores previous PG MemoryContext.
@@ -163,27 +160,16 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
             let ci = scope_alloc(nrows.max(1) * 8, false)?.cast::<i64>();
             // SAFETY: installs int buffer and decodes granule ints into it.
             unsafe { *gb.col_i().add(p) = ci };
-            crate::guard::host_try(|eb| {
-                // SAFETY: `ci` and `isnull` hold `nrows` entries.
-                unsafe { sift_rs_granule_ints(gb.view(), phys, ci, isnull, eb) }
-            })?;
+            unsafe { sift_rs_granule_ints(gb.view(), phys, ci, isnull) }?;
         } else if kind == SIFT_CELL_F8 as c_int {
             let cf = scope_alloc(nrows.max(1) * 8, false)?.cast::<f64>();
             // SAFETY: installs float8 buffer and decodes granule float8s into it.
             unsafe { *gb.col_f().add(p) = cf };
-            crate::guard::host_try(|eb| {
-                // SAFETY: `cf` and `isnull` hold `nrows` entries.
-                unsafe { sift_rs_granule_f8(gb.view(), phys, cf, isnull, eb) }
-            })?;
+            unsafe { sift_rs_granule_f8(gb.view(), phys, cf, isnull) }?;
         } else {
             let cs = scope_alloc(nrows.max(1) * core::mem::size_of::<CStrCell>(), false)?
                 .cast::<CStrCell>();
-            crate::guard::host_try(|eb| {
-                // SAFETY: `cs` holds `nrows` writable `CStrCell` entries.
-                unsafe {
-                    sift_rs_granule_strs_range(gb.view(), phys, 0, nrows as c_int, true, cs, eb)
-                }
-            })?;
+            unsafe { sift_rs_granule_strs_range(gb.view(), phys, 0, nrows as c_int, true, cs) }?;
             // SAFETY: installs `cs` and copies `isnull` flags via safe slices.
             let (cs_s, nu_s) = unsafe {
                 *gb.col_s().add(p) = cs;
@@ -196,10 +182,7 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
         if tagged {
             let ct = scope_alloc(nrows.max(1), false)?.cast::<u8>();
             let mut n_out = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `ct` holds `nrows` writable bytes.
-                unsafe { sift_rs_granule_tags(gb.view(), phys, ct, &mut n_out, eb) }
-            })?;
+            unsafe { sift_rs_granule_tags(gb.view(), phys, ct, &mut n_out) }?;
             // SAFETY: installs tag array at `col_tag[p]`.
             unsafe { *gb.col_tag().add(p) = ct };
         }
@@ -251,12 +234,7 @@ fn cell_alone(
         let mut present = false;
         let mut p: *const c_char = ptr::null();
         let mut len = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes single string cell at `row`.
-            unsafe {
-                sift_rs_granule_point_str(gb.view(), phys, row, &mut p, &mut len, &mut present, eb)
-            }
-        })?;
+        unsafe { sift_rs_granule_point_str(gb.view(), phys, row, &mut p, &mut len, &mut present) }?;
         c.isnull = !present;
         c.s = CStrCell {
             p,
@@ -266,10 +244,7 @@ fn cell_alone(
     }
     if column_has_tags(gb, phys) {
         let mut tg = 0u8;
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes single tag byte at `row`.
-            unsafe { sift_rs_granule_point_tag(gb.view(), phys, row, &mut tg, eb) }
-        })?;
+        unsafe { sift_rs_granule_point_tag(gb.view(), phys, row, &mut tg) }?;
         c.tag = tg;
     } else {
         c.tag = 0;
@@ -534,19 +509,9 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
         }
         let load_lazy_col = |chunk: c_int| -> Result<u64, SiftError> {
             let mut bytes = 0u64;
-            crate::guard::host_try(|eb| {
-                // SAFETY: loads chunk `chunk` via lazy granule handle.
-                unsafe {
-                    sift_r3_lazy_granule_load(
-                        rel,
-                        lazy.cast::<CLazyGranule>(),
-                        &chunk,
-                        1,
-                        &mut bytes,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), &chunk, 1, &mut bytes)
+            }?;
             Ok(bytes)
         };
         let mut decoded = false;
@@ -611,40 +576,27 @@ pub unsafe extern "C" fn sift_r3_pin_granule_tids(
         // SAFETY: `pin_p` is valid; reads `part` and `gdir[g]`.
         let (part, gd) = unsafe { (pin.part().cast_const(), pin.gdir().add(g as usize)) };
         let mut lg = core::mem::MaybeUninit::<CLazyGranule>::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens lazy granule descriptor `g` via Rust `granule_part_ffi`.
-            unsafe { sift_r3_lazy_granule_open_desc(rel, part, g, gd, lg.as_mut_ptr(), eb) }
-        })?;
+        unsafe { sift_r3_lazy_granule_open_desc(rel, part, g, gd, lg.as_mut_ptr()) }?;
         // SAFETY: `sift_r3_lazy_granule_open_desc` initialized `lg`.
         let mut lg = unsafe { lg.assume_init() };
         let tid_chunk: c_int = 0;
         let mut bytes = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: loads TID chunk 0 via Rust `granule_part_ffi`.
-            unsafe { sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes, eb) }
-        })?;
+        unsafe { sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes) }?;
         let mut view =
             core::mem::MaybeUninit::<crate::f2::storage::abi::granule::CGranuleView>::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens granule view over `lg.rec`.
-            unsafe {
-                sift_r3_gb_granule_open_part_try(
-                    rel,
-                    part,
-                    lg.rec,
-                    lg.gd.data_len,
-                    &lg.gd,
-                    view.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_r3_gb_granule_open_part_try(
+                rel,
+                part,
+                lg.rec,
+                lg.gd.data_len,
+                &lg.gd,
+                view.as_mut_ptr(),
+            )
+        }?;
         // SAFETY: `view` is initialized and `out` holds `lg.gd.nrows` writable `u64` entries.
         let view = unsafe { view.assume_init() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes all TIDs from `view` into `out`.
-            unsafe { sift_rs_granule_tids_head(&view, c_int::from(lg.gd.nrows), out, eb) }
-        })?;
+        unsafe { sift_rs_granule_tids_head(&view, c_int::from(lg.gd.nrows), out) }?;
         Ok(())
     })
 }

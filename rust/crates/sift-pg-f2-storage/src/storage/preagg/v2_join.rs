@@ -23,7 +23,6 @@ use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG};
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::ffi_guard;
 use crate::host::sift_preagg_cube_declared;
 use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use crate::host::{sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_v2_cells_fit};
@@ -387,242 +386,231 @@ pub unsafe fn sift_rs_preagg_v2_join(
     decl: *const c_void,
     len_out: *mut u64,
     out_sec: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_sec` is writable.
-        unsafe { out_sec.write(ptr::null_mut()) };
-        let nu = n.max(0) as usize;
-        if nu == 0 {
-            return Ok(());
-        }
-        // SAFETY: `src` holds `nu` part pointers.
-        let parts = unsafe { slice::from_raw_parts(src, nu) };
-        let mut ng = 0u32;
-        for &p in parts {
-            // SAFETY: `p` is a valid `SiftPart`.
-            let png = unsafe { p.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read() };
-            ng = ng.saturating_add(png);
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_sec` is writable.
+    unsafe { out_sec.write(ptr::null_mut()) };
+    let nu = n.max(0) as usize;
+    if nu == 0 {
+        return Ok(());
+    }
+    // SAFETY: `src` holds `nu` part pointers.
+    let parts = unsafe { slice::from_raw_parts(src, nu) };
+    let mut ng = 0u32;
+    for &p in parts {
+        // SAFETY: `p` is a valid `SiftPart`.
+        let png = unsafe { p.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read() };
+        ng = ng.saturating_add(png);
+    }
 
-        let mut h0 = SiftPreaggSecHdr::default();
-        // SAFETY: `SiftPreaggCubeDesc` is a plain C-ABI POD struct.
-        let zero_cd: SiftPreaggCubeDesc = unsafe { core::mem::zeroed() };
-        let mut cube = [zero_cd; SIFT_PREAGG_MAX_CUBES];
-        let mut sketches =
-            [[SiftPreaggSketchSpec::default(); SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES];
-        let mut cells = [SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        }; SIFT_PREAGG_MAX_CUBES];
-        let mut dist = SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
-        let mut first: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
-        let mut goff = 0u32;
-        let mut flags = 0u32;
-        let mut budget = CPreaggBudget {
-            slack: SIFT_PAG_BUDGET_SLACK,
-            ..CPreaggBudget::default()
-        };
-        let mut out_ptr: *mut c_void = ptr::null_mut();
+    let mut h0 = SiftPreaggSecHdr::default();
+    // SAFETY: `SiftPreaggCubeDesc` is a plain C-ABI POD struct.
+    let zero_cd: SiftPreaggCubeDesc = unsafe { core::mem::zeroed() };
+    let mut cube = [zero_cd; SIFT_PREAGG_MAX_CUBES];
+    let mut sketches =
+        [[SiftPreaggSketchSpec::default(); SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES];
+    let mut cells = [SiftPartBuf {
+        data: ptr::null_mut(),
+        len: 0,
+        cap: 0,
+    }; SIFT_PREAGG_MAX_CUBES];
+    let mut dist = SiftPartBuf {
+        data: ptr::null_mut(),
+        len: 0,
+        cap: 0,
+    };
+    let mut first: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
+    let mut goff = 0u32;
+    let mut flags = 0u32;
+    let mut budget = CPreaggBudget {
+        slack: SIFT_PAG_BUDGET_SLACK,
+        ..CPreaggBudget::default()
+    };
+    let mut out_ptr: *mut c_void = ptr::null_mut();
 
-        let res: Result<(), SiftError> = (|| {
-            for (i, &p) in parts.iter().enumerate() {
-                let mut slen = 0u64;
-                let mut sec_ptr: *mut u8 = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: wraps `sift_part_read_section` in `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_part_read_section_try(
-                            rel,
-                            p,
-                            SEC_PREAGG,
-                            &mut slen,
-                            &mut sec_ptr,
-                            eb,
-                        )
-                    }
-                })?;
-                if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {
-                    if !sec_ptr.is_null() {
-                        // SAFETY: frees `sec_ptr`.
-                        unsafe { sift_host_free(sec_ptr.cast()) };
-                    }
-                    return Err(corrupt("its size"));
+    let res: Result<(), SiftError> = (|| {
+        for (i, &p) in parts.iter().enumerate() {
+            let mut slen = 0u64;
+            let mut sec_ptr: *mut u8 = ptr::null_mut();
+            crate::guard::host_try(|eb| {
+                // SAFETY: wraps `sift_part_read_section` in `SIFT_HOST_TRY`.
+                unsafe {
+                    sift_r3_part_read_section_try(rel, p, SEC_PREAGG, &mut slen, &mut sec_ptr, eb)
                 }
-                // SAFETY: `sec_ptr` holds `slen` readable bytes.
-                let sec_s = unsafe { slice::from_raw_parts(sec_ptr, slen as usize) };
-                let layout = wire_layout_buf(sec_s);
-                // SAFETY: `sec_s` holds at least 32 bytes.
-                let hdr: SiftPreaggSecHdr = unsafe { ptr::read_unaligned(sec_s.as_ptr().cast()) };
-                let step = (|| -> Result<bool, SiftError> {
-                    check_places_impl(&hdr, layout, slen)?;
-                    let cd_size = layout_cube_desc_size(layout) as usize;
-                    let nc = usize::from(hdr.ncubes);
-                    let mut cd = [zero_cd; SIFT_PREAGG_MAX_CUBES];
-                    for (k, slot) in cd.iter_mut().enumerate().take(nc) {
-                        let coff = (hdr.cubes_off as usize) + k * cd_size;
-                        *slot = unpack_cube_desc(layout, &sec_s[coff..(coff + cd_size)]);
+            })?;
+            if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {
+                if !sec_ptr.is_null() {
+                    // SAFETY: frees `sec_ptr`.
+                    unsafe { sift_host_free(sec_ptr.cast()) };
+                }
+                return Err(corrupt("its size"));
+            }
+            // SAFETY: `sec_ptr` holds `slen` readable bytes.
+            let sec_s = unsafe { slice::from_raw_parts(sec_ptr, slen as usize) };
+            let layout = wire_layout_buf(sec_s);
+            // SAFETY: `sec_s` holds at least 32 bytes.
+            let hdr: SiftPreaggSecHdr = unsafe { ptr::read_unaligned(sec_s.as_ptr().cast()) };
+            let step = (|| -> Result<bool, SiftError> {
+                check_places_impl(&hdr, layout, slen)?;
+                let cd_size = layout_cube_desc_size(layout) as usize;
+                let nc = usize::from(hdr.ncubes);
+                let mut cd = [zero_cd; SIFT_PREAGG_MAX_CUBES];
+                for (k, slot) in cd.iter_mut().enumerate().take(nc) {
+                    let coff = (hdr.cubes_off as usize) + k * cd_size;
+                    *slot = unpack_cube_desc(layout, &sec_s[coff..(coff + cd_size)]);
+                }
+                check_cubes_impl(p, SEC_PREAGG, &hdr, layout, &cd[..nc], slen, 0)?;
+                if i == 0 {
+                    h0 = hdr;
+                    cube[..nc].copy_from_slice(&cd[..nc]);
+                    for slot in first.iter_mut().take(nc) {
+                        *slot = pg_alloc_cur(((ng as usize) + 1) * size_of::<u32>(), true)?
+                            .cast::<u32>();
                     }
-                    check_cubes_impl(p, SEC_PREAGG, &hdr, layout, &cd[..nc], slen, 0)?;
+                } else if hdr.ncubes != h0.ncubes {
+                    return Ok(false);
+                }
+                flags |= hdr.flags;
+                for k in 0..usize::from(h0.ncubes) {
+                    let gdo = cd[k].gran_dir_off as usize;
+                    // SAFETY: validated by `check_cubes_impl`.
+                    let pf = unsafe {
+                        slice::from_raw_parts(
+                            sec_s.as_ptr().add(gdo).cast::<u32>(),
+                            (hdr.ngranules as usize) + 1,
+                        )
+                    };
+                    let sk_n = usize::from(cd[k].nsketches);
+                    let sk_bytes = sk_n * size_of::<SiftPreaggSketchSpec>();
+                    let sk_off = (cd[k].cells_off as usize) - sk_bytes;
+                    let mut cur_sk = [SiftPreaggSketchSpec::default(); SIFT_PREAGG_MAX_SKETCHES];
+                    for (j, slot) in cur_sk.iter_mut().enumerate().take(sk_n) {
+                        // SAFETY: `sk_off + j * 8` lies within `sec_s`.
+                        *slot = unsafe {
+                            ptr::read_unaligned(sec_s.as_ptr().add(sk_off + j * 8).cast())
+                        };
+                    }
+                    check_sketches_impl(p, &cd[k], &cur_sk[..sk_n])?;
                     if i == 0 {
-                        h0 = hdr;
-                        cube[..nc].copy_from_slice(&cd[..nc]);
-                        for slot in first.iter_mut().take(nc) {
-                            *slot = pg_alloc_cur(((ng as usize) + 1) * size_of::<u32>(), true)?
-                                .cast::<u32>();
-                        }
-                    } else if hdr.ncubes != h0.ncubes {
+                        sketches[k][..sk_n].copy_from_slice(&cur_sk[..sk_n]);
+                    }
+                    // SAFETY: pure Rust helper.
+                    if !unsafe { sift_preagg_same_cube(&cd[k], &cube[k]) }
+                        || sketches[k][..sk_n] != cur_sk[..sk_n]
+                    {
                         return Ok(false);
                     }
-                    flags |= hdr.flags;
+                    check_granule_dir_impl(&cd[k], layout, pf, hdr.ngranules, slen)?;
+                    cube[k].flags |= cd[k].flags;
+                }
+                for g in 0..hdr.ngranules {
+                    // SAFETY: `goff + g < ng` within `dir`.
+                    let gd_ref = unsafe { &mut *dir.add((goff + g) as usize) };
+                    budget.data += u64::from(gd_ref.data_len);
                     for k in 0..usize::from(h0.ncubes) {
                         let gdo = cd[k].gran_dir_off as usize;
                         // SAFETY: validated by `check_cubes_impl`.
-                        let pf = unsafe {
-                            slice::from_raw_parts(
-                                sec_s.as_ptr().add(gdo).cast::<u32>(),
-                                (hdr.ngranules as usize) + 1,
+                        let (p0, p1) = unsafe {
+                            let pfp = sec_s.as_ptr().add(gdo).cast::<u32>();
+                            (
+                                ptr::read_unaligned(pfp.add(g as usize)),
+                                ptr::read_unaligned(pfp.add((g + 1) as usize)),
                             )
                         };
-                        let sk_n = usize::from(cd[k].nsketches);
-                        let sk_bytes = sk_n * size_of::<SiftPreaggSketchSpec>();
-                        let sk_off = (cd[k].cells_off as usize) - sk_bytes;
-                        let mut cur_sk =
-                            [SiftPreaggSketchSpec::default(); SIFT_PREAGG_MAX_SKETCHES];
-                        for (j, slot) in cur_sk.iter_mut().enumerate().take(sk_n) {
-                            // SAFETY: `sk_off + j * 8` lies within `sec_s`.
-                            *slot = unsafe {
-                                ptr::read_unaligned(sec_s.as_ptr().add(sk_off + j * 8).cast())
-                            };
-                        }
-                        check_sketches_impl(p, &cd[k], &cur_sk[..sk_n])?;
-                        if i == 0 {
-                            sketches[k][..sk_n].copy_from_slice(&cur_sk[..sk_n]);
-                        }
+                        let elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                         // SAFETY: pure Rust helper.
-                        if !unsafe { sift_preagg_same_cube(&cd[k], &cube[k]) }
-                            || sketches[k][..sk_n] != cur_sk[..sk_n]
-                        {
-                            return Ok(false);
+                        let exempt = unsafe { sift_preagg_cube_declared(decl.cast(), &cd[k]) };
+                        let csize = u64::from(cd[k].cell_size());
+                        let at = cells[k].len;
+                        let dat = dist.len;
+                        // SAFETY: `goff + g < ng`.
+                        unsafe {
+                            first[k].add((goff + g) as usize).write((at / csize) as u32);
                         }
-                        check_granule_dir_impl(&cd[k], layout, pf, hdr.ngranules, slen)?;
-                        cube[k].flags |= cd[k].flags;
-                    }
-                    for g in 0..hdr.ngranules {
-                        // SAFETY: `goff + g < ng` within `dir`.
-                        let gd_ref = unsafe { &mut *dir.add((goff + g) as usize) };
-                        budget.data += u64::from(gd_ref.data_len);
-                        for k in 0..usize::from(h0.ncubes) {
-                            let gdo = cd[k].gran_dir_off as usize;
-                            // SAFETY: validated by `check_cubes_impl`.
-                            let (p0, p1) = unsafe {
-                                let pfp = sec_s.as_ptr().add(gdo).cast::<u32>();
-                                (
-                                    ptr::read_unaligned(pfp.add(g as usize)),
-                                    ptr::read_unaligned(pfp.add((g + 1) as usize)),
-                                )
-                            };
-                            let elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-                            // SAFETY: pure Rust helper.
-                            let exempt = unsafe { sift_preagg_cube_declared(decl.cast(), &cd[k]) };
-                            let csize = u64::from(cd[k].cell_size());
-                            let at = cells[k].len;
-                            let dat = dist.len;
-                            // SAFETY: `goff + g < ng`.
-                            unsafe {
-                                first[k].add((goff + g) as usize).write((at / csize) as u32);
-                            }
-                            if p0 == p1 {
-                                continue;
-                            }
-                            let bytes = copy_cells_impl(
-                                sec_s,
-                                layout,
-                                &cd[..usize::from(h0.ncubes)],
-                                k,
-                                g,
-                                &mut cells[k],
-                                &mut dist,
-                            )?;
-                            // SAFETY: pure Rust helper.
-                            let fits = unsafe {
-                                sift_preagg_v2_cells_fit(
-                                    c_int::from(h0.ncubes),
-                                    cube.as_ptr(),
-                                    ng,
-                                    cells.as_ptr(),
-                                    &dist,
-                                    cells[k].len / csize,
-                                )
-                            } && (i == 0
-                                || if exempt {
-                                    budget_exempt_fits(&budget, bytes)
-                                } else {
-                                    budget_fits(&budget, elements, bytes)
-                                });
-                            if !fits {
-                                cells[k].len = at;
-                                dist.len = dat;
-                                gd_ref.flags |= SIFT_GDESC_PREAGG_SKIP;
+                        if p0 == p1 {
+                            continue;
+                        }
+                        let bytes = copy_cells_impl(
+                            sec_s,
+                            layout,
+                            &cd[..usize::from(h0.ncubes)],
+                            k,
+                            g,
+                            &mut cells[k],
+                            &mut dist,
+                        )?;
+                        // SAFETY: pure Rust helper.
+                        let fits = unsafe {
+                            sift_preagg_v2_cells_fit(
+                                c_int::from(h0.ncubes),
+                                cube.as_ptr(),
+                                ng,
+                                cells.as_ptr(),
+                                &dist,
+                                cells[k].len / csize,
+                            )
+                        } && (i == 0
+                            || if exempt {
+                                budget_exempt_fits(&budget, bytes)
                             } else {
-                                budget_use(&mut budget, exempt, elements, bytes);
-                            }
+                                budget_fits(&budget, elements, bytes)
+                            });
+                        if !fits {
+                            cells[k].len = at;
+                            dist.len = dat;
+                            gd_ref.flags |= SIFT_GDESC_PREAGG_SKIP;
+                        } else {
+                            budget_use(&mut budget, exempt, elements, bytes);
                         }
                     }
-                    goff += hdr.ngranules;
-                    Ok(true)
-                })();
-                // SAFETY: frees `sec_ptr`.
-                unsafe { sift_host_free(sec_ptr.cast()) };
-                if !step? {
-                    return Ok(());
                 }
-            }
-            for k in 0..usize::from(h0.ncubes) {
-                let csize = u64::from(cube[k].cell_size());
-                // SAFETY: `ng` within `first[k]`.
-                unsafe {
-                    first[k]
-                        .add(ng as usize)
-                        .write((cells[k].len / csize) as u32)
-                };
-            }
-            // SAFETY: pure Rust helper.
-            out_ptr = unsafe {
-                sift_preagg_v2_assemble(
-                    c_int::from(h0.ncubes),
-                    cube.as_ptr(),
-                    sketches.as_ptr().cast(),
-                    ng,
-                    flags,
-                    first.as_ptr().cast(),
-                    cells.as_ptr(),
-                    &dist,
-                    len_out,
-                )
-            };
-            Ok(())
-        })();
-
-        for k in 0..usize::from(h0.ncubes) {
-            // SAFETY: frees temp buffers.
-            unsafe {
-                part_buf_free(&mut cells[k]);
-                if !first[k].is_null() {
-                    sift_host_free(first[k].cast());
-                }
+                goff += hdr.ngranules;
+                Ok(true)
+            })();
+            // SAFETY: frees `sec_ptr`.
+            unsafe { sift_host_free(sec_ptr.cast()) };
+            if !step? {
+                return Ok(());
             }
         }
-        // SAFETY: frees temp dist buffer.
-        unsafe { part_buf_free(&mut dist) };
-        res?;
-        // SAFETY: `out_sec` is writable.
-        unsafe { out_sec.write(out_ptr) };
+        for k in 0..usize::from(h0.ncubes) {
+            let csize = u64::from(cube[k].cell_size());
+            // SAFETY: `ng` within `first[k]`.
+            unsafe {
+                first[k]
+                    .add(ng as usize)
+                    .write((cells[k].len / csize) as u32)
+            };
+        }
+        // SAFETY: pure Rust helper.
+        out_ptr = unsafe {
+            sift_preagg_v2_assemble(
+                c_int::from(h0.ncubes),
+                cube.as_ptr(),
+                sketches.as_ptr().cast(),
+                ng,
+                flags,
+                first.as_ptr().cast(),
+                cells.as_ptr(),
+                &dist,
+                len_out,
+            )
+        };
         Ok(())
-    })
+    })();
+
+    for k in 0..usize::from(h0.ncubes) {
+        // SAFETY: frees temp buffers.
+        unsafe {
+            part_buf_free(&mut cells[k]);
+            if !first[k].is_null() {
+                sift_host_free(first[k].cast());
+            }
+        }
+    }
+    // SAFETY: frees temp dist buffer.
+    unsafe { part_buf_free(&mut dist) };
+    res?;
+    // SAFETY: `out_sec` is writable.
+    unsafe { out_sec.write(out_ptr) };
+    Ok(())
 }

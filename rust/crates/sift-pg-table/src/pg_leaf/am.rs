@@ -132,8 +132,8 @@ pub unsafe fn am_set_new_filelocator_try(
         *fx = io.a;
         *mm = io.b;
     }
-    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
-    host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
+    unsafe { sift_r3_stage_discard(rel) }?;
     unsafe { sift_fsm_cache_discard_rel(rel) };
     let sloc = crate::pg_leaf::rel_locator(rel);
     unsafe { sift_shm_manifest_invalidate(&sloc) };
@@ -186,7 +186,7 @@ pub unsafe fn am_copy_data_try(
     rel: *mut HostRel,
     nl: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
     unsafe { forget_file(rel) };
     c_op(
         5,

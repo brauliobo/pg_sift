@@ -410,14 +410,11 @@ pub(crate) unsafe fn sift_r3_l0_hot_is_dir_try(
     rel: *mut HostRel,
     blk: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let bg = slab::BufGuard::read_share(rel, blk)?;
-        // SAFETY: `bg.page_ptr()` is a valid pinned 8 KiB page; `out` is writable.
-        unsafe { *out = shard_dir::sift_l0_page_is_dir(bg.page_ptr()) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let bg = slab::BufGuard::read_share(rel, blk)?;
+    // SAFETY: `bg.page_ptr()` is a valid pinned 8 KiB page; `out` is writable.
+    unsafe { *out = shard_dir::sift_l0_page_is_dir(bg.page_ptr()) };
+    Ok(())
 }
 
 /// Pure-Rust replacement for `sift_r3_l0_hot_page_info`.
@@ -482,7 +479,11 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
     #[cfg(feature = "testing")]
     {
         // SAFETY: delegates to Rust `sift_r3_l0_slab_is_href`.
-        unsafe { href_fetch::sift_r3_l0_slab_is_href(rel, part_id, head, out, err) }
+        unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                href_fetch::sift_r3_l0_slab_is_href(rel, part_id, head, out)
+            })
+        }
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -540,18 +541,19 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
                 err,
             );
             if st == SiftStatus::Ok {
-                st = slab::sift_r3_l0_slab_publish(
-                    rel,
-                    part_id,
-                    key_lo,
-                    spec,
-                    rb.cast(),
-                    pages,
-                    npages,
-                    started,
-                    out,
-                    err,
-                );
+                st = sift_pg_base::guard::run_ffi(err, || {
+                    slab::sift_r3_l0_slab_publish(
+                        rel,
+                        part_id,
+                        key_lo,
+                        spec,
+                        rb.cast(),
+                        pages,
+                        npages,
+                        started,
+                        out,
+                    )
+                });
             }
             sift_r3_l0_rowbuf_free(rb.cast());
         }
@@ -577,7 +579,9 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
         href_fetch::sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
         let io_ptr = hbuf.as_ptr().byte_add(552).cast::<shard_dir::CL0PageIO>();
         let mut dir = crate::f2::storage::l0::uniq::CL0ShardDirData::default();
-        let st = shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir, err);
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir)
+        });
         if st == SiftStatus::Ok {
             *out = dir.draining_slab_blk;
         }

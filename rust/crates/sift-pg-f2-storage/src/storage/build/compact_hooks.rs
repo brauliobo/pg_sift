@@ -115,7 +115,9 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         Err(st) => return st,
     };
     let mut w: CDvWalk = unsafe { zeroed() };
-    let st = unsafe { sift_r3_dv_walk_begin(&mut w, rel, d.cast(), grows, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_r3_dv_walk_begin(&mut w, rel, d.cast(), grows))
+    };
     if st != SiftStatus::Ok {
         return st;
     }
@@ -125,7 +127,9 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
     loop {
         let mut g: CDvGran = unsafe { zeroed() };
         let mut more = false;
-        let st = unsafe { sift_r3_dv_walk_next(&mut w, &mut g, &mut more, err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || sift_r3_dv_walk_next(&mut w, &mut g, &mut more))
+        };
         if st != SiftStatus::Ok {
             unsafe { sift_dv_walk_end(&mut w) };
             return st;
@@ -496,12 +500,13 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
         unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, &mut part, err) };
     let st = if st == SiftStatus::Ok {
         unsafe {
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_codec_dicts(
-                rel,
-                part,
-                out_ds.cast(),
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_codec_dicts(
+                    rel,
+                    part,
+                    out_ds.cast(),
+                )
+            })
         }
     } else {
         st
@@ -534,12 +539,13 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         let mut nb = 0;
         let mut blocks = ptr::null_mut();
         let st = unsafe {
-            crate::f2::storage::part::base::read::sift_r3_part_blocks(
-                part,
-                &mut nb,
-                &mut blocks,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::part::base::read::sift_r3_part_blocks(
+                    part,
+                    &mut nb,
+                    &mut blocks,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             return st;

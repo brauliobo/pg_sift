@@ -455,7 +455,7 @@ unsafe extern "C" fn publish_batch_cb(
                     }
                 } else {
                     let mut ext = ptr::null_mut();
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_extlist_read(
                             rel,
                             d.release_blk,
@@ -465,9 +465,8 @@ unsafe extern "C" fn publish_batch_cb(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             &mut ext,
-                            eb,
                         )
-                    })?;
+                    }?;
                     let sl = unsafe { core::slice::from_raw_parts(ext, d.nrelease as usize) };
                     ch.release.extend_from_slice(sl);
                     unsafe { free_opt(ext) };
@@ -583,7 +582,7 @@ pub(crate) fn commit_combined_inner(
         }
         ext.extend_from_slice(&ch.release);
         let mut rel_blk = INVALID_BLOCK_NUMBER;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_extlist_write_guarded(
                 rel,
                 0,
@@ -592,9 +591,8 @@ pub(crate) fn commit_combined_inner(
                 ext.len() as c_int,
                 (&raw mut *guard).cast(),
                 &mut rel_blk,
-                eb,
             )
-        })?;
+        }?;
         d.release_blk = rel_blk;
     }
     let mut cctx = CombineCtx {

@@ -5,7 +5,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::{ptr, slice};
 
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_host::SiftError;
@@ -29,8 +28,8 @@ use crate::f2::storage::test_sql::common::{
     plan_cache_get_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, check_st,
-    d_i32, d_i64, datum_text, err_param, srf_begin, srf_put,
+    LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, d_i32, d_i64,
+    datum_text, err_param, srf_begin, srf_put,
 };
 use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 
@@ -112,25 +111,14 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 .cast::<CChunkRef>(),
         )
     };
-    let mut eb = SiftErrBuf::zeroed();
     let mut o = vec![0i64; nu];
     let mut on = vec![false; nu];
-    // SAFETY: `sift_rs_granule_ints` returns `SiftStatus`.
-    check_st(
-        unsafe { sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr(), &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr()) }?;
     let ints_ok = (0..nu).all(|r| on[r] == isnull[r] && (on[r] || o[r] == vals[r]));
 
     let mut rows = vec![0u16; nu + 1];
     let mut cnt = 0u16;
-    // SAFETY: `sift_r3_granule_nonnull_rows` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_r3_granule_nonnull_rows(&v, 0, rows.as_mut_ptr(), n as u16, &mut cnt, &mut eb)
-        },
-        &eb,
-    )?;
+    unsafe { sift_r3_granule_nonnull_rows(&v, 0, rows.as_mut_ptr(), n as u16, &mut cnt) }?;
     let mut rows_ok = usize::from(cnt) == nv;
     for i in 0..usize::from(cnt) {
         rows_ok &= !isnull[rows[i] as usize] && (i == 0 || rows[i] > rows[i - 1]);
@@ -138,20 +126,9 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let mut cap_ok = true;
     if nv > 0 {
         let mut cnt2 = 0u16;
-        // SAFETY: `sift_r3_granule_nonnull_rows` returns `SiftStatus`.
-        check_st(
-            unsafe {
-                sift_r3_granule_nonnull_rows(
-                    &v,
-                    0,
-                    rows.as_mut_ptr(),
-                    (nv - 1) as u16,
-                    &mut cnt2,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_granule_nonnull_rows(&v, 0, rows.as_mut_ptr(), (nv - 1) as u16, &mut cnt2)
+        }?;
         cap_ok = usize::from(cnt2) == nv;
     }
 
@@ -174,11 +151,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         from += F2T_VEC_LEN;
     }
     let mut vlen = 0u32;
-    // SAFETY: `sift_r3_chunk_validity_len` returns `SiftStatus`.
-    check_st(
-        unsafe { sift_r3_chunk_validity_len(&cref, n, &mut vlen, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_r3_chunk_validity_len(&cref, n, &mut vlen) }?;
     SqlRet::text(&format!(
         "validity={} validity_bytes={vlen} chunk_bytes={} nonnull={} ints={} rows={} cap={} vec={}",
         validity_label(&cref),
@@ -279,9 +252,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
     let (_raw, _desc, v) = encode_and_open_one(&col, nu, -1, F2T_TIER_WARM_L1)?;
     // SAFETY: `CChunk` is POD.
     let mut ck: CChunk = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_chunk_open` returns `SiftStatus`.
-    check_st(unsafe { sift_r3_chunk_open(&v, 1, &mut ck, &mut eb) }, &eb)?;
+    unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
     // SAFETY: `ck.ref_` is valid; `ck._f56` is the `keyp` pointer inside `SiftChunk`.
     let cref = unsafe { *ck.ref_ };
     let keyp = ck._f56.cast_const();
@@ -320,11 +291,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
     if !presence_only {
         let mut out_tags = vec![0u8; nu];
         let mut ntags = 0;
-        // SAFETY: `sift_rs_granule_tags` returns `SiftStatus`.
-        check_st(
-            unsafe { sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags, &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags) }?;
         tags_ok = (0..nu).all(|r| out_tags[r] == tag[r]);
     }
     let key_bytes = if keyp.is_null() {

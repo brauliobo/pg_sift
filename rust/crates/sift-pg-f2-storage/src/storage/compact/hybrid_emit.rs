@@ -292,21 +292,16 @@ pub(crate) fn check_granule_codec_bad_inner(
     // SAFETY: `gs` checked non-null.
     let sec_off = unsafe { (*gs).off };
     let mut hbuf = vec![0u8; hdrlen];
-    let mut eb = SiftErrBuf::default();
     // SAFETY: reads granule header bytes under `SIFT_HOST_TRY`.
-    let st = unsafe {
+    unsafe {
         sift_f2d_part_read_bytes_try(
             rel,
             part,
             sec_off.wrapping_add(gd.data_off),
             hdrlen as u64,
             hbuf.as_mut_ptr().cast(),
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     let mut encs = Vec::with_capacity(nc);
     let mut nn = Vec::with_capacity(nc);
     for c in 0..nc {

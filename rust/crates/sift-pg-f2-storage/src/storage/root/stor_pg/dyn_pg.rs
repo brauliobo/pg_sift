@@ -358,10 +358,8 @@ unsafe fn dyn_read_exc_jsonb(
     let mut er: CExcReader = unsafe { core::mem::zeroed() };
     let mut rlen: u32 = 0;
     let mut rref: *const c_char = ptr::null();
-    let res = host_try(|eb| unsafe {
-        sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref, eb)
-    })
-    .and_then(|()| unsafe { dyn_decode_jsonb(rref, rlen, jbuf, row_cx, scratch) });
+    let res = unsafe { sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref) }
+        .and_then(|()| unsafe { dyn_decode_jsonb(rref, rlen, jbuf, row_cx, scratch) });
     unsafe { sift_exc_reader_close(&mut er) };
     res
 }
@@ -391,15 +389,16 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         let mut v = unsafe { core::mem::zeroed::<CGranuleView>() };
         host_try(|eb| unsafe {
             if has_dicts {
-                sift_rs_granule_open_part(
-                    rel,
-                    tmp_part.cast(),
-                    rec,
-                    data_len,
-                    gd_ptr.cast(),
-                    &mut v,
-                    eb,
-                )
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_granule_open_part(
+                        rel,
+                        tmp_part.cast(),
+                        rec,
+                        data_len,
+                        gd_ptr.cast(),
+                        &mut v,
+                    )
+                })
             } else {
                 sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v, eb)
             }
@@ -411,13 +410,9 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         };
         if probe.is_index {
             let mut nelems: c_int = 0;
-            host_try(|eb| unsafe {
-                sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems, eb)
-            })?;
+            unsafe { sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems) }?;
             let mut val_nelems: c_int = 0;
-            host_try(|eb| unsafe {
-                sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems, eb)
-            })?;
+            unsafe { sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems) }?;
             let mut elem_off: u32 = 0;
             if nelems < 0 || nelems != val_nelems {
                 unsafe {
@@ -452,20 +447,12 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 Vec::new()
             };
             let mut ntags: c_int = 0;
-            host_try(|eb| unsafe {
-                sift_rs_granule_ints(
-                    &v,
-                    probe.group_col,
-                    g_cnt.as_mut_ptr(),
-                    g_null.as_mut_ptr(),
-                    eb,
-                )
-            })?;
-            host_try(|eb| unsafe {
-                sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags, eb)
-            })?;
+            unsafe {
+                sift_rs_granule_ints(&v, probe.group_col, g_cnt.as_mut_ptr(), g_null.as_mut_ptr())
+            }?;
+            unsafe { sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags) }?;
             if ne > 0 {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_granule_strs_range(
                         &v,
                         probe.key_col,
@@ -473,34 +460,31 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         nelems,
                         true,
                         key_cells.as_mut_ptr(),
-                        eb,
                     )
-                })?;
-                host_try(|eb| unsafe {
-                    sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags, eb)
-                })?;
+                }?;
+                unsafe {
+                    sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags)
+                }?;
                 if probe.val_kind == SIFT_CELL_INT as i32 {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_granule_ints(
                             &v,
                             probe.val_col,
                             val_ints.as_mut_ptr(),
                             val_null.as_mut_ptr(),
-                            eb,
                         )
-                    })?;
+                    }?;
                 } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_granule_f8(
                             &v,
                             probe.val_col,
                             val_f8s.as_mut_ptr(),
                             val_null.as_mut_ptr(),
-                            eb,
                         )
-                    })?;
+                    }?;
                 } else {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_granule_strs_range(
                             &v,
                             probe.val_col,
@@ -508,9 +492,8 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             nelems,
                             true,
                             val_strs.as_mut_ptr(),
-                            eb,
                         )
-                    })?;
+                    }?;
                 }
             }
             unsafe { sift_r3_mcxt_switch(scratch) };
@@ -616,7 +599,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         } else {
             let mut ntags: c_int = 0;
             let mut cells = vec![empty_str; SIFT_GRANULE_ROWS];
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_granule_strs_range(
                     &v,
                     probe.jsonb_col,
@@ -624,19 +607,16 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     c_int::from(gd.nrows),
                     true,
                     cells.as_mut_ptr(),
-                    eb,
                 )
-            })?;
-            host_try(|eb| unsafe {
-                sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags, eb)
-            })?;
+            }?;
+            unsafe { sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags) }?;
             unsafe { sift_r3_mcxt_switch(scratch) };
             for row in 0..usize::from(gd.nrows) {
                 if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
                     let mut er: CExcReader = unsafe { core::mem::zeroed() };
                     let mut rlen: u32 = 0;
                     let mut rref: *const c_char = ptr::null();
-                    let wres = host_try(|eb| unsafe {
+                    let wres = unsafe {
                         sift_rs_granule_exc_payload_in(
                             &v,
                             probe.jsonb_col,
@@ -644,9 +624,8 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             &mut er,
                             &mut rlen,
                             &mut rref,
-                            eb,
                         )
-                    })
+                    }
                     .and_then(|()| -> Result<bool, SiftError> {
                         if !rref.is_null() && rlen > 0 {
                             let mut wr = st_req(4, 0, rel.cast(), probe.store);

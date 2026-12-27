@@ -361,16 +361,13 @@ pub fn sift_tbl_vm_recycle_init() {
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_vm_recycle_sweep`.
-///
 /// # Safety
-/// `rel` must be valid; `occ` readable for `nocc` entries when `nocc > 0`.
+/// `rel` must be valid for the duration of the sweep.
 pub unsafe fn sift_tbl_vm_recycle_sweep(
     rel: *mut sift_abi::HostRel,
     mut limit: u64,
     pop_gen_start: u64,
-    occ: *mut CSiftVmClearRange,
-    nocc: c_int,
+    occ: &[CSiftVmClearRange],
 ) {
     let mut loc = RelFileLocator::default();
     // SAFETY: checks relation temp flag, lease floor, and SHM pool snapshot.
@@ -402,8 +399,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
         } else {
             None
         };
-        let occ_slice = opt_slice(occ.cast_const(), nocc.max(0) as usize);
-        vm_recycle_compute_gaps(limit, occ_slice, snap_val.as_ref(), |batch| {
+        vm_recycle_compute_gaps(limit, occ, snap_val.as_ref(), |batch| {
             if batch.is_empty() || sift_tbl_vm_recycle_gen(rel) != pop_gen_start {
                 return;
             }

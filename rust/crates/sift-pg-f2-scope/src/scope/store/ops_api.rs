@@ -129,8 +129,8 @@ pub(crate) unsafe fn sift_f2s_mem_open(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_mem_open` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f2b_mem_open(heap, index, store, sc, write, &mut ret_val, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_f2b_mem_open(heap, index, store, sc, write, &mut ret_val)
         });
     }
     ret_val

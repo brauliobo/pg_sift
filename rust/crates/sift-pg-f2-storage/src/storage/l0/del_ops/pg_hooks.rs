@@ -536,9 +536,8 @@ pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
     key_hi: *const u8,
     entry_out: *mut CSiftPartitionEntry,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_out.cast(), ok_out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_out.cast(), ok_out) }
 }
 
 #[allow(clippy::too_many_arguments)]

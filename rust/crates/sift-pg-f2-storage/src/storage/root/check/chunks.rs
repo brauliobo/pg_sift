@@ -35,7 +35,7 @@ use crate::f2::storage::abi::consts::{
 use crate::f2::storage::abi::granule_gp::CKeyPresentHdr;
 
 use super::prims::{
-    sift_f2s3_chk_array_layout_try, sift_f2s3_chk_chunk_decode_try, sift_f2s3_chk_chunk_open_try,
+    decode_chunk, sift_f2s3_chk_array_layout_try, sift_f2s3_chk_chunk_open_try,
     sift_f2s3_chk_fsst_open_try, sift_f2s3_chk_key_val_try, sift_f2s3_chk_mcxt_switch,
     sift_f2s3_chk_visit_wide_try,
 };
@@ -378,10 +378,7 @@ unsafe fn check_column(
     let mut ck: CChunk = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_f2s3_chk_chunk_open_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_chk_chunk_open_try(v, (c + 1) as c_int, &mut ck, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_chk_chunk_open_try(v, (c + 1) as c_int, &mut ck) }?;
     let res = (|| -> Result<(), SiftError> {
         let vc = chunk_val_class(ck.enc);
         if vc == 0 {
@@ -392,26 +389,9 @@ unsafe fn check_column(
                 format!("its encoding {} is none a column is kept in", ck.enc),
             ));
         }
-        let mut ints = ptr::null_mut();
-        let mut f8s = ptr::null_mut();
-        let mut lens = ptr::null_mut();
-        // SAFETY: `sift_f2s3_chk_chunk_decode_try` uses `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2s3_chk_chunk_decode_try(
-                &ck,
-                vc as c_int,
-                &mut ints,
-                &mut f8s,
-                &mut lens,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        let decoded = unsafe { decode_chunk(&ck, vc as c_int) }?;
         if vc == 3 && ck.enc == SIFT_CENC_STR_FSST {
-            // SAFETY: `lens` holds `ck.nnonnull` decoded string lengths.
-            unsafe { check_fsst(cc, g, c, &ck, lens)? };
+            unsafe { check_fsst(cc, g, c, &ck, decoded.lengths)? };
         }
         if ck.enc == SIFT_CENC_LIST_LEN {
             // SAFETY: `v` and `ck` are valid.
@@ -422,7 +402,7 @@ unsafe fn check_column(
             check_key_rows(cc, g, c, &ck)?;
             check_exceptions(cc, g, c, &ck)?;
             if !cc.zones.is_null() {
-                check_zone(cc, g, c, &ck, ints, f8s)?;
+                check_zone(cc, g, c, &ck, decoded.ints, decoded.floats)?;
             }
             if let Some(read_wide) = cc.read_wide
                 && !ck.exc.is_null()

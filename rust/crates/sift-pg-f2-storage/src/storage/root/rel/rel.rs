@@ -185,11 +185,7 @@ pub(crate) unsafe fn alloc_in(
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out) }?;
     Ok(out)
 }
 

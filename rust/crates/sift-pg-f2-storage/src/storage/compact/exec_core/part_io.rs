@@ -494,8 +494,8 @@ pub unsafe fn sift_compact_parts_joinable(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_compact_parts_joinable(p_0, p_1, p_2, p_3, p_4, false, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, false, |out| {
+            sift_rs_compact_parts_joinable(p_0, p_1, p_2, p_3, p_4, false, out)
         })
     }
 }
@@ -508,54 +508,51 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
     freeze: bool,
     allow_micro: bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut total_rows = 0u64;
-        let mut total_granules = 0u64;
-        for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(src, n.max(0) as usize) }
-            .iter()
-            .enumerate()
+) -> Result<(), sift_host::SiftError> {
+    let mut total_rows = 0u64;
+    let mut total_granules = 0u64;
+    for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(src, n.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
+        // SAFETY: checks for `SEC_DERIVED_LIST`.
+        if !unsafe { sift_f2d_part_section(sp, SEC_DERIVED_LIST) }.is_null() {
+            // SAFETY: `ok_out` is writable.
+            unsafe { *ok_out = false };
+            return Ok(());
+        }
+        // SAFETY: `at[i]` points to a valid `SiftPartDesc`.
+        total_rows += unsafe { (*(*at.add(i)).cast::<CSiftPartDesc>()).nrows };
+        // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
+        total_granules += u64::from(unsafe { (*sp.cast::<CPartHeaderData>()).ngranules });
+    }
+    if !allow_micro && n > 1 && total_granules > 0 {
+        // SAFETY: reads granule row target.
+        let gran = unsafe { sift_f2d_granule_rows() };
+        let packed = total_rows.div_ceil(gran);
+        if total_granules > packed + 1
+            && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV)
         {
-            // SAFETY: checks for `SEC_DERIVED_LIST`.
-            if !unsafe { sift_f2d_part_section(sp, SEC_DERIVED_LIST) }.is_null() {
-                // SAFETY: `ok_out` is writable.
-                unsafe { *ok_out = false };
-                return Ok(());
-            }
-            // SAFETY: `at[i]` points to a valid `SiftPartDesc`.
-            total_rows += unsafe { (*(*at.add(i)).cast::<CSiftPartDesc>()).nrows };
-            // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
-            total_granules += u64::from(unsafe { (*sp.cast::<CPartHeaderData>()).ngranules });
+            // SAFETY: `ok_out` is writable.
+            unsafe { *ok_out = false };
+            return Ok(());
         }
-        if !allow_micro && n > 1 && total_granules > 0 {
-            // SAFETY: reads granule row target.
-            let gran = unsafe { sift_f2d_granule_rows() };
-            let packed = total_rows.div_ceil(gran);
-            if total_granules > packed + 1
-                && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV)
-            {
-                // SAFETY: `ok_out` is writable.
-                unsafe { *ok_out = false };
-                return Ok(());
-            }
-        }
-        // SAFETY: delegates to `sift_parts_joinable` under SIFT_HOST_TRY.
-        unsafe { sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out) }?;
-        let _ = (
-            sift_host_check_interrupts,
-            sift_f2_spec_key_sig,
-            sift_rs_f2_part_key_sig,
-            pg_free,
-            SIFT_PART_FLAG_UNFROZEN,
-            SIFT_PART_FLAG_TIME_HOT,
-            SIFT_PART_FLAG_TIME_COLD,
-            SEC_PREAGG,
-            SEC_KLL,
-            core::mem::size_of::<CGranuleDesc>(),
-        );
-        Ok(())
-    })
+    }
+    // SAFETY: delegates to `sift_parts_joinable` under SIFT_HOST_TRY.
+    unsafe { sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out) }?;
+    let _ = (
+        sift_host_check_interrupts,
+        sift_f2_spec_key_sig,
+        sift_rs_f2_part_key_sig,
+        pg_free,
+        SIFT_PART_FLAG_UNFROZEN,
+        SIFT_PART_FLAG_TIME_HOT,
+        SIFT_PART_FLAG_TIME_COLD,
+        SEC_PREAGG,
+        SEC_KLL,
+        core::mem::size_of::<CGranuleDesc>(),
+    );
+    Ok(())
 }
 
 /// # Safety

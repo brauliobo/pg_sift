@@ -85,7 +85,7 @@ unsafe fn hot_flush_read_write_part(
         unsafe { hot_gate(1)? };
     }
     let mut adm = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_l0_slab_write_part(
             rel,
             part_id,
@@ -94,9 +94,8 @@ unsafe fn hot_flush_read_write_part(
             part,
             adm_ptr.cast(),
             &mut adm,
-            eb,
         )
-    })?;
+    }?;
     Ok(adm)
 }
 

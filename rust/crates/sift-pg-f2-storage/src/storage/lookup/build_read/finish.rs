@@ -24,7 +24,6 @@ use super::{
 };
 #[cfg(feature = "testing")]
 use super::{sift_test_lookup_reverse_cubes, sift_test_lookup_reverse_dims};
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::lookup::codecs::{
     finish_lookup_dicts, sift_lookup_raw_abort, sift_lookup_raw_add, sift_lookup_raw_finish,
     sift_lookup_raw_used,
@@ -146,7 +145,9 @@ pub unsafe extern "C" fn sift_derived_list_add(
             let gbytes = bytes.max(nelems * DERIVED_ELEMENT_BYTES);
             (*b).base_bytes += bytes;
             let pa = (*b).pa;
-            pg_rs_call(ptr::null_mut(), |eb| sift_rs_preagg_v2_grow(pa, g + 1, eb));
+            sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+                sift_rs_preagg_v2_grow(pa, g + 1)
+            });
             pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_v2_add_selected(
                     pa,
@@ -294,8 +295,8 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             let mut pa_ptr: *mut c_void = ptr::null_mut();
             let mut pa_len: u64 = 0;
             let pa = (*b).pa;
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr, eb)
+            sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+                sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr)
             });
             for r in rank.iter().take(n_out) {
                 if !r.is_null() {

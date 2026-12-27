@@ -439,7 +439,7 @@ pub unsafe fn sift_tail_write_below_cut(
                 let mut n: c_int = 0;
                 let mut ceb = SiftErrBuf::zeroed();
                 if max > 0 {
-                    let st = sift_f2s3_tail_fsm_alloc_below_try(
+                    sift_f2s3_tail_fsm_alloc_below_try(
                         rel,
                         want_blocks,
                         cut,
@@ -447,11 +447,7 @@ pub unsafe fn sift_tail_write_below_cut(
                         ext.as_mut_ptr(),
                         max as c_int,
                         &mut n,
-                        &mut ceb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    )?;
                 }
                 let ext_ptr = if n > 0 { ext.as_ptr() } else { ptr::null() };
                 let st = sift_f2s3_tail_write_pref_cb_try(

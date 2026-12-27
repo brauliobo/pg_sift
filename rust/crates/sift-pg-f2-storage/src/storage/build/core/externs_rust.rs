@@ -167,17 +167,18 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_cluster_gated_try(
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-            rb,
-            spec,
-            tier,
-            gate,
-            ptr::null(),
-            false,
-            ptr::null_mut(),
-            &mut moved,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
+                rb,
+                spec,
+                tier,
+                gate,
+                ptr::null(),
+                false,
+                ptr::null_mut(),
+                &mut moved,
+            )
+        })
     }
 }
 #[inline]
@@ -465,8 +466,7 @@ pub(crate) unsafe fn sift_r3_bs_extlist_write_try(
     exts: *const CExtent,
     n: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded(
             rel,
@@ -476,7 +476,6 @@ pub(crate) unsafe fn sift_r3_bs_extlist_write_try(
             n,
             ptr::null_mut(),
             out,
-            err,
         )
     }
 }

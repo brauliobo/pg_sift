@@ -20,7 +20,6 @@ use sift_host::SiftError;
 
 pub use crate::test::store_ops::dispatch_extra_test;
 
-use crate::guard::host_try;
 use crate::host::f1::sift_rs_col_read_lanes;
 use crate::host::f1::sift_rs_test_parse_query;
 use crate::host::types::SiftColGroupPredC;
@@ -374,7 +373,7 @@ pub(super) fn open_test_scan(
     let (mut top, mut ntop, mut grp, mut ngrp, mut gpreds) =
         (ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut());
     let pred_p = if preds.is_null() { c"".as_ptr() } else { preds };
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_test_parse_query(
             schema.cast(),
             pred_p,
@@ -385,9 +384,8 @@ pub(super) fn open_test_scan(
             &mut grp,
             &mut ngrp,
             &mut gpreds,
-            eb,
         )
-    })?;
+    }?;
     let mut snap = ptr::null_mut();
     unsafe { pg_leaf!(sift_cpg_active_snap, &mut snap) }?;
     let oflags = (if (flags & 1) != 0 { 1u32 } else { 0 })
@@ -412,7 +410,7 @@ pub(super) fn open_test_scan(
         }
     }
     let mut src = ptr::null_mut();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_col_open(
             heap,
             idx,
@@ -422,12 +420,9 @@ pub(super) fn open_test_scan(
             ptr::null(),
             keys_ptr,
             &mut src,
-            eb,
         )
-    })?;
-    host_try(|eb| unsafe {
-        sift_rs_col_begin_zones(src, top.cast(), ntop, ptr::null(), 0, 0, u32::MAX, eb)
-    })?;
+    }?;
+    unsafe { sift_rs_col_begin_zones(src, top.cast(), ntop, ptr::null(), 0, 0, u32::MAX) }?;
     if (flags & 4) != 0 {
         unsafe { pg_leaf!(testing::sift_cm_test_wait_scan) }?;
     }
@@ -479,9 +474,7 @@ pub(super) fn select_unit(
 ) -> Result<bool, SiftError> {
     unsafe { pg_leaf!(sift_rs_col_sel_all, unit, sel) }?;
     let (mut ok, mut used) = (false, false);
-    host_try(|eb| unsafe {
-        sift_rs_col_filter_points(unit, ts.top.cast(), ts.ntop, sel, &mut used, &mut ok, eb)
-    })?;
+    unsafe { sift_rs_col_filter_points(unit, ts.top.cast(), ts.ntop, sel, &mut used, &mut ok) }?;
     if !ok {
         return Ok(false);
     }

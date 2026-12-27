@@ -153,7 +153,9 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
                 flags[i] = (*cols.add(i)).kll;
                 ks[i] = (*cols.add(i)).k;
             }
-            let st = sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr(), eb);
+            let st = sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())
+            });
             if st == SiftStatus::Ok {
                 *out = n;
             }
@@ -200,13 +202,14 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
                 eb
             ));
             let mut heap = ptr::null_mut();
-            crate::try_status!(sift_rs_col_open_heap_briefly(
-                index,
-                ACCESS_SHARE_LOCK,
-                c"resolve its connections and scopes".as_ptr(),
-                &mut heap,
-                eb,
-            ));
+            crate::try_status!(sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_col_open_heap_briefly(
+                    index,
+                    ACCESS_SHARE_LOCK,
+                    c"resolve its connections and scopes".as_ptr(),
+                    &mut heap,
+                )
+            }));
             let mut st = sift_rs_conn_route_alter(heap, index, eb);
             if st == SiftStatus::Ok {
                 st = access::sift_cm_alter_base(index.cast(), heap.cast(), eb);
@@ -514,8 +517,8 @@ pub unsafe extern "C" fn xtime_bound(
     v: *mut i64,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |o, eb| {
-            crate::host::table::sift_rs_col_xtime_bound(ct, at, d, s, v, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |o| {
+            crate::host::table::sift_rs_col_xtime_bound(ct, at, d, s, v, o)
         })
     }
 }

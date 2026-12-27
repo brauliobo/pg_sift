@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC,
     SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_EXACT_DIGEST,
@@ -18,7 +18,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::common::{corrupt_err, limit_err, oom_err};
-use crate::ffi_guard;
 
 #[cfg(feature = "testing")]
 use crate::f2::storage::part::agg_totals::f2d_phase_visit;
@@ -268,66 +267,59 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
     hdr_flags: u16,
     len_out: *mut u64,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: outputs are writable.
-        unsafe {
-            *len_out = 0;
-            *out_ptr = ptr::null_mut();
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: outputs are writable.
+    unsafe {
+        *len_out = 0;
+        *out_ptr = ptr::null_mut();
+    }
+    f2d_phase_visit(22);
+    if entries.is_null() || count == 0 {
+        return Ok(());
+    }
+    let hdr_sz = core::mem::size_of::<GranuleStateHeader>();
+    let ent_sz = core::mem::size_of::<GranuleState>();
+    let col_sz = core::mem::size_of::<GranuleColDigest>();
+    if (count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz) / ent_sz {
+        return Err(limit_err(
+            format!("sift: granule state section exceeds allocation limit ({count} entries)"),
+            "Compact or rebuild the relation to reduce per-granule state entries.",
+        ));
+    }
+    let entry_bytes = (count as usize) * ent_sz;
+    if (col_count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz - entry_bytes) / col_sz {
+        return Err(limit_err(
+            format!(
+                "sift: granule state section exceeds allocation limit ({col_count} column digests)"
+            ),
+            "Compact or rebuild the relation to reduce per-granule state entries.",
+        ));
+    }
+    let col_bytes = (col_count as usize) * col_sz;
+    let bytes = hdr_sz + entry_bytes + col_bytes;
+    // SAFETY: allocates in CurrentMemoryContext.
+    let buf = unsafe { pg_alloc(ptr::null_mut(), bytes, false) };
+    if buf.is_null() {
+        return Err(oom_err());
+    }
+    let hdr = GranuleStateHeader {
+        magic: SIFT_GRANULE_STATE_MAGIC,
+        version: SIFT_GRANULE_STATE_VERSION,
+        flags: hdr_flags,
+        count,
+        col_count,
+    };
+    // SAFETY: `buf` holds `bytes` writable bytes.
+    unsafe {
+        ptr::write(buf.cast::<GranuleStateHeader>(), hdr);
+        ptr::copy_nonoverlapping(entries.cast::<u8>(), buf.add(hdr_sz), entry_bytes);
+        if col_count > 0 && !cols.is_null() {
+            ptr::copy_nonoverlapping(cols.cast::<u8>(), buf.add(hdr_sz + entry_bytes), col_bytes);
         }
-        f2d_phase_visit(22);
-        if entries.is_null() || count == 0 {
-            return Ok(());
-        }
-        let hdr_sz = core::mem::size_of::<GranuleStateHeader>();
-        let ent_sz = core::mem::size_of::<GranuleState>();
-        let col_sz = core::mem::size_of::<GranuleColDigest>();
-        if (count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz) / ent_sz {
-            return Err(limit_err(
-                format!("sift: granule state section exceeds allocation limit ({count} entries)"),
-                "Compact or rebuild the relation to reduce per-granule state entries.",
-            ));
-        }
-        let entry_bytes = (count as usize) * ent_sz;
-        if (col_count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz - entry_bytes) / col_sz {
-            return Err(limit_err(
-                format!(
-                    "sift: granule state section exceeds allocation limit ({col_count} column digests)"
-                ),
-                "Compact or rebuild the relation to reduce per-granule state entries.",
-            ));
-        }
-        let col_bytes = (col_count as usize) * col_sz;
-        let bytes = hdr_sz + entry_bytes + col_bytes;
-        // SAFETY: allocates in CurrentMemoryContext.
-        let buf = unsafe { pg_alloc(ptr::null_mut(), bytes, false) };
-        if buf.is_null() {
-            return Err(oom_err());
-        }
-        let hdr = GranuleStateHeader {
-            magic: SIFT_GRANULE_STATE_MAGIC,
-            version: SIFT_GRANULE_STATE_VERSION,
-            flags: hdr_flags,
-            count,
-            col_count,
-        };
-        // SAFETY: `buf` holds `bytes` writable bytes.
-        unsafe {
-            ptr::write(buf.cast::<GranuleStateHeader>(), hdr);
-            ptr::copy_nonoverlapping(entries.cast::<u8>(), buf.add(hdr_sz), entry_bytes);
-            if col_count > 0 && !cols.is_null() {
-                ptr::copy_nonoverlapping(
-                    cols.cast::<u8>(),
-                    buf.add(hdr_sz + entry_bytes),
-                    col_bytes,
-                );
-            }
-            *len_out = bytes as u64;
-            *out_ptr = buf.cast::<c_void>();
-        }
-        Ok(())
-    })
+        *len_out = bytes as u64;
+        *out_ptr = buf.cast::<c_void>();
+    }
+    Ok(())
 }
 
 /// # Safety

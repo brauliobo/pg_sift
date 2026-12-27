@@ -27,7 +27,6 @@ use crate::f2::manifest::fsm_tree::{
     list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box, root_snapshot_copy,
 };
 use crate::f2::manifest::pg_io::{CFsmCtx, sift_f2_pg_phase_visit};
-use crate::ffi_guard;
 
 use super::{INVALID_BLOCK_NUMBER, err_from_buf, internal_err};
 
@@ -147,45 +146,42 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
     rel: *mut HostRel,
     from: u32,
     out_ok: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let hrel = rel;
-        let mut needed = 0u32;
+) -> Result<(), sift_host::SiftError> {
+    let hrel = rel;
+    let mut needed = 0u32;
+    crate::guard::host_try(|eb| {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, &mut needed, eb) }
+    })?;
+    let target = if needed != 0 {
+        needed
+    } else {
+        let mut m = 0u32;
         crate::guard::host_try(|eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, &mut needed, eb) }
+            unsafe { sift_rs_fsm_meta_short_below(hrel, from, true, &mut m, eb) }
         })?;
-        let target = if needed != 0 {
-            needed
-        } else {
-            let mut m = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_rs_fsm_meta_short_below(hrel, from, true, &mut m, eb) }
-            })?;
-            m
-        };
-        let aligned = ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1))
-            .min(SIFT_FSM_META_SLAB);
-        let mut want = aligned;
-        let mut ext = CSiftExtent::default();
-        let mut n: c_int = 0;
-        while want > 0 && n == 0 {
-            n = alloc_below_inner(rel, u64::from(want), from, true, &mut ext, 1)?;
-            want /= 2;
-        }
-        if n > 0 {
-            unsafe { adopt_below(rel, &ext, n)? };
-        }
-        let mut rem = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, &mut rem, eb) }
-        })?;
-        *out_ok = rem == 0;
-        Ok(())
-    })
+        m
+    };
+    let aligned =
+        ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1)).min(SIFT_FSM_META_SLAB);
+    let mut want = aligned;
+    let mut ext = CSiftExtent::default();
+    let mut n: c_int = 0;
+    while want > 0 && n == 0 {
+        n = alloc_below_inner(rel, u64::from(want), from, true, &mut ext, 1)?;
+        want /= 2;
+    }
+    if n > 0 {
+        unsafe { adopt_below(rel, &ext, n)? };
+    }
+    let mut rem = 0u32;
+    crate::guard::host_try(|eb| {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, &mut rem, eb) }
+    })?;
+    *out_ok = rem == 0;
+    Ok(())
 }
 
 /// # Safety
@@ -210,36 +206,33 @@ pub unsafe fn sift_rs_fsm_rehome_lists(
     rel: *mut HostRel,
     from: u32,
     out_moved: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ctx = reopen_ctx_box(rel)?;
-        let mut moved = 0u32;
-        let res = (|| -> Result<(), SiftError> {
-            for cls in 0..=SIFT_FSM_CLASS_STRUCT_Q {
-                let mut prev = INVALID_BLOCK_NUMBER;
-                let mut blk = list_head(rel, cls)?;
-                while blk != INVALID_BLOCK_NUMBER {
-                    let next = list_next(rel, cls, blk)?;
-                    let at = if blk >= from {
-                        unsafe { rehome_list_page(&mut ctx, cls, prev, blk)? }
-                    } else {
-                        blk
-                    };
-                    if at != blk {
-                        moved += 1;
-                    }
-                    prev = at;
-                    blk = next;
+) -> Result<(), sift_host::SiftError> {
+    let mut ctx = reopen_ctx_box(rel)?;
+    let mut moved = 0u32;
+    let res = (|| -> Result<(), SiftError> {
+        for cls in 0..=SIFT_FSM_CLASS_STRUCT_Q {
+            let mut prev = INVALID_BLOCK_NUMBER;
+            let mut blk = list_head(rel, cls)?;
+            while blk != INVALID_BLOCK_NUMBER {
+                let next = list_next(rel, cls, blk)?;
+                let at = if blk >= from {
+                    unsafe { rehome_list_page(&mut ctx, cls, prev, blk)? }
+                } else {
+                    blk
+                };
+                if at != blk {
+                    moved += 1;
                 }
+                prev = at;
+                blk = next;
             }
-            Ok(())
-        })();
-        close_ctx_box(ctx);
-        res?;
-        *out_moved = moved;
+        }
         Ok(())
-    })
+    })();
+    close_ctx_box(ctx);
+    res?;
+    *out_moved = moved;
+    Ok(())
 }
 
 fn coalesce_into_classes(

@@ -206,27 +206,24 @@ pub unsafe fn sift_rs_cdf_build_batch(
 /// Releases all live staged items in `ord[lo..hi]`.
 ///
 /// # Safety
-/// `cd`, `ord`, and `err` must be valid.
+/// `cd`, `ord` must be valid.
 pub unsafe fn sift_rs_cdf_release_run(
     cd: *mut CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
     hi: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `cd` and `ord[lo..hi]` are valid.
-        unsafe {
-            let stage = &*cd;
-            for k in lo.max(0)..hi.max(lo) {
-                let idx = *ord.add(k as usize);
-                if !(*stage.items.add(idx as usize)).rec.is_null() {
-                    host_call(|eb| sift_rs_col_delta_stage_release(cd, idx, eb))?;
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `cd` and `ord[lo..hi]` are valid.
+    unsafe {
+        let stage = &*cd;
+        for k in lo.max(0)..hi.max(lo) {
+            let idx = *ord.add(k as usize);
+            if !(*stage.items.add(idx as usize)).rec.is_null() {
+                host_call(|eb| sift_rs_col_delta_stage_release(cd, idx, eb))?;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Computes the fallback split index for `rem` trailing live records in `ord[lo..hi]`,
@@ -251,7 +248,9 @@ pub unsafe fn sift_rs_cdf_split_fallback(
         }) as c_int
     };
     // SAFETY: releases `ord[lo..sp]`.
-    host_call(|eb| unsafe { sift_rs_cdf_release_run(cd, ord, lo, sp, eb) })?;
+    host_call(|eb| unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_cdf_release_run(cd, ord, lo, sp))
+    })?;
     // SAFETY: `sp_out` is writable.
     unsafe { *sp_out = sp };
     Ok(())

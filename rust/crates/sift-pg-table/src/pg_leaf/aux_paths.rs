@@ -227,7 +227,7 @@ pub unsafe fn pth_changed_try(rel: *mut sift_abi::HostRel) -> Result<(), sift_ho
     unsafe { crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let rid = crate::pg_leaf::rel_id(rel);
     unsafe { sift_f2_rel_invalidate(rid) };
-    host_try(|eb| unsafe { sift_r3_stage_note_uncommitted_layout(rel, eb) })?;
+    unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
     Ok(())
 }
 
@@ -315,9 +315,7 @@ pub unsafe fn pth_ready_try(
             let old = unsafe { sift_r3_mcxt_switch(tmp) };
             let chk_res = (|| -> Result<bool, SiftError> {
                 let mut part = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part, eb)
-                })?;
+                unsafe { sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part) }?;
                 let mut map_raw = ptr::null_mut();
                 host_try(|eb| unsafe {
                     sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp, &mut map_raw, eb)
@@ -381,12 +379,10 @@ pub unsafe fn blob_read_extents_try(
             let n = (target - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
             let mut buf = 0i32;
             let mut page = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page, eb)
-            })?;
-            let exp = host_try(|eb| unsafe {
-                sift_f2_pg_page_expect_try(rel, page, blk, u16::from(SIFT_PT_DATA), page_gen, 0, eb)
-            });
+            unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
+            let exp = unsafe {
+                sift_f2_pg_page_expect_try(rel, page, blk, u16::from(SIFT_PT_DATA), page_gen, 0)
+            };
             if let Err(e) = exp {
                 unsafe { sift_f2_pg_buf_unlock_release(buf) };
                 return Err(e);

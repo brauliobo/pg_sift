@@ -214,19 +214,9 @@ pub(crate) fn gbuf_ensure_chunks_impl(
             return Ok(0);
         }
         let mut out = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe {
-                sift_r3_lazy_granule_load(
-                    rel,
-                    lazy.cast::<CLazyGranule>(),
-                    chunks,
-                    nchunks,
-                    &mut out,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), chunks, nchunks, &mut out)
+        }?;
         return Ok(out);
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -439,7 +429,9 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     host_try_uninit(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            sift_r3_gb_granule_open_part_try(rel, part, hdr_buf.cast(), data_len, gd, &mut view, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_r3_gb_granule_open_part_try(rel, part, hdr_buf.cast(), data_len, gd, &mut view)
+            })
         }
     })?;
     // `view.chunks` is at offset 24 in `SiftGranuleView`.

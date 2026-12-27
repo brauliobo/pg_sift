@@ -30,19 +30,9 @@ pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
 
-use crate::f2::storage::build::hooks::{sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
-
-#[inline]
-unsafe fn sift_f2d_l0_dir_read_try(
-    io: *const c_void,
-    blk: u32,
-    dir_out: *mut CL0ShardDirData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::build::hooks::sift_f2d_l0_dir_read_try(io, blk, dir_out.cast(), err)
-    }
-}
+use crate::f2::storage::build::hooks::{
+    sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe,
+};
 
 use crate::f2::storage::build::granule_hooks::{
     sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
@@ -282,12 +272,8 @@ pub unsafe fn sift_rs_l0_dir_totals(
                     "sift: the L0 directory chain through block {anchor} loops back on itself"
                 )));
             }
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: reads next draining directory under SIFT_HOST_TRY.
-            let st = unsafe { sift_f2d_l0_dir_read_try(io, draining, &mut dir, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2d_l0_dir_read_try(io, draining, (&raw mut dir).cast()) }?;
         }
         // SAFETY: `out` is writable.
         unsafe { *out = totals };

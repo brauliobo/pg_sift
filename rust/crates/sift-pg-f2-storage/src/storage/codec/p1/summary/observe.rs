@@ -231,12 +231,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                     && (prb.n as u32) < sum.preagg_cap
                     && (prb.mem_bytes as usize) < sum.preagg_mem_cap
                 {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe {
-                            sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0, eb)
-                        }
-                    })?;
+                    unsafe { sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0) }?;
                     r += step;
                 }
             }
@@ -415,15 +410,12 @@ pub unsafe fn sift_r3_p1_summary_begin(
     budget: usize,
     seed: u64,
     out: *mut *mut CP1WorkerSummary,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sum = p1_summary_begin_impl(unsafe { &*f }, budget, seed)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = sum };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let sum = p1_summary_begin_impl(unsafe { &*f }, budget, seed)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = sum };
+    Ok(())
 }
 
 /// # Safety
@@ -431,15 +423,12 @@ pub unsafe fn sift_r3_p1_summary_begin(
 pub unsafe fn sift_r3_p1_summary_observe_rowbuf(
     sum: *mut CP1WorkerSummary,
     rb: *const CRowBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if sum.is_null() || rb.is_null() {
-            return Ok(());
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        p1_summary_observe_rowbuf_impl(unsafe { &mut *sum }, unsafe { &*rb })
-    })
+) -> Result<(), sift_host::SiftError> {
+    if sum.is_null() || rb.is_null() {
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    p1_summary_observe_rowbuf_impl(unsafe { &mut *sum }, unsafe { &*rb })
 }
 
 /// # Safety
@@ -448,16 +437,13 @@ pub unsafe fn sift_r3_p1_summary_serialize(
     sum: *const CP1WorkerSummary,
     out_ptr: *mut *mut c_void,
     out_len: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let (p, l) = p1_summary_serialize_impl(unsafe { &*sum })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *out_ptr = p;
-            *out_len = l;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let (p, l) = p1_summary_serialize_impl(unsafe { &*sum })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *out_ptr = p;
+        *out_len = l;
+    }
+    Ok(())
 }

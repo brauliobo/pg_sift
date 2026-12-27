@@ -30,14 +30,12 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw sift_rs_srcfold_get_raise(st: *const c_void, col_out: *mut i32, tag_out: *mut u64) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_load_vecs(
+    fallible sift_rs_srcfold_load_vecs(
         st: *const c_void,
         dst_vecs: *mut crate::host::types::agg::CSiftVec,
         src_vecs: *const crate::host::types::agg::CSiftVec,
         ctx: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, u32, u64, u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        cb: unsafe extern "C" fn(*mut c_void, u32, u64, u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus);
     #[cfg(feature = "host-pg")]
     raw sift_rs_srcfold_merge_gran(st: *mut c_void, stats: *mut u64, cur: *const u64);
     #[cfg(feature = "host-pg")]
@@ -49,7 +47,7 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     safe sift_rs_srcfold_state_new() -> *mut c_void;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_srcfold_take_raises(
+    fallible sift_rs_srcfold_take_raises(
         st: *mut c_void,
         bs: *mut crate::host::types::agg::CSiftBatchSel,
         raises: *const *const u64,
@@ -59,9 +57,7 @@ host_group! { sys: SysHost {
         tags: *const u64,
         gated_scratch: *mut u64,
         ctx: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, u32, u64, u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        cb: unsafe extern "C" fn(*mut c_void, u32, u64, u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus);
     #[cfg(feature = "host-pg")]
     raw sift_dsm_list(i: i32, name: *mut c_char, size: *mut u64) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]

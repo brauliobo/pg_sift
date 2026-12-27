@@ -43,13 +43,13 @@ pub(super) unsafe extern "C" fn route_ambuild(
     info: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_col_route_ambuild(heap, index, info, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
+            sift_rs_col_route_ambuild(heap, index, info, out)
         })
     }
 }
 pub(super) unsafe extern "C" fn route_ambuildempty(index: *mut sift_abi::HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_col_route_ambuildempty(index, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_route_ambuildempty(index)) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn route_aminsert(
@@ -63,8 +63,8 @@ pub(super) unsafe extern "C" fn route_aminsert(
     ii: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            sift_rs_col_route_aminsert(index, v, n, tid, heap, u, ch, ii, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
+            sift_rs_col_route_aminsert(index, v, n, tid, heap, u, ch, ii, out)
         })
     }
 }
@@ -76,8 +76,8 @@ pub(super) unsafe extern "C" fn route_ambulkdelete(
 ) -> *mut c_void {
     let idx = unsafe { *(info.cast::<*mut c_void>()) };
     unsafe {
-        pg_rs_call_out(idx.cast(), ptr::null_mut(), |out, eb| {
-            sift_rs_col_route_ambulkdelete(idx.cast(), info, s, cb, cs, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx.cast(), ptr::null_mut(), |out| {
+            sift_rs_col_route_ambulkdelete(idx.cast(), info, s, cb, cs, out)
         })
     }
 }
@@ -87,8 +87,8 @@ pub(super) unsafe extern "C" fn route_amvacuumcleanup(
 ) -> *mut c_void {
     let idx = unsafe { *(info.cast::<*mut c_void>()) };
     unsafe {
-        pg_rs_call_out(idx.cast(), ptr::null_mut(), |out, eb| {
-            sift_rs_col_route_amvacuumcleanup(idx.cast(), info, s, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx.cast(), ptr::null_mut(), |out| {
+            sift_rs_col_route_amvacuumcleanup(idx.cast(), info, s, out)
         })
     }
 }
@@ -111,8 +111,8 @@ pub(super) unsafe extern "C" fn route_amcostestimate(
 }
 pub(super) unsafe extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_col_route_ambuildphasename(phase, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_col_route_ambuildphasename(phase, out)
         })
     }
 }
@@ -125,8 +125,8 @@ pub(super) unsafe extern "C" fn route_ambeginscan(
     no: c_int,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_col_route_ambeginscan(index, nk, no, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
+            sift_rs_col_route_ambeginscan(index, nk, no, out)
         })
     }
 }
@@ -135,8 +135,8 @@ pub(super) unsafe extern "C" fn route_amcanreturn(
     attno: c_int,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            sift_rs_col_route_amcanreturn(index, attno, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
+            sift_rs_col_route_amcanreturn(index, attno, out)
         })
     }
 }
@@ -144,7 +144,9 @@ pub(super) unsafe extern "C" fn route_amcanreturn(
 // ---- Reloption string validators ----
 
 unsafe extern "C" fn validate_option<const ID: c_int>(v: *const c_char) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_validate_opt(ID, v, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_validate_opt(ID, v))
+    };
 }
 
 #[unsafe(no_mangle)]
@@ -196,8 +198,8 @@ pub struct CChainRootsPrefix {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn am_col_amoptions(ro: usize, validate: bool) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_col_amoptions(ro, validate, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_col_amoptions(ro, validate, out)
         })
     }
 }
@@ -439,8 +441,8 @@ pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(
     before: usize,
 ) {
     unsafe {
-        pg_rs_call(idx, |eb| {
-            sift_rs_col_warn_f2_deprecated_relopts(idx, before, eb)
+        sift_pg_base::pg::frame::pg_result(idx, || {
+            sift_rs_col_warn_f2_deprecated_relopts(idx, before)
         })
     };
 }
@@ -450,8 +452,6 @@ pub unsafe extern "C" fn sift_col_warn_f2_build_relopts(
     idx: *mut sift_abi::HostRel,
 ) {
     unsafe {
-        pg_rs_call(idx, |eb| {
-            sift_rs_col_warn_f2_build_relopts(h.cast(), idx, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_build_relopts(h.cast(), idx))
     };
 }

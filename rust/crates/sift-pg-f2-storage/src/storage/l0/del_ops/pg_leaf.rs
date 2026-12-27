@@ -31,7 +31,6 @@ use crate::f2::storage::l0::del_ops::{
     sift_r3_del_page_get_used,
 };
 use crate::f2::storage::l0::delvec::CChainStamp;
-use crate::guard::host_try;
 
 pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
@@ -122,9 +121,7 @@ pub(crate) unsafe fn meta_new_inner(
 ) -> Result<CMetaNew, SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;
     if !guard.is_null() {
-        host_try(|eb| unsafe {
-            sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, &mut blk, eb)
-        })?;
+        unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, &mut blk) }?;
     } else {
         blk = crate::f2::manifest::fsm_rt_release::alloc_meta_page_top_inner(rel)?;
     }
@@ -520,9 +517,7 @@ pub(super) unsafe fn write_chain_pages_inner(
         if commit {
             let mut st = CChainStamp::default();
             if cur != INVALID_BLOCK_NUMBER {
-                host_try(|eb| unsafe {
-                    sift_r3_pend_del_stamp(rel, part_id, cur, SIFT_PD_CHAIN_ALL, &mut st, eb)
-                })?;
+                unsafe { sift_r3_pend_del_stamp(rel, part_id, cur, SIFT_PD_CHAIN_ALL, &mut st) }?;
             }
             let mut edit = CSiftManifestEdit::default();
             edit.part_id = part_id;

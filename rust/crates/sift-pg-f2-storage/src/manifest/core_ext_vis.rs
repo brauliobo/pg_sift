@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
 /// FFI entrypoint for `sift_extlist_write_guarded`.
 ///
 /// # Safety
-/// `rel`, `ext`, `out_head` must be valid; `guard` and `err` valid or null.
+/// `rel`, `ext`, `out_head` must be valid; `guard` valid or null.
 pub unsafe fn sift_rs_extlist_write_guarded(
     rel: *mut HostRel,
     part_gen: u64,
@@ -132,36 +132,33 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     n: c_int,
     guard: *mut c_void,
     out_head: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut head = INVALID_BLOCK_NUMBER;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_extlist_chain_write_try(
-                    rel,
-                    n,
-                    SIFT_EXTLIST_CAP as c_int,
-                    guard,
-                    part_gen,
-                    part_id,
-                    ext,
-                    &mut head,
-                    eb,
-                )
-            }
-        })?;
+) -> Result<(), sift_host::SiftError> {
+    let mut head = INVALID_BLOCK_NUMBER;
+    crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_head = head };
-        Ok(())
-    })
+        unsafe {
+            sift_r3_extlist_chain_write_try(
+                rel,
+                n,
+                SIFT_EXTLIST_CAP as c_int,
+                guard,
+                part_gen,
+                part_id,
+                ext,
+                &mut head,
+                eb,
+            )
+        }
+    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_head = head };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_extlist_read`.
 ///
 /// # Safety
-/// `rel` and `out_ext` must be valid; `pages`, `npages`, `err` valid or null.
+/// `rel` and `out_ext` must be valid; `pages`, `npages` valid or null.
 pub unsafe fn sift_rs_extlist_read(
     rel: *mut HostRel,
     head: u32,
@@ -171,54 +168,51 @@ pub unsafe fn sift_rs_extlist_read(
     pages: *mut *mut u32,
     npages: *mut c_int,
     out_ext: *mut *mut CSiftExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let count = n.max(1) as usize;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if n < 0 || !unsafe { sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) } {
-            return Err(corrupt_err(format!(
-                "The part {part_gen} names {n} extents, more than one allocation holds."
-            )));
-        }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cx = unsafe { sift_r3_current_mcxt() };
-        let ext_buf: *mut CSiftExtent =
+) -> Result<(), sift_host::SiftError> {
+    let count = n.max(1) as usize;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    if n < 0 || !unsafe { sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) } {
+        return Err(corrupt_err(format!(
+            "The part {part_gen} names {n} extents, more than one allocation holds."
+        )));
+    }
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let cx = unsafe { sift_r3_current_mcxt() };
+    let ext_buf: *mut CSiftExtent =
 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
 unsafe { try_alloc(cx, count * size_of::<CSiftExtent>(), false, false)?.cast() };
-        let pages_buf: *mut u32 = if pages.is_null() {
-            ptr::null_mut()
-        } else {
-            let p: *mut u32 =
+    let pages_buf: *mut u32 = if pages.is_null() {
+        ptr::null_mut()
+    } else {
+        let p: *mut u32 =
 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
 unsafe { try_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *pages = p };
-            p
-        };
-        let mut got: c_int = 0;
-        let mut np: c_int = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_extlist_chain_read_try(
-                    rel, head, part_gen, part_id, n, ext_buf, pages_buf, &mut got, &mut np, eb,
-                )
-            }
-        })?;
-        if got != n {
-            return Err(corrupt_err(format!(
-                "The extent list of part {part_gen} holds {got} extents, its header says {n}."
-            )));
-        }
-        if !npages.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *npages = np };
-        }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ext = ext_buf };
-        Ok(())
-    })
+        unsafe { *pages = p };
+        p
+    };
+    let mut got: c_int = 0;
+    let mut np: c_int = 0;
+    crate::guard::host_try(|eb| {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_extlist_chain_read_try(
+                rel, head, part_gen, part_id, n, ext_buf, pages_buf, &mut got, &mut np, eb,
+            )
+        }
+    })?;
+    if got != n {
+        return Err(corrupt_err(format!(
+            "The extent list of part {part_gen} holds {got} extents, its header says {n}."
+        )));
+    }
+    if !npages.is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { *npages = np };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_ext = ext_buf };
+    Ok(())
 }
 
 /* ---- vis.c ---- */

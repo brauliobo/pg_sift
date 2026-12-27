@@ -203,9 +203,7 @@ fn cdf_table_fallback(
 ) -> Result<(), SiftError> {
     let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
     let mut ts = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts, eb)
-    })?;
+    unsafe { sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts) }?;
     let mut fb_io = CSiftF2PgIo {
         a: 0,
         p0: rel.cast(),
@@ -301,16 +299,15 @@ fn cdf_table_fallback(
                 let mut ok = [0u8; SIFT_BOUND_BYTES];
                 let nks = (store.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS);
                 if nks == 0 {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_r3_row_key(
                             ptr::from_ref(&store.spec).cast(),
                             ptr::null(),
                             ct,
                             true,
                             ok.as_mut_ptr(),
-                            eb,
                         )
-                    })?;
+                    }?;
                 } else {
                     let mut kc = vec![unsafe { zeroed::<CSiftCell>() }; ncols];
                     for i in 0..nks {
@@ -332,16 +329,15 @@ fn cdf_table_fallback(
                             )?;
                         }
                     }
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_r3_row_key(
                             ptr::from_ref(&store.spec).cast(),
                             kc.as_ptr().cast(),
                             ct,
                             true,
                             ok.as_mut_ptr(),
-                            eb,
                         )
-                    })?;
+                    }?;
                 }
                 let mut p: *const u8 = unsafe { it.rec.add(size_of::<CSiftColDeltaEntryHdr>()) };
                 let end: *const u8 = unsafe { it.rec.add(usize::from(h.rec_bytes)) };
@@ -422,9 +418,7 @@ fn cdf_table_fallback(
                         elem.as_ptr().cast()
                     },
                 )?;
-                host_try(|eb| unsafe {
-                    sift_r3_stage_delete_update(ts, ok.as_ptr(), ct, nt, by, eb)
-                })?;
+                unsafe { sift_r3_stage_delete_update(ts, ok.as_ptr(), ct, nt, by) }?;
                 unsafe {
                     sift_tbl_f2_record_update(rel, ct, nt, by.xid, by.cid);
                     sift_tbl_f2_publish_staged(
@@ -509,16 +503,15 @@ fn cdf_run_stable(
     preads: &mut u64,
 ) -> Result<bool, SiftError> {
     let mut found = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_del_manifest_find_entry_try(
             rel,
             e.part_id,
             e.key_lo.as_ptr(),
             ptr::from_mut(locked).cast(),
             &mut found,
-            eb,
         )
-    })?;
+    }?;
     if !found {
         return Ok(false);
     }
@@ -551,7 +544,7 @@ fn cdf_release_and_gate(
     lo: c_int,
     hi: c_int,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_rs_cdf_release_run(cd_p, ord, lo, hi, eb) })?;
+    unsafe { sift_rs_cdf_release_run(cd_p, ord, lo, hi) }?;
     let _ = cd_op(
         2,
         &mut CSiftF2PgIo {
@@ -604,16 +597,15 @@ pub unsafe fn cdf_flush_part_try(
             let mut locked: CSiftPartitionEntry = unsafe { zeroed() };
             let mut found = false;
             if attempt == 0 {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_r3_del_manifest_find_entry_try(
                         rel,
                         pid,
                         klo.as_ptr(),
                         ptr::from_mut(&mut e).cast(),
                         &mut found,
-                        eb,
                     )
-                })?;
+                }?;
             }
             let fast = attempt == 0
                 && found
@@ -624,16 +616,15 @@ pub unsafe fn cdf_flush_part_try(
                 unsafe { *pr += 1 };
                 let parts_opt = {
                     let _g = StructReadGuard::begin(rel)?;
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_r3_del_manifest_find_entry_try(
                             rel,
                             pid,
                             klo.as_ptr(),
                             ptr::from_mut(&mut e).cast(),
                             &mut found,
-                            eb,
                         )
-                    })?;
+                    }?;
                     if found {
                         read_parts_vec(
                             rel,
@@ -777,9 +768,7 @@ pub unsafe fn cdf_flush_part_try(
                     } else {
                         cdf_table_fallback(rel, store_p, cd, ord, lo, hi)?;
                     }
-                    host_try(|eb| unsafe {
-                        sift_rs_cdf_release_run(cd_p.cast(), ord, lo, hi, eb)
-                    })?;
+                    unsafe { sift_rs_cdf_release_run(cd_p.cast(), ord, lo, hi) }?;
                     unsafe { *mo = 0 };
                     done_early = true;
                     break;

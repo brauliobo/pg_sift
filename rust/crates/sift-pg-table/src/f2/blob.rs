@@ -5,12 +5,10 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 
 pub use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::cstr_str;
-use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD};
 const SIFT_TBL_BLOB_MAX: u32 = 0x3FFF_FFFF;
@@ -122,7 +120,7 @@ pub unsafe fn sift_rs_tbl_blob_spill_rows(
     rb: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: runs blob spill with PG_TRY cleanup inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_blob_spill_rows_try(rel, rb, eb) })?;
+    unsafe { sift_r3_blob_spill_rows_try(rel, rb) }?;
     Ok(())
 }
 
@@ -197,16 +195,13 @@ pub unsafe fn sift_rs_tbl_blob_release_ref(
     ref_bytes: *const c_char,
     ref_len: u32,
     release: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes, ref_len)?;
-        for ext in &exts {
-            // SAFETY: appends extent to `SiftExtVec` inside `SIFT_HOST_TRY`.
-            unsafe { blob_ext_vec_add_try(release, ext) }?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes, ref_len)?;
+    for ext in &exts {
+        // SAFETY: appends extent to `SiftExtVec` inside `SIFT_HOST_TRY`.
+        unsafe { blob_ext_vec_add_try(release, ext) }?;
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_blob_reclaim`.

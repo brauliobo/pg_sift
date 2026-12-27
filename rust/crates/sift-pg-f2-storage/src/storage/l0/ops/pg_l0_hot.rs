@@ -229,9 +229,8 @@ unsafe fn flush_if_wanted(
         let store = store_open_impl(rel)?;
         let spec = unsafe { stor_store_info(store.cast(), 1).p[3] };
         let mut flushed = false;
-        let res = host_try(|eb| unsafe {
-            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, dir, &mut flushed, eb)
-        });
+        let res =
+            unsafe { sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, dir, &mut flushed) };
         if !flushed {
             let _ = sh.flush_wanted.compare_exchange(
                 SIFT_L0_FLUSH_RUNNING,
@@ -516,7 +515,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             }
             let mut d =
                 unsafe { core::mem::zeroed::<crate::f2::storage::l0::uniq::CL0ShardDirData>() };
-            host_try(|eb| unsafe { sift_r3_l0_dir_read(&h.io, dir, &mut d, eb) })?;
+            unsafe { sift_r3_l0_dir_read(&h.io, dir, &mut d) }?;
             let d_gc: GcL0ShardDirData = unsafe { ptr::read((&raw const d).cast()) };
             let totals = unsafe { sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false) };
             let empty_b = if anchor == INVALID_BLOCK_NUMBER {

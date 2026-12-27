@@ -463,11 +463,7 @@ unsafe fn check_sections(
         unsafe { sift_rs_tid_hash_check(rel, (part as *const CSiftPart).cast(), part.hdr.nrows) }?;
     }
     if has_sec(SEC_ROW_PACK) {
-        // SAFETY: `sift_f2s3_chk_row_pack_try` uses `SIFT_HOST_TRY`.
-        let st = unsafe { sift_f2s3_chk_row_pack_try(rel, part, part.hdr.nrows, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2s3_chk_row_pack_try(rel, part, part.hdr.nrows) }?;
     }
     if has_sec(SEC_DYN_JSONB) {
         // SAFETY: `rel` and `part` are valid.
@@ -599,8 +595,7 @@ pub(crate) unsafe fn check_part_impl(
             // SAFETY: `CGranuleView` is POD.
             let mut gv: CGranuleView = unsafe { zeroed() };
             let mut tids = ptr::null_mut();
-            // SAFETY: `sift_f2s3_chk_read_gran_try` uses `SIFT_HOST_TRY`.
-            let st = unsafe {
+            unsafe {
                 sift_f2s3_chk_read_gran_try(
                     rel,
                     part,
@@ -609,12 +604,8 @@ pub(crate) unsafe fn check_part_impl(
                     &mut gd,
                     &mut gv,
                     &mut tids,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
             // SAFETY: `cc` and `gv` are valid.
             unsafe { check_chunks(&mut cc, &gv, g)? };
 
@@ -623,20 +614,15 @@ pub(crate) unsafe fn check_part_impl(
             for k in 0..nint {
                 // SAFETY: `k < nint <= nsort`.
                 let col = unsafe { *spec.sort_cols.add(k) } as c_int;
-                // SAFETY: `sift_f2s3_chk_gran_ints_try` uses `SIFT_HOST_TRY`.
-                let st = unsafe {
+                unsafe {
                     sift_f2s3_chk_gran_ints_try(
                         &gv,
                         col,
                         c_int::from(gd.nrows),
                         &mut int_ptrs[k],
                         &mut null_ptrs[k],
-                        &mut eb,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                }?;
             }
             let nr = usize::from(gd.nrows);
             let mut val_slices = [&[][..]; SIFT_KEY_ORDER_MAX];
@@ -693,10 +679,7 @@ pub(crate) unsafe fn check_part_impl(
     // SAFETY: `rel`, `spec`, `part`, `d` are valid.
     unsafe {
         check_sketches(rel, &spec, part, d)?;
-        let st = sift_rs_f2_check_section_sums(rel, part_ptr.cast(), &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_rs_f2_check_section_sums(rel, part_ptr.cast())?;
         check_sections(rel, &spec, d, part, e.part_id as u32, granule_rows)?;
     }
     Ok(())

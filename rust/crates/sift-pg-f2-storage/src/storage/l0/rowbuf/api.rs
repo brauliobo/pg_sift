@@ -51,8 +51,8 @@ pub unsafe extern "C" fn sift_rowbuf_add(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rowbuf_add(rb, tid, xmin, cmin, subxid, key, cells, elem, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_rowbuf_add(rb, tid, xmin, cmin, subxid, key, cells, elem)
         });
     }
 }
@@ -69,8 +69,8 @@ pub unsafe fn sift_rowbuf_copy_row(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rowbuf_copy_row(dst, src, r, xmin, cmin, subxid, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_rowbuf_copy_row(dst, src, r, xmin, cmin, subxid)
         });
     }
 }
@@ -110,7 +110,7 @@ pub unsafe fn sift_rowbuf_add_granule(
     let nrows = unsafe { (*(*v).hdr).nrows as c_int };
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_r3_rowbuf_add_granule_ex(
                 rb,
                 v,
@@ -121,7 +121,6 @@ pub unsafe fn sift_rowbuf_add_granule(
                 0,
                 nrows,
                 ptr::null(),
-                eb,
             )
         });
     }
@@ -141,19 +140,8 @@ pub unsafe fn sift_rowbuf_add_granule_mapped(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rowbuf_add_granule_ex(
-                rb,
-                v,
-                vers,
-                spec,
-                code_map,
-                remap,
-                r0,
-                r1,
-                ptr::null(),
-                eb,
-            )
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_r3_rowbuf_add_granule_ex(rb, v, vers, spec, code_map, remap, r0, r1, ptr::null())
         });
     }
 }
@@ -170,7 +158,7 @@ pub unsafe fn sift_rowbuf_add_granule_rows(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_r3_rowbuf_add_granule_ex(
                 rb,
                 v,
@@ -181,7 +169,6 @@ pub unsafe fn sift_rowbuf_add_granule_rows(
                 r0,
                 r1,
                 want,
-                eb,
             )
         });
     }
@@ -200,7 +187,7 @@ pub unsafe fn sift_rowbuf_add_granule_cols(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_r3_rowbuf_add_granule_ex(
                 rb,
                 v,
@@ -211,7 +198,6 @@ pub unsafe fn sift_rowbuf_add_granule_cols(
                 r0,
                 r1,
                 want,
-                eb,
             )
         });
     }
@@ -227,7 +213,7 @@ pub unsafe extern "C" fn sift_rowbuf_cluster(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |m, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |m| {
             sift_r3_rowbuf_cluster_ex(
                 rb,
                 spec,
@@ -237,7 +223,6 @@ pub unsafe extern "C" fn sift_rowbuf_cluster(
                 false,
                 ptr::null_mut(),
                 m,
-                eb,
             )
         })
     }
@@ -253,18 +238,8 @@ pub unsafe fn sift_rowbuf_cluster_gated(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |m, eb| {
-            sift_r3_rowbuf_cluster_ex(
-                rb,
-                spec,
-                tier,
-                gate,
-                ptr::null(),
-                false,
-                ptr::null_mut(),
-                m,
-                eb,
-            )
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |m| {
+            sift_r3_rowbuf_cluster_ex(rb, spec, tier, gate, ptr::null(), false, ptr::null_mut(), m)
         })
     }
 }
@@ -280,7 +255,7 @@ pub unsafe fn sift_rowbuf_cluster_compact(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |m, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |m| {
             sift_r3_rowbuf_cluster_ex(
                 rb,
                 spec,
@@ -290,7 +265,6 @@ pub unsafe fn sift_rowbuf_cluster_compact(
                 true,
                 cross_granule_out,
                 m,
-                eb,
             )
         })
     }

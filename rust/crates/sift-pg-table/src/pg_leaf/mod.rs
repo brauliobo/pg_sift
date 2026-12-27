@@ -249,9 +249,7 @@ pub fn stage_add_packed(
     cells: *const c_void,
     elems: *const c_void,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe {
-        crate::host::sift_r3_stage_add(rel, ts, key, tid, by, cells.cast(), elems.cast(), eb)
-    })
+    unsafe { crate::host::sift_r3_stage_add(rel, ts, key, tid, by, cells.cast(), elems.cast()) }
 }
 
 pub unsafe fn cd_cb_read_try(

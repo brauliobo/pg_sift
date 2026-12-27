@@ -13,7 +13,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::{
     host::sys::sift_rs_srcfold_any_gated, host::sys::sift_rs_srcfold_begin_batch,
     host::sys::sift_rs_srcfold_get_raise, host::sys::sift_rs_srcfold_load_vecs,
@@ -55,9 +54,7 @@ fn take_raises(
     scratch: *mut u64,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe {
-        sift_rs_srcfold_take_raises(rs, bs, raises, ncols, kind, rows, tags, scratch, f, cb, eb)
-    })
+    unsafe { sift_rs_srcfold_take_raises(rs, bs, raises, ncols, kind, rows, tags, scratch, f, cb) }
 }
 
 pub unsafe fn srcfold_new_driver(
@@ -138,7 +135,7 @@ pub unsafe fn srcfold_batch_driver(
     let tags = fold_columns.tags.cast::<u64>();
     let scratch = fold_columns.scratch.cast::<u64>();
     let has_bq_uncast = fold_columns.uncast;
-    host_try(|heb| unsafe { sift_rs_srcfold_load_vecs(rs, vecs, b_col, f, cb, heb) })?;
+    unsafe { sift_rs_srcfold_load_vecs(rs, vecs, b_col, f, cb) }?;
     if has_bq_prefix {
         unsafe { pg_leaf!(granules::sift_cm_fold_prefix, f) }?;
     }

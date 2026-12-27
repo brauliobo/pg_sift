@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::{
     CHAIN_INVALID_BLOCK, CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp,
@@ -19,7 +19,6 @@ use sift_table_am::chain_cache::{
 };
 
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::ffi_guard;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -192,147 +191,144 @@ pub unsafe fn sift_rs_pend_del_log(
     captured_version: u64,
     epoch: u64,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads relation & partition entry metadata.
-        let info = unsafe { read_cc_rel_info(rel, entry) };
-        let pd_head = if !info.tail_backed || info.tail_or_pd == CHAIN_INVALID_BLOCK {
-            info.tail_or_pd
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads relation & partition entry metadata.
+    let info = unsafe { read_cc_rel_info(rel, entry) };
+    let pd_head = if !info.tail_backed || info.tail_or_pd == CHAIN_INVALID_BLOCK {
+        info.tail_or_pd
+    } else {
+        let memo_hit = if !info.recovery {
+            CC.with(|c| {
+                c.borrow().pd_memo_lookup(
+                    info.loc,
+                    info.part_id,
+                    info.tail_or_pd,
+                    info.mgen,
+                    info.appends,
+                )
+            })
         } else {
-            let memo_hit = if !info.recovery {
-                CC.with(|c| {
-                    c.borrow().pd_memo_lookup(
-                        info.loc,
-                        info.part_id,
-                        info.tail_or_pd,
-                        info.mgen,
-                        info.appends,
-                    )
-                })
-            } else {
-                None
-            };
-            if let Some(h) = memo_hit {
-                h
-            } else {
-                let mut h = CHAIN_INVALID_BLOCK;
-                unsafe { cc_read_pd_head_try(rel, entry, captured_version, &mut h) }?;
-                if !info.recovery {
-                    CC.with(|c| {
-                        c.borrow_mut().pd_memo_store(PdHeadMemo {
-                            loc: info.loc,
-                            part_id: info.part_id,
-                            manifest_gen: info.mgen,
-                            appends: info.appends,
-                            relhash: info.relhash,
-                            tail_blk: info.tail_or_pd,
-                            pd_head: h,
-                            valid: true,
-                        });
-                    });
-                }
-                h
-            }
+            None
         };
+        if let Some(h) = memo_hit {
+            h
+        } else {
+            let mut h = CHAIN_INVALID_BLOCK;
+            unsafe { cc_read_pd_head_try(rel, entry, captured_version, &mut h) }?;
+            if !info.recovery {
+                CC.with(|c| {
+                    c.borrow_mut().pd_memo_store(PdHeadMemo {
+                        loc: info.loc,
+                        part_id: info.part_id,
+                        manifest_gen: info.mgen,
+                        appends: info.appends,
+                        relhash: info.relhash,
+                        tail_blk: info.tail_or_pd,
+                        pd_head: h,
+                        valid: true,
+                    });
+                });
+            }
+            h
+        }
+    };
 
-        if pd_head == CHAIN_INVALID_BLOCK {
+    if pd_head == CHAIN_INVALID_BLOCK {
+        // SAFETY: caller provides writable `out`.
+        unsafe { *out = ptr::null() };
+        return Ok(());
+    }
+
+    let key = ChainKey {
+        part_id: info.part_id,
+        loc: info.loc,
+        head: pd_head,
+    };
+
+    if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
+        if found.is_probe {
+            // SAFETY: updates probe relation pointer for this backend lookup.
+            unsafe { cc_pd_set_probe_rel(found.log, rel) };
+        }
+        if epoch != 0 && found.checked_epoch == epoch {
+            if !is_uncached {
+                touch_key(&key);
+            }
             // SAFETY: caller provides writable `out`.
-            unsafe { *out = ptr::null() };
+            unsafe { *out = found.log };
             return Ok(());
         }
-
-        let key = ChainKey {
-            part_id: info.part_id,
-            loc: info.loc,
-            head: pd_head,
-        };
-
-        if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
-            if found.is_probe {
-                // SAFETY: updates probe relation pointer for this backend lookup.
-                unsafe { cc_pd_set_probe_rel(found.log, rel) };
+        let mut now_stamp = CPageStamp::default();
+        unsafe { cc_stamp_read_try(rel, found.stamp.blk, &mut now_stamp) }?;
+        if ChainPageStamp::from(now_stamp) == found.stamp {
+            if is_uncached {
+                CC.with(|c| {
+                    if let Some(u) = &mut c.borrow_mut().uncached_pd {
+                        u.checked_epoch = epoch;
+                    }
+                });
+            } else {
+                CC.with(|c| {
+                    if let Some(s) = c.borrow_mut().get_mut(&key) {
+                        s.checked_epoch = epoch;
+                    }
+                });
+                touch_key(&key);
             }
-            if epoch != 0 && found.checked_epoch == epoch {
-                if !is_uncached {
-                    touch_key(&key);
-                }
-                // SAFETY: caller provides writable `out`.
-                unsafe { *out = found.log };
-                return Ok(());
-            }
-            let mut now_stamp = CPageStamp::default();
-            unsafe { cc_stamp_read_try(rel, found.stamp.blk, &mut now_stamp) }?;
-            if ChainPageStamp::from(now_stamp) == found.stamp {
-                if is_uncached {
-                    CC.with(|c| {
-                        if let Some(u) = &mut c.borrow_mut().uncached_pd {
-                            u.checked_epoch = epoch;
-                        }
-                    });
-                } else {
-                    CC.with(|c| {
-                        if let Some(s) = c.borrow_mut().get_mut(&key) {
-                            s.checked_epoch = epoch;
-                        }
-                    });
-                    touch_key(&key);
-                }
-                // SAFETY: caller provides writable `out`.
-                unsafe { *out = found.log };
-                return Ok(());
-            }
-            let dropped = CC.with(|c| {
-                let mut st = c.borrow_mut();
-                if is_uncached {
-                    st.take_uncached(false)
-                } else {
-                    st.remove_slot(&key)
-                }
-            });
-            delete_slot_cx(dropped);
+            // SAFETY: caller provides writable `out`.
+            unsafe { *out = found.log };
+            return Ok(());
         }
+        let dropped = CC.with(|c| {
+            let mut st = c.borrow_mut();
+            if is_uncached {
+                st.take_uncached(false)
+            } else {
+                st.remove_slot(&key)
+            }
+        });
+        delete_slot_cx(dropped);
+    }
 
-        let mut cx: *mut c_void = ptr::null_mut();
-        let mut log_ptr: *mut c_void = ptr::null_mut();
-        let mut stamp = CPageStamp::default();
-        let mut is_probe = false;
-        let mut stable = false;
-        unsafe {
-            cc_pd_load_try(
-                rel,
-                entry,
-                pd_head,
-                &mut cx,
-                &mut log_ptr,
-                &mut stamp,
-                &mut is_probe,
-                &mut stable,
-            )
-        }?;
-        let slot = HostSlot {
-            key,
-            cx,
-            log: log_ptr,
-            is_probe,
-            ready: stable,
-            relhash: info.relhash,
-            manifest_gen: info.mgen,
-            tail_seq: 0,
-            stamp: stamp.into(),
-            appends: 0,
-            checked_epoch: epoch,
-            tick: 0,
-        };
-        let ret_ptr = if !stable || is_probe {
-            install_uncached(false, slot)
-        } else {
-            cc_commit_or_uncached(false, slot)
-        };
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = ret_ptr };
-        Ok(())
-    })
+    let mut cx: *mut c_void = ptr::null_mut();
+    let mut log_ptr: *mut c_void = ptr::null_mut();
+    let mut stamp = CPageStamp::default();
+    let mut is_probe = false;
+    let mut stable = false;
+    unsafe {
+        cc_pd_load_try(
+            rel,
+            entry,
+            pd_head,
+            &mut cx,
+            &mut log_ptr,
+            &mut stamp,
+            &mut is_probe,
+            &mut stable,
+        )
+    }?;
+    let slot = HostSlot {
+        key,
+        cx,
+        log: log_ptr,
+        is_probe,
+        ready: stable,
+        relhash: info.relhash,
+        manifest_gen: info.mgen,
+        tail_seq: 0,
+        stamp: stamp.into(),
+        appends: 0,
+        checked_epoch: epoch,
+        tick: 0,
+    };
+    let ret_ptr = if !stable || is_probe {
+        install_uncached(false, slot)
+    } else {
+        cc_commit_or_uncached(false, slot)
+    };
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = ret_ptr };
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_log_fits`.

@@ -20,7 +20,6 @@ use crate::c_host::{
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::ffi_guard;
 use crate::host::SiftPreaggPlan;
 use crate::host::sift_preagg_v2_bytes_fit;
 use crate::host::{
@@ -477,152 +476,145 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
     ng: u32,
     len_out: *mut u64,
     out_sec: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid writable `CPreaggBuild`; `sift_preagg_v2_grow` is in Rust too.
-        unsafe { sift_preagg_v2_grow(b, ng) };
-        // SAFETY: `b` is valid.
-        let bld = unsafe { &mut *b };
-        let nc = bld.plan.ncubes.max(0) as usize;
-        let mut cube = [bld.plan.cube[0]; SIFT_PREAGG_MAX_CUBES];
-        cube[..nc].copy_from_slice(&bld.plan.cube[..nc]);
-        for (dst, &flag) in cube.iter_mut().zip(&bld.cube_flags).take(nc) {
-            dst.flags |= flag;
-        }
-        #[cfg(feature = "testing")]
-        let rev = bld.reverse_dims;
-        #[cfg(not(feature = "testing"))]
-        let rev = false;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` is valid writable `CPreaggBuild`; `sift_preagg_v2_grow` is in Rust too.
+    unsafe { sift_preagg_v2_grow(b, ng) };
+    // SAFETY: `b` is valid.
+    let bld = unsafe { &mut *b };
+    let nc = bld.plan.ncubes.max(0) as usize;
+    let mut cube = [bld.plan.cube[0]; SIFT_PREAGG_MAX_CUBES];
+    cube[..nc].copy_from_slice(&bld.plan.cube[..nc]);
+    for (dst, &flag) in cube.iter_mut().zip(&bld.cube_flags).take(nc) {
+        dst.flags |= flag;
+    }
+    #[cfg(feature = "testing")]
+    let rev = bld.reverse_dims;
+    #[cfg(not(feature = "testing"))]
+    let rev = false;
 
-        let sec = if bld.sealed == 0 && bld.rank.is_null() && !rev {
-            // SAFETY: pure Rust helper in `f2c_preagg_derived_ffi::preagg_soa_pack`.
-            unsafe {
-                sift_preagg_v2_assemble(
-                    bld.plan.ncubes,
-                    cube.as_ptr(),
-                    bld.plan.sketches.as_ptr().cast(),
-                    ng,
-                    bld.flags,
-                    bld.first.as_ptr().cast(),
-                    bld.cells.as_ptr(),
-                    &bld.dist,
-                    len_out,
-                )
+    let sec = if bld.sealed == 0 && bld.rank.is_null() && !rev {
+        // SAFETY: pure Rust helper in `f2c_preagg_derived_ffi::preagg_soa_pack`.
+        unsafe {
+            sift_preagg_v2_assemble(
+                bld.plan.ncubes,
+                cube.as_ptr(),
+                bld.plan.sketches.as_ptr().cast(),
+                ng,
+                bld.flags,
+                bld.first.as_ptr().cast(),
+                bld.cells.as_ptr(),
+                &bld.dist,
+                len_out,
+            )
+        }
+    } else {
+        let mut packed = [SiftPartBuf {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        }; SIFT_PREAGG_MAX_CUBES];
+        let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
+        let nulls_n = nc * (ng as usize);
+        let nulls = pg_alloc_cur(nulls_n * size_of::<SiftPreaggGranNulls>(), true)?
+            .cast::<SiftPreaggGranNulls>();
+        // SAFETY: pure Rust helper.
+        let use_soa =
+            unsafe { sift_preagg_soa_should_use(bld.plan.ncubes, ng, bld.first.as_ptr()) };
+        let mut scratch = SiftPartBuf {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        for k in 0..nc {
+            #[cfg(feature = "testing")]
+            if rev {
+                reverse_cube_desc(&mut cube[k]);
             }
-        } else {
-            let mut packed = [SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            }; SIFT_PREAGG_MAX_CUBES];
-            let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] =
-                [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
-            let nulls_n = nc * (ng as usize);
-            let nulls = pg_alloc_cur(nulls_n * size_of::<SiftPreaggGranNulls>(), true)?
-                .cast::<SiftPreaggGranNulls>();
-            // SAFETY: pure Rust helper.
-            let use_soa =
-                unsafe { sift_preagg_soa_should_use(bld.plan.ncubes, ng, bld.first.as_ptr()) };
-            let mut scratch = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
-            for k in 0..nc {
-                #[cfg(feature = "testing")]
-                if rev {
-                    reverse_cube_desc(&mut cube[k]);
-                }
-                let wd = pg_alloc_cur(((ng as usize) + 1) * size_of::<u32>(), false)?.cast::<u32>();
-                wdir[k] = wd;
-                // SAFETY: `wd` holds `ng + 1` writable entries.
-                unsafe { wd.write(0) };
-                let csize = cube[k].cell_size() as usize;
-                for g in 0..ng {
-                    // SAFETY: `g + 1 <= ng` within `bld.first[k]`.
-                    let n = unsafe {
-                        *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize)
-                    };
-                    if n > 0 {
-                        let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
-                        // SAFETY: `cells_ptr` holds `n * csize` bytes.
-                        let cells_s =
-                            unsafe { slice::from_raw_parts_mut(cells_ptr, (n as usize) * csize) };
-                        if !bld.rank.is_null() {
-                            rank_granule(bld, k, cells_s, n as usize);
-                        }
-                        #[cfg(feature = "testing")]
-                        if rev {
-                            reverse_granule(&cube[k], cells_s, n as usize);
-                        }
-                        // SAFETY: `k * ng + g < nulls_n`.
-                        let gn_ptr = unsafe { nulls.add(k * (ng as usize) + (g as usize)) };
+            let wd = pg_alloc_cur(((ng as usize) + 1) * size_of::<u32>(), false)?.cast::<u32>();
+            wdir[k] = wd;
+            // SAFETY: `wd` holds `ng + 1` writable entries.
+            unsafe { wd.write(0) };
+            let csize = cube[k].cell_size() as usize;
+            for g in 0..ng {
+                // SAFETY: `g + 1 <= ng` within `bld.first[k]`.
+                let n =
+                    unsafe { *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize) };
+                if n > 0 {
+                    let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
+                    // SAFETY: `cells_ptr` holds `n * csize` bytes.
+                    let cells_s =
+                        unsafe { slice::from_raw_parts_mut(cells_ptr, (n as usize) * csize) };
+                    if !bld.rank.is_null() {
+                        rank_granule(bld, k, cells_s, n as usize);
+                    }
+                    #[cfg(feature = "testing")]
+                    if rev {
+                        reverse_granule(&cube[k], cells_s, n as usize);
+                    }
+                    // SAFETY: `k * ng + g < nulls_n`.
+                    let gn_ptr = unsafe { nulls.add(k * (ng as usize) + (g as usize)) };
+                    // SAFETY: pure Rust helper.
+                    unsafe {
+                        sift_preagg_cube_nulls(&cube[k], cells_ptr.cast(), n, gn_ptr);
+                    }
+                    if use_soa {
                         // SAFETY: pure Rust helper.
                         unsafe {
-                            sift_preagg_cube_nulls(&cube[k], cells_ptr.cast(), n, gn_ptr);
+                            sift_preagg_soa_gran_pack(
+                                &cube[k],
+                                cells_ptr.cast(),
+                                n,
+                                &mut packed[k],
+                            );
                         }
-                        if use_soa {
-                            // SAFETY: pure Rust helper.
-                            unsafe {
-                                sift_preagg_soa_gran_pack(
-                                    &cube[k],
-                                    cells_ptr.cast(),
-                                    n,
-                                    &mut packed[k],
-                                );
-                            }
-                        } else {
-                            compact_gran_pack(&cube[k], cells_s, n as usize, &mut packed[k])?;
-                        }
+                    } else {
+                        compact_gran_pack(&cube[k], cells_s, n as usize, &mut packed[k])?;
                     }
-                    // SAFETY: `g + 1 <= ng` within `wd`.
-                    unsafe { wd.add((g + 1) as usize).write(packed[k].len as u32) };
                 }
+                // SAFETY: `g + 1 <= ng` within `wd`.
+                unsafe { wd.add((g + 1) as usize).write(packed[k].len as u32) };
             }
-            // SAFETY: frees `scratch`.
-            unsafe { part_buf_free(&mut scratch) };
-            // SAFETY: pure Rust helper; takes ownership and frees `packed`, `wdir`, `nulls`.
-            unsafe {
-                sift_preagg_v2_assemble_packed(
-                    bld.plan.ncubes,
-                    cube.as_ptr(),
-                    bld.plan.sketches.as_ptr().cast(),
-                    ng,
-                    bld.flags,
-                    use_soa,
-                    wdir.as_ptr().cast(),
-                    packed.as_mut_ptr(),
-                    nulls,
-                    &bld.dist,
-                    len_out,
-                )
-            }
-        };
+        }
+        // SAFETY: frees `scratch`.
+        unsafe { part_buf_free(&mut scratch) };
+        // SAFETY: pure Rust helper; takes ownership and frees `packed`, `wdir`, `nulls`.
+        unsafe {
+            sift_preagg_v2_assemble_packed(
+                bld.plan.ncubes,
+                cube.as_ptr(),
+                bld.plan.sketches.as_ptr().cast(),
+                ng,
+                bld.flags,
+                use_soa,
+                wdir.as_ptr().cast(),
+                packed.as_mut_ptr(),
+                nulls,
+                &bld.dist,
+                len_out,
+            )
+        }
+    };
 
-        for k in 0..nc {
-            if bld.cells[k].cap > (1u64 << 20) {
-                // SAFETY: frees large cell buffer.
-                unsafe { part_buf_free(&mut bld.cells[k]) };
-            }
-            // SAFETY: frees staged buffer.
-            unsafe { part_buf_free(&mut bld.staged[k]) };
-            if !bld.first[k].is_null()
-                && ((bld.ng as usize) + 1) * size_of::<u32>() > (1usize << 20)
-            {
-                // SAFETY: frees large granule directory.
-                unsafe { sift_host_free(bld.first[k].cast()) };
-            }
+    for k in 0..nc {
+        if bld.cells[k].cap > (1u64 << 20) {
+            // SAFETY: frees large cell buffer.
+            unsafe { part_buf_free(&mut bld.cells[k]) };
         }
-        if bld.dist.cap > (1u64 << 20) {
-            // SAFETY: frees large dist buffer.
-            unsafe { part_buf_free(&mut bld.dist) };
+        // SAFETY: frees staged buffer.
+        unsafe { part_buf_free(&mut bld.staged[k]) };
+        if !bld.first[k].is_null() && ((bld.ng as usize) + 1) * size_of::<u32>() > (1usize << 20) {
+            // SAFETY: frees large granule directory.
+            unsafe { sift_host_free(bld.first[k].cast()) };
         }
-        // SAFETY: deletes granule scratch MemoryContext.
-        unsafe { sift_r3_memctx_delete(bld.gcx) };
-        let _ = Ordering::Equal;
-        // SAFETY: `out_sec` is writable.
-        unsafe { out_sec.write(sec) };
-        Ok(())
-    })
+    }
+    if bld.dist.cap > (1u64 << 20) {
+        // SAFETY: frees large dist buffer.
+        unsafe { part_buf_free(&mut bld.dist) };
+    }
+    // SAFETY: deletes granule scratch MemoryContext.
+    unsafe { sift_r3_memctx_delete(bld.gcx) };
+    let _ = Ordering::Equal;
+    // SAFETY: `out_sec` is writable.
+    unsafe { out_sec.write(sec) };
+    Ok(())
 }

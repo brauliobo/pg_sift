@@ -88,64 +88,61 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
     n_out: &mut c_int,
     highest_out: &mut u32,
     reads_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        run_ffi(err, || {
-            *parts_out = ptr::null_mut();
-            *n_out = 0;
-            *highest_out = 0;
-            *reads_out = 0;
-            let rem = if (*e).nparts > offset.max(0) as u32 {
-                ((*e).nparts - offset.max(0) as u32) as c_int
-            } else {
-                0
-            };
-            let mut cap = max_parts.min(rem).max(0) as usize;
-            let mut parts: *mut CSiftPartDesc = if cap > 0 {
-                pg_alloc_cur(cap * size_of::<CSiftPartDesc>(), false)?.cast()
-            } else {
-                ptr::null_mut()
-            };
-            let mut n: usize = 0;
-            let mut guard = SourceGuard::begin(e.cast());
-            let mut blk = guard.cur.next;
-            let mut page: CSiftSourcePage = zeroed();
-            while source_next_inner(rel, e.cast(), &mut guard.cur, &mut page)? {
-                if blk != INVALID_BLOCK_NUMBER {
-                    guard.highest = guard.highest.max(blk);
-                }
-                for i in 0..(page.n as usize) {
-                    if ((page.first + i as u32) as c_int) < offset || (n as c_int) >= max_parts {
-                        continue;
-                    }
-                    if n == cap {
-                        let new_cap = (max_parts as usize).min((cap * 2).max(1));
-                        let new_buf: *mut CSiftPartDesc =
-                            pg_alloc_cur(new_cap * size_of::<CSiftPartDesc>(), false)?.cast();
-                        if !parts.is_null() && n > 0 {
-                            ptr::copy_nonoverlapping(parts, new_buf, n);
-                            pg_free(parts.cast());
-                        }
-                        parts = new_buf;
-                        cap = new_cap;
-                    }
-                    ptr::copy_nonoverlapping(
-                        (&raw const page.parts[i]).cast::<CSiftPartDesc>(),
-                        parts.add(n),
-                        1,
-                    );
-                    n += 1;
-                }
-                blk = guard.next_blk();
+        *parts_out = ptr::null_mut();
+        *n_out = 0;
+        *highest_out = 0;
+        *reads_out = 0;
+        let rem = if (*e).nparts > offset.max(0) as u32 {
+            ((*e).nparts - offset.max(0) as u32) as c_int
+        } else {
+            0
+        };
+        let mut cap = max_parts.min(rem).max(0) as usize;
+        let mut parts: *mut CSiftPartDesc = if cap > 0 {
+            pg_alloc_cur(cap * size_of::<CSiftPartDesc>(), false)?.cast()
+        } else {
+            ptr::null_mut()
+        };
+        let mut n: usize = 0;
+        let mut guard = SourceGuard::begin(e.cast());
+        let mut blk = guard.cur.next;
+        let mut page: CSiftSourcePage = zeroed();
+        while source_next_inner(rel, e.cast(), &mut guard.cur, &mut page)? {
+            if blk != INVALID_BLOCK_NUMBER {
+                guard.highest = guard.highest.max(blk);
             }
-            let (hi, reads) = guard.finish();
-            *parts_out = parts;
-            *n_out = n as c_int;
-            *highest_out = hi;
-            *reads_out = reads;
-            Ok(())
-        })
+            for i in 0..(page.n as usize) {
+                if ((page.first + i as u32) as c_int) < offset || (n as c_int) >= max_parts {
+                    continue;
+                }
+                if n == cap {
+                    let new_cap = (max_parts as usize).min((cap * 2).max(1));
+                    let new_buf: *mut CSiftPartDesc =
+                        pg_alloc_cur(new_cap * size_of::<CSiftPartDesc>(), false)?.cast();
+                    if !parts.is_null() && n > 0 {
+                        ptr::copy_nonoverlapping(parts, new_buf, n);
+                        pg_free(parts.cast());
+                    }
+                    parts = new_buf;
+                    cap = new_cap;
+                }
+                ptr::copy_nonoverlapping(
+                    (&raw const page.parts[i]).cast::<CSiftPartDesc>(),
+                    parts.add(n),
+                    1,
+                );
+                n += 1;
+            }
+            blk = guard.next_blk();
+        }
+        let (hi, reads) = guard.finish();
+        *parts_out = parts;
+        *n_out = n as c_int;
+        *highest_out = hi;
+        *reads_out = reads;
+        Ok(())
     }
 }
 
@@ -154,39 +151,36 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     e: *const CSiftPartitionEntry,
     version: u64,
     committed_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        run_ffi(err, || {
-            *committed_out = false;
-            let mut key_sig = 0;
-            let mut epoch = false;
-            host_try(|eb| sift_tail_relist_begin(rel, &mut epoch, &mut key_sig, eb))?;
-            let mut guard = RelistGuard {
-                rel,
-                batch: ptr::null_mut(),
-                epoch,
-                active: true,
-            };
-            let (cur_ver, now) = find_key_ver_inner(rel, Some(&(*e).key_lo), true)?;
-            if now.part_id == (*e).part_id && now.key_lo == (*e).key_lo && cur_ver == version {
-                guard.batch = batch_begin_inner(rel, &now, version, key_sig)?;
-                let mut sguard = SourceGuard::begin(&now);
-                let mut page: CSiftSourcePage = zeroed();
-                while source_next_inner(rel, &now, &mut sguard.cur, &mut page)? {
-                    for i in 0..(page.n as usize) {
-                        let part = &page.parts[i];
-                        sift_rs_mf_batch_put(guard.batch, part)?;
-                    }
+        *committed_out = false;
+        let mut key_sig = 0;
+        let mut epoch = false;
+        host_try(|eb| sift_tail_relist_begin(rel, &mut epoch, &mut key_sig, eb))?;
+        let mut guard = RelistGuard {
+            rel,
+            batch: ptr::null_mut(),
+            epoch,
+            active: true,
+        };
+        let (cur_ver, now) = find_key_ver_inner(rel, Some(&(*e).key_lo), true)?;
+        if now.part_id == (*e).part_id && now.key_lo == (*e).key_lo && cur_ver == version {
+            guard.batch = batch_begin_inner(rel, &now, version, key_sig)?;
+            let mut sguard = SourceGuard::begin(&now);
+            let mut page: CSiftSourcePage = zeroed();
+            while source_next_inner(rel, &now, &mut sguard.cur, &mut page)? {
+                for i in 0..(page.n as usize) {
+                    let part = &page.parts[i];
+                    sift_rs_mf_batch_put(guard.batch, part)?;
                 }
-                drop(sguard);
-                let mut comm = false;
-                let _ = batch_publish_inner(guard.batch, &mut comm)?;
-                *committed_out = comm;
             }
-            drop(guard);
-            Ok(())
-        })
+            drop(sguard);
+            let mut comm = false;
+            let _ = batch_publish_inner(guard.batch, &mut comm)?;
+            *committed_out = comm;
+        }
+        drop(guard);
+        Ok(())
     }
 }
 

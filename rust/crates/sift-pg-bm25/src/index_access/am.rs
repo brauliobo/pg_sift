@@ -12,9 +12,9 @@ use crate::index_access::host_system::{
     Bm25aIndexInfo, Bm25aScanKey, bm25a_am_build_query_try, bm25a_am_iter_begin_try,
     bm25a_am_iter_end, bm25a_am_iter_next_try, bm25a_am_scan_alloc_try, bm25a_am_scan_copy_keys,
     bm25a_am_scan_get_key, bm25a_am_scan_meta, bm25a_am_scan_opaque, bm25a_am_scan_set_tid,
-    bm25a_am_tbm_add_page_try, bm25a_am_tbm_add_tuples_try, bm25a_index_info,
-    bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us,
-    bm25a_rs_own_try, bm25a_rs_owned_drop, bm25a_table_close, bm25a_vis_nblocks_try,
+    bm25a_am_tbm_add_page_try, bm25a_am_tbm_add_tuples_try, bm25a_index_info, bm25a_mcxt_current,
+    bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us, bm25a_rs_own_try, bm25a_rs_owned_drop,
+    bm25a_table_close, bm25a_vis_nblocks_try,
 };
 use crate::index_access::{pg_call, pg_ereport, unpack_tid, with_mcxt};
 
@@ -43,10 +43,7 @@ fn am_beginscan_impl(
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `bm25a_mcxt_current` returns the active PG `MemoryContext`.
     let parent_cx = unsafe { bm25a_mcxt_current() };
-    let mut cxt = core::ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(parent_cx, c"sift scan".as_ptr(), true, &mut cxt, eb)
-    })?;
+    let cxt = super::create_child_mcxt(parent_cx, c"sift scan", true)?;
     let raw = Box::into_raw(Box::new(AmScanState {
         cxt,
         own_slot: core::ptr::null_mut(),

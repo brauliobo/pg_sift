@@ -6,7 +6,6 @@
 //! extraction live in Rust; PG catalog/ACL/SPI/manifest-walk/visibility hooks
 //! live in `src/col/f2/kll/kll_pg.c`.
 
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -109,7 +108,7 @@ pub unsafe fn sift_rs_approx_quantile(
         typid: INVALID_OID,
     };
     // SAFETY: resolves relation, ACLs, attribute, and candidate F2/preagg index.
-    host_try(|eb| unsafe { sift_r3_kll_sql_resolve_target(relid, col, &mut target, eb) })?;
+    unsafe { sift_r3_kll_sql_resolve_target(relid, col, &mut target) }?;
     if !sift_f2_kll_type_ok(target.typid) {
         // SAFETY: raises ERRCODE_DATATYPE_MISMATCH via PG hook.
         let st = unsafe { sift_r3_kll_sql_type_mismatch(col, &mut eb) };
@@ -123,7 +122,7 @@ pub unsafe fn sift_rs_approx_quantile(
     if where_sql.is_null() && target.index != INVALID_OID {
         let mut can = false;
         // SAFETY: checks IsolationIsSerializable and RLS.
-        host_try(|eb| unsafe { sift_r3_kll_sql_can_sketch(target.heap, &mut can, eb) })?;
+        unsafe { sift_r3_kll_sql_can_sketch(target.heap, &mut can) }?;
         if can {
             let mut sk = core::mem::MaybeUninit::<SiftKll>::zeroed();
             // SAFETY: initializes KLL sketch in `CurrentMemoryContext`.
@@ -160,13 +159,13 @@ ok && (empty || unsafe { sift_kll_quantiles(&sk, ps, np, out_vals) });
     // Exact fallback via SPI `percentile_disc`
     let mut qcol: *const c_char = ptr::null();
     // SAFETY: quotes column identifier via PG `quote_identifier`.
-    host_try(|eb| unsafe { sift_r3_kll_sql_quote_ident(target.colname, &mut qcol, eb) })?;
+    unsafe { sift_r3_kll_sql_quote_ident(target.colname, &mut qcol) }?;
     // SAFETY: `qcol` is a NUL-terminated C string.
     let qcol_s = unsafe { CStr::from_ptr(qcol) }.to_string_lossy();
 
     let mut qrel: *mut c_char = ptr::null_mut();
     // SAFETY: checks heap existence and builds qualified table name.
-    host_try(|eb| unsafe { sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel, eb) })?;
+    unsafe { sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel) }?;
     // SAFETY: `qrel` is a palloc'd NUL-terminated C string.
     let qrel_s = unsafe { CStr::from_ptr(qrel).to_string_lossy().into_owned() };
     // SAFETY: frees `qrel`.
@@ -184,16 +183,15 @@ ok && (empty || unsafe { sift_kll_quantiles(&sk, ps, np, out_vals) });
     );
     let mut found = false;
     // SAFETY: executes read-only SPI query and transfers result Datum.
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_kll_sql_exec_exact(
             query.as_ptr().cast(),
             scalar,
             ps_datum,
             exact_out,
             &mut found,
-            eb,
         )
-    })?;
+    }?;
     *mode_out = if found { 2 } else { 0 };
     Ok(())
 }

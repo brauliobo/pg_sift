@@ -300,7 +300,11 @@ fn fsst_each_dense(
         dense_and(probe.as_mut_ptr(), dense_live, nn);
         if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let st2 = unsafe { sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr(), &mut eb) };
+            let st2 = unsafe {
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr())
+                })
+            };
             if st2 != SiftStatus::Ok {
                 if owned {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -371,10 +375,7 @@ fn fsst_set_dense(
         dense_and(probe.as_mut_ptr(), dense_live, nn);
         let mut any = false;
         if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr(), eb) }
-            })?;
+            unsafe { sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr()) }?;
             let nw = (nn as usize).div_ceil(64);
             for (w, &pw) in probe.iter().enumerate().take(nw) {
                 let mut bits = pw;

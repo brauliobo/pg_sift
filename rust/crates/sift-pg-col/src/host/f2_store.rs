@@ -29,9 +29,7 @@ host_group! { f2_store: F2StoreHost {
     raw sift_rs_dyn_builder_add_jsonb_bytes(
         b: *mut c_void,
         jb_bytes: *const u8,
-        jb_len: usize,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        jb_len: usize) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_dyn_builder_begin_row(b: *mut c_void);
     #[cfg(feature = "host-pg")]
@@ -51,15 +49,13 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_rs_dyn_part_stats(p: *const c_void) -> crate::host::types::CSiftDynStats;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_dyn_reconstruct_jsonb(
+    fallible sift_rs_dyn_reconstruct_jsonb(
         p: *const c_void,
         row: u32,
         found_out: *mut bool,
         out_ptr: *mut *mut u8,
         out_len: *mut usize,
-        out_cap: *mut usize,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out_cap: *mut usize);
     #[cfg(feature = "host-pg")]
     raw sift_rs_dyn_serialize(
         p: *const c_void,
@@ -134,7 +130,7 @@ host_group! { f2_store: F2StoreHost {
         inspect_header: bool
     ) -> core::result::Result<crate::host::types::CJournalIdentity, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_admit_part_pg(
+    fallible sift_r3_gpu_admit_part_pg(
         walk_p: *mut c_void,
         part_idx: i32,
         d: *const crate::host::types::CPartDesc,
@@ -143,27 +139,21 @@ host_group! { f2_store: F2StoreHost {
         plan_cx: *mut HostMemCtx,
         out: *mut crate::f2::gpu_plan::CR3AdmittedPart,
         why_out: *mut *const c_char,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        ok_out: *mut bool);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_init_stringinfo(si: *mut c_void);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_key_prune_begin(
+    fallible sift_r3_gpu_key_prune_begin(
         q_raw: *const c_void,
         plan_cx: *mut HostMemCtx,
         kp_out: *mut *mut c_void,
         possible_out: *mut bool,
         has_in_vals_out: *mut bool,
-        nkey_out: *mut i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        nkey_out: *mut i32);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_needs_heap_vet(
+    fallible sift_r3_gpu_needs_heap_vet(
         q_raw: *const c_void,
-        vet_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        vet_out: *mut bool);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_part_spans(
         q_raw: *const c_void,
@@ -175,7 +165,7 @@ host_group! { f2_store: F2StoreHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_plan_begin_walk(
+    fallible sift_r3_gpu_plan_begin_walk(
         q_raw: *const c_void,
         mcxt: *mut HostMemCtx,
         plan_cx: *mut HostMemCtx,
@@ -183,9 +173,7 @@ host_group! { f2_store: F2StoreHost {
         walk_out: *mut *mut c_void,
         manifest_out: *mut u64,
         npartitions_out: *mut i32,
-        xmin_out: *mut u64,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        xmin_out: *mut u64);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_plan_cx_create(
         mcxt: *mut HostMemCtx,
@@ -195,7 +183,7 @@ host_group! { f2_store: F2StoreHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_plan_desc_at(
+    fallible sift_r3_gpu_plan_desc_at(
         walk_p: *mut c_void,
         part_idx: i32,
         j: i32,
@@ -203,18 +191,14 @@ host_group! { f2_store: F2StoreHost {
         has_in_vals: bool,
         has_cd: bool,
         desc_out: *mut *const crate::host::types::CPartDesc,
-        skip_out: *mut bool,
-        _err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        skip_out: *mut bool);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_plan_part_begin(
+    fallible sift_r3_gpu_plan_part_begin(
         walk_p: *mut c_void,
         part_idx: i32,
         nparts_out: *mut i32,
         has_l0_out: *mut bool,
-        has_cd_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        has_cd_out: *mut bool);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_plan_part_end(walk_p: *mut c_void);
     #[cfg(feature = "host-pg")]
@@ -224,47 +208,37 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_release_pin(slot_ptr: *mut c_void);
     #[cfg(feature = "host-pg")]
-    raw sift_f2d_prefetch_blocks_try(
+    fallible sift_f2d_prefetch_blocks_try(
         rel: *mut sift_abi::HostRel,
         blks: *const u32,
-        n: u32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        n: u32);
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_damage_data(rel: *mut sift_abi::HostRel, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_parse_sketch_cols(
+    fallible sift_r3_kll_parse_sketch_cols(
         sketches: *const c_char,
         cols: *mut sift_pg_core::kll::SiftKllSpecCol,
-        n_out: *mut u32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        n_out: *mut u32);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_resolve_index_col(
+    fallible sift_r3_kll_resolve_index_col(
         index: *mut sift_abi::HostRel,
         r_ptr: *const c_void,
         c: *const sift_pg_core::kll::SiftKllSpecCol,
         typid_out: *mut u32,
-        leaf_out: *mut i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        leaf_out: *mut i32);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_can_sketch(heap: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+    fallible sift_r3_kll_sql_can_sketch(heap: u32, out: *mut bool);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_exec_exact(
+    fallible sift_r3_kll_sql_exec_exact(
         sql: *const c_char,
         scalar: bool,
         ps_datum: usize,
         out_datum: *mut usize,
-        found_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        found_out: *mut bool);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_heap_qualname(
+    fallible sift_r3_kll_sql_heap_qualname(
         heap: u32,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out: *mut *mut c_char);
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_sql_index_sketch(
         t_ptr: *const crate::f2::kll_sql::CR3KllTarget,
@@ -275,18 +249,14 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_sql_out_of_range(p: f64, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_quote_ident(
+    fallible sift_r3_kll_sql_quote_ident(
         ident: *const c_char,
-        out: *mut *const c_char,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out: *mut *const c_char);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_sql_resolve_target(
+    fallible sift_r3_kll_sql_resolve_target(
         relid: u32,
         col: *const c_char,
-        t_ptr: *mut crate::f2::kll_sql::CR3KllTarget,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        t_ptr: *mut crate::f2::kll_sql::CR3KllTarget);
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_sql_type_mismatch(col: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
 } }

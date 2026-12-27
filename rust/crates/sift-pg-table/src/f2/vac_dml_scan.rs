@@ -16,7 +16,7 @@ use sift_table_am::vac_runs_engine::{
     vac_runs_finish_engine,
 };
 
-use sift_pg_base::guard::{host_try, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -91,7 +91,7 @@ struct PgVacSpoolHost {
 impl PgVacSpoolHost {
     fn call(&self, op: c_int, mut io: CVacSpoolIo) -> Result<CVacSpoolIo, SiftError> {
         // SAFETY: `sift_f2_vac_spool_io_try` wraps PG calls inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_f2_vac_spool_io_try(self.pool, op, &mut io, eb) })?;
+        unsafe { sift_f2_vac_spool_io_try(self.pool, op, &mut io) }?;
         Ok(io)
     }
 }

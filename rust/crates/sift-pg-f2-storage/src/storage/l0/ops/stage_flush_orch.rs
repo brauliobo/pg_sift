@@ -297,17 +297,18 @@ unsafe fn write_part_rust(
     let mut dummy_cross = false;
     let mut dummy_moved = false;
     let rc = unsafe {
-        sift_r3_rowbuf_cluster_ex(
-            p.rb.cast(),
-            spec.cast(),
-            tier,
-            ptr::null_mut(),
-            ptr::null(),
-            true,
-            &mut dummy_cross,
-            &mut dummy_moved,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_rowbuf_cluster_ex(
+                p.rb.cast(),
+                spec.cast(),
+                tier,
+                ptr::null_mut(),
+                ptr::null(),
+                true,
+                &mut dummy_cross,
+                &mut dummy_moved,
+            )
+        })
     };
     if rc != SiftStatus::Ok {
         return Err(rc);
@@ -326,17 +327,18 @@ unsafe fn write_part_rust(
     }
     let mut d: CPartDesc = unsafe { zeroed() };
     let rc = unsafe {
-        crate::f2::storage::granule::part::sift_r3_part_write_rows(
-            rel,
-            p.part_id as u32,
-            pgen,
-            level,
-            tier,
-            ptr::addr_of!(rows).cast(),
-            ptr::null_mut(),
-            &mut d,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::part::sift_r3_part_write_rows(
+                rel,
+                p.part_id as u32,
+                pgen,
+                level,
+                tier,
+                ptr::addr_of!(rows).cast(),
+                ptr::null_mut(),
+                &mut d,
+            )
+        })
     };
     if rc != SiftStatus::Ok {
         return Err(rc);
@@ -346,15 +348,16 @@ unsafe fn write_part_rust(
     let mut now: CSiftPartitionEntry = unsafe { zeroed() };
     let mut locked = false;
     let rc = unsafe {
-        sift_r3_l0_lock_range(
-            rel,
-            p.part_id,
-            p.key_lo.as_ptr(),
-            p.key_hi.as_ptr(),
-            (&mut now as *mut CSiftPartitionEntry).cast(),
-            &mut locked,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_l0_lock_range(
+                rel,
+                p.part_id,
+                p.key_lo.as_ptr(),
+                p.key_hi.as_ptr(),
+                (&mut now as *mut CSiftPartitionEntry).cast(),
+                &mut locked,
+            )
+        })
     };
     if rc != SiftStatus::Ok {
         unsafe {
@@ -776,20 +779,25 @@ unsafe fn reroute_stage_parts(
             for r in 0..fn_rows {
                 let mut p = ptr::null_mut();
                 let key_ptr = unsafe { (*from.keys.add(r as usize)).as_ptr() };
-                let rc = unsafe { sift_r3_stage_part_get(rel, st, key_ptr, &mut p, err) };
+                let rc = unsafe {
+                    sift_pg_base::guard::run_ffi(err, || {
+                        sift_r3_stage_part_get(rel, st, key_ptr, &mut p)
+                    })
+                };
                 if rc != SiftStatus::Ok {
                     return Err(rc);
                 }
                 let rc = unsafe {
-                    sift_r3_rowbuf_copy_row(
-                        (*p).rb.cast(),
-                        from_raw.cast(),
-                        r,
-                        *from.xmin.add(r as usize),
-                        *from.cmin.add(r as usize),
-                        *from.subxid.add(r as usize),
-                        err,
-                    )
+                    sift_pg_base::guard::run_ffi(err, || {
+                        sift_r3_rowbuf_copy_row(
+                            (*p).rb.cast(),
+                            from_raw.cast(),
+                            r,
+                            *from.xmin.add(r as usize),
+                            *from.cmin.add(r as usize),
+                            *from.subxid.add(r as usize),
+                        )
+                    })
                 };
                 if rc != SiftStatus::Ok {
                     return Err(rc);
@@ -939,7 +947,7 @@ pub(super) unsafe fn write_stage_rust(
     if at_end {
         unsafe {
             drop_done_dels(st);
-            let _ = sift_r3_stage_del_index_reset(st, err);
+            let _ = sift_pg_base::guard::run_ffi(err, || sift_r3_stage_del_index_reset(st));
         }
     }
     Ok(())

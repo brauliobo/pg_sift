@@ -35,10 +35,10 @@ use crate::index_access::host_build::{
 };
 use crate::index_access::host_system::{
     Bm25aIndexInfo, bm25a_alloc_small_max, bm25a_analyzer_cfg_from_index_try, bm25a_attr_datum,
-    bm25a_blcksz, bm25a_budget_bytes, bm25a_format_version, bm25a_index_info,
-    bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_reset,
-    bm25a_mem_sample, bm25a_now_us, bm25a_palloc_try, bm25a_rel_name, bm25a_rel_nblocks_try,
-    bm25a_testing_knob, bm25a_text_slice, bm25a_varhdrsz, bm25a_vis_nblocks_try,
+    bm25a_blcksz, bm25a_budget_bytes, bm25a_format_version, bm25a_index_info, bm25a_mcxt_current,
+    bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_now_us, bm25a_palloc_try,
+    bm25a_rel_name, bm25a_rel_nblocks_try, bm25a_testing_knob, bm25a_text_slice, bm25a_varhdrsz,
+    bm25a_vis_nblocks_try,
 };
 pub(crate) use crate::index_access::parallel_build::build_unique_partition;
 use crate::index_access::parallel_build::{build_worker_impl, export_keys};
@@ -160,27 +160,15 @@ pub(crate) fn build_begin(
     is_worker: bool,
 ) -> Result<BuildCtx, SiftError> {
     let parent_cx = unsafe { bm25a_mcxt_current() };
-    let mut cxt = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_mcxt_create_try(parent_cx, c"sift build".as_ptr(), false, &mut cxt, eb)
-    })?;
+    let cxt = super::create_child_mcxt(parent_cx, c"sift build", false)?;
 
     let res = with_mcxt(cxt, || {
         let mut cfg = crate::index_access::zeroed_analyzer_cfg();
         unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
-        let mut scancxt = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_mcxt_create_try(cxt, c"sift build scan".as_ptr(), false, &mut scancxt, eb)
-        })?;
-        let (mut tmpcxt, mut anctx, mut streamcxt) =
-            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        for (name, dst) in [
-            (c"sift build tuple".as_ptr(), &mut tmpcxt),
-            (c"sift build analyzer".as_ptr(), &mut anctx),
-            (c"sift build document run".as_ptr(), &mut streamcxt),
-        ] {
-            host_try(|eb| unsafe { bm25a_mcxt_create_try(scancxt, name, false, dst, eb) })?;
-        }
+        let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
+        let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
+        let anctx = super::create_child_mcxt(scancxt, c"sift build analyzer", false)?;
+        let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
 
         let positions = info.positions && !cfg.keyword;
         let key_space = unsafe { bm25a_build_key_space(index) };
@@ -655,15 +643,7 @@ fn ambuild_impl(
     let res = with_mcxt(build_cxt, || {
         let mut unique_cxt = ptr::null_mut();
         if unique && ldr.is_null() {
-            host_try(|eb| unsafe {
-                bm25a_mcxt_create_try(
-                    bs.cxt,
-                    c"sift build unique keys".as_ptr(),
-                    false,
-                    &mut unique_cxt,
-                    eb,
-                )
-            })?;
+            unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
             bs.uniq = Some(UniqueBuilder::begin(heap, index, unique_cxt, reserve)?);
         }
         let mt_budget = if !ldr.is_null() {

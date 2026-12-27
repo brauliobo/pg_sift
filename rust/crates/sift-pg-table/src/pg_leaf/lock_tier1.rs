@@ -682,22 +682,19 @@ pub unsafe fn esc_page_lock_try(
     mode: c_int,
     dw: bool,
     acq: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            a: 3,
-            b: db,
-            c: r,
-            u0: u64::from(blk),
-            i0: i64::from(mode),
-            b0: dw,
-            ..Default::default()
-        };
-        lock_op(9, &mut io)?;
-        unsafe { *acq = io.b1 };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: 3,
+        b: db,
+        c: r,
+        u0: u64::from(blk),
+        i0: i64::from(mode),
+        b0: dw,
+        ..Default::default()
+    };
+    lock_op(9, &mut io)?;
+    unsafe { *acq = io.b1 };
+    Ok(())
 }
 pub unsafe fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
     let _ = lock_op(
@@ -712,17 +709,15 @@ pub unsafe fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
         },
     );
 }
-pub unsafe fn esc_xact_wait_try(xid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        lock_op(
-            11,
-            &mut CSiftF2PgIo {
-                a: xid,
-                b0: false,
-                ..Default::default()
-            },
-        )
-    })
+pub unsafe fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
+    lock_op(
+        11,
+        &mut CSiftF2PgIo {
+            a: xid,
+            b0: false,
+            ..Default::default()
+        },
+    )
 }
 pub unsafe fn esc_tmfd_set_xmax(tmfd: *mut c_void, xmax: u32) {
     unsafe { (*tmfd.cast::<CTmFailureData>()).xmax = xmax };
@@ -732,10 +727,7 @@ pub unsafe fn esc_release_cb_try(
     loc: *const RelFileLocator,
     pid: u64,
     sub: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { cb(loc, pid, sub) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { cb(loc, pid, sub) };
+    Ok(())
 }

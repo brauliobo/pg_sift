@@ -341,7 +341,9 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_v
     let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
     unsafe { check_pg_st(st_i, &eb) };
     let st = unsafe {
-        sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b), data_out.cast(), length_out, &mut eb)
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b), data_out.cast(), length_out)
+        })
     };
     unsafe { check_pg_st(st, &eb) };
 }

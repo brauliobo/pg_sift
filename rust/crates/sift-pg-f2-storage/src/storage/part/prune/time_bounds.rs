@@ -125,12 +125,8 @@ pub unsafe fn sift_rs_f2_granule_spans(
         let in_key = part_gen >= ksr.trusted_gen;
         let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
             let mut kmp: *const c_void = ptr::null();
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: reads key marks under SIFT_HOST_TRY.
-            let st = unsafe { sift_f2d_part_key_marks_try(rel, part, f, &mut kmp, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2d_part_key_marks_try(rel, part, f, &mut kmp) }?;
             kmp
         } else {
             ptr::null()

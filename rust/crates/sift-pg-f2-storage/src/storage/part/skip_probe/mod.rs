@@ -28,7 +28,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
-use crate::ffi_guard;
 
 const SKIP_SPAN_SLOTS: usize = 4;
 const SKIP_SPAN_BYTES: usize = 4 * 8192;
@@ -385,122 +384,119 @@ pub unsafe fn sift_rs_skip_open(
     rel: *mut HostRel,
     part: *const c_void,
     out_reader: *mut *mut CSkipReader,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *out_reader = ptr::null_mut() };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let sec = unsafe { sift_f2d_part_section(part, SEC_SKIP_INDEX) };
+    if sec.is_null() {
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let sr = unsafe { *sec };
+    let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
+    if sr.len < hdr_sz {
+        return Err(corrupt_err(
+            "The skipping indexes of the part are shorter than their header.",
+        ));
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let r = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true) }
+        .cast::<CSkipReader>();
+    if r.is_null() {
+        return Err(oom_err());
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let rr = unsafe { &mut *r };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    rr.cx = unsafe { sift_f2d_current_mcxt() };
+    rr.sec = sr;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let st = unsafe {
+        sift_f2d_part_read_sec_bytes_try(
+            rel,
+            part,
+            sec,
+            0,
+            hdr_sz,
+            (&raw mut rr.h).cast::<c_void>(),
+            &mut eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: `part` points to a valid `SiftPart`.
+    let phdr = unsafe { (*part.cast::<CSiftPart>()).hdr };
+    let ng = phdr.ngranules;
+    let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
+    let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;
+    if rr.h.magic != SKIP_MAGIC
+        || rr.h.version != SKIP_VERSION
+        || rr.h.ngranules != ng
+        || sr.len < hdr_end
+    {
+        return Err(corrupt_err(
+            "The skipping indexes of the part do not describe its granules.",
+        ));
+    }
+    if rr.h.nentries == 0 {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *out_reader = ptr::null_mut() };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let sec = unsafe { sift_f2d_part_section(part, SEC_SKIP_INDEX) };
-        if sec.is_null() {
-            return Ok(());
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let sr = unsafe { *sec };
-        let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
-        if sr.len < hdr_sz {
-            return Err(corrupt_err(
-                "The skipping indexes of the part are shorter than their header.",
-            ));
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let r = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true) }
-            .cast::<CSkipReader>();
-        if r.is_null() {
-            return Err(oom_err());
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let rr = unsafe { &mut *r };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        rr.cx = unsafe { sift_f2d_current_mcxt() };
-        rr.sec = sr;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let st = unsafe {
-            sift_f2d_part_read_sec_bytes_try(
-                rel,
-                part,
-                sec,
-                0,
-                hdr_sz,
-                (&raw mut rr.h).cast::<c_void>(),
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `part` points to a valid `SiftPart`.
-        let phdr = unsafe { (*part.cast::<CSiftPart>()).hdr };
-        let ng = phdr.ngranules;
-        let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
-        let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;
-        if rr.h.magic != SKIP_MAGIC
-            || rr.h.version != SKIP_VERSION
-            || rr.h.ngranules != ng
-            || sr.len < hdr_end
+        unsafe { pg_free(r.cast::<c_void>()) };
+        return Ok(());
+    }
+    let ne = rr.h.nentries as usize;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    rr.desc =
+        unsafe { pg_alloc(ptr::null_mut(), ne * (desc_sz as usize), false) }.cast::<SkipColDesc>();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    rr.meta = unsafe {
+        pg_alloc(
+            ptr::null_mut(),
+            ne * core::mem::size_of::<EntryMeta>(),
+            true,
+        )
+    }
+    .cast::<EntryMeta>();
+    if rr.desc.is_null() || rr.meta.is_null() {
+        return Err(oom_err());
+    }
+    let mut deb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let dst = unsafe {
+        sift_f2d_part_read_sec_bytes_try(
+            rel,
+            part,
+            sec,
+            hdr_sz,
+            u64::from(rr.h.nentries) * desc_sz,
+            rr.desc.cast::<c_void>(),
+            &mut deb,
+        )
+    };
+    if dst != SiftStatus::Ok {
+        return Err(err_from_buf(dst, &deb));
+    }
+    let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let descs = unsafe { slice::from_raw_parts(rr.desc, ne) };
+    for d in descs {
+        if d.col >= phdr.ncols
+            || d.kind < 1
+            || usize::from(d.kind) > SKIP_NKINDS
+            || u64::from(d.meta_off) < hdr_end
+            || u64::from(d.meta_off) + meta_sz > u64::from(d.data_off)
+            || u64::from(d.data_off) > sr.len
         {
             return Err(corrupt_err(
-                "The skipping indexes of the part do not describe its granules.",
+                "An entry of the skipping indexes of the part lies outside it.",
             ));
         }
-        if rr.h.nentries == 0 {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { pg_free(r.cast::<c_void>()) };
-            return Ok(());
-        }
-        let ne = rr.h.nentries as usize;
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        rr.desc = unsafe { pg_alloc(ptr::null_mut(), ne * (desc_sz as usize), false) }
-            .cast::<SkipColDesc>();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        rr.meta = unsafe {
-            pg_alloc(
-                ptr::null_mut(),
-                ne * core::mem::size_of::<EntryMeta>(),
-                true,
-            )
-        }
-        .cast::<EntryMeta>();
-        if rr.desc.is_null() || rr.meta.is_null() {
-            return Err(oom_err());
-        }
-        let mut deb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let dst = unsafe {
-            sift_f2d_part_read_sec_bytes_try(
-                rel,
-                part,
-                sec,
-                hdr_sz,
-                u64::from(rr.h.nentries) * desc_sz,
-                rr.desc.cast::<c_void>(),
-                &mut deb,
-            )
-        };
-        if dst != SiftStatus::Ok {
-            return Err(err_from_buf(dst, &deb));
-        }
-        let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let descs = unsafe { slice::from_raw_parts(rr.desc, ne) };
-        for d in descs {
-            if d.col >= phdr.ncols
-                || d.kind < 1
-                || usize::from(d.kind) > SKIP_NKINDS
-                || u64::from(d.meta_off) < hdr_end
-                || u64::from(d.meta_off) + meta_sz > u64::from(d.data_off)
-                || u64::from(d.data_off) > sr.len
-            {
-                return Err(corrupt_err(
-                    "An entry of the skipping indexes of the part lies outside it.",
-                ));
-            }
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *out_reader = r };
-        Ok(())
-    })
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *out_reader = r };
+    Ok(())
 }
 
 /// # Safety
@@ -510,12 +506,8 @@ pub unsafe fn sift_rs_skip_check(
     part: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut r: *mut CSkipReader = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let st = unsafe { sift_rs_skip_open(rel, part, &mut r, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_rs_skip_open(rel, part, &mut r) }?;
     if r.is_null() {
         return Ok(());
     }
