@@ -721,15 +721,35 @@ pub fn decode_tids_head<H: Host>(
 fn linear_tids(slots: &[i64], max_offset: u16, out: &mut [u64]) -> Result<(), SiftError> {
     let stride = u64::from(max_offset) + 1;
     let limit = stride << 32;
+    let n = slots.len().min(out.len());
+    let slots = &slots[..n];
+    let out = &mut out[..n];
+    let mut bad = false;
+    for &slot in slots {
+        bad |= (slot as u64) >= limit;
+    }
+    if bad {
+        for &slot in slots {
+            if (slot as u64) >= limit {
+                return Err(corrupt(if slot < 0 {
+                    "_tid linear slot negative"
+                } else {
+                    "_tid linear block exceeds 32 bits"
+                }));
+            }
+        }
+    }
+    if stride.is_power_of_two() {
+        let shift = stride.trailing_zeros();
+        let mask = stride - 1;
+        for (&slot, dst) in slots.iter().zip(out) {
+            let s = slot as u64;
+            *dst = ((s >> shift) << 16) | (s & mask);
+        }
+        return Ok(());
+    }
     let reciprocal = u128::from(u64::MAX / stride);
     for (&slot, dst) in slots.iter().zip(out) {
-        if slot as u64 >= limit {
-            return Err(corrupt(if slot < 0 {
-                "_tid linear slot negative"
-            } else {
-                "_tid linear block exceeds 32 bits"
-            }));
-        }
         let slot = slot as u64;
         // For slot + 1 <= 2^48, rounding the reciprocal down loses at most 2^-16,
         // at most one stride fraction. Exact multiples round into the preceding block.

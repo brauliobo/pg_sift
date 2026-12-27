@@ -422,7 +422,7 @@ pub unsafe fn sift_two_stream_outer_size(p: *const c_void) -> usize {
         + if meta.distinct == 0 {
             0
         } else {
-            STREAM_VALUES * (size_of::<StreamOuterDistinct>() + 2 * size_of::<u16>())
+            STREAM_VALUES * (size_of::<StreamOuterDistinct>() + 4 * size_of::<u16>())
         }
         + spine_bytes
 }
@@ -486,7 +486,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
             values: active.values,
             outputs: OuterOutputs::for_plan(p.cast()),
             value_at: if has_dist {
-                vec![0u16; 2 * STREAM_VALUES]
+                vec![0u16; 4 * STREAM_VALUES]
             } else {
                 Vec::new()
             },

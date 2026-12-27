@@ -186,8 +186,12 @@ pub(crate) fn sift_f2pg_two_rstat_inc(which: c_int, delta: u64) {
         let _ = (which, delta);
     }
 }
+#[inline(always)]
 pub(crate) fn sift_f2pg_two_validation_visit() {
-    let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(70).query() };
+    #[cfg(feature = "testing")]
+    {
+        let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(70).query() };
+    }
 }
 pub(crate) unsafe fn sift_f2pg_two_type_info(
     typid: u32,

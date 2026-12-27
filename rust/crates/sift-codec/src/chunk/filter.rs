@@ -274,18 +274,13 @@ fn filter_delta(
 }
 
 #[inline(always)]
-fn read_dbyte_delta(words: &[u8], off: usize, b: u8) -> u32 {
-    match b {
-        1 => u32::from(words[off]),
-        2 => u32::from(u16::from_le_bytes([words[off], words[off + 1]])),
-        3 => u32::from_le_bytes([words[off], words[off + 1], words[off + 2], 0]),
-        _ => u32::from_le_bytes([words[off], words[off + 1], words[off + 2], words[off + 3]]),
-    }
-}
-
-fn filter_dbyte(words: &[u8], b: u8, bits: &mut [u64], mut step: impl FnMut(bool, u32) -> bool) {
-    let width = usize::from(b);
-    let total = words.len() / width;
+fn filter_dbyte_w<const B: usize>(
+    words: &[u8],
+    bits: &mut [u64],
+    mut step: impl FnMut(bool, u32) -> bool,
+) {
+    let (chunks, _) = words.as_chunks::<B>();
+    let total = chunks.len();
     let mut i = 0usize;
     for bit in bits.iter_mut() {
         if i >= total {
@@ -293,17 +288,31 @@ fn filter_dbyte(words: &[u8], b: u8, bits: &mut [u64], mut step: impl FnMut(bool
         }
         let end = (i + 64).min(total);
         let mut w = 0u64;
-        for j in 0..(end - i) {
+        for (j, chunk) in chunks[i..end].iter().enumerate() {
             let first = i + j == 0;
             let d = if first {
                 0
             } else {
-                read_dbyte_delta(words, (i + j) * width, b)
+                match B {
+                    1 => u32::from(chunk[0]),
+                    2 => u32::from(u16::from_le_bytes([chunk[0], chunk[1]])),
+                    3 => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], 0]),
+                    _ => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
+                }
             };
             w |= u64::from(step(first, d)) << j;
         }
         *bit = w;
         i = end;
+    }
+}
+
+fn filter_dbyte(words: &[u8], b: u8, bits: &mut [u64], step: impl FnMut(bool, u32) -> bool) {
+    match b {
+        1 => filter_dbyte_w::<1>(words, bits, step),
+        2 => filter_dbyte_w::<2>(words, bits, step),
+        3 => filter_dbyte_w::<3>(words, bits, step),
+        _ => filter_dbyte_w::<4>(words, bits, step),
     }
 }
 
