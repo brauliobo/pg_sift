@@ -245,6 +245,9 @@ unsafe fn recheck_leaf(
         if v.ty != JBV_NULL || null_raises {
             // SAFETY: records cast error.
             unsafe { cast_error(rc, v, to)? };
+            if v.ty == JBV_NULL {
+                return Ok(true);
+            }
         }
         return Ok(false);
     }

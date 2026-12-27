@@ -57,20 +57,49 @@ unsafe extern "C" {
     static sift_agg_two_path_methods: c_void;
 }
 
-#[repr(C)]
-struct CPathCostHead {
-    _tag: c_int,
-    _pathtype: c_int,
-    _parent: *mut c_void,
-    _pathtarget: *mut c_void,
-    _param_info: *mut c_void,
-    _parallel_aware: bool,
-    _parallel_safe: bool,
-    _parallel_workers: c_int,
-    rows: f64,
-    _disabled_nodes: c_int,
-    startup_cost: f64,
-    total_cost: f64,
+unsafe fn path_rows_get(path: *const c_void) -> f64 {
+    unsafe {
+        path.cast::<u8>()
+            .add(pg_layout().path_rows)
+            .cast::<f64>()
+            .read()
+    }
+}
+
+unsafe fn path_rows_set(path: *mut c_void, rows: f64) {
+    unsafe {
+        path.cast::<u8>()
+            .add(pg_layout().path_rows)
+            .cast::<f64>()
+            .write(rows)
+    };
+}
+
+unsafe fn path_total_get(path: *const c_void) -> f64 {
+    unsafe {
+        path.cast::<u8>()
+            .add(pg_layout().path_total)
+            .cast::<f64>()
+            .read()
+    }
+}
+
+unsafe fn path_target_set(path: *mut c_void, pt: *mut c_void) {
+    unsafe {
+        path.cast::<u8>()
+            .add(pg_layout().path_target)
+            .cast::<*mut c_void>()
+            .write(pt)
+    };
+}
+
+unsafe fn path_safe_set(path: *mut c_void, safe: bool) {
+    unsafe {
+        path.cast::<u8>()
+            .add(pg_layout().path_safe)
+            .cast::<bool>()
+            .write(safe)
+    };
 }
 
 const ARM_NAME_TWO_LEVEL: *const c_char = c"two_level".as_ptr();
@@ -230,8 +259,7 @@ pub(super) unsafe fn dimension_info(
 }
 
 pub(super) unsafe fn path_costs(path: *const c_void) -> (f64, f64) {
-    let path = unsafe { &*path.cast::<CPathCostHead>() };
-    (path.rows, path.total_cost)
+    unsafe { (path_rows_get(path), path_total_get(path)) }
 }
 
 pub(super) unsafe fn subquery_path(
@@ -262,9 +290,8 @@ pub(super) unsafe fn subquery_path(
             c_try(|| add_column_to_pathtarget(pt, v.cast(), 0))?;
         }
         c_try(|| set_pathtarget_cost_width(root, pt))?;
-        let sp_h = &mut *sp.cast::<CPathCostHead>();
-        sp_h._pathtarget = pt;
-        sp_h.rows = (*path.cast::<CPathCostHead>()).rows;
+        path_target_set(sp, pt);
+        path_rows_set(sp, path_rows_get(path));
         Ok(sp)
     }
 }
@@ -299,10 +326,11 @@ pub(super) unsafe fn cheapest_cost(
         let mut c = -1.0f64;
         let mut g = 1.0f64;
         for idx in 0..list_len(pl.cast()) {
-            let p = &*list_nth_ptr(pl.cast(), idx).cast::<CPathCostHead>();
-            if c < 0.0 || p.total_cost < c {
-                c = p.total_cost;
-                g = p.rows;
+            let p = list_nth_ptr(pl.cast(), idx);
+            let tc = path_total_get(p);
+            if c < 0.0 || tc < c {
+                c = tc;
+                g = path_rows_get(p);
             }
         }
         Ok((c, g))
@@ -667,7 +695,7 @@ pub(super) unsafe fn build_path(
                 arms,
             )
         })?;
-        (*cp.cast::<CPathCostHead>())._parallel_safe = parallel_safe;
+        path_safe_set(cp, parallel_safe);
         Ok(cp)
     }
 }
@@ -700,7 +728,7 @@ pub(super) unsafe fn submit_path(
 ) -> Result<(), SiftError> {
     unsafe {
         if !best.is_null() {
-            let cost = (*best.cast::<CPathCostHead>()).total_cost;
+            let cost = path_total_get(best);
             c_try(|| {
                 sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal);
                 sift_agg_force_price(best);

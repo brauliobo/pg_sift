@@ -382,6 +382,13 @@ BM25_TRY(bm25_pg_index_cost, (PlannerInfo *root, IndexPath *path, IndexCost *res
 } BM25_END
 BM25_TRY(bm25_pg_depend_on, (PlannerInfo *root, uint64 oid, SiftErrBuf *err)) { root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) oid); } BM25_END
 BM25_LEAF(void *, bm25_pg_or_args, (Node *node)) { return is_orclause(node) ? ((BoolExpr *) node)->args : NIL; }
+BM25_LEAF(uint64, bm25_pg_tbm_calculate_entries, (size_t maxbytes)) {
+#if PG_VERSION_NUM >= 180000
+	return (uint64) tbm_calculate_entries((Size) maxbytes);
+#else
+	return (uint64) tbm_calculate_entries((double) maxbytes);
+#endif
+}
 BM25_TRY(bm25_pg_score_refs, (Node *node, void *found, uint64 relid, void **result, SiftErrBuf *err)) {
 	ScoreRefs refs = {(Index) relid, found};
 	score_node_walker(node, &refs);

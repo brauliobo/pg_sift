@@ -8,6 +8,7 @@ use crate::seg::seg_core::cseg_live_impl;
 use crate::seg::seg_core::cseg_open_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::host_try;
 use sift_pg_base::host_result;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;

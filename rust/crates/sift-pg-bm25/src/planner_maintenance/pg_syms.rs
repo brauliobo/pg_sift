@@ -342,7 +342,7 @@ unsafe extern "C" {
         cost: *mut f64,
         selec: *mut f64,
     );
-    pub(crate) fn tbm_calculate_entries(maxbytes: usize) -> i64;
+    pub(crate) fn bm25_pg_tbm_calculate_entries(maxbytes: usize) -> u64;
 
     /* Non-Rust C helpers in sibling host_pg files (NOT exported by sift-ffi) */
     pub(crate) fn sift_attr_datum(typid: u32, d: usize) -> i64;

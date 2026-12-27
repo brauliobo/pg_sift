@@ -33,7 +33,6 @@ use super::{
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 
-use crate::abi::consts::{JOIN_UNIQUE_INNER, JOIN_UNIQUE_OUTER};
 use crate::plan::consts::BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT;
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
 const F_GEN_SERIES_I4_2: u64 = 1067;
@@ -275,7 +274,11 @@ pub(super) fn semi_paths_rs(
     jointype: u64,
     extra: *mut c_void,
 ) -> Result<(), SiftError> {
-    if jointype != JOIN_UNIQUE_INNER && jointype != JOIN_UNIQUE_OUTER {
+    let (jui, juo) = (
+        sift_pg_sys::pg_layout().join_unique_inner as u64,
+        sift_pg_sys::pg_layout().join_unique_outer as u64,
+    );
+    if jointype != jui && jointype != juo {
         return Ok(());
     }
     let gf = query::guc_flags();
@@ -288,11 +291,7 @@ pub(super) fn semi_paths_rs(
     if qi.command != CMD_SELECT || !pi.row_marks.is_null() {
         return Ok(());
     }
-    let other = if jointype == JOIN_UNIQUE_INNER {
-        outerrel
-    } else {
-        innerrel
-    };
+    let other = if jointype == jui { outerrel } else { innerrel };
     let mut chk = backend::jstar_fuse::JoinInputs {
         root: root.cast(),
         other,

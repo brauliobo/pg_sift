@@ -32,10 +32,10 @@ use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, BufferGetBlockNumber, CommitTransactionCommand, GetCurrentTransactionId,
     GetTransactionSnapshot, PopActiveSnapshot, PushActiveSnapshot, ReleaseSysCache,
     SearchSysCache3, UnlockReleaseBuffer, adjust_appendrel_attrs_multilevel,
-    bm25_pg_start_xact_cmd, bms_add_member, bms_membership, clamp_row_est, compute_bitmap_pages,
-    compute_parallel_worker, cost_bitmap_tree_node, deconstruct_array, fmgr_info,
-    get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr, get_typlenbyvalalign,
-    index_close, lappend, list_member, pg_try, tbm_calculate_entries,
+    bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member, bms_membership,
+    clamp_row_est, compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node,
+    deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc,
+    get_sortgroupclause_expr, get_typlenbyvalalign, index_close, lappend, list_member, pg_try,
 };
 #[cfg(feature = "testing")]
 use crate::planner_maintenance::pg_syms::{
@@ -225,7 +225,7 @@ pub(super) fn bitmap_cost(
             qual: bmqual,
             tuples: rinf.tuples as u64,
             rel_pages: rinf.pages,
-            entries: tbm_calculate_entries(wm * 1024) as u64,
+            entries: bm25_pg_tbm_calculate_entries(wm * 1024),
             pages: pg,
             cost: ic,
             selectivity: bsel,

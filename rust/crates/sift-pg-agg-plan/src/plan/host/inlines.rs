@@ -488,7 +488,7 @@ pub fn sift_agg_join_keeps_side(jt: u64, outer: bool) -> bool {
     if outer {
         matches!(jt, 1 | 2 | 5)
     } else {
-        matches!(jt, 3 | 2 | 7)
+        jt == 3 || jt == 2 || jt == sift_pg_sys::pg_layout().join_right_anti as u64
     }
 }
 
@@ -632,8 +632,8 @@ pub fn sift_int_pair(a: u64, b: u64) -> bool {
 }
 
 pub fn sift_plan_disabled(plan: *const c_void) -> (i64, f64) {
-    let [cost, dis] = fd_batch(plan, [FD_PLAN_TOTAL_COST, FD_PLAN_DISABLED_NODES]);
-    (dis as i64, f64::from_bits(cost))
+    let (dis, cost) = crate::plan::bridge::pg_common::sift_plan_disabled_rs(plan);
+    (i64::from(dis), cost)
 }
 
 pub fn sift_rank_verify_doc(

@@ -223,11 +223,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     if !s.p.is_null() {
         // SAFETY: caller ensures `[off, off + len)` is within `s`.
         unsafe {
-            ptr::copy_nonoverlapping(
-                s.p.add((s.off + off) as usize),
-                dst.cast::<u8>(),
-                len as usize,
-            );
+            ptr::copy_nonoverlapping(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
         }
         return SiftStatus::Ok;
     }
@@ -248,7 +244,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
         *owned_out = ptr::null_mut();
         let s = &*s_ptr;
         if !s.p.is_null() {
-            *view_out = s.p.add((s.off + off) as usize);
+            *view_out = s.p.add(off as usize);
             return SiftStatus::Ok;
         }
         if len == 0 {

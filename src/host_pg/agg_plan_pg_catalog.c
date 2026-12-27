@@ -539,7 +539,7 @@ AP_PG_CALL(sift_ap_variable_range, (void *root, void *node, uint64 unique_only, 
 	examine_variable((PlannerInfo *) root, (Node *) v, 0, &vd);
 	double		nd = get_variable_numdistinct(&vd, &isdef);
 
-	for (int k = 0; HeapTupleIsValid(vd.statsTuple) && (!unique_only || vd.isunique) && k < 2; k++)
+	for (int k = 0; HeapTupleIsValid(vd.statsTuple) && (!unique_only || (vd.rel != NULL && (vd.isunique || (nd >= vd.rel->tuples && !isdef)))) && k < 2; k++)
 	{
 		AttStatsSlot sl;
 

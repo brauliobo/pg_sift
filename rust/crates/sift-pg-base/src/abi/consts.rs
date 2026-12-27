@@ -74,8 +74,6 @@ pub const CMD_MERGE: u32 = 5;
 pub const JOIN_LEFT: u64 = 1;
 pub const JOIN_SEMI: u64 = 4;
 pub const JOIN_ANTI: u64 = 5;
-pub const JOIN_UNIQUE_OUTER: u64 = 8;
-pub const JOIN_UNIQUE_INNER: u64 = 9;
 
 pub const EXEC_FLAG_EXPLAIN_ONLY: c_int = 0x0001;
 pub const TABLE_INSERT_FROZEN: c_int = 0x0004;

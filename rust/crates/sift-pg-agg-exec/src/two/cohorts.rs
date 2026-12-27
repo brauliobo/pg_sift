@@ -241,6 +241,9 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
         if st.star.is_null() {
             return Ok(true);
         }
+        if st.star_preopened {
+            return Ok(false);
+        }
         let mut lookup_valid = false;
         let dead_left = sift_cohort_dead_dim(plan, &mut lookup_valid);
         let guard_blocks = sift_rs_two_guard_blocks_dim((*st.spec).ext, dead_left);

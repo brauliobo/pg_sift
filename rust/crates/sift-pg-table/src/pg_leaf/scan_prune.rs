@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2_prune_new(
     tw: *const c_void,
     plan: *const CSiftKeyPlan,
 ) -> *mut c_void {
-    let st = Box::new(PruneStateRs {
+    let mut st = Box::new(PruneStateRs {
         preds,
         psets,
         npreds,
@@ -115,6 +115,9 @@ pub unsafe fn sift_rs_f2_prune_new(
         part_sq: Vec::new(),
         part_miss: Vec::new(),
     });
+    if !st.keys.bound_plan.is_null() {
+        st.keys.bound_plan = ptr::from_ref(&st.plan).cast();
+    }
     let raw = Box::into_raw(st);
     let cur = unsafe { sift_r3_mcxt_current() };
     let mut eb = SiftErrBuf::zeroed();

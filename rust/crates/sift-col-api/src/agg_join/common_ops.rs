@@ -266,7 +266,6 @@ fn resolve_dim_key_span<H: JoinHost>(
     h: &H,
     root: u64,
     dvar: u64,
-    rows: f64,
 ) -> Result<Option<(i64, i64, bool)>, H::Error> {
     let mut cur = root;
     let mut v = dvar;
@@ -279,7 +278,7 @@ fn resolve_dim_key_span<H: JoinHost>(
             1 => {
                 // Reached RTE_RELATION
                 let span = h.ext(CMN_EXT_STAT_INT_SPAN, cur, v, 0, &[], &[], &mut [])?;
-                if span[0] != 0 && f64::from_bits(span[3]) >= rows {
+                if span[0] != 0 {
                     return Ok(Some((span[1] as i64, span[2] as i64, depth == 0)));
                 }
                 return Ok(None);
@@ -330,7 +329,7 @@ pub fn dim_dense_bytes<H: JoinHost>(
         if d_attno > 0
             && ftype == d_type
             && matches!(d_type, INT2OID | INT4OID | INT8OID | DATEOID)
-            && let Some((lo, hi, dir)) = resolve_dim_key_span(h, root, dvar, rows)?
+            && let Some((lo, hi, dir)) = resolve_dim_key_span(h, root, dvar)?
         {
             direct_rel = dir;
             span = ((hi as f64) - (lo as f64) + 1.0).max(rows);

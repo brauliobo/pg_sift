@@ -198,12 +198,13 @@ pub fn next_a(
     if !hybrid_next_hit(sh, &mut key, &mut sc)? {
         return Ok(0);
     }
-    if s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?[0] == 0 {
+    let got = s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?;
+    if got[0] == 0 {
         return Err(SiftError::InvalidParam {
             msg: "sift: a hit of the hybrid scan is no longer visible".into(),
         });
     }
-    store_row(sh, ptr, slot, None, key, sc)?;
+    store_row(sh, ptr, slot, None, got[1], sc)?;
     Ok(slot)
 }
 
@@ -256,7 +257,9 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
             check_interrupts()?;
             let mut tid = sift_hybrid_tid_of_core(key);
             if hybrid_rest_row(sh, (&raw mut tid) as usize as u64)? {
-                store_row(sh, ptr, slot, None, key, 0.0)?;
+                let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+                let live_key = (u64::from(blk) << 16) | u64::from(tid.ip_posid);
+                store_row(sh, ptr, slot, None, live_key, 0.0)?;
                 return Ok(slot);
             }
         }
@@ -279,10 +282,18 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
             if vio.out[0] != 0 {
                 // SAFETY: short-lived read.
                 let fetched = unsafe { (*ptr).fetched };
-                if fetched || s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?[0] != 0 {
-                    store_row(sh, ptr, slot, None, key, 0.0)?;
-                    return Ok(slot);
-                }
+                let live_key = if fetched {
+                    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+                    (u64::from(blk) << 16) | u64::from(tid.ip_posid)
+                } else {
+                    let got = s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?;
+                    if got[0] == 0 {
+                        continue;
+                    }
+                    got[1]
+                };
+                store_row(sh, ptr, slot, None, live_key, 0.0)?;
+                return Ok(slot);
             }
         }
     }
@@ -305,10 +316,17 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
             }
         };
         let (row, val_at) = popped;
-        if !row.need_heap || s1_exec_6(50, [sh, row.key, 0, 0, 0, 0], 17, 0)?[0] != 0 {
-            store_row(sh, ptr, slot, val_at, row.key, row.score)?;
-            return Ok(slot);
-        }
+        let live_key = if !row.need_heap {
+            row.key
+        } else {
+            let got = s1_exec_6(50, [sh, row.key, 0, 0, 0, 0], 17, 0)?;
+            if got[0] == 0 {
+                continue;
+            }
+            got[1]
+        };
+        store_row(sh, ptr, slot, val_at, live_key, row.score)?;
+        return Ok(slot);
     }
 }
 
