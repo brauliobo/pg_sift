@@ -98,8 +98,16 @@ sift_ast_equal(const Node *node, const Node *other, uint64 *out, SiftErrBuf *err
 	SIFT_HOST_CATCH();
 	return st;
 }
-NODE_CALL(sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err),
-    SIFT_U64_PTR(copyObject(node)))
+extern SiftStatus sift_ap_ast_copy(Node *n, void **out, SiftErrBuf *err);
+SiftStatus
+sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err)
+{
+	void	   *cp = NULL;
+	SiftStatus	st = sift_ap_ast_copy((Node *) node, &cp, err);
+
+	*out = SIFT_U64_PTR(cp);
+	return st;
+}
 NODE_READ(sift_ast_strip(Node *node),
     SIFT_U64_PTR(sift_strip_relabel(node)))
 extern SiftStatus sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err);
@@ -288,8 +296,24 @@ NODE_READ(sift_ast_op_args(const OpExpr *node),
     SIFT_U64_PTR(node->args))
 NODE_READ(sift_ast_op_collation(const OpExpr *node),
     node->inputcollid)
-NODE_CALL(sift_ast_opcode(const OpExpr *node, uint64 *out, SiftErrBuf *err),
-    get_opcode(node->opno))
+extern SiftStatus sift_ast_opcode(const OpExpr *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_opcode(const OpExpr *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (node->opfuncid != InvalidOid)
+	{
+		*out = node->opfuncid;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = get_opcode(node->opno);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_READ(sift_ast_function(const FuncExpr *node),
     ((uint64) node->funcid |
     ((uint64) node->funcretset << 32)))
@@ -387,14 +411,30 @@ NODE_READ(sift_ast_query_flags(const Query *node),
     ((uint64) node->hasForUpdate << 15)))
 NODE_READ(sift_ast_rte(const Query *node, Oid other),
     SIFT_U64_PTR(rt_fetch(other, node->rtable)))
-NODE_CALL(sift_ast_rte_flags(const RangeTblEntry *node, uint64 *out, SiftErrBuf *err),
-    ((uint64) node->rtekind |
-    ((uint64) (uint8) node->relkind << 8) |
-    ((uint64) node->inh << 16) |
-    ((uint64) (node->securityQuals != NIL) << 17) |
-    ((uint64) (node->tablesample != NULL) << 18) |
-    ((uint64) node->lateral << 19) |
-    ((uint64) (node->inh && OidIsValid(node->relid) && has_subclass(node->relid)) << 20)))
+extern SiftStatus sift_ast_rte_flags(const RangeTblEntry *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_rte_flags(const RangeTblEntry *node, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+	uint64		base = ((uint64) node->rtekind |
+						((uint64) (uint8) node->relkind << 8) |
+						((uint64) node->inh << 16) |
+						((uint64) (node->securityQuals != NIL) << 17) |
+						((uint64) (node->tablesample != NULL) << 18) |
+						((uint64) node->lateral << 19));
+
+	if (!node->inh || !OidIsValid(node->relid))
+	{
+		*out = base;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = base | ((uint64) has_subclass(node->relid) << 20);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_READ(sift_ast_relid(const RangeTblEntry *node),
     node->relid)
 NODE_READ(sift_ast_subquery(const RangeTblEntry *node),

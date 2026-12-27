@@ -318,7 +318,16 @@ SiftStatus sift_pg_f2scan_value(void **p_0, void **p_1, void **p_2, SiftErrBuf *
 	); }
 SiftStatus sift_pg_f2scan_pgstat_count_index_scan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(pgstat_count_index_scan((Relation) p_0)); }
 SiftStatus sift_pg_f2scan_f2_rel(void *p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = (void *) sift_f2_rel(p_0)); }
-SiftStatus sift_pg_f2scan_col_rel_private(void *p_0, void **p_1, void *p_2, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = (void *) (b_0 ? sift_col_rel_private(p_0, p_2) : sift_col_rel(p_0))); }
+SiftStatus
+sift_pg_f2scan_col_rel_private(void *p_0, void **p_1, void *p_2, bool b_0, SiftErrBuf *err)
+{
+	if (!b_0)
+	{
+		*p_1 = (void *) sift_col_rel(p_0);
+		return SIFT_STATUS_OK;
+	}
+	SIFT_LEAF_TRY((*p_1) = (void *) sift_col_rel_private(p_0, p_2));
+}
 SiftStatus sift_pg_f2scan_f2_store_open(void *p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = sift_f2_store_open(p_0)); }
 SiftStatus sift_pg_f2scan_f2_store_from_oid(void **p_1, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = (void *) sift_f2_store_from_oid(u32_0)); }
 SiftStatus sift_pg_f2scan_col_plan_rel(void *p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = (void *) sift_col_plan_rel(p_0)); }

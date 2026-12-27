@@ -48,7 +48,9 @@ fn hoist_subplan(sp: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
         c.subparams
             .push(s1_ast_6(16, [sp, 0, 0, 0, 0, 0], 5, i)?[0] as i32);
     }
-    let out = crate::plan::cte::tree::mutate_expr(sp, &mut |x| hoist_node(x, c))?;
+    let out = crate::plan::cte::tree::mutate_expr(sp, &mut |x| {
+        if x == sp { Ok(None) } else { hoist_node(x, c) }
+    })?;
     c.subparams.truncate(pl);
     Ok(out)
 }

@@ -789,14 +789,14 @@ SiftStatus sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err) {
 	if (list == NIL)
 	{
 		List	   *nl = (List *) sift_host_alloc((HostMemCtx *) CurrentMemoryContext, NULL,
-												  offsetof(List, initial_elements) + 4 * sizeof(ListCell),
+												  offsetof(List, initial_elements) + 8 * sizeof(ListCell),
 												  0, false, err);
 
 		if (likely(nl != NULL))
 		{
 			nl->type = T_List;
 			nl->length = 1;
-			nl->max_length = 4;
+			nl->max_length = 8;
 			nl->elements = nl->initial_elements;
 			nl->elements[0].ptr_value = item;
 			*out = nl;

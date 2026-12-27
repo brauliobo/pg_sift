@@ -166,14 +166,19 @@ void sift_pg_f1_memory_context_register_reset_callback(void *ptr, void *cxt) {
 	MemoryContextRegisterResetCallback(cxt, &g->release);
 }
 SiftStatus sift_pg_f1_col_am_oid(uint64 *out_value, double *out_value2, double *out_value3, double *out_value4, double *out_value5, bool *out_flag, bool *out_flag2, uint32 *out_value6, SiftErrBuf *err) {
-	CF_TRY(err, *out_value = (uint64) work_mem;
+	*out_value = (uint64) work_mem;
 	*out_value2 = seq_page_cost;
 	*out_value3 = cpu_tuple_cost;
 	*out_value4 = cpu_index_tuple_cost;
 	*out_value5 = cpu_operator_cost;
 	*out_flag = sift_enable_col_scan;
 	*out_flag2 = sift_enable_agg;
-	*out_value6 = sift_col_am_oid());
+	if (sift_catalog_state != SIFT_CATALOG_UNKNOWN)
+	{
+		*out_value6 = sift_col_am_oid();
+		return SIFT_STATUS_OK;
+	}
+	CF_TRY(err, *out_value6 = sift_col_am_oid());
 }
 void sift_pg_f1_no_skip(bool *out_flag) {
 	*out_flag = false;

@@ -386,12 +386,48 @@ AP_PG_CALL(sift_ap_bms_add_members, (Bitmapset *set, const Bitmapset *other, Bit
 AP_PG_CALL(sift_ap_bms_intersect, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_intersect(set,other))
 AP_PG_CALL(sift_ap_bms_difference, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_difference(set,other))
 AP_PG_CALL(sift_ap_bms_del_members, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_del_members(set,other))
-AP_PG_CALL(sift_ap_bms_copy, (Bitmapset *set, Bitmapset **out, SiftErrBuf *err), *out = bms_copy(set))
+SiftStatus
+sift_ap_bms_copy(Bitmapset *set, Bitmapset **out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (set == NULL)
+	{
+		*out = NULL;
+		return SIFT_STATUS_OK;
+	}
+	{
+		Size		sz = offsetof(Bitmapset, words) + (Size) set->nwords * sizeof(bitmapword);
+		void	   *cp = sift_host_alloc((HostMemCtx *) CurrentMemoryContext, NULL, sz, 0, false, err);
+
+		if (likely(cp != NULL))
+		{
+			memcpy(cp, set, sz);
+			*out = (Bitmapset *) cp;
+			return SIFT_STATUS_OK;
+		}
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = bms_copy(set);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 AP_PG_CALL(sift_ap_make_bitmap, (const uint64 *values, uint64 count, Bitmapset **out, SiftErrBuf *err), *out = NULL; for (uint64 k=0;k<count;k++) *out = bms_add_member(*out,(int)values[k]))
 AP_PG_CALL(sift_ap_make_list, (const uint64 *values, uint64 count, List **out, SiftErrBuf *err), *out = NIL; for (uint64 k=0;k<count;k++) *out = lappend(*out,(void *)(uintptr_t)values[k]))
 AP_PG_CALL(sift_ap_make_ints, (const uint64 *values, uint64 count, List **out, SiftErrBuf *err), *out = NIL; for (uint64 k=0;k<count;k++) *out = lappend_int(*out,(int)values[k]))
 AP_PG_CALL(sift_ap_alloc, (uint64 bytes, void **out, SiftErrBuf *err), *out = palloc(bytes))
-AP_PG_CALL(sift_ap_alloc_zero, (uint64 bytes, void **out, SiftErrBuf *err), *out = palloc0(bytes))
+extern SiftStatus sift_ile_alloc(MemoryContext ctx, uint64 size, bool zero, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ap_alloc_zero(uint64 bytes, void **out, SiftErrBuf *err)
+{
+	uint64		p = 0;
+	SiftStatus	st = sift_ile_alloc(NULL, bytes, true, &p, err);
+
+	*out = (void *) (uintptr_t) p;
+	return st;
+}
 AP_PG_CALL(sift_ap_resize, (void *value, uint64 bytes, void **out, SiftErrBuf *err), *out = repalloc(value,bytes))
 AP_PG_CALL(sift_ap_duplicate, (const char *value, void **out, SiftErrBuf *err), *out = pstrdup(value))
 AP_PG_CALL(sift_ap_duplicate_n, (const char *value, uint64 bytes, void **out, SiftErrBuf *err), *out = pnstrdup(value,bytes))
