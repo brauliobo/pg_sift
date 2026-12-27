@@ -6,6 +6,7 @@
 //! / `EpochKey` / `SortedEpochs`, and `TRME` ver 1/2 `TransformLog` codecs.
 
 pub mod caps;
+pub mod common;
 pub mod cost_est;
 pub mod daymask;
 pub mod epoch_wire;
@@ -13,6 +14,7 @@ pub mod key_journal;
 pub mod key_marks;
 pub mod meas_mask;
 pub mod page;
+pub mod rdep;
 pub mod scan_cost;
 pub mod size_census;
 pub mod synopses;

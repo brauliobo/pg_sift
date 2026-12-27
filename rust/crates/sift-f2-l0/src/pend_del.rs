@@ -1,4 +1,4 @@
-use crate::wire::{SIFT_BOUND_TID_MAX, put_u32, put_u64};
+use crate::wire::SIFT_BOUND_TID_MAX;
 
 pub(crate) const SIFT_PEND_DEL_MAGIC: u32 = 0x5044_454C; // "PDEL"
 pub(crate) const SIFT_PEND_DEL_SHARD_DIR: u16 = 1 << 1;
@@ -22,27 +22,4 @@ pub(crate) const fn pd_set_chain_pages(flags: u16, pages: u16) -> u16 {
 }
 
 /// Wire 16-byte `SiftPendDelRec`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct PendDelRec {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
-
-impl PendDelRec {
-    #[inline]
-    pub(crate) const fn is_succ(self) -> bool {
-        (self.tid & SIFT_PD_TID_SUCC) != 0
-    }
-
-    #[inline]
-    pub(crate) const fn raw_tid(self) -> u64 {
-        self.tid & SIFT_PD_TID_MASK
-    }
-
-    pub fn encode(self, dst: &mut [u8]) {
-        put_u64(dst, 0, self.tid);
-        put_u32(dst, 8, self.xmax);
-        put_u32(dst, 12, self.cmax);
-    }
-}
+pub use sift_f2_wire::common::PendDelRec;

@@ -331,12 +331,7 @@ pub struct PlanPartStatInput {
 }
 
 /// Aggregated part counts matching `SiftPlanPartStats`.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlanPartStats {
-    pub nparts: u64,
-    pub uncompacted: u64,
-    pub tails: u64,
-}
+pub use sift_f2_wire::cost_est::CostPartStats as PlanPartStats;
 
 /// Aggregates `nparts`, `uncompacted`, and `tails` across all partitions in a snapshot.
 pub fn aggregate_plan_part_stats(entries: &[PlanPartStatInput]) -> PlanPartStats {

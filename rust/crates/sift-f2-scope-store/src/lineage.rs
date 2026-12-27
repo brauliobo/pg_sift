@@ -131,40 +131,7 @@ impl LineageGranMap {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct LineageFoldedRow {
-    pub old_gen: u64,
-    pub tid: u64,
-    pub old_granule: u32,
-    pub old_row: u16,
-    pub flags: u16,
-}
-
-impl LineageFoldedRow {
-    pub const WIRE_SIZE: usize = 24;
-
-    pub fn encode(self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.old_gen.to_le_bytes());
-        out.extend_from_slice(&self.tid.to_le_bytes());
-        out.extend_from_slice(&self.old_granule.to_le_bytes());
-        out.extend_from_slice(&self.old_row.to_le_bytes());
-        out.extend_from_slice(&self.flags.to_le_bytes());
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < Self::WIRE_SIZE {
-            return Err(corrupt("truncated SiftLineageFoldedRow"));
-        }
-        Ok(Self {
-            old_gen: le::u64_at(bytes, 0),
-            tid: le::u64_at(bytes, 8),
-            old_granule: le::u32_at(bytes, 16),
-            old_row: le::u16_at(bytes, 20),
-            flags: le::u16_at(bytes, 22),
-        })
-    }
-}
+pub use sift_f2_wire::common::LineageFoldedRow;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

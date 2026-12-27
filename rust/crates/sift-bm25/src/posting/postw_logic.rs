@@ -66,13 +66,7 @@ pub struct CListRestart {
 }
 
 /// C-ABI mirror of `SiftBmw128` (4 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CBmw128 {
-    pub max_tf: u8,
-    pub flags: u8,
-    pub min_dl: u16,
-}
+pub use super::SiftBmw128 as CBmw128;
 
 /// Layout plan returned by `plan_encode` for in-memory posting blob emission.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]

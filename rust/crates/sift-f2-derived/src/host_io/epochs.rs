@@ -24,31 +24,7 @@ use super::{DerivedPageHost, corrupt_blk, flush_batch, open_derived_page, seal_d
 const EPOCH_BYTES: usize = SiftDerivedEpoch::WIRE_SIZE; // 32 bytes
 const EPOCH_BRANCH_BYTES: usize = 16;
 
-#[derive(Copy, Clone, Debug, Default)]
-struct EpochBranch {
-    max_src_gen: u64,
-    child_blk: u32,
-    subtree_count: u32,
-}
-
-impl EpochBranch {
-    fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.max_src_gen.to_le_bytes());
-        out.extend_from_slice(&self.child_blk.to_le_bytes());
-        out.extend_from_slice(&self.subtree_count.to_le_bytes());
-    }
-
-    fn decode(raw: &[u8]) -> Option<Self> {
-        if raw.len() < EPOCH_BRANCH_BYTES {
-            return None;
-        }
-        Some(Self {
-            max_src_gen: u64::from_le_bytes(raw[0..8].try_into().ok()?),
-            child_blk: u32::from_le_bytes(raw[8..12].try_into().ok()?),
-            subtree_count: u32::from_le_bytes(raw[12..16].try_into().ok()?),
-        })
-    }
-}
+use sift_f2_wire::epoch_wire::EpochBranchEntry as EpochBranch;
 
 fn decode_epoch_slice(raw: &[u8], count: usize) -> Option<Vec<SiftDerivedEpoch>> {
     if raw.len() != count * EPOCH_BYTES {
@@ -276,7 +252,7 @@ impl<H: DerivedPageHost, C: Lz4Codec> TreeReadCtx<'_, H, C> {
         let mut sum = 0u64;
         for i in 0..n {
             let off = EPOCH_TREE_HDR + i * EPOCH_BRANCH_BYTES;
-            let Some(b) = EpochBranch::decode(&payload[off..off + EPOCH_BRANCH_BYTES]) else {
+            let Ok(b) = EpochBranch::decode(&payload[off..off + EPOCH_BRANCH_BYTES]) else {
                 return Err(corrupt_blk(blk, "Format 2.5 EpochTree branch entry"));
             };
             if b.child_blk == INVALID_BLOCK_NUMBER || b.subtree_count == 0 {
@@ -599,7 +575,9 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
                 payload.extend_from_slice(&0u16.to_le_bytes());
                 payload.extend_from_slice(&0u16.to_le_bytes());
                 for ch in &seps[child_base..child_base + n] {
-                    ch.encode_into(&mut payload);
+                    let mut buf = [0u8; EPOCH_BRANCH_BYTES];
+                    let _ = ch.encode(&mut buf);
+                    payload.extend_from_slice(&buf);
                 }
                 pending_blks.push(blk);
                 pending_imgs.push(seal_derived_page(generation, &payload)?);

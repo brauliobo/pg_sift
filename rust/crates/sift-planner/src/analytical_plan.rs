@@ -13,14 +13,7 @@ pub const SIFT_ADAPTIVE_SMALL: u32 = 1;
 pub const SIFT_ADAPTIVE_LARGE: u32 = 2;
 
 /// Mirrors `DimCteUse` in `src/agg/plan/cte_policy.c`.
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
-pub struct DimCteUse {
-    pub copies: i32,
-    pub has_target: bool,
-    pub has_other_scan: bool,
-    pub has_lateral: bool,
-    pub solo: bool,
-}
+pub use sift_plan_ir::cte::policy_driver::DimCteUse;
 
 /// Merges a sub-query's `DimCteUse` into `dst`, saturating `copies` at `max_copies + 1`.
 #[inline]

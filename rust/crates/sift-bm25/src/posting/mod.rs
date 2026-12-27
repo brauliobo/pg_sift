@@ -42,6 +42,7 @@ pub(crate) const fn list_restart_count(df: u32) -> usize {
 }
 
 /// Format 2.1 fixed 128-doc BMW block header (4 bytes, `SiftBmw128`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftBmw128 {
     pub max_tf: u8,

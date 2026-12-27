@@ -11,55 +11,7 @@ use crate::scope::exec::{GRAIN_MONTH, GRAIN_QUARTER, GRAIN_YEAR};
 use crate::two_scope::{ScopeMonthWindowC, scope_ends_by};
 
 /// C-ABI mirror of `SiftScopeSpan` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ScopeSpanC {
-    pub all: bool,
-    pub hi_open: bool,
-    pub lo: i64,
-    pub hi: i64,
-}
-
-impl ScopeSpanC {
-    pub const ALL: Self = Self {
-        all: true,
-        hi_open: false,
-        lo: 0,
-        hi: 0,
-    };
-
-    #[inline]
-    pub const fn is_empty(self) -> bool {
-        !self.all && !self.hi_open && self.lo >= self.hi
-    }
-
-    #[inline]
-    pub const fn union(self, other: Self) -> Self {
-        if self.all || other.all {
-            return Self::ALL;
-        }
-        if self.is_empty() {
-            return other;
-        }
-        if other.is_empty() {
-            return self;
-        }
-        Self {
-            all: false,
-            hi_open: self.hi_open || other.hi_open,
-            lo: if self.lo < other.lo {
-                self.lo
-            } else {
-                other.lo
-            },
-            hi: if self.hi > other.hi {
-                self.hi
-            } else {
-                other.hi
-            },
-        }
-    }
-}
+pub use sift_f2_cube::read_mask::ScopeTimeSpan as ScopeSpanC;
 
 /// Converts a [`ScopeMonthWindowC`] into its covering [`ScopeSpanC`] (`sift_f2_scope_window_span`).
 #[inline]

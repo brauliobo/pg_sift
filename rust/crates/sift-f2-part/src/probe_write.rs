@@ -2,13 +2,7 @@
 //! granule-run planning (`src/col/f2/heap_probe.c`, `src/col/f2/write.c`).
 
 /// Mirror of `SiftPendDelRec` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct PendDelRecC {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
+pub use sift_f2_wire::common::PendDelRec as PendDelRecC;
 
 /// Mirror of `SiftProbeEntry` (`src/col/f2/ffi.h`).
 #[repr(C)]

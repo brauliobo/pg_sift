@@ -6,19 +6,7 @@ pub const PD_TID_UPDATED: u64 = 1 << 63;
 pub const PD_TID_SUCC: u64 = 1 << 62;
 pub const PD_TID_RUN: u64 = 1 << 61;
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PendDelRec {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
-
-impl PendDelRec {
-    fn key(&self) -> u64 {
-        self.tid & PD_TID_MASK
-    }
-}
+pub use sift_f2_wire::common::PendDelRec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageFault {
@@ -97,8 +85,8 @@ fn page_range(blk: u32, recs: &[PendDelRec], nrecs: u16) -> Result<PageRange, Pa
             count += 1;
         }
         if rec.tid & PD_TID_SUCC == 0 {
-            range.lo = range.lo.min(rec.key());
-            range.hi = range.hi.max(rec.key() + n - 1);
+            range.lo = range.lo.min(rec.raw_tid());
+            range.hi = range.hi.max(rec.raw_tid() + n - 1);
         }
         i += 1;
     }
@@ -178,7 +166,7 @@ impl PendingProbe {
             let next = self.recs.get(self.at + 1).copied().unwrap_or_default();
             let run = rec.tid & PD_TID_RUN != 0;
             let len = if run { u64::from(next.xmax) } else { 1 };
-            let offset = self.tid.wrapping_sub(rec.key());
+            let offset = self.tid.wrapping_sub(rec.raw_tid());
             if rec.tid & PD_TID_SUCC != 0 || offset >= len {
                 continue;
             }

@@ -12,12 +12,7 @@ pub const CONN_STAMP_BYTES: usize = 16;
 pub(crate) const SCOPE_ROOT_CACHE_SIZE: usize = 32;
 
 /// RelFileLocator key `(spc_oid, db_oid, rel_number)`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct LocatorKey {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-}
+pub use sift_abi::ffi::CRelFileLocator as LocatorKey;
 
 /// Safe backend-local journal watermark cache (`watermark` in `cur.c`).
 #[derive(Clone, Debug, Default)]

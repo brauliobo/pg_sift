@@ -27,16 +27,7 @@ pub(crate) const SIFT_TIER_HANDLE_SHIFT: u32 = 32;
 pub(crate) const SIFT_TIER2_MAX_BITS: u64 = 8192;
 
 /// Pure-Rust 32-byte accumulator slot mirroring `AggAcc` (`src/agg/ffi.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct TieredAcc {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
-
-const _: () = assert!(size_of::<TieredAcc>() == 32);
+pub use sift_abi::ffi::CSiftAggAcc as TieredAcc;
 
 #[derive(Debug)]
 struct TierPool {

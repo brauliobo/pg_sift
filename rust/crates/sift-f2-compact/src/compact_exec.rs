@@ -16,12 +16,7 @@ pub(crate) const SIFT_H_ABORTED: i32 = 4;
 pub(crate) const SIFT_COMPACT_PURGE_DEAD: i32 = 2;
 
 /// One pending-delete record matching `SiftPendDelRec` (16 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct AdoptDelRec {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
+pub use sift_f2_wire::common::PendDelRec as AdoptDelRec;
 
 /// Checks whether bit `row` is set in a granule's dead-row bitmask slice.
 #[inline]

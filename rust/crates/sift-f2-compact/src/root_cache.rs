@@ -8,29 +8,13 @@ use std::collections::HashMap;
 use crate::xform_wire::{ParsedRootLayout, parse_root_bytes_layout};
 
 /// Stable relation key matching PG `RelFileLocator`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct RelLocator {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-}
+pub use sift_abi::ffi::CRelFileLocator as RelLocator;
 
 /// Mirror of `SiftExtent` (8 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CacheExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+pub use sift_abi::ffi::CSiftExtent as CacheExtent;
 
 /// Mirror of `SiftManifestScopeRef` (16 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ScopeRefKey {
-    pub scope_ord: u16,
-    pub flags: u8,
-    pub pad: u8,
-    pub header_blk: u32,
-    pub meta_gen: u64,
-}
+pub use sift_abi::ffi::CSiftManifestScopeRef as ScopeRefKey;
 
 /// Stable handle identifying a pinned entry inside [`RootCache`].
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

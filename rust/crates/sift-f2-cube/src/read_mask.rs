@@ -4,6 +4,7 @@
 use crate::shape::scope_month_of;
 
 /// Time span predicate mirroring `SiftScopeSpan`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScopeTimeSpan {
     pub all: bool,
@@ -13,9 +14,43 @@ pub struct ScopeTimeSpan {
 }
 
 impl ScopeTimeSpan {
+    pub const ALL: Self = Self {
+        all: true,
+        hi_open: false,
+        lo: 0,
+        hi: 0,
+    };
+
     #[inline]
     pub const fn is_empty(&self) -> bool {
         !self.all && !self.hi_open && self.lo >= self.hi
+    }
+
+    #[inline]
+    pub const fn union(self, other: Self) -> Self {
+        if self.all || other.all {
+            return Self::ALL;
+        }
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        Self {
+            all: false,
+            hi_open: self.hi_open || other.hi_open,
+            lo: if self.lo < other.lo {
+                self.lo
+            } else {
+                other.lo
+            },
+            hi: if self.hi > other.hi {
+                self.hi
+            } else {
+                other.hi
+            },
+        }
     }
 
     #[inline]

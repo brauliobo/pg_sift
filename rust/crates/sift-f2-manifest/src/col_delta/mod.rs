@@ -203,8 +203,8 @@ pub struct SiftColDeltaColHdr {
 
 /// 48-byte `SIFT_PT_COL_DELTA_DIR` (`CDDR` ver 1/2) header.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) struct SiftColDeltaDirHdr {
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct SiftColDeltaDirHdr {
     pub magic: u32,
     pub version: u16,
     pub flags: u16,
@@ -232,6 +232,19 @@ le::impl_wire_codec!(SiftColDeltaDirHdr, SIFT_CDDIR_HDR_SIZE, {
     max_xid,
 });
 
+impl SiftColDeltaDirHdr {
+    #[inline]
+    pub fn decode_le(b: &[u8]) -> Self {
+        Self::decode(b).expect("SiftColDeltaDirHdr slice >= 48 bytes")
+    }
+
+    #[inline]
+    pub fn encode_le(self, b: &mut [u8]) {
+        self.encode(b)
+            .expect("SiftColDeltaDirHdr slice >= 48 bytes");
+    }
+}
+
 /// 32-byte `CDDR` directory entry (`SiftColDeltaDirEntry`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -254,6 +267,13 @@ le::impl_wire_codec!(SiftColDeltaDirEntry, SIFT_CDDIR_ENTRY_SIZE, {
     granule_hi,
     attnum_bloom,
 });
+
+impl SiftColDeltaDirEntry {
+    #[inline]
+    pub fn decode_le(b: &[u8]) -> Self {
+        Self::decode(b).expect("SiftColDeltaDirEntry slice >= 32 bytes")
+    }
+}
 
 const _: () = assert!(size_of::<SiftColDeltaPageData>() == SIFT_COL_DELTA_HDR_SIZE);
 const _: () = assert!(offset_of!(SiftColDeltaPageData, crc32c) == SIFT_PAGE_CRC_OFF);

@@ -2,21 +2,7 @@
 //! filtering, and TID-hash hit validation/deduplication (`src/col/f2/locate.c`).
 
 /// Mirror of `SiftGranuleDesc` (`src/col/granule/granule.h`, 64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GranuleDescC {
-    pub data_off: u64,
-    pub data_len: u32,
-    pub nrows: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub single_cmin: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub row_base: u64,
-}
+pub use sift_abi::ffi::CSiftGranuleDesc as GranuleDescC;
 
 /// Granule TID interval slot (24 bytes, ABI-compatible with `GranSlot`).
 #[repr(C)]
@@ -39,13 +25,7 @@ pub struct TidSlotC {
 }
 
 /// Mirror of `SiftTidIndexEntry` (`src/col/granule/granule.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TidIndexEntryC {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-}
+pub use sift_abi::ffi::CSiftTidIndexEntry as TidIndexEntryC;
 
 /// Mirror of `SiftTidHashHit` (`src/col/f2/part/ffi.h`).
 #[repr(C)]

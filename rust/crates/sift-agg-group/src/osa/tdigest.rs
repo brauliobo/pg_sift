@@ -18,11 +18,7 @@ const TD_MAGIC: u32 = 0x5444_4731; // "TDG1"
 const TD_WIRE_HDR_BYTES: usize = 64;
 
 /// Single weighted centroid inside a [`TDigest`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TDigestCentroid {
-    pub mean: f64,
-    pub weight: f64,
-}
+pub use sift_abi::ffi::CSiftTDigestCentroid as TDigestCentroid;
 
 /// Streaming mergeable T-Digest sketch (`SiftTDigest`).
 #[derive(Clone, Debug)]

@@ -18,6 +18,7 @@ pub mod float;
 pub mod format;
 pub mod hash;
 pub mod pg;
+pub mod range;
 pub mod varint;
 pub mod xid;
 

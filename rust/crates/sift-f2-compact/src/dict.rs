@@ -25,16 +25,3 @@ pub(crate) struct CorrRowHdr {
 }
 
 const _: () = assert!(core::mem::size_of::<CorrRowHdr>() == 8);
-
-/// 16-byte typed scalar cell inside a correlation row (`SiftCorrVal`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct CorrVal {
-    pub leaf: u16,
-    pub kind: u8,
-    pub isnull: u8,
-    pub str_len: u32,
-    pub val: i64,
-}
-
-const _: () = assert!(core::mem::size_of::<CorrVal>() == 16);

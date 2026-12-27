@@ -477,14 +477,7 @@ pub fn classify_granule_xids(xmin: &[u32], cmin: &[u32]) -> GranuleXidSummary {
 }
 
 /// Chunk descriptor mirror matching `SiftChunkRef` (16 bytes) for `remap_layout`.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct RemapChunkRef {
-    pub off: u32,
-    pub len: u32,
-    pub enc: u16,
-    pub flags: u16,
-    pub nnonnull: u32,
-}
+pub use sift_granule::types::ChunkRef as RemapChunkRef;
 
 /// Result of laying out a remapped granule header and optional record bytes (`remap_layout`).
 #[derive(Clone, Debug)]

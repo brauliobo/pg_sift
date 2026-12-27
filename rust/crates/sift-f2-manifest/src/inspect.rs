@@ -114,15 +114,7 @@ pub const fn due_name(due: u32) -> Option<&'static str> {
 }
 
 /// C-ABI section directory entry mirror (`SiftSecDirEntry`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSecDirEntry {
-    pub tag: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSecDirEntry as CSecDirEntry;
 
 const SEC_GRANULES: u16 = 0x0003;
 const SEC_PREAGG: u16 = 0x0201;

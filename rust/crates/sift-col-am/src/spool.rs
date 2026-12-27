@@ -291,7 +291,7 @@ pub const fn cpu_pdep_is_slow(cpuid_eax: u32) -> bool {
 #[inline]
 pub const fn cpu_level_from_flags(flags: u32, have_neon: bool) -> i32 {
     if have_neon {
-        return if (flags & CPU_NEON) != 0 { 1 } else { 0 };
+        return ((flags & CPU_NEON) != 0) as i32;
     }
     let avx2 = CPU_AVX2 | CPU_BMI2 | CPU_POPCNT;
     let avx512 = avx2 | CPU_AVX512 | CPU_AVX512_VPOPCNT | CPU_AVX512_VBMI | CPU_AVX512_VBMI2;

@@ -29,24 +29,7 @@ pub(crate) const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1u32 << 3;
 pub const SIFT_CLNG_DICT_UNMAPPED: u32 = 1u32 << 0;
 
 /// 56-byte compaction lineage header (`SiftCompactLineageHdr`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CompactLineageHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub reserved: u16,
-    pub flags: u32,
-    pub nsources: u32,
-    pub ngranules: u32,
-    pub ndicts: u32,
-    pub ncodes: u32,
-    pub pad: u32,
-    pub folded_att_bloom: u64,
-    pub folded_delta_gen: u64,
-    pub out_nrows: u64,
-}
-
-const _: () = assert!(core::mem::size_of::<CompactLineageHdr>() == 56);
+pub use sift_abi::ffi::CSiftCompactLineageHdr as CompactLineageHdr;
 
 /// 40-byte compaction lineage source entry (`SiftCompactLineageSrc`).
 #[repr(C)]

@@ -138,16 +138,6 @@ impl BitMask2048 {
         self.popcount_prefix(clamped as u16)
     }
 
-    pub fn andnot_assign(&mut self, del: &Self, n_raw: u16) -> u16 {
-        let clamped = usize::from(n_raw).min(VEC_LEN);
-        let nw = clamped.div_ceil(64);
-        let mut dst = [0u64; VEC_WORDS];
-        bits::bits_andnot(&mut dst[..nw], &self.words[..nw], &del.words[..nw]);
-        self.words = dst;
-        self.mask_tail(clamped as u16);
-        self.popcount_prefix(clamped as u16)
-    }
-
     /// Iterates set bit indices in ascending order up to `n_raw`.
     pub fn iter_ones(&self, n_raw: u16) -> BitMaskIter<'_> {
         let clamped = usize::from(n_raw).min(VEC_LEN);
@@ -379,13 +369,7 @@ impl Uuid16 {
 }
 
 /// PostgreSQL 16-byte `interval` (`SiftInterval16`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct Interval16 {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
-}
+pub use sift_abi::ffi::CSiftInterval16 as Interval16;
 
 /// Opaque PG `Datum` handle; never dereferenced in safe Rust.
 #[repr(transparent)]

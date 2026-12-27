@@ -654,7 +654,7 @@ pub fn spill_compare_fixed_rows(
         if c0 != 0 {
             return c0;
         }
-        let val_code: i16 = if desc[k] { 1 } else { 0 };
+        let val_code = i16::from(desc[k]);
         if ac != val_code {
             continue;
         }

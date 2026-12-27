@@ -49,8 +49,6 @@ pub struct ConnSpec {
     pub parent_key: String,
 }
 
-impl ConnSpec {}
-
 /// All connections declared on one child index (`SiftConnSpecs`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ConnSpecs {

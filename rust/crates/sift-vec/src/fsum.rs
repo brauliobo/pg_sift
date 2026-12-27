@@ -8,16 +8,7 @@ use sift_host::SiftError;
 use crate::float_ord::{NanFoldTable, NanOp, f8_add, f8_inf_nan, f8_quiet, ldexp_f64};
 
 /// 32-byte ABI-compatible raw accumulator slot (`AggAcc` in `src/agg/ffi.h`).
-#[repr(C, align(8))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct RawAcc32 {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
-
-const _: () = assert!(core::mem::size_of::<RawAcc32>() == 32);
+pub use sift_abi::ffi::CSiftAggAcc as RawAcc32;
 
 const FSUM_BITS: i32 = 26;
 const FSUM_MASK: u128 = (1u128 << FSUM_BITS) - 1;

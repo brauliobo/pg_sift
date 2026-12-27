@@ -498,11 +498,4 @@ impl ColValue {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ConnStamp {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
-}
-
-impl ConnStamp {}
+pub use sift_abi::ffi::CSiftConnStamp as ConnStamp;

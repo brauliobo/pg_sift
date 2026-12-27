@@ -60,11 +60,7 @@ pub(crate) struct FdSlot {
 }
 
 /// Planned contiguous range GET for coalesced batch reads.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct BatchGetRange {
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSectionRef as BatchGetRange;
 
 /// Validates `sift_tier_cache_open_ext` arguments.
 pub fn validate_cache_open_args(

@@ -8,46 +8,7 @@
 use core::cmp::Ordering;
 
 /// Snapshot of `SiftF2Bound` fields needed for Top-K frontier pruning (`frontier.c`).
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct FrontierBound {
-    pub active: bool,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub ties: bool,
-    pub worst_null: bool,
-    pub value: i64,
-}
-
-impl FrontierBound {
-    /// Returns `true` when `best_val` cannot beat the current K-th accepted winner
-    /// (`frontier.c:bound_excludes_val`).
-    #[inline]
-    pub const fn excludes_val(self, best_val: i64) -> bool {
-        if !self.active {
-            return false;
-        }
-        if self.worst_null {
-            return self.nulls_first;
-        }
-        if self.ties {
-            if self.desc {
-                best_val < self.value
-            } else {
-                best_val > self.value
-            }
-        } else if self.desc {
-            best_val <= self.value
-        } else {
-            best_val >= self.value
-        }
-    }
-
-    /// Best-first rank key for a known `best_val` (`desc`: `~best_val`, `asc`: `best_val`).
-    #[inline]
-    pub const fn rank_for(self, best_val: i64) -> i64 {
-        if self.desc { !best_val } else { best_val }
-    }
-}
+pub use sift_f2_wire::common::FrontierBound;
 
 /// Candidate part in the Top-K frontier (`frontier.c:FrontierPart`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -419,7 +380,7 @@ pub const fn range_bound_limits(
     if v <= -LIMIT || v >= LIMIT || strategy < 1 || strategy > 5 {
         return None;
     }
-    let u = if upper { 1i64 } else { 0i64 };
+    let u = upper as i64;
     let lo = 2 * v - u;
     let hi = 2 * v + (1 - u);
     let lo_val = if strategy == 5 {

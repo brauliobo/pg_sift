@@ -6,7 +6,6 @@
 use sift_host::SiftError;
 
 use crate::fsum::RawAcc32;
-use crate::vec::Num256;
 
 /// Sentinel top limb marking a 192-bit `AccWide` sum as `NaN` (`AGGW_NAN = PG_INT64_MIN`).
 pub(crate) const AGGW_NAN: i64 = i64::MIN;
@@ -71,22 +70,6 @@ impl AccWide {
     pub fn add_i64(&mut self, x: i64) -> Result<(), SiftError> {
         let sign = x >> 63;
         self.add_raw(x as u64, sign as u64, sign)?;
-        self.count += 1;
-        Ok(())
-    }
-
-    #[inline]
-    pub fn add_i128(&mut self, x: i128) -> Result<(), SiftError> {
-        let lo = x as u64;
-        let hi = (x >> 64) as i64;
-        self.add_raw(lo, hi as u64, hi >> 63)?;
-        self.count += 1;
-        Ok(())
-    }
-
-    #[inline]
-    pub fn add_num256(&mut self, x: &Num256) -> Result<(), SiftError> {
-        self.add_raw(x.0[0], x.0[1], x.0[2] as i64)?;
         self.count += 1;
         Ok(())
     }

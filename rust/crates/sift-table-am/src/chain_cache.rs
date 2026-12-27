@@ -15,12 +15,7 @@ pub(crate) const CHAIN_LOG_BYTES_PER_PAGE: u64 =
     CHAIN_BLCKSZ + CHAIN_LOG_ROWS_PER_PAGE * CHAIN_LOG_BYTES_PER_ROW;
 
 /// Format-agnostic relation file locator triple `(spc_oid, db_oid, rel_number)`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct CacheRelLocator {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-}
+pub use sift_abi::ffi::CRelFileLocator as CacheRelLocator;
 
 /// Page-level validity stamp matching `CPageStamp`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

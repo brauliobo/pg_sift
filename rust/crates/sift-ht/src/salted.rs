@@ -184,13 +184,6 @@ impl SaltedHt {
         &mut self.slots[idx]
     }
 
-    /// Returns the wide-key byte slice for a wide-key slot.
-    #[inline]
-    pub fn wide_key_bytes(&self, slot_idx: usize) -> &[u8] {
-        let (off, len) = self.slots[slot_idx].wide_ref();
-        self.arena.slice(off, len)
-    }
-
     /// Returns the extended state slice for a slot (inline or out-of-line slab).
     #[inline]
     pub fn ext_bytes(&self, slot_idx: usize) -> &[u8] {

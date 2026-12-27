@@ -92,30 +92,10 @@ pub(crate) struct SiftKeyJrnlRec {
 impl SiftKeyJrnlRec {}
 
 /// 32-byte `KJRN` v2 LookupEdit record (`SiftKeyJrnlEdit`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftKeyJrnlEdit {
-    pub xid: u32,
-    pub flags: u16,
-    pub operation: u8,
-    pub domain: u8,
-    pub spec: u64,
-    pub before_key: i64,
-    pub after_key: i64,
-}
-
-impl SiftKeyJrnlEdit {}
+pub(crate) use sift_f2_wire::key_journal::Edit as SiftKeyJrnlEdit;
 
 /// 16-byte trailing slot summary (`SiftKeyJrnlSummary`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftKeyJrnlSummary {
-    pub min_xid: u32,
-    pub max_xid: u32,
-    pub attrs: u64,
-}
-
-impl SiftKeyJrnlSummary {}
+pub(crate) use sift_f2_wire::key_journal::Summary as SiftKeyJrnlSummary;
 
 /// 24-byte `KJRN` record slot page header (`SiftKeyJrnlPage` prefix).
 #[repr(C)]

@@ -121,7 +121,7 @@ pub const fn try_int_meas_acc(kind: u32, m: IntMeasInput) -> MeasAccResult {
         };
         return MeasAccResult::Direct {
             n,
-            v0: if val != 0 { 1 } else { 0 },
+            v0: (val != 0) as u64,
             v1: 0,
         };
     }
@@ -187,7 +187,7 @@ pub const fn dim_key_meas_acc(
     if agg_kind == SAGG_BOOL_OR || agg_kind == SAGG_BOOL_AND {
         return MeasAccResult::Direct {
             n: row_count as i64,
-            v0: if key_val != 0 { 1 } else { 0 },
+            v0: (key_val != 0) as u64,
             v1: 0,
         };
     }

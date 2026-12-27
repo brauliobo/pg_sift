@@ -144,6 +144,15 @@ pub struct CSiftRowVer {
 }
 no_padding!(CSiftRowVer, 8: u32, u32);
 
+/// C-ABI mirror of `SiftTDigestCentroid` (`src/agg/osa/ffi.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct CSiftTDigestCentroid {
+    pub mean: f64,
+    pub weight: f64,
+}
+no_padding!(CSiftTDigestCentroid, 16, align 8: f64, f64);
+
 /// C-ABI mirror of `SiftCardZone` (`agg/cost/card_est.h`) and of the integer view of `SiftZone`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

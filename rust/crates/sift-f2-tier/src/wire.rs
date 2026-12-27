@@ -53,33 +53,7 @@ pub(crate) const SIFT_REMOTE_MAX_RANGES_BASE: u32 = 1 << 24;
 // ---------------------------------------------------------------------------
 
 /// 24-byte Format 2.4 v2 bounded metadata root locator (`SiftTierRefV2`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TierRefV2 {
-    pub root_off: u64,
-    pub root_len: u32,
-    pub root_crc32c: u32,
-    pub root_digest: u64,
-}
-
-impl TierRefV2 {
-    pub const WIRE_SIZE: usize = 24;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.root_off);
-        le::put_u32_at(dst, 8, self.root_len);
-        le::put_u32_at(dst, 12, self.root_crc32c);
-        le::put_u64_at(dst, 16, self.root_digest);
-    }
-
-    pub fn decode(src: &[u8]) -> Self {
-        Self {
-            root_off: le::u64_at(src, 0),
-            root_len: le::u32_at(src, 8),
-            root_crc32c: le::u32_at(src, 12),
-            root_digest: le::u64_at(src, 16),
-        }
-    }
-}
+pub use sift_f2_wire::common::TierRefV2;
 
 /// Tail 24 bytes of `SiftTierPartRef`: v1 ETag or v2 bounded root locator.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

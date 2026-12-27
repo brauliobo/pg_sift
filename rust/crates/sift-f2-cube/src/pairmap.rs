@@ -8,11 +8,7 @@ pub const SMETA_CLUSTERED_11: u32 = 1u32 << 3;
 pub const SMETA_CLUSTERED_PP: u32 = 1u32 << 7;
 
 /// A `(member, key)` pair.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct MemberKeyPair {
-    pub member: i64,
-    pub key: i64,
-}
+pub use sift_abi::ffi::CSiftScopePair as MemberKeyPair;
 
 /// Zero-copy trait allowing FFI `#[repr(C)]` pair structs to sort & build CSR in place.
 pub trait PairLike: Copy {

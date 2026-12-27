@@ -3,7 +3,6 @@
 
 use sift_host::SiftError;
 
-use crate::col_delta::chain::all_gens_present_sorted;
 use crate::col_delta::chain::trail_should_shrink;
 
 /// Per-part density accumulator matching `CFoldDensity`.
@@ -111,18 +110,6 @@ impl FoldSession {
         self.nrecords = total_records;
         if self.delta_cut == 0 && npages > 0 {
             self.delta_cut = (head_gen << 16) | u64::from(last_page_nrec as u16);
-        }
-    }
-
-    #[inline]
-    pub fn can_reuse_prepared(&self, prefix_held: bool, live: &[u64]) -> bool {
-        prefix_held && all_gens_present_sorted(&self.pre_live, live)
-    }
-
-    #[inline]
-    pub fn note_stripped(&mut self, stripped: u64) {
-        if stripped > self.stripped {
-            self.stripped = stripped;
         }
     }
 }

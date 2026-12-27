@@ -516,14 +516,7 @@ pub enum TtlVerdict {
 }
 
 /// TTL maintenance plan produced by [`plan_ttl`] (`SiftTtlPlan`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct TtlPlan {
-    pub drop_gens: Vec<u64>,
-    pub mark_gens: Vec<u64>,
-    pub unmark_gens: Vec<u64>,
-    pub npartial: usize,
-    pub nkeep: usize,
-}
+pub use sift_f2_wire::common::TtlPlan;
 
 /// Marks a tiered ref as delete-pending with grace deadline (`sift_tier_ref_expire`).
 #[inline]

@@ -41,13 +41,7 @@ pub const SET_FILTERED_PRESIZE_MAX: u64 = 16_384;
 pub(crate) const VEC_LEN: u64 = 2048;
 
 /// Safe mirror of `AggAcc` (`src/agg/ffi.h`).
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Acc {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
+pub use sift_abi::ffi::CSiftAggAcc as Acc;
 
 /// Fold / combine error condition raised back to PostgreSQL.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

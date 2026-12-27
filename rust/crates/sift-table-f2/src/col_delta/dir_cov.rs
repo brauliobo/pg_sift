@@ -126,54 +126,7 @@ impl CdCoverage {
 }
 
 /// Decoded `SiftColDeltaDirHdr` (48 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct DirHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub part_id: u32,
-    pub nentries: u32,
-    pub total_delta_pages: u32,
-    pub next_dir_blk: u32,
-    pub chain_mask: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-}
-
-impl DirHdr {
-    #[inline]
-    pub fn decode_le(b: &[u8]) -> Self {
-        Self {
-            magic: u32_at(b, 0),
-            version: u16_at(b, 4),
-            flags: u16_at(b, 6),
-            crc32c: u32_at(b, 8),
-            part_id: u32_at(b, 12),
-            nentries: u32_at(b, 16),
-            total_delta_pages: u32_at(b, 20),
-            next_dir_blk: u32_at(b, 24),
-            chain_mask: u32_at(b, 28),
-            min_xid: u64_at(b, 32),
-            max_xid: u64_at(b, 40),
-        }
-    }
-
-    #[inline]
-    pub fn encode_le(self, b: &mut [u8]) {
-        put_u32_at(b, 0, self.magic);
-        put_u16_at(b, 4, self.version);
-        put_u16_at(b, 6, self.flags);
-        put_u32_at(b, 8, self.crc32c);
-        put_u32_at(b, 12, self.part_id);
-        put_u32_at(b, 16, self.nentries);
-        put_u32_at(b, 20, self.total_delta_pages);
-        put_u32_at(b, 24, self.next_dir_blk);
-        put_u32_at(b, 28, self.chain_mask);
-        put_u64_at(b, 32, self.min_xid);
-        put_u64_at(b, 40, self.max_xid);
-    }
-}
+pub use sift_f2_manifest::col_delta::SiftColDeltaDirHdr as DirHdr;
 
 /// Decoded `SiftCdCovHdr` (16 bytes).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

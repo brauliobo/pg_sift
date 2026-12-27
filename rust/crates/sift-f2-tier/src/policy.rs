@@ -163,14 +163,7 @@ pub fn classify_ttl(part: &PartMeta, cutoff: i64) -> TtlVerdict {
 }
 
 /// TTL commit plan (`SiftTtlPlan` in `ttl.h`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct TtlPlan {
-    pub drop_gens: Vec<u64>,
-    pub mark_gens: Vec<u64>,
-    pub unmark_gens: Vec<u64>,
-    pub npartial: usize,
-    pub nkeep: usize,
-}
+pub use sift_f2_wire::common::TtlPlan;
 
 /// Plans TTL drops, marks, and unmarks across `parts` (`sift_ttl_plan` in `ttl.c`).
 pub fn plan_ttl(parts: &[PartMeta], cutoff: i64, horizon_xid: u64) -> TtlPlan {

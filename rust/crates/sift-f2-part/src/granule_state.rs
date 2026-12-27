@@ -100,19 +100,4 @@ impl GranuleColDigest {
 }
 
 /// 56-byte per-granule state record (`SiftGranuleState`; legacy v1 = first 48 B).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GranuleState {
-    pub slot: u32,
-    pub flags: u32,
-    pub dv_gen: u64,
-    pub delta_cut: u64,
-    pub hash_lo: u64,
-    pub hash_hi: u64,
-    pub ndead: u32,
-    pub dv_slice: u32,
-    pub col_off: u32,
-    pub col_count: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<GranuleState>() == 56);
+pub use sift_abi::ffi::CSiftGranuleState as GranuleState;

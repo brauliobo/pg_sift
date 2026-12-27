@@ -26,13 +26,13 @@ pub trait CtePolicyHost: PgAstRead {
     fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
 }
 
-#[derive(Copy, Clone, Debug, Default)]
-struct DimCteUse {
-    copies: i32,
-    has_target: bool,
-    has_other_scan: bool,
-    has_lateral: bool,
-    solo: bool,
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct DimCteUse {
+    pub copies: i32,
+    pub has_target: bool,
+    pub has_other_scan: bool,
+    pub has_lateral: bool,
+    pub solo: bool,
 }
 
 impl DimCteUse {

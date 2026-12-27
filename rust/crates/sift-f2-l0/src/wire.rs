@@ -14,7 +14,7 @@ pub use sift_abi::format::SIFT_BOUND_PAYLOAD;
 /// Maximum number of sort columns in `key_order` (`SIFT_KEY_ORDER_MAX`).
 pub use sift_abi::format::SIFT_KEY_ORDER_MAX;
 /// Maximum 48-bit packed TID (`SIFT_BOUND_TID_MAX`).
-pub(crate) const SIFT_BOUND_TID_MAX: u64 = (1u64 << 48) - 1;
+pub(crate) use sift_abi::range::SIFT_BOUND_TID_MAX;
 
 /// Sentinel invalid PostgreSQL `BlockNumber`.
 pub const INVALID_BLOCK_NO: u32 = u32::MAX;
@@ -280,27 +280,6 @@ impl MvccSnapshot {
             cur_xid: INVALID_XID,
             cur_cid: 0,
         }
-    }
-
-    /// Returns true if a transaction `(xid, cid)` is visible to this snapshot.
-    pub fn sees_xid<O: XidOracle + ?Sized>(&self, xid: u32, cid: u32, oracle: &O) -> bool {
-        const BOOTSTRAP_XID: u32 = 1;
-        if xid == INVALID_XID {
-            return true;
-        }
-        if xid == FROZEN_XID || xid == BOOTSTRAP_XID {
-            return true;
-        }
-        if self.cur_xid != INVALID_XID && xid == self.cur_xid {
-            return cid < self.cur_cid;
-        }
-        if xid >= self.xmax {
-            return false;
-        }
-        if xid >= self.xmin && self.in_progress.contains(&xid) {
-            return false;
-        }
-        oracle.is_committed(xid)
     }
 }
 

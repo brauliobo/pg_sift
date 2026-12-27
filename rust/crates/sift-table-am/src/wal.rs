@@ -52,12 +52,7 @@ impl TblWalOp {
 }
 
 /// PostgreSQL physical relation file locator (`RelFileLocator`, 12 bytes LE).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct WalRelLocator {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-}
+pub use sift_abi::ffi::CRelFileLocator as WalRelLocator;
 
 /// Wire-exact 20-byte `SiftTblChange` header (`src/table/wal.c`).
 ///

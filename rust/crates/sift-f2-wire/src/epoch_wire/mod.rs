@@ -346,7 +346,7 @@ crate::impl_wire_codec!(
 /// 16-byte `EpochTree` interior branch entry (`EpochBranchEntry`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct EpochBranchEntry {
+pub struct EpochBranchEntry {
     pub max_src_gen: u64,
     pub child_blk: u32,
     pub subtree_count: u32,

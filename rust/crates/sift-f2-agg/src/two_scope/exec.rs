@@ -551,14 +551,7 @@ impl TwoScopeDimCollector {
 }
 
 /// C-ABI 32-byte `AggAcc` (`src/agg/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct AggAccC {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
+pub use sift_abi::ffi::CSiftAggAcc as AggAccC;
 
 const FSUM_HI_SHIFT: u32 = 48;
 const FSUM_FLAG_SHIFT: u32 = 56;

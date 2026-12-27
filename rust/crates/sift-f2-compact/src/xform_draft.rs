@@ -119,14 +119,7 @@ pub fn should_skip_noop_drafts(
 }
 
 /// One folded row from `SiftLineageFoldBuf`.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct FoldedRowInput {
-    pub old_gen: u64,
-    pub tid: u64,
-    pub old_granule: u32,
-    pub old_row: u16,
-    pub flags: u16,
-}
+pub use sift_f2_wire::common::LineageFoldedRow as FoldedRowInput;
 
 /// Appends folded rows as `SiftTransformCorrection` + `SiftTransformFoldPayload` bytes.
 pub fn build_fold_corrections(

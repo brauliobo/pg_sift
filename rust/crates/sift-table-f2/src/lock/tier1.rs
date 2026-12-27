@@ -42,16 +42,6 @@ impl LockTupleMode {
             _ => None,
         }
     }
-
-    #[inline]
-    pub const fn conflicts_with(self, other: Self) -> bool {
-        LockConflictMatrix::conflicts(self, other)
-    }
-
-    #[inline]
-    pub const fn is_exclusive(self) -> bool {
-        matches!(self, Self::NoKeyExclusive | Self::Exclusive)
-    }
 }
 
 /// Pure-Rust PostgreSQL heap tuple lock conflict matrix (`table/f2/lock/esc.h`).

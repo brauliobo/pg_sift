@@ -194,15 +194,6 @@ impl SiftError {
 
     #[cold]
     #[inline(never)]
-    pub fn corrupt_other_index(msg: impl Into<String>) -> Self {
-        Self::new(SiftErrorKind::CorruptOtherIndex {
-            msg: msg.into(),
-            detail: String::new(),
-        })
-    }
-
-    #[cold]
-    #[inline(never)]
     pub fn invalid(msg: impl Into<String>) -> Self {
         Self::new(SiftErrorKind::InvalidParam { msg: msg.into() })
     }

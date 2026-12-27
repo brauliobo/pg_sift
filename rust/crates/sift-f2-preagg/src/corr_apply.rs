@@ -57,14 +57,7 @@ pub struct CorrFilter {
     pub reject_dv: bool,
 }
 
-#[derive(Copy, Clone, Debug)]
-struct CorrVal {
-    leaf: u16,
-    kind: u8,
-    isnull: u8,
-    str_len: u32,
-    val: i64,
-}
+use sift_f2_wire::common::CorrVal;
 
 #[derive(Default)]
 struct FactAcc {

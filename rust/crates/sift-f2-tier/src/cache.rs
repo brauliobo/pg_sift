@@ -19,11 +19,7 @@ pub struct CacheStats {
 }
 
 /// One byte range request into a cached object (`SiftTierReadReq`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct TierReadReq {
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_abi::ffi::CSiftSectionRef as TierReadReq;
 
 /// Computes the 32-bit chunk hash (`hash_of` in `src/col/f2/tier/cache.c`).
 #[inline]

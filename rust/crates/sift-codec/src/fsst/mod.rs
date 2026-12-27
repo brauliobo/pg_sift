@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 
 use sift_host::SiftError;
 
-use crate::{corrupt, fib64, put_u32_le, read_u32_le};
+use crate::{corrupt, fib64, read_u32_le};
 
 pub const FSST_MAX_SYMBOLS: usize = 255;
 pub const FSST_ESCAPE: u8 = 255;
@@ -238,24 +238,6 @@ impl FsstTable {
             i += usize::from(self.len[usize::from(code)]);
         }
         out.len() - start
-    }
-
-    /// Serializes the symbol table to `out` padded to 8 bytes (`sift_fsst_put_table`).
-    ///
-    /// Wire format: `[u32 nsym, u8 len[nsym], symbol bytes..., zero pad to 8B]`.
-    pub fn write_table(&self, out: &mut Vec<u8>) {
-        let start = out.len();
-        put_u32_le(out, self.nsym as u32);
-        for c in 0..self.nsym {
-            out.push(self.len[c]);
-        }
-        for c in 0..self.nsym {
-            let l = usize::from(self.len[c]);
-            out.extend_from_slice(&self.sym[c][..l]);
-        }
-        while !(out.len() - start).is_multiple_of(8) {
-            out.push(0);
-        }
     }
 
     /// Reads a serialized symbol table from `src` (`sift_fsst_read_table`).

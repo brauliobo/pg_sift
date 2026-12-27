@@ -51,15 +51,7 @@ pub fn zone_ordered_range(min_bits: u64, max_bits: u64, flags: u32) -> Option<(i
 }
 
 /// Top-N bound parameters matching `SiftF2Bound`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TopNBound {
-    pub active: bool,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub ties: bool,
-    pub worst_null: bool,
-    pub value: i64,
-}
+pub use sift_f2_wire::common::FrontierBound as TopNBound;
 
 /// Returns `true` when no row in a granule with zone `(min_bits, max_bits, nnull, flags)`
 /// can beat `bound` (matching `sift_f2_bound_excludes`).

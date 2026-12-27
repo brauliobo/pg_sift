@@ -107,12 +107,7 @@ pub struct PartWriteResult {
 }
 
 /// Scatter-gather byte range request into a part stream (`SiftByteRange`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct ByteRange {
-    pub off: u64,
-    pub len: u32,
-    pub dst_off: u32,
-}
+pub use sift_abi::ffi::CByteRange as ByteRange;
 
 /// Opened immutable Format 2.0–2.5 part (`SiftPart`).
 #[derive(Clone, Debug)]

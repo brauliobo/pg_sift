@@ -114,11 +114,7 @@ pub(crate) fn canonicalize_legs(layout: &ScopeLayout) -> Vec<ScopeLeg> {
 }
 
 /// A `(member, scope_key)` pair (`SiftScopePair`).
-#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct ScopePair {
-    pub member: i64,
-    pub key: i64,
-}
+pub use sift_abi::ffi::CSiftScopePair as ScopePair;
 
 /// Sorts pairs by `(member, key)` and deduplicates in place (`sift_scope_pairs_distinct`).
 pub fn pairs_distinct(pairs: &mut Vec<ScopePair>) -> usize {

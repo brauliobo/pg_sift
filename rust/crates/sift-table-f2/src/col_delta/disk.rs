@@ -1,9 +1,6 @@
 //! Safe `#![forbid(unsafe_code)]` column-delta disk directory & page writer
 //! state machine drained from `src/table/f2/col_delta/dir_pg_ext.c` and `dir_pg.c`.
 
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
@@ -33,49 +30,18 @@ pub struct BatchDirSummary {
 }
 
 /// Constructed 32-byte directory entry fields matching `SiftColDeltaDirEntry`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct DirEntryItem {
-    pub blkno: u32,
-    pub nrecs: u16,
-    pub flags: u16,
-    pub part_gen: u64,
-    pub granule_lo: u32,
-    pub granule_hi: u32,
-    pub attnum_bloom: u64,
-}
+pub use sift_f2_manifest::col_delta::SiftColDeltaDirEntry as DirEntryItem;
 
-impl DirEntryItem {
-    #[inline]
-    pub const fn from_batch(b: &BatchDirSummary) -> Self {
-        Self {
-            blkno: b.blkno,
-            nrecs: b.nentries,
-            flags: cddir_entry_flags_of_batch(b.dir_flags, b.page_flags),
-            part_gen: b.part_gen,
-            granule_lo: b.granule_lo,
-            granule_hi: b.granule_hi,
-            attnum_bloom: b.attnum_bloom,
-        }
-    }
-
-    #[inline]
-    pub fn decode_le(b: &[u8]) -> Self {
-        let blkno = u32_at(b, 0);
-        let nrecs = u16_at(b, 4);
-        let flags = u16_at(b, 6);
-        let part_gen = u64_at(b, 8);
-        let granule_lo = u32_at(b, 16);
-        let granule_hi = u32_at(b, 20);
-        let attnum_bloom = u64_at(b, 24);
-        Self {
-            blkno,
-            nrecs,
-            flags,
-            part_gen,
-            granule_lo,
-            granule_hi,
-            attnum_bloom,
-        }
+#[inline]
+pub(crate) const fn dir_entry_from_batch(b: &BatchDirSummary) -> DirEntryItem {
+    DirEntryItem {
+        blkno: b.blkno,
+        nrecs: b.nentries,
+        flags: cddir_entry_flags_of_batch(b.dir_flags, b.page_flags),
+        part_gen: b.part_gen,
+        granule_lo: b.granule_lo,
+        granule_hi: b.granule_hi,
+        attnum_bloom: b.attnum_bloom,
     }
 }
 
@@ -209,7 +175,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
     let max_room = (SIFT_CDDIR_MAX_ENTRIES as usize).saturating_sub(oh.nentries as usize);
     let mut fit = n.min(max_room);
 
-    let ents: Vec<DirEntryItem> = batches.iter().map(DirEntryItem::from_batch).collect();
+    let ents: Vec<DirEntryItem> = batches.iter().map(dir_entry_from_batch).collect();
     if v2 {
         let v2_ok = if cow || fit < n {
             false

@@ -7,12 +7,7 @@ pub const TD_WIRE_HDR_BYTES: usize = 64;
 pub(crate) const TD_DEFAULT_COMPRESSION: f64 = 100.0;
 
 /// C-ABI mirror of `SiftTDigestCentroid` (`src/agg/osa/ffi.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SiftTDigestCentroid {
-    pub mean: f64,
-    pub weight: f64,
-}
+pub use sift_abi::ffi::CSiftTDigestCentroid as SiftTDigestCentroid;
 
 /// Scalar metadata of a t-digest state for quantile evaluation and wire encoding.
 #[derive(Clone, Copy, Debug, PartialEq)]

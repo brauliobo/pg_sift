@@ -192,18 +192,7 @@ pub struct DecodedRootFields {
 }
 
 /// Raw V3 root input mirroring `DerivedRootV3`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RawRootV3 {
-    pub validated: SiftDerivedWatermark,
-    pub resume: SiftDerivedResumeCursor,
-    pub certified_lookup: [SiftConnStamp; 2],
-    pub flags: u32,
-    pub next_slice_id: u32,
-    pub corr_ack_seq: u64,
-    pub total_slack_bytes: u64,
-    pub diag_version: u32,
-    pub diag_dirty_granules: u32,
-}
+pub use sift_f2_wire::epoch_wire::derived_root::DerivedRootV3 as RawRootV3;
 
 /// Validates and decodes V3 root extension fields (`sift_derived_v3_apply_root_fields`).
 pub fn validate_v3_root_fields(
@@ -656,11 +645,7 @@ pub fn plan_split_claims(
 }
 
 /// Extent descriptor `(start, nblocks)` for tail relocation helpers (`idle_tail.c`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TailExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+pub use sift_abi::ffi::CSiftExtent as TailExtent;
 
 /// Slices `want` blocks sequentially from `to` starting at `(*to_at, *to_used)`
 /// (`sift_derived_tail_take_extents` in `idle_tail.c`).

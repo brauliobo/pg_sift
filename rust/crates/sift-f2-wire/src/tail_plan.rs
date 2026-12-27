@@ -15,12 +15,7 @@ pub struct Span {
     pub blocks: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct Extent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+pub use sift_abi::ffi::CSiftExtent as Extent;
 
 /// The holder to move first and the blocks its rewrite goes below (`SiftTailPick`).
 #[repr(C)]

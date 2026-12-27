@@ -26,13 +26,7 @@ pub struct ScopeRelRef {
     pub index_name: Option<String>,
 }
 
-#[derive(Clone, Debug)]
-pub struct ConnItem {
-    pub fk: String,
-    pub parent_schema: Option<String>,
-    pub parent_table: String,
-    pub parent_key: String,
-}
+pub use sift_col_api::journal::ConnSpec as ConnItem;
 
 #[derive(Clone, Debug)]
 pub struct ScopeItem {

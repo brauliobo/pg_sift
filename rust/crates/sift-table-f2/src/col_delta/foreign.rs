@@ -24,26 +24,7 @@ pub struct ForeignKey {
 }
 
 /// Decoded header fields needed by the foreign column-delta writer log.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ForeignEntryHdr {
-    pub part_gen: u64,
-    pub granule_id: u32,
-    pub tid_blk: u32,
-    pub tid_off: u16,
-    pub row_ordinal: u16,
-    pub rec_bytes: u16,
-    pub ncols: u8,
-    pub flags: u8,
-    pub xmin: u32,
-    pub cid: u32,
-}
-
-impl ForeignEntryHdr {
-    #[inline]
-    pub const fn tid(self) -> u64 {
-        ((self.tid_blk as u64) << 16) | (self.tid_off as u64)
-    }
-}
+pub use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr as ForeignEntryHdr;
 
 /// Run-length compressed sequence of contiguous/strided column-delta headers.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

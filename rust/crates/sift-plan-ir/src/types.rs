@@ -458,8 +458,4 @@ pub mod pg_oid {
     pub const fn is_int_leaf_type(typid: u32) -> bool {
         matches!(typid, INT2 | INT4 | INT8 | DATE | TIMESTAMP | TIMESTAMPTZ)
     }
-
-    pub const fn is_time_type(typid: u32) -> bool {
-        matches!(typid, DATE | TIMESTAMP | TIMESTAMPTZ)
-    }
 }

@@ -88,15 +88,15 @@ pub unsafe fn sift_colk_bound_unpack(
         let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
         for t in 0..nb {
             match sb.comp(t as u32) {
-                sift_f1_store::dir_substrate::wire::SiftComp::Value(v) => {
+                (sift_f1_store::dir_substrate::wire::SiftComp::Value, v) => {
                     out.k[t] = v;
                     out.nul[t] = false;
                 }
-                sift_f1_store::dir_substrate::wire::SiftComp::Null => {
+                (sift_f1_store::dir_substrate::wire::SiftComp::Null, _) => {
                     out.k[t] = 0;
                     out.nul[t] = true;
                 }
-                sift_f1_store::dir_substrate::wire::SiftComp::None => {
+                (sift_f1_store::dir_substrate::wire::SiftComp::None, _) => {
                     out.nul[t] = false;
                 }
             }

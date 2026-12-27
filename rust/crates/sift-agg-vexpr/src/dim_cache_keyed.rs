@@ -17,20 +17,10 @@ const PG_RECORD_OID: u32 = 2249;
 const PG_RECORD_ARRAY_OID: u32 = 2287;
 
 /// Safe value copy of PostgreSQL `RelFileLocator`.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct RelLoc {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-}
+pub use sift_abi::ffi::CRelFileLocator as RelLoc;
 
 /// Safe value copy of `SiftConnStamp`.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ConnStamp {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
-}
+pub use sift_abi::ffi::CSiftConnStamp as ConnStamp;
 
 /// Safe value copy of `ShmKeyedScopeKey`.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
