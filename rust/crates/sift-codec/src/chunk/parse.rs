@@ -165,22 +165,15 @@ pub(super) fn parse_node<'a, H: Host>(
                 host,
             )?;
             let nr = nruns as usize;
-            let mut stack_lens = [0u32; 256];
-            let mut heap_lens = Vec::new();
-            let lens: &mut [u32] = if nr <= stack_lens.len() {
-                &mut stack_lens[..nr]
-            } else {
-                heap_lens.resize(nr, 0u32);
-                &mut heap_lens[..nr]
-            };
-            nd_u32(&cb, 0, lens)?;
-            let mut rstart = Vec::with_capacity(nr + 1);
+            let mut rstart = vec![0u32; nr + 1];
+            nd_u32(&cb, 0, &mut rstart[..nr])?;
             let mut sum = 0u64;
-            for &rl in lens.iter() {
+            for start in &mut rstart[..nr] {
+                let rl = *start;
                 if rl == 0 {
                     return Err(corrupt("empty run"));
                 }
-                rstart.push(sum as u32);
+                *start = sum as u32;
                 sum += u64::from(rl);
                 if sum > u64::from(n) {
                     return Err(corrupt("runs longer than the chunk"));
@@ -189,7 +182,7 @@ pub(super) fn parse_node<'a, H: Host>(
             if sum != u64::from(n) {
                 return Err(corrupt("runs shorter than the chunk"));
             }
-            rstart.push(n);
+            rstart[nr] = n;
             nd.a = Some(ca);
             nd.b_child = Some(cb);
             nd.rstart = rstart;
@@ -214,12 +207,11 @@ pub(super) fn parse_node<'a, H: Host>(
             let cb = parse_child(CcKind::Int, data.sub(CC_NHDR + dl, cl)?, n, depth + 1, host)?;
             let mut dict = vec![0i64; d as usize];
             nd_i64(&ca, &mut dict)?;
-            let mut prev = dict[0];
-            for &v in &dict[1..] {
-                if v <= prev {
-                    return Err(corrupt("dictionary is not sorted"));
-                }
-                prev = v;
+            if dict
+                .windows(2)
+                .fold(false, |bad, pair| bad | (pair[0] >= pair[1]))
+            {
+                return Err(corrupt("dictionary is not sorted"));
             }
             nd.a = Some(ca);
             nd.b_child = Some(cb);

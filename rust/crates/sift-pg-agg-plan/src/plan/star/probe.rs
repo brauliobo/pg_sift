@@ -20,8 +20,7 @@ use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR,
     star_anti, star_date_to_ts_key, star_dense_has, star_dense_row, star_hash_bytes64,
-    star_keeps_fact, star_mix64, star_pay_bits, star_pay_len, star_pay_null, star_period,
-    star_row_null_key,
+    star_keeps_fact, star_mix64, star_pay_bits, star_pay_null, star_period, star_row_null_key,
 };
 use crate::plan::bridge::pg_common::{bit_at, host_free_ptr};
 use crate::plan::star::exec::sift_star_row_hash;
@@ -376,18 +375,34 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
 
 #[inline(always)]
 unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
-    // SAFETY: both keys contain exactly `len` readable bytes.
-    let (a, b) = unsafe { (slice::from_raw_parts(a, len), slice::from_raw_parts(b, len)) };
-    match len {
-        0..=3 => a == b,
-        4..=7 => a[..4] == b[..4] && a[len - 4..] == b[len - 4..],
-        8..=16 => a[..8] == b[..8] && a[len - 8..] == b[len - 8..],
-        17..=32 => a[..16] == b[..16] && a[len - 16..] == b[len - 16..],
-        _ => a == b,
+    unsafe fn ends<const N: usize>(a: *const u8, b: *const u8, len: usize) -> bool {
+        // SAFETY: both N-byte loads fit in each key, including overlapping tails.
+        unsafe {
+            (*a.cast::<[u8; N]>() == *b.cast::<[u8; N]>())
+                & (*a.add(len - N).cast::<[u8; N]>() == *b.add(len - N).cast::<[u8; N]>())
+        }
+    }
+    // SAFETY: both keys contain len bytes and each selected width is at most len.
+    unsafe {
+        if len >= 16 {
+            if len > 32 {
+                slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len)
+            } else {
+                ends::<16>(a, b, len)
+            }
+        } else if len >= 8 {
+            ends::<8>(a, b, len)
+        } else if len >= 4 {
+            ends::<4>(a, b, len)
+        } else if len >= 2 {
+            ends::<2>(a, b, len)
+        } else {
+            len == 0 || *a == *b
+        }
     }
 }
 
-#[inline]
+#[inline(always)]
 pub unsafe fn key_matches(d: &CSiftStarDim, row0: u32, k: &[ProbeCell]) -> bool {
     let idx = row0 as usize;
     for (c, kc) in k.iter().enumerate().take(d.shape.nkeys as usize) {
@@ -475,6 +490,22 @@ pub unsafe fn key_slot(
 }
 
 #[inline(always)]
+unsafe fn scalar_first(d: &CSiftStarDim, value: i64, valid: bool) -> u32 {
+    if !valid && (d.shape.null_safe & 1) == 0 {
+        return 0;
+    }
+
+    let kh = if valid {
+        star_mix64(value as u64)
+    } else {
+        SIFT_STAR_NULL_KEY_HASH
+    };
+    let slot = (star_mix64(kh) as u32) & (d.ht_cap - 1);
+    // SAFETY: `d` is finalized 1-key scalar hash-form dim.
+    unsafe { slot_first_i64(d, slot, value, !valid) }
+}
+
+#[inline(always)]
 unsafe fn slot_first_i64(d: &CSiftStarDim, mut slot: u32, key: i64, isnull: bool) -> u32 {
     let (mask, head_ptr, null0, col0, ku) = (d.ht_cap - 1, d.head, d.null[0], d.col[0], key as u64);
     loop {
@@ -496,12 +527,9 @@ unsafe fn slot_first_i64(d: &CSiftStarDim, mut slot: u32, key: i64, isnull: bool
 
 #[inline(always)]
 pub unsafe fn slot_first(d: &CSiftStarDim, mut slot: u32, k: &[ProbeCell]) -> u32 {
-    if d.shape.nkeys == 1 {
-        let k0 = &k[0];
-        if d.shape.kcls[0] != SSC_STR {
-            // SAFETY: 1-key scalar dim with finalized hash table.
-            return unsafe { slot_first_i64(d, slot, k0.i, k0.isnull) };
-        }
+    if d.shape.nkeys == 1 && d.shape.kcls[0] != SSC_STR {
+        // SAFETY: 1-key scalar dim with finalized hash table.
+        return unsafe { slot_first_i64(d, slot, k[0].i, k[0].isnull) };
     }
     let (mask, head_ptr) = (d.ht_cap - 1, d.head);
     loop {
@@ -545,25 +573,14 @@ pub unsafe fn hash_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32) -> u32 {
             unsafe { star_dense_row(d, c0.i) }
         };
     }
-    let nkeys = d.shape.nkeys as usize;
-    if nkeys == 1 && d.shape.kcls[0] != SSC_STR {
+    if d.shape.nkeys == 1 && d.shape.kcls[0] != SSC_STR {
         let mut c0 = ProbeCell::default();
         // SAFETY: `p.key[0]` covers `r`.
         unsafe { probe_cell(p.key[0], r, (d.shape.date_to_ts_mask & 1) != 0, &mut c0) };
-        let kh = if c0.isnull {
-            if (d.shape.null_safe & 1) == 0 {
-                return 0;
-            }
-            SIFT_STAR_NULL_KEY_HASH
-        } else {
-            star_mix64(c0.i as u64)
-        };
-        // SAFETY: `d` is a finalized 1-key scalar hash-form dim.
-        return unsafe {
-            slot_first_i64(d, (star_mix64(kh) as u32) & (d.ht_cap - 1), c0.i, c0.isnull)
-        };
+        // SAFETY: the scalar hash table is finalized.
+        return unsafe { scalar_first(d, c0.i, !c0.isnull) };
     }
-    if nkeys <= 2 {
+    if d.shape.nkeys <= 2 {
         let mut k = [ProbeCell::default(); 2];
         // SAFETY: `d`, `p`, and `k[..nkeys]` are valid.
         return unsafe { hash_first_with(d, p, r, &mut k) };
@@ -577,6 +594,7 @@ pub unsafe fn hash_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32) -> u32 {
 ///
 /// # Safety
 /// `d_ptr` must be valid.
+#[inline]
 pub unsafe fn sift_star_probe_i64(d_ptr: *const CSiftStarDim, key: i64, valid: bool) -> u32 {
     // SAFETY: `d_ptr` is valid.
     let d = unsafe { &*d_ptr };
@@ -589,22 +607,13 @@ pub unsafe fn sift_star_probe_i64(d_ptr: *const CSiftStarDim, key: i64, valid: b
         };
     }
     if d.shape.nkeys == 1 {
-        if !valid && (d.shape.null_safe & 1) == 0 {
-            return 0;
-        }
         let value = if valid && (d.shape.date_to_ts_mask & 1) != 0 {
             star_date_to_ts_key(key as i32)
         } else {
             key
         };
-        let kh = if valid {
-            star_mix64(value as u64)
-        } else {
-            SIFT_STAR_NULL_KEY_HASH
-        };
-        let slot = (star_mix64(kh) as u32) & (d.ht_cap - 1);
-        // SAFETY: `d` is finalized 1-key scalar hash-form dim.
-        return unsafe { slot_first_i64(d, slot, value, !valid) };
+        // SAFETY: the scalar hash table is finalized.
+        return unsafe { scalar_first(d, value, valid) };
     }
     let mut cells = [ProbeCell::default(); SIFT_STAR_MAX_KEYS];
     let mut hash = 0u64;
@@ -939,6 +948,12 @@ pub unsafe fn sift_star_gather_str(
     let d = unsafe { &*d_ptr };
     let pay = pay as usize;
     let n = usize::from(n);
+    let (offsets, lengths) = if d.dense {
+        (d.dpay[pay].cast::<u64>(), d.dlen[pay])
+    } else {
+        let col = d.shape.nkeys as usize + pay;
+        (d.col[col], d.len[col])
+    };
     let mut valid = 0u64;
     for i in 0..n {
         // SAFETY: row and output buffers cover n entries. Nonzero rows index the dimension.
@@ -946,8 +961,8 @@ pub unsafe fn sift_star_gather_str(
             let row = *dim_row.add(i);
             *out.add(i) = if row != 0 && !star_pay_null(d, pay, row - 1) {
                 valid |= 1 << (i & 63);
-                let off = star_pay_bits(d, pay, row - 1) as usize;
-                vstr_make(d.arena.add(off), star_pay_len(d, pay, row - 1))
+                let idx = (row - 1) as usize;
+                vstr_make(d.arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
             } else {
                 CSiftStrView::empty()
             };

@@ -164,6 +164,7 @@ unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
     }
 }
 
+#[inline(always)]
 unsafe fn find_locked(
     area: *mut c_void,
     cv: &CDHashCtrlView,
@@ -185,8 +186,13 @@ unsafe fn find_locked(
         while dp != INVALID_DSA_POINTER {
             let n = sift_shm_host_dsa_addr(area, dp).cast::<DHashNode>();
             if (*n).hash == hash {
-                let nkey = core::slice::from_raw_parts(node_key(cv, n), ks);
-                if nkey == kslice {
+                let nk = node_key(cv, n);
+                let equal = match ks {
+                    32 => *nk.cast::<[u8; 32]>() == *key.cast::<[u8; 32]>(),
+                    12 => *nk.cast::<[u8; 12]>() == *key.cast::<[u8; 12]>(),
+                    _ => core::slice::from_raw_parts(nk, ks) == kslice,
+                };
+                if equal {
                     return n;
                 }
             }

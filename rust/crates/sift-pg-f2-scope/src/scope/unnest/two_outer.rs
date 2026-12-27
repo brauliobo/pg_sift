@@ -237,6 +237,10 @@ impl StreamOuterBatchState {
     }
 
     fn save_distinct(&mut self, group: usize, agg: usize, value: Datum) -> bool {
+        let last = &mut self.groups[group].last[agg];
+        if *last != 0 && self.values[usize::from(*last - 1)].value == value {
+            return true;
+        }
         const INDEX: u16 = (STREAM_VALUES - 1) as u16;
         let hash = outer_distinct_hash(group, agg, value as u64);
         let tag = ((hash >> 16) as u16 & !INDEX).max(STREAM_VALUES as u16);
@@ -250,6 +254,7 @@ impl StreamOuterBatchState {
             if entry & !INDEX == tag {
                 let d = &self.values[usize::from(entry & INDEX)];
                 if usize::from(d.group) == group && usize::from(d.agg) == agg && d.value == value {
+                    *last = (entry & INDEX) + 1;
                     return true;
                 }
             }
@@ -263,7 +268,8 @@ impl StreamOuterBatchState {
             group: group as u16,
             agg: agg as u8,
         });
-        self.value_at[at] = tag | (self.values.len() - 1) as u16;
+        *last = self.values.len() as u16;
+        self.value_at[at] = tag | (*last - 1);
         true
     }
 

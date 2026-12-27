@@ -14,7 +14,7 @@ use crate::plan::abi::star::{
 use crate::plan::bridge::pg_common::{bit_at, host_alloc_in, host_free_ptr};
 use crate::plan::star::probe::{
     DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first,
-    key_slot, probe_cell, slot_first, with_star_cache,
+    key_slot, probe_cell, sift_star_probe_i64, slot_first, with_star_cache,
 };
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 
@@ -193,8 +193,12 @@ pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
     cur.hit = ptr::null_mut();
 }
 
-unsafe fn probe_hashed(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
-    let mut k = [[ProbeCell::default(); SIFT_STAR_MAX_KEYS]; PROBE_AHEAD];
+unsafe fn probe_hashed<const N: usize>(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: *mut u32,
+) -> u32 {
+    let mut k = [[ProbeCell::default(); N]; PROBE_AHEAD];
     let mut slot = [0u32; PROBE_AHEAD];
     let mut keyed = [false; PROBE_AHEAD];
     let mut hits = 0u32;
@@ -209,6 +213,12 @@ unsafe fn probe_hashed(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32
             if unsafe { bit_at(p.active, r) } {
                 // SAFETY: `d` and `p` cover `r`.
                 if let Some(sl) = unsafe { key_slot(d, p, r, &mut k[i]) } {
+                    #[cfg(target_arch = "x86_64")]
+                    // SAFETY: sl is masked to the dimension hash table capacity.
+                    unsafe {
+                        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+                        _mm_prefetch(d.head.add(sl as usize).cast(), _MM_HINT_T0);
+                    }
                     slot[i] = sl;
                     keyed[i] = true;
                     continue;
@@ -314,16 +324,15 @@ unsafe fn probe_memo<const N: usize>(
         nulls: 0,
     };
     let mut memo = [None; PROBE_MEMO_SLOTS];
+    let mut cells = [ProbeCell::default(); N];
     let mut hits = 0u32;
 
     for r in 0..u32::from(p.n) {
-        // SAFETY: `match_out` covers `r`.
-        unsafe {
-            *match_out.add(r as usize) = 0;
-        }
         let mut key = empty;
         // SAFETY: `p.active` and `p.key` cover `r`.
         if !unsafe { bit_at(p.active, r) } || !unsafe { probe_memo_key(d, p, r, &mut key) } {
+            // SAFETY: `match_out` covers `r`.
+            unsafe { *match_out.add(r as usize) = 0 };
             continue;
         }
         let mut hash = u64::from(key.nulls);
@@ -338,8 +347,10 @@ unsafe fn probe_memo<const N: usize>(
         let m = match memo[slot] {
             Some((cached, row)) if cached == key => row,
             _ => {
-                // SAFETY: `d` and `p` cover `r`.
-                let row = unsafe { hash_first(d, p, r) };
+                // SAFETY: memo-eligible lanes never allocate numeric wires. N covers all keys.
+                let row = unsafe {
+                    key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells))
+                };
                 memo[slot] = Some((key, row));
                 row
             }
@@ -460,6 +471,34 @@ pub unsafe fn sift_rs_star_probe(
     // SAFETY: `p_ptr` is valid.
     let p = unsafe { &*p_ptr };
 
+    if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
+        // SAFETY: the single key vector covers all rows of the batch.
+        let v = unsafe { &*p.key[0] };
+        if v.nan.is_null() && matches!(v.r#type, SVEC_I32 | SVEC_I64) && d.shape.kcls[0] != SSC_STR
+        {
+            let mut hits = 0;
+            for r in 0..usize::from(p.n) {
+                // SAFETY: active, validity, typed lanes and output cover r.
+                unsafe {
+                    let row = if !bit_at(p.active, r as u32) {
+                        0
+                    } else if !v.valid_at(r) {
+                        sift_star_probe_i64(d, 0, false)
+                    } else {
+                        let key = if v.r#type == SVEC_I32 {
+                            i64::from(*v.data.cast::<i32>().add(r))
+                        } else {
+                            *v.data.cast::<i64>().add(r)
+                        };
+                        sift_star_probe_i64(d, key, true)
+                    };
+                    *match_out.add(r) = row;
+                    hits += u32::from(row != 0);
+                }
+            }
+            return hits;
+        }
+    }
     if !star_period(d.shape.mode) && !d.dense {
         if d.shape.nkeys == 1 && d.shape.kcls[0] == SSC_STR {
             // SAFETY: `p.key[0]` is valid.
@@ -485,7 +524,13 @@ pub unsafe fn sift_rs_star_probe(
             }
         } else {
             // SAFETY: `d`, `p`, and `match_out` are valid.
-            unsafe { probe_hashed(d, p, match_out) }
+            unsafe {
+                match d.shape.nkeys {
+                    1 => probe_hashed::<1>(d, p, match_out),
+                    2 => probe_hashed::<2>(d, p, match_out),
+                    _ => probe_hashed::<SIFT_STAR_MAX_KEYS>(d, p, match_out),
+                }
+            }
         };
     }
 

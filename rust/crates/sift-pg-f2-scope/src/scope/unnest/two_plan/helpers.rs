@@ -222,11 +222,19 @@ unsafe fn build_kvecs(
         let data = storage[k * VEC_LEN..][..VEC_LEN]
             .as_mut_ptr()
             .cast::<c_void>();
-        kvalid[k][..n.div_ceil(64)].fill(0);
+        let mut previous = None;
         for r in 0..n {
             let gi = gidx.map_or(r, |g| usize::from(g[r]));
-            if ((groups[gi].key_valid >> k) & 1) == 0 {
-                av = false;
+            let group = &groups[gi];
+            if ((group.key_valid >> k) & 1) == 0 {
+                if av {
+                    kvalid[k][..n.div_ceil(64)].fill(u64::MAX);
+                    if n & 63 != 0 {
+                        kvalid[k][n >> 6] = (1u64 << (n & 63)) - 1;
+                    }
+                    av = false;
+                }
+                kvalid[k][r >> 6] &= !(1u64 << (r & 63));
                 // SAFETY: vector consumers may load null lanes before applying the validity mask.
                 unsafe {
                     match vt {
@@ -242,15 +250,17 @@ unsafe fn build_kvecs(
                 }
                 continue;
             }
-            kvalid[k][r >> 6] |= 1u64 << (r & 63);
-            let w = groups[gi].key[k];
+            let w = group.key[k];
             // SAFETY: each column reserves VEC_LEN aligned string views, the widest lane.
             unsafe {
                 match vt {
                     SVEC_I32 => data.cast::<i32>().add(r).write(w as i32),
                     SVEC_BOOL => data.cast::<u8>().add(r).write(u8::from(w != 0)),
                     SVEC_STRVIEW => {
-                        let view = if w < 0 {
+                        let view = if let Some((_, view)) = previous.filter(|(code, _)| *code == w)
+                        {
+                            view
+                        } else if w < 0 {
                             p.lit_sv[(-w - 1) as usize]
                         } else {
                             let d = sift_agg_genkeys_datum(codes, c_int::from(src), w);
@@ -259,6 +269,7 @@ unsafe fn build_kvecs(
                             crate::try_status!(t_pg_detoast_str(d, &mut ptr, &mut len, err));
                             make_str_view(ptr.cast::<u8>(), len)
                         };
+                        previous = Some((w, view));
                         data.cast::<CSiftStrView>().add(r).write(view);
                     }
                     SVEC_DATUM => {

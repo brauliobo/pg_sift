@@ -21,8 +21,8 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group_ops::{
-    Acc, FoldErr, acc_combine, agg_nan_op_index, classify_acc_op, is_ext_call, is_gen_kind,
-    spec_count_only, wide_slice_cap,
+    Acc, FoldErr, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index,
+    classify_acc_op, is_ext_call, is_gen_kind, spec_count_only, wide_slice_cap,
 };
 use sift_host::SiftError;
 use sift_simd::agg::hash1;
@@ -331,6 +331,19 @@ pub unsafe fn group_merge_acc_run(
 ) -> Result<(), SiftError> {
     // SAFETY: pointers are valid.
     let (call, dst_c, src_c) = unsafe { (&*a, &mut *d, &*s) };
+    match call.kind {
+        SAGG_COUNT | SAGG_COUNT_STAR => {
+            dst_c.n += src_c.n;
+            dst_c.aux += src_c.aux;
+            return Ok(());
+        }
+        SAGG_COUNT_DISTINCT => {
+            dst_c.v0 = dst_c.v0.wrapping_add(src_c.v0);
+            dst_c.aux |= src_c.aux;
+            return Ok(());
+        }
+        _ => {}
+    }
     if is_gen_kind(call.kind) {
         let mut ha = CGrpArgs {
             g,
