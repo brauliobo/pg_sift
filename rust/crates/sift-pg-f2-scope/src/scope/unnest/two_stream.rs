@@ -253,21 +253,25 @@ impl StreamFoldState {
             let par = self.info.rollup_parent[a] as usize;
             let pcnt = self.arms[par].cells.len();
             for c in 0..pcnt {
-                let src = self.arms[par].cells[c];
+                let src = &self.arms[par].cells[c];
                 if (src.valid & self.info.arm_notnull[a]) != self.info.arm_notnull[a] {
                     continue;
                 }
-                let Some(dst_idx) =
-                    self.find_cell(a, &src.key, src.valid & self.info.arm_key_mask[a])
+                let key = src.key;
+                let Some(dst_idx) = self.find_cell(a, &key, src.valid & self.info.arm_key_mask[a])
                 else {
                     self.rejected = true;
                     return;
                 };
+                let [src, dst] = self
+                    .arms
+                    .get_disjoint_mut([par, a])
+                    .unwrap_or_else(|_| unreachable!());
                 for j in 0..naggs {
                     let avg = ((self.info.averages >> j) & 1) != 0;
                     if !super::two_plan::spine::two_stream_combine_acc(
-                        &mut self.arms[a].cells[dst_idx].acc[j],
-                        &src.acc[j],
+                        &mut dst.cells[dst_idx].acc[j],
+                        &src.cells[c].acc[j],
                         avg,
                         self.info.max_rows,
                     ) {
@@ -325,7 +329,7 @@ impl StreamFoldState {
                         if unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
                             break;
                         }
-                        let cell = self.arms[a].cells[c];
+                        let cell = &self.arms[a].cells[c];
                         let mut row = CStreamParContResult {
                             key: [0; SIFT_AGG_MAX_KEYS],
                             agg: [CStreamParValue { count: 0 }; STREAM_MAX_AGGS],
@@ -374,7 +378,7 @@ impl StreamFoldState {
         for a in 0..narms {
             if ((self.active_arms >> a) & 1) != 0 {
                 for c in 0..self.arms[a].cells.len() {
-                    let cell = self.arms[a].cells[c];
+                    let cell = &self.arms[a].cells[c];
                     let mut agg_d = [0usize; STREAM_MAX_AGGS];
                     let mut agg_valid = 0u32;
                     let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];

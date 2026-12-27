@@ -373,7 +373,7 @@ impl StreamOuterBatchState {
         }
 
         if self.meta.distinct != 0
-            && self.values.len() + naggs > STREAM_VALUES
+            && self.values.len() + self.meta.distinct.count_ones() as usize > STREAM_VALUES
             && !self.groups.is_empty()
             && self.meta.disjoint == 0
         {
@@ -585,7 +585,8 @@ pub unsafe fn sift_two_stream_outer_can_fit(
         return false;
     }
     if st.meta.distinct != 0
-        && (st.values.len() as u64) + u64::from(est_cells) * (st.meta.outer_naggs as u64)
+        && (st.values.len() as u64)
+            + u64::from(est_cells) * u64::from(st.meta.distinct.count_ones())
             > STREAM_VALUES as u64
     {
         return false;

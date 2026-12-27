@@ -377,7 +377,8 @@ pub use sift_pg_agg_plan::plan::maint::inspect::{
 };
 pub use sift_pg_agg_plan::plan::maint::scheduler::sift_maint_workers_disabled;
 pub use sift_pg_agg_plan::plan::node::datum::{
-    sift_agg_key_generic, sift_agg_native_datum, sift_agg_result_vec_type, sift_agg_type_native,
+    native_datum_res, sift_agg_key_generic, sift_agg_native_datum, sift_agg_result_vec_type,
+    sift_agg_type_native,
 };
 pub use sift_pg_agg_plan::plan::node::pipe::exports::{
     sift_agg_pipe_semi_reset, sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_pipe_is_pure,

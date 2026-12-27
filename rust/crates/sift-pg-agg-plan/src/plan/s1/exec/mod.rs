@@ -46,7 +46,6 @@ use crate::plan::bridge::shells_spill::sift_star_radix_spill_dim;
 use crate::plan::bridge::shells_spill::sift_star_radix_stream_nulls;
 use crate::plan::dim::cache::sift_dimcache_stamped;
 use crate::plan::dim::keyed_open::sift_dimcache_keyed_close;
-use crate::plan::dim::keyed_open::sift_dimcache_keyed_next;
 use crate::plan::dim::keyed_open::sift_dimcache_keyed_open;
 use crate::plan::dim::plan::sift_dimcache_find;
 use crate::plan::dim::plan::sift_dimcache_keep;

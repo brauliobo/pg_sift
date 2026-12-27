@@ -21,11 +21,6 @@ use super::{
     DK_OP_STAMP, DK_OP_STORE_HIT, keyed_local_drop,
 };
 
-#[inline]
-fn dk_op(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
-    dk_host(op, a)
-}
-
 fn store_hit_slot(k: *mut c_void, rbytes: &[u8]) -> Result<*mut c_void, sift_host::SiftError> {
     let mut st = CDkArgs {
         k,
@@ -33,7 +28,7 @@ fn store_hit_slot(k: *mut c_void, rbytes: &[u8]) -> Result<*mut c_void, sift_hos
         u32_a: rbytes.len() as u32,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_STORE_HIT, &mut st)?;
+    dk_host(DK_OP_STORE_HIT, &mut st)?;
     Ok(st.ptr_a)
 }
 
@@ -49,7 +44,7 @@ fn fill_probe_key_via_host(
         u32_a: klen,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_HASH_KEY, &mut a)?;
+    dk_host(DK_OP_HASH_KEY, &mut a)?;
     let pkey = CShmKeyedProbeKey {
         generation,
         key_h1: a.u64_a,
@@ -84,7 +79,7 @@ pub fn keyed_shm_open_run(
         flag_a: type_sensitive,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_SHM_FIND, &mut a)?;
+    dk_host(DK_OP_SHM_FIND, &mut a)?;
     let mut found_gen = a.u64_c;
     let mut found_stamp = a.stamp;
     let mut readable = false;
@@ -94,7 +89,7 @@ pub fn keyed_shm_open_run(
             stamp: found_stamp,
             ..CDkArgs::default()
         };
-        dk_op(DK_OP_READABLE, &mut ra)?;
+        dk_host(DK_OP_READABLE, &mut ra)?;
         readable = ra.flag_b;
     }
     if !readable {
@@ -103,7 +98,7 @@ pub fn keyed_shm_open_run(
             k,
             ..CDkArgs::default()
         };
-        dk_op(DK_OP_STAMP, &mut sa)?;
+        dk_host(DK_OP_STAMP, &mut sa)?;
         if !sa.flag_b {
             return Ok(false);
         }
@@ -118,7 +113,7 @@ pub fn keyed_shm_open_run(
                 flag_a: type_sensitive,
                 ..CDkArgs::default()
             };
-            dk_op(DK_OP_SHM_UPSERT, &mut ua)?;
+            dk_host(DK_OP_SHM_UPSERT, &mut ua)?;
             if !ua.flag_b {
                 found_gen = ua.u64_c;
                 found_stamp = ua.stamp;
@@ -129,7 +124,7 @@ pub fn keyed_shm_open_run(
                 stamp: ua.stamp,
                 ..CDkArgs::default()
             };
-            dk_op(DK_OP_READABLE, &mut ra)?;
+            dk_host(DK_OP_READABLE, &mut ra)?;
             if ra.flag_b {
                 found_gen = ua.u64_c;
                 found_stamp = ua.stamp;
@@ -144,7 +139,7 @@ pub fn keyed_shm_open_run(
         ptr_a: cache,
         ..CDkArgs::default()
     };
-    if let Err(e) = dk_op(DK_OP_SETUP_SHM_LOCAL, &mut reg) {
+    if let Err(e) = dk_host(DK_OP_SETUP_SHM_LOCAL, &mut reg) {
         // SAFETY: registration failed so `cache` is not owned by PG yet.
         unsafe { keyed_local_drop(cache) };
         return Err(e);
@@ -167,7 +162,7 @@ fn keyed_probe_run(
         ptr_a: outer,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_EXTRACT_KEY, &mut ex)?;
+    dk_host(DK_OP_EXTRACT_KEY, &mut ex)?;
     let key_ptr = ex.bytes_a;
     let klen = ex.u32_a;
     if shm_active {
@@ -192,18 +187,17 @@ fn keyed_probe_run(
                 u64_a: phash,
                 ..CDkArgs::default()
             };
-            dk_op(DK_OP_SHM_LOOKUP, &mut lu)?;
+            dk_host(DK_OP_SHM_LOOKUP, &mut lu)?;
             if lu.flag_b {
-                let mut tmp = [0u8; KEYED_INLINE_CAP];
-                for (d, &s) in tmp.iter_mut().zip(lu.pval.data.iter()) {
-                    *d = s as u8;
-                }
+                let data = lu.pval.data.as_ptr().cast::<u8>();
+                // SAFETY: c_char and u8 have the same size and alignment on every host.
+                let bytes = unsafe { core::slice::from_raw_parts(data, lu.pval.data.len()) };
                 if let Some(row_opt) = unpack_shm_probe_val(
                     kbytes,
                     lu.pval.key_len,
                     lu.pval.row_len,
                     lu.pval.has_row,
-                    &tmp,
+                    bytes,
                 ) {
                     cache.insert(kbytes, row_opt, false);
                     return match row_opt {
@@ -220,7 +214,7 @@ fn keyed_probe_run(
             u32_a: klen,
             ..CDkArgs::default()
         };
-        dk_op(DK_OP_LOCAL_PROBE_FIND, &mut lf)?;
+        dk_host(DK_OP_LOCAL_PROBE_FIND, &mut lf)?;
         if lf.flag_b {
             return Ok(lf.ptr_a);
         }
@@ -230,7 +224,7 @@ fn keyed_probe_run(
         k,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_RUN_INNER, &mut ri)?;
+    dk_host(DK_OP_RUN_INNER, &mut ri)?;
     if shm_active {
         // SAFETY: `local_cache` is live; key and optional row slices cover declared lengths.
         let (cache, kbytes, rbytes) = unsafe {
@@ -250,7 +244,7 @@ fn keyed_probe_run(
             u32_b: ri.u32_a,
             ..CDkArgs::default()
         };
-        dk_op(DK_OP_LOCAL_PROBE_KEEP, &mut kp)?;
+        dk_host(DK_OP_LOCAL_PROBE_KEEP, &mut kp)?;
     }
     Ok(ri.ptr_a)
 }
@@ -273,7 +267,7 @@ pub fn keyed_close_run(
             k,
             ..CDkArgs::default()
         };
-        return dk_op(DK_OP_CLOSE_FALLBACK, &mut ca);
+        return dk_host(DK_OP_CLOSE_FALLBACK, &mut ca);
     }
     if local_cache.is_null() {
         return Ok(());
@@ -288,7 +282,7 @@ pub fn keyed_close_run(
         k,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_PUBLISH_GUARDS, &mut g)?;
+    dk_host(DK_OP_PUBLISH_GUARDS, &mut g)?;
     if !g.flag_a
         || !can_publish_shm(
             true,
@@ -335,13 +329,13 @@ pub fn keyed_close_run(
             u64_a: phash,
             ..CDkArgs::default()
         };
-        dk_op(DK_OP_SHM_INSERT, &mut ins)?;
+        dk_host(DK_OP_SHM_INSERT, &mut ins)?;
     }
     let mut nb = CDkArgs {
         k,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_SHM_NOTE_BYTES, &mut nb)
+    dk_host(DK_OP_SHM_NOTE_BYTES, &mut nb)
 }
 
 /// Drives the full `sift_dimcache_keyed_next` loop.
@@ -355,14 +349,14 @@ pub fn keyed_next_run(
         k,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_NEXT_START, &mut st)?;
+    dk_host(DK_OP_NEXT_START, &mut st)?;
     let mut inner_slot: *mut c_void = ptr::null_mut();
     loop {
         let mut oa = CDkArgs {
             k,
             ..CDkArgs::default()
         };
-        dk_op(DK_OP_NEXT_OUTER, &mut oa)?;
+        dk_host(DK_OP_NEXT_OUTER, &mut oa)?;
         if !oa.flag_a {
             break;
         }
@@ -381,7 +375,7 @@ pub fn keyed_next_run(
         ptr_a: inner_slot,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_NEXT_FINISH, &mut fin)?;
+    dk_host(DK_OP_NEXT_FINISH, &mut fin)?;
     Ok(fin.ptr_a)
 }
 
@@ -391,6 +385,6 @@ pub fn keyed_fallback_open_run(k: *mut c_void) -> Result<bool, SiftError> {
         k,
         ..CDkArgs::default()
     };
-    dk_op(DK_OP_FALLBACK_OPEN, &mut a)?;
+    dk_host(DK_OP_FALLBACK_OPEN, &mut a)?;
     Ok(a.flag_a)
 }

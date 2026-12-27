@@ -313,7 +313,6 @@ pub(crate) unsafe fn ts_finalize_cell(
     SiftStatus::Ok
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_serial_rows(
     plan_raw: *const StreamPlan,
     bs_raw: *const CSiftBatchSel,
@@ -321,9 +320,8 @@ pub(crate) unsafe fn ts_serial_rows(
     args: *const *mut CSiftVec,
     keep_in: *const u64,
     coded: u32,
-    ctx: *mut c_void,
-    row_cb: unsafe extern "C" fn(*mut c_void, *const Datum, u32, u32, *const f64) -> bool,
-) {
+    mut row_cb: impl FnMut(&[Datum; SIFT_AGG_MAX_KEYS], u32, u32, &[f64; STREAM_MAX_AGGS]) -> bool,
+) -> Result<(), sift_host::SiftError> {
     let plan = unsafe { &*plan_raw };
     let bs = unsafe { &*bs_raw };
     let spec = plan.base_spec();
@@ -349,7 +347,7 @@ pub(crate) unsafe fn ts_serial_rows(
     } else {
         keep_in.cast()
     };
-    let emit_row = |r: u16| -> bool {
+    let mut emit_row = |r: u16| -> Result<bool, sift_host::SiftError> {
         let mut key = [0usize; SIFT_AGG_MAX_KEYS];
         let mut score = [0.0f64; STREAM_MAX_AGGS];
         let mut valid = 0u32;
@@ -363,7 +361,7 @@ pub(crate) unsafe fn ts_serial_rows(
                 } else {
                     unsafe { (*spec.key.add(k)).typid }
                 };
-                key[k] = unsafe { sift_agg_native_datum(kv, r, t, 0) };
+                key[k] = crate::host::native_datum_res(kv, r, t, 0)?;
             }
         }
         for j in 0..naggs {
@@ -374,22 +372,22 @@ pub(crate) unsafe fn ts_serial_rows(
             if f_ok && a_ok {
                 take |= 1u32 << j;
                 if unsafe { (*spec.agg.add(j)).kind } == sift_abi::agg::SAGG_AVG {
-                    let fd = unsafe { sift_agg_native_datum(ap, r, UN_OID_FLOAT8, 0) };
-                    score[j] = f64::from_bits(fd as u64);
+                    let bits = crate::host::native_datum_res(unsafe { &*ap }, r, UN_OID_FLOAT8, 0)?;
+                    score[j] = f64::from_bits(bits as u64);
                 }
             }
         }
-        unsafe { row_cb(ctx, key.as_ptr(), valid, take, score.as_ptr()) }
+        Ok(row_cb(&key, valid, take, &score))
     };
     if bs.has_sel {
         for i in 0..usize::from(bs.n_active) {
-            if !emit_row(bs.sel[i]) {
+            if !emit_row(bs.sel[i])? {
                 break;
             }
         }
     } else if bs.all_active {
         for r in 0..bs.n_raw {
-            if !emit_row(r) {
+            if !emit_row(r)? {
                 break;
             }
         }
@@ -400,12 +398,13 @@ pub(crate) unsafe fn ts_serial_rows(
             while bits != 0 {
                 let b = bits.trailing_zeros() as u16;
                 bits &= bits - 1;
-                if !emit_row((w as u16) * 64 + b) {
+                if !emit_row((w as u16) * 64 + b)? {
                     break 'outer;
                 }
             }
         }
     }
+    Ok(())
 }
 
 pub(crate) unsafe fn ts_genkeys_prep(

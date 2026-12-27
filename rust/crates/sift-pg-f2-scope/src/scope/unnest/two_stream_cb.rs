@@ -75,25 +75,13 @@ unsafe extern "C" fn ts_par_emit_words_cb(
     }
 }
 
-unsafe extern "C" fn ts_serial_one_row(
-    arg: *mut c_void,
-    key_ptr: *const Datum,
+fn ts_serial_one_row(
+    f: &mut StreamFoldState,
+    key: &[Datum; SIFT_AGG_MAX_KEYS],
     valid: u32,
     take: u32,
-    score_ptr: *const f64,
+    score: &[f64; STREAM_MAX_AGGS],
 ) -> bool {
-    // SAFETY: `arg` points to live `StreamFoldState`.
-    let f = unsafe { &mut *arg.cast::<StreamFoldState>() };
-    if f.rejected || f.cb_status != SiftStatus::Ok {
-        return false;
-    }
-    let mut key = [0usize; SIFT_AGG_MAX_KEYS];
-    // SAFETY: `key_ptr` holds `SIFT_AGG_MAX_KEYS` datums.
-    unsafe { ptr::copy_nonoverlapping(key_ptr, key.as_mut_ptr(), SIFT_AGG_MAX_KEYS) };
-    let mut score = [0.0f64; STREAM_MAX_AGGS];
-    // SAFETY: `score_ptr` holds `STREAM_MAX_AGGS` floats.
-    unsafe { ptr::copy_nonoverlapping(score_ptr, score.as_mut_ptr(), STREAM_MAX_AGGS) };
-
     let id = f.info.base_id as usize;
     let id_valid = ((valid >> id) & 1) != 0;
     let row_id = if id_valid { key[id] } else { 0 };
@@ -112,7 +100,7 @@ unsafe extern "C" fn ts_serial_one_row(
         if (f.info.arm_notnull[a] & valid) != f.info.arm_notnull[a] {
             continue;
         }
-        let Some(c_idx) = f.find_cell(a, &key, valid & f.info.arm_key_mask[a]) else {
+        let Some(c_idx) = f.find_cell(a, key, valid & f.info.arm_key_mask[a]) else {
             f.rejected = true;
             return false;
         };
@@ -147,7 +135,7 @@ unsafe extern "C" fn ts_serial_cb(
     if f.rejected || f.cb_status != SiftStatus::Ok {
         return;
     }
-    unsafe {
+    let result = unsafe {
         ts_serial_rows(
             f.plan.cast(),
             bs.cast(),
@@ -155,9 +143,11 @@ unsafe extern "C" fn ts_serial_cb(
             args,
             keep.cast::<u64>(),
             f.coded,
-            arg,
-            ts_serial_one_row,
-        );
+            |key, valid, take, score| ts_serial_one_row(f, key, valid, take, score),
+        )
+    };
+    if let Err(e) = result {
+        f.cb_status = unsafe { sift_pg_base::guard::write_error(f.err, &e) };
     }
 }
 

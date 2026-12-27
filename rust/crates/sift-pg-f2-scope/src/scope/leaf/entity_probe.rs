@@ -439,30 +439,24 @@ pub(crate) unsafe fn f2s_pg_two_op(
             st
         }
         14 => {
-            let st = match i0 {
+            use leaf::custom_scan_pg::*;
+            let (st, value) = match i0 {
                 0 => {
-                    let mut a = leaf::custom_scan_pg::MakeSingleTupleTableSlot::new(a0);
-                    unsafe { a.call(err) }
+                    let (st, slot) =
+                        unsafe { MakeSingleTupleTableSlot::new(a0.cast()).with_status(err) };
+                    (st, slot.arg0)
                 }
                 1 => {
-                    let mut a = leaf::custom_scan_pg::CreateStandaloneExprContext::new(true);
-                    unsafe { a.call(err) }
+                    let (st, ctx) =
+                        unsafe { CreateStandaloneExprContext::new(true).with_status(err) };
+                    (st, ctx.arg0)
                 }
-                2 => {
-                    let mut a = leaf::custom_scan_pg::ExecDropSingleTupleTableSlot::new(a0);
-                    unsafe { a.call(err) }
-                }
-                3 => {
-                    let mut a = leaf::custom_scan_pg::FreeExprContext::new(a0);
-                    unsafe { a.call(err) }
-                }
-                _ => {
-                    let mut a = leaf::custom_scan_pg::ResetExprContext::new(a0);
-                    unsafe { a.call(err) }
-                }
+                2 => return unsafe { ExecDropSingleTupleTableSlot::new(a0.cast()).call(err) },
+                3 => return unsafe { FreeExprContext::new(a0.cast()).call(err) },
+                _ => return unsafe { ResetExprContext::new(a0.cast()).call(err) },
             };
             if st == SiftStatus::Ok {
-                set_p(if i0 <= 1 { a.p[0] } else { ptr::null_mut() });
+                set_p(value);
             }
             st
         }

@@ -233,6 +233,7 @@ pub fn shm_epochs() -> Option<(u64, u64)> {
 }
 
 /// Direct Rust host dispatcher for `dim::keyed_driver::run` (replaces the C host switch).
+#[inline(always)]
 pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
     // SAFETY: `a.k` is a live `RsKeyedDim` pointer.
     let k = unsafe { &mut *a.k.cast::<RsKeyedDim>() };

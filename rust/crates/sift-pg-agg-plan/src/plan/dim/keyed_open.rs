@@ -419,16 +419,9 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
     })
 }
 
-/// Returns next tuple from keyed dimension cache (`sift_dimcache_keyed_next`).
-///
-/// # Safety
-/// `k` must be a valid `SiftKeyedDim` pointer.
-pub unsafe extern "C" fn sift_dimcache_keyed_next(k_ptr: *mut RsKeyedDim) -> *mut c_void {
-    rs_out(|| {
-        // SAFETY: caller guarantees `k_ptr` is valid.
-        let k = unsafe { &*k_ptr };
-        keyed_next_run(k_ptr.cast(), k.shm_active, k.shm_gen, k.local_cache)
-    })
+pub(crate) unsafe fn keyed_next(k: *mut RsKeyedDim) -> Result<*mut c_void, SiftError> {
+    // SAFETY: the star executor owns the open dimension until keyed_close.
+    unsafe { keyed_next_run(k.cast(), (*k).shm_active, (*k).shm_gen, (*k).local_cache) }
 }
 
 /// Closes keyed dimension cache (`sift_dimcache_keyed_close`).

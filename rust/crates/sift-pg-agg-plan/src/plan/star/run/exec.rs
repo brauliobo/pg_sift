@@ -1,6 +1,9 @@
 //! Split implementation submodule for `star_run`.
 
 use super::*;
+use crate::plan::dim::keyed_open::keyed_next;
+use crate::plan::host::client::slot_has_row;
+use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
 
 pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> {
     // SAFETY: `r_u64` and `r.x` are valid.
@@ -222,16 +225,18 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         && rd_shape.npay == 0;
     let mut spilled = false;
     loop {
-        let o3 = s1_exec_q(1, r.qcx as usize as u64, 0, 0, 0, 7)?[0];
-        let slot = if !r.keyed_read.is_null() {
-            s1_exec_6(23, [r.keyed_read as usize as u64, 0, 0, 0, 0, 0], 5, 5)?[0]
+        // SAFETY: the query context and open dimension live throughout this scan.
+        let old_cx = unsafe { sift_cpg_mcxt_switch(r.qcx.cast()) };
+        let next = if !r.keyed_read.is_null() {
+            unsafe { keyed_next(r.keyed_read.cast()) }.map(|slot| slot as usize as u64)
         } else if !r.leaves[d].is_null() {
-            dim_leaves_next(r.leaves[d] as usize as u64)?
+            dim_leaves_next(r.leaves[d] as usize as u64)
         } else {
-            s1_exec_q(3, r.ps[d] as usize as u64, 0, 0, 0, 13)?[0]
+            s1_exec_q(3, r.ps[d] as usize as u64, 0, 0, 0, 13).map(|out| out[0])
         };
-        let _ = s1_exec_q(1, o3, 0, 0, 0, 7)?;
-        if slot == 0 || s1_exec_q(2, slot, 0, 0, 0, 16)?[0] != 0 {
+        unsafe { sift_cpg_mcxt_switch(old_cx) };
+        let slot = next?;
+        if !slot_has_row(slot as usize as *const c_void) {
             break;
         }
         r.pass[d].any_row = true;

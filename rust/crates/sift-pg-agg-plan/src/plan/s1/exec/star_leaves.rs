@@ -389,7 +389,6 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             }
             4 => invoke::call!(sift_dimcache_keyed_open, ptr_ptr_ptr, a0, a1),
-            5 => invoke::call!(sift_dimcache_keyed_next, ptr_ptr, a0),
             6 => invoke::call!(sift_dimcache_keyed_close, void_ptr, a0).map(|_| 0),
             7 => invoke::call!(sift_dimcache_try, ptr_ptr_ptr_ptr_ptr, a0, a1, a2, a3),
             8 => invoke::call!(sift_dimcache_find, bool_ptr_u64_ptr, a0, a1, a2),

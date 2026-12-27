@@ -522,6 +522,16 @@ pub unsafe extern "C" fn sift_colz_compress(
     }
 }
 
+#[cfg(feature = "host-pg")]
+/// # Safety
+/// The context belongs to this thread and dst holds rawlen writable bytes.
+pub unsafe fn decode_zstd(dctx: *mut c_void, src: &[u8], dst: *mut u8, rawlen: usize) -> bool {
+    // SAFETY: the context and both buffers are live for the call.
+    unsafe {
+        ZSTD_decompressDCtx(dctx, dst.cast(), rawlen, src.as_ptr().cast(), src.len()) == rawlen
+    }
+}
+
 /// # Safety
 /// `src` must be readable for `clen` bytes and `dst` writable for `rawlen` bytes.
 #[unsafe(no_mangle)]
@@ -546,12 +556,15 @@ pub unsafe extern "C" fn sift_colz_decompress(
             // SAFETY: retrieves thread-local DCtx and decompresses into caller's `dst[..rawlen]`.
             unsafe {
                 let dctx = zstd_dctx_get();
-                let r = if !dctx.is_null() {
-                    ZSTD_decompressDCtx(dctx, dst, rawlen, src, clen)
+                if dctx.is_null() || clen == 0 {
+                    return ZSTD_decompress(dst, rawlen, src, clen) == rawlen;
+                }
+                let bytes = core::slice::from_raw_parts(src.cast::<u8>(), clen);
+                return if ZSTD_TLS.with(|cell| cell.borrow().dctx_work.is_null()) {
+                    decode_zstd(dctx, bytes, dst.cast(), rawlen)
                 } else {
-                    ZSTD_decompress(dst, rawlen, src, clen)
+                    crate::host::sys::decode_zstd_block(dctx, bytes, dst.cast(), rawlen)
                 };
-                return r == rawlen;
             }
         }
         false
