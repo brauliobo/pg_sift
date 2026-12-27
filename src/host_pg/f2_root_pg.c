@@ -708,6 +708,7 @@ typedef struct RootTryMetaLock
 SiftStatus
 f2r_try_meta_lock(Relation rel, bool write, RootTryMetaLock *out, SiftErrBuf *err)
 {
+	Buffer volatile locked_buf = InvalidBuffer;
 	SiftStatus status;
 
 	SIFT_HOST_TRY(err, status)
@@ -719,6 +720,7 @@ f2r_try_meta_lock(Relation rel, bool write, RootTryMetaLock *out, SiftErrBuf *er
 		out->locked = write ? ConditionalLockBuffer(buf) : sift_blk_share_now(buf);
 		if (out->locked)
 		{
+			locked_buf = buf;
 			meta_validate(rel, BufferGetPage(buf), write);
 			out->buf = buf;
 		}
@@ -726,6 +728,13 @@ f2r_try_meta_lock(Relation rel, bool write, RootTryMetaLock *out, SiftErrBuf *er
 			ReleaseBuffer(buf);
 	}
 	SIFT_HOST_CATCH();
+	if (status != SIFT_STATUS_OK && BufferIsValid(locked_buf))
+	{
+		out->locked = false;
+		if (!BufferIsLocal(locked_buf))
+			HOLD_INTERRUPTS();
+		UnlockReleaseBuffer(locked_buf);
+	}
 
 	return status;
 }

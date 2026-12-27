@@ -234,21 +234,45 @@ static void gran_read_stream_blocks(Relation rel, const SiftPart *part, const Si
 	BufferAccessStrategy bas = sift_maint_ring ? sift_maint_ring : GetAccessStrategyWithSize(BAS_BULKREAD, 2048);
 	R3VisitStreamCtx ctx = {reqs, nreqs, 0};
 	ReadStream *rs = use_stream ? read_stream_begin_relation(READ_STREAM_FULL | READ_STREAM_MAINTENANCE | READ_STREAM_SEQUENTIAL | SIFT_READ_STREAM_BATCHING, bas, rel, MAIN_FORKNUM, r3_visit_stream_cb, &ctx, sizeof(SiftIoBufMeta)) : NULL;
-	for (;;) {
-		void *pb = NULL;
-		Buffer buf = rs ? read_stream_next_buffer(rs, &pb) : ctx.cursor < ctx.nreqs ? ReadBufferExtended(rel, MAIN_FORKNUM, reqs[ctx.cursor].blkno, RBM_NORMAL, bas) : InvalidBuffer;
-		if (!BufferIsValid(buf))
-			break;
-		SiftIoBufMeta m = rs ? *(SiftIoBufMeta *) pb : (SiftIoBufMeta) {.req_idx = ctx.cursor, .blkno = reqs[ctx.cursor].blkno};
-		if (!rs)
-			ctx.cursor++;
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		sift_page_expect(rel, BufferGetPage(buf), m.blkno, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
-		const SiftBlockReq *r = &reqs[m.req_idx];
-		for (uint32 s = r->slice_first; s < r->slice_first + r->slice_count; s++)
-			memcpy(dst_base + slices[s].dst_off, SiftPageGetData(BufferGetPage(buf)) + slices[s].page_off, slices[s].len);
-		UnlockReleaseBuffer(buf);
+	Buffer volatile locked_buf = InvalidBuffer;
+	uint32 volatile holdoff = 0;
+	PG_TRY();
+	{
+		for (;;)
+		{
+			void *pb = NULL;
+			Buffer buf = rs ? read_stream_next_buffer(rs, &pb) : ctx.cursor < ctx.nreqs ? ReadBufferExtended(rel, MAIN_FORKNUM, reqs[ctx.cursor].blkno, RBM_NORMAL, bas) : InvalidBuffer;
+			if (!BufferIsValid(buf))
+				break;
+			SiftIoBufMeta m = rs ? *(SiftIoBufMeta *) pb : (SiftIoBufMeta) {.req_idx = ctx.cursor, .blkno = reqs[ctx.cursor].blkno};
+			if (!rs)
+				ctx.cursor++;
+			holdoff = InterruptHoldoffCount;
+			LockBuffer(buf, BUFFER_LOCK_SHARE);
+			locked_buf = buf;
+			sift_page_expect(rel, BufferGetPage(buf), m.blkno, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
+			const SiftBlockReq *r = &reqs[m.req_idx];
+			for (uint32 s = r->slice_first; s < r->slice_first + r->slice_count; s++)
+				memcpy(dst_base + slices[s].dst_off, SiftPageGetData(BufferGetPage(buf)) + slices[s].page_off, slices[s].len);
+			locked_buf = InvalidBuffer;
+			UnlockReleaseBuffer(buf);
+		}
 	}
+	PG_CATCH();
+	{
+		if (BufferIsValid(locked_buf))
+		{
+			if (!BufferIsLocal(locked_buf))
+				InterruptHoldoffCount = holdoff + 1;
+			UnlockReleaseBuffer(locked_buf);
+		}
+		if (rs)
+			read_stream_end(rs);
+		if (bas && bas != sift_maint_ring)
+			FreeAccessStrategy(bas);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	if (rs)
 		read_stream_end(rs);
 	if (bas && bas != sift_maint_ring)

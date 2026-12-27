@@ -346,7 +346,6 @@ static bool
 stamp_worker_success(SiftMetaPageData *meta, void *arg)
 {
 	const SiftWorkerSuccess *note = arg;
-
 	meta->maint_ok_at = note->at;
 	meta->maint_ok_ms = note->ms;
 	meta->maint_ok_job = note->job;
@@ -653,7 +652,6 @@ CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_extent_add(SiftExtentList *p0, uint64 u0, SiftErrBuf *err), sift_extlist_add(p0, (BlockNumber) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_write_bytes(SiftWriteBytes p0, void *p1, void *p2, uint64 u0, SiftErrBuf *err), (p0)(p1, p2, u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_spool_write(SiftSpool *p0, void *p1, uint64 u0, SiftErrBuf *err), sift_spool_write(p0, p1, u0);)
-extern SiftStatus sift_crt_pg_next_buffer(ReadStream *p0, uint64 u0, uint64 *out_u1, int64 *out_i0, SiftErrBuf *err);
 SiftStatus sift_crt_pg_next_buffer(ReadStream *p0, uint64 u0, uint64 *out_u1, int64 *out_i0, SiftErrBuf *err)
 {
 	CRT_TRY void *per = NULL;
@@ -662,7 +660,6 @@ SiftStatus sift_crt_pg_next_buffer(ReadStream *p0, uint64 u0, uint64 *out_u1, in
 		if (u0 && BufferIsValid(b))
 			*out_u1 = *(uint32 *) per; CRT_FINISH
 }
-extern SiftStatus sift_crt_pg_read_buffer(Relation index, BlockNumber block, bool timed, uint64 *elapsed, Buffer *buffer, SiftErrBuf *err);
 SiftStatus sift_crt_pg_read_buffer(Relation index, BlockNumber block, bool timed, uint64 *elapsed, Buffer *buffer, SiftErrBuf *err)
 {
 	CRT_TRY
@@ -678,15 +675,24 @@ SiftStatus sift_crt_pg_read_buffer(Relation index, BlockNumber block, bool timed
 		}
 	CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_page_data(Relation index, uint64 gen, bool lock, Buffer buf, size_t end, const void **data, SiftErrBuf *err))
-	if (lock)
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-	sift_store_check_page(index, buf, SIFT_PT_DATA, gen);
-	if (end > SiftPageGetUsed(BufferGetPage(buf)))
-		SIFT_CORRUPT(index, "Read past the %u written bytes of block %u (segment %llu).",
-					 SiftPageGetUsed(BufferGetPage(buf)), BufferGetBlockNumber(buf), (unsigned long long) gen);
-	*data = SiftPageGetData(BufferGetPage(buf));
-CRT_END
+SiftStatus sift_crt_pg_page_data(Relation index, uint64 gen, bool lock, Buffer buf, size_t end, const void **data, SiftErrBuf *err) {
+	bool volatile locked = false;
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status) {
+		if (lock)
+			LockBuffer(buf, BUFFER_LOCK_SHARE), locked = true;
+		sift_store_check_page(index, buf, SIFT_PT_DATA, gen);
+		if (end > SiftPageGetUsed(BufferGetPage(buf)))
+			SIFT_CORRUPT(index, "Read past the %u written bytes of block %u (segment %llu).", SiftPageGetUsed(BufferGetPage(buf)), BufferGetBlockNumber(buf), (unsigned long long) gen);
+		*data = SiftPageGetData(BufferGetPage(buf));
+	} SIFT_HOST_CATCH();
+	if (status != SIFT_STATUS_OK && locked) {
+		if (!BufferIsLocal(buf))
+			HOLD_INTERRUPTS();
+		LockBuffer(buf, BUFFER_LOCK_UNLOCK);
+	}
+	return status;
+}
 CRT_BEGIN(SiftStatus sift_crt_pg_wait_latch(uint64 u0, int64 i0, SiftErrBuf *err))
 	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) i0, (uint32) u0);
 	ResetLatch(MyLatch);
@@ -698,14 +704,12 @@ CRT_BEGIN(SiftStatus sift_crt_pg_lower_ascii(uint64 u0, uint64 *out_ret, SiftErr
 	pfree(low);
 	*out_ret = ok;
 CRT_END
-extern SiftStatus sift_crt_pg_log_reuse(void *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_log_reuse(void *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY Relation idx = p0;
 		FullTransactionId h = FullTransactionIdFromU64(u1);
 		xl_btree_reuse_page r = {.locator = idx->rd_locator, .block = (BlockNumber) u0, .snapshotConflictHorizon = h};
-		if (!sift_standby_conflicts || !FullTransactionIdIsValid(h) || !XLogStandbyInfoActive() || !RelationNeedsWAL(idx))
-		{
+		if (!sift_standby_conflicts || !FullTransactionIdIsValid(h) || !XLogStandbyInfoActive() || !RelationNeedsWAL(idx)) {
 			*out_ret = 0;
 			goto done;
 		}
@@ -967,7 +971,6 @@ CRT_READ(uint64 sift_crt_pg_explain_state(ExplainState *p0))
 	return 0;
 #endif
 }
-extern uint64 sift_crt_pg_take_refusals(void **p0);
 uint64 sift_crt_pg_take_refusals(void **p0)
 {
 	List *ns = agg_explain_take();
@@ -990,10 +993,6 @@ CRT_QUERY(uint64 sift_crt_pg_upper_paths(void), return (uint64) (uintptr_t) crt_
 CRT_QUERY(uint64 sift_crt_pg_executor_run(void), return (uint64) (uintptr_t) crt_entry_run;)
 #ifdef SIFT_TESTING
 CRT_QUERY(uint64 sift_crt_pg_test_plan(void), return (uint64) (uintptr_t) crt_test_planner;)
-#endif
-#ifdef SIFT_TESTING
 CRT_QUERY(uint64 sift_crt_pg_census_run(void), return (uint64) (uintptr_t) crt_census_run;)
-#endif
-#ifdef SIFT_TESTING
 CRT_QUERY(uint64 sift_crt_pg_census_util(void), return (uint64) (uintptr_t) crt_census_util;)
 #endif

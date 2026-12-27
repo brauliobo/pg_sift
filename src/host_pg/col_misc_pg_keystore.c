@@ -169,12 +169,26 @@ ks_dir_edit_cb(SiftMetaPageData *m, SiftDirectoryData *d, Page x, void *arg)
 static int
 ks_hdr_extents(Relation rel, const SiftSegEntry *e, SiftExtent *out)
 {
+	uint32 holdoff = InterruptHoldoffCount;
 	Buffer buf = ReadBuffer(rel, e->header_blk);
+	int n;
+
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
-	sift_store_check_page(rel, buf, SIFT_PT_SEGHEADER, e->gen);
-	SiftSegHeaderData *hdr = (SiftSegHeaderData *) SiftPageGetData(BufferGetPage(buf));
-	int n = Min(hdr->nextents, SIFT_MAX_EXTENTS);
-	memcpy(out, hdr->extents, n * sizeof(SiftExtent));
+	PG_TRY();
+	{
+		sift_store_check_page(rel, buf, SIFT_PT_SEGHEADER, e->gen);
+		SiftSegHeaderData *hdr = (SiftSegHeaderData *) SiftPageGetData(BufferGetPage(buf));
+		n = Min(hdr->nextents, SIFT_MAX_EXTENTS);
+		memcpy(out, hdr->extents, n * sizeof(SiftExtent));
+	}
+	PG_CATCH();
+	{
+		if (!BufferIsLocal(buf))
+			InterruptHoldoffCount = holdoff + 1;
+		UnlockReleaseBuffer(buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(buf);
 	return n;
 }
@@ -289,12 +303,12 @@ sift_ks_read_run_try(Relation rel, const SiftSegEntry *e, MemoryContext view_cx,
                      uint32 *header, SiftCDict **dict, KsDictInfo *info, bool *admitted,
                      SiftErrBuf *eb)
 {
+	SiftStreamReader sr = {0};
 	SiftStatus status = SIFT_STATUS_OK;
 
 	SIFT_HOST_TRY(eb, status)
 	{
 		SiftExtent *ext = palloc(SIFT_MAX_EXTENTS * sizeof(SiftExtent));
-		SiftStreamReader sr;
 		char sh[32];
 		uint32 sc[4], nc;
 		Size bytes = e->bytes - 32, used;
@@ -317,6 +331,12 @@ sift_ks_read_run_try(Relation rel, const SiftSegEntry *e, MemoryContext view_cx,
 			*info = (KsDictInfo){.mcxt = cx};
 	}
 	SIFT_HOST_CATCH();
+	if (status != SIFT_STATUS_OK && sr.index != NULL)
+	{
+		if (sr.locked && BufferIsValid(sr.buf) && !BufferIsLocal(sr.buf))
+			HOLD_INTERRUPTS();
+		sift_sr_release(&sr);
+	}
 	return status;
 }
 

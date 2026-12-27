@@ -43,14 +43,23 @@ fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache k
 
 rust_flavor() { # FLAVOR
 	local vars
+	local -a extra=()
 	case $1 in
 		embed) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed" ;;
 		scalar) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed SIMD=none" ;;
+		scaling)
+			vars="SIFT_TESTING=1 SIFT_RUST_HOST_FEATURE=host-pg"
+			extra=(
+				CARGO_PROFILE_SIFT_OPT_INCREMENTAL=false
+				"RUSTC_WORKSPACE_WRAPPER=$REPO/test/scaling/rustc-sancov.sh"
+				"RUSTC_SANCOV=-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=3 -Cllvm-args=-sanitizer-coverage-trace-pc -Cllvm-args=-sanitizer-coverage-trace-compares"
+			)
+			;;
 		*) vars=$(flavor_env "$1") || return ;;
 	esac
 	# the includes of the root Makefile that decide the flags of the archive, without PostgreSQL
 	# shellcheck disable=SC2086  # the words of vars are assignments
-	env $vars make -C "$REPO" -f - <<-'EOF'
+	env $vars "${extra[@]}" make -C "$REPO" -f - <<-'EOF'
 		CC ?= cc
 		.DEFAULT_GOAL := rust-lib
 		.PHONY: rust-lib FORCE
@@ -67,6 +76,7 @@ rust_flavor() { # FLAVOR
 rust_matrix() {
 	local x86=() arm=()
 	[[ ${BUILDS//'[]'/} == '' && ${CASSERT:-[]} == '[]' && ${SANITIZERS:-} != true ]] || x86+=(testing)
+	[[ ${BUILDS//'[]'/} == '' ]] || x86+=(scaling)
 	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
 	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)
 	[[ ${HARDENED:-} != true ]] || x86+=(hardened)
@@ -162,7 +172,7 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $(BUILDS='[][]' CASSERT='[]' SANITIZERS=false HARDENED=false SQLITE=false REPLICATION=false ARM_BUILDS='[]' rust_matrix) == $'rust=[]\nrust_arm=[]' ]] ||
 		{ echo "selftest: a run that links no Rust library builds one"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"release"},{"name":"sb8"}]' HARDENED=true SQLITE=true ARM_BUILDS='[{"name":"testing"}]' rust_matrix) == \
-		$'rust=["testing","release","sb8","hardened","embed","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
+		$'rust=["testing","scaling","release","sb8","hardened","embed","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then
 		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_COMPILERCHECK CCACHE_MAXSIZE; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR $CCACHE_COMPRESS $CCACHE_COMPRESSLEVEL $CCACHE_COMPILERCHECK $CCACHE_MAXSIZE") == '/src/tree 1 1 1 content 500M' ]] ||
