@@ -11,7 +11,7 @@ test = false
 
 [features]
 default = []
-host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-agg-exec/host-pg", "sift-pg-col/host-pg", "sift-pg-sys/host-pg", "sift-pg-table/host-pg"]
+host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-agg-exec/host-pg", "sift-pg-col/host-pg", "sift-pg-sys/host-pg", "sift-pg-table/host-pg", "dep:sift-f2-derived", "dep:sift-f2-scope-store"]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-agg-exec/host-embed", "sift-pg-col/host-embed", "sift-pg-sys/host-embed", "sift-pg-table/host-embed"]
 testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-agg-exec/testing", "sift-pg-col/testing", "sift-pg-sys/testing", "sift-pg-table/testing"]
 sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-agg-exec/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-sys/sb-shift-3", "sift-pg-table/sb-shift-3"]
@@ -45,8 +45,8 @@ sift-f2-cube.workspace = true
 sift-f2-fsm.workspace = true
 sift-f2-manifest.workspace = true
 sift-f2-preagg.workspace = true
-sift-f2-derived.workspace = true
-sift-f2-scope-store.workspace = true
+sift-f2-derived = { workspace = true, optional = true }
+sift-f2-scope-store = { workspace = true, optional = true }
 sift-f2-compact.workspace = true
 sift-granule.workspace = true
 sift-f2-part.workspace = true
