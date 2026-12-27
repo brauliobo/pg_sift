@@ -176,6 +176,17 @@ fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
     if byte < 0x80 {
         return (next, false);
     }
+    if end.addr() - next.addr() >= 8 {
+        // SAFETY: the remaining block contains a full word, with no alignment requirement.
+        let word = unsafe { next.cast::<u64>().read_unaligned() }.to_le();
+        let ends = !word & 0x8080_8080_8080_8080;
+        if ends != 0 {
+            return (
+                next.wrapping_add(1 + ends.trailing_zeros() as usize / 8),
+                false,
+            );
+        }
+    }
     let mut p = next;
     for _ in 1..10 {
         if p >= end {
@@ -327,7 +338,7 @@ fn pck2_bsearch(
     Ok(lo)
 }
 
-#[inline]
+#[inline(always)]
 fn pck2_lookup_inner(
     c: &mut CSiftScopePck2Cursor,
     member: i64,
@@ -364,7 +375,7 @@ fn pck2_lookup_inner(
     } else if c.has_next_first && member >= c.next_first {
         pck2_load_block(c, c.bidx + 1)?;
         if c.has_next_first && member >= c.next_first {
-            let lo = pck2_bsearch(c, c.bidx + 1, c.h.nblocks, member)?;
+            let lo = pck2_bsearch(c, c.bidx + 2, c.h.nblocks, member)?;
             pck2_load_block(c, lo - 1)?;
         }
     } else if c.peek_valid && member < c.cur_mem {

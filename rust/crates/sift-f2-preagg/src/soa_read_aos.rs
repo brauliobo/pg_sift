@@ -427,11 +427,12 @@ pub(crate) fn ensure_aos_meas_flat(
     let m_off = layout.meas_off + m * PreaggMeasure::WIRE_SIZE;
     assert!(aos_blk.len() == n * csize && csize >= m_off + PreaggMeasure::WIRE_SIZE);
     if data.is_empty() {
-        let df = layout.default_meas_flags[m];
-        if df != 0 {
-            for cell in aos_blk.chunks_exact_mut(csize) {
-                put_u32_le(cell, m_off + 8, df);
-            }
+        let pm = PreaggMeasure {
+            flags: layout.default_meas_flags[m],
+            ..Default::default()
+        };
+        for cell in aos_blk.chunks_exact_mut(csize) {
+            write_measure_at(cell, m_off, &pm);
         }
     } else {
         scratch.meas.resize(n, PreaggMeasure::default());
@@ -598,21 +599,18 @@ fn decode_block_aos(
     let csize = layout.cell_size;
     assert!(aos_blk.len() == n * csize && csize >= PreaggGroupHdr::WIRE_SIZE);
     let proj_meas_mask = spec.map_or(u16::MAX, |s| s.meas_mask);
-    let mut unproj_default_flags = [(0usize, 0u32); SIFT_PREAGG_MAX_MEAS];
-    let mut n_unproj_def = 0usize;
+    let mut defaults = [(0usize, 0u32); SIFT_PREAGG_MAX_MEAS];
+    let mut ndefaults = 0;
     for m in 0..layout.nmeas {
-        if (proj_meas_mask & (1u16 << m)) == 0 && layout.default_meas_flags[m] != 0 {
-            let off = layout.meas_off + m * PreaggMeasure::WIRE_SIZE + 8;
-            assert!(off + 4 <= csize);
-            unproj_default_flags[n_unproj_def] = (off, layout.default_meas_flags[m]);
-            n_unproj_def += 1;
+        if proj_meas_mask & (1 << m) == 0 {
+            defaults[ndefaults] = (
+                layout.meas_off + m * PreaggMeasure::WIRE_SIZE,
+                layout.default_meas_flags[m],
+            );
+            ndefaults += 1;
         }
     }
-    if layout.per_fact && layout.nmeas > 0 {
-        assert!(layout.fact_meas_off + layout.nmeas * PreaggMeasure::WIRE_SIZE <= csize);
-    }
-
-    aos_blk.fill(0);
+    assert!(layout.fact_off <= csize);
     let mut flags_or = 0u64;
     let rows_sl = &scratch.rows[..n];
     let flags_sl = &scratch.flags[..n];
@@ -623,8 +621,22 @@ fn decode_block_aos(
         put_u64_le(cell, 0, rv);
         put_u64_le(cell, 8, fv & 0x00ff_ffff);
         flags_or |= fv;
-        for &(off, df) in &unproj_default_flags[..n_unproj_def] {
-            put_u32_le(cell, off, df);
+        cell[16..PreaggGroupHdr::WIRE_SIZE].fill(0);
+        for &(off, flags) in &defaults[..ndefaults] {
+            write_measure_at(
+                cell,
+                off,
+                &PreaggMeasure {
+                    flags,
+                    ..Default::default()
+                },
+            );
+        }
+        if layout.has_bins {
+            cell[layout.bins_off..layout.bins_off + PreaggBins::WIRE_SIZE].fill(0);
+        }
+        if layout.fact_off < csize {
+            cell[layout.fact_off..].fill(0);
         }
         if layout.per_fact {
             for m in 0..layout.nmeas {

@@ -60,3 +60,24 @@ fn delta_widths_wrap_across_block_boundaries() {
         }
     }
 }
+
+#[test]
+fn varint_boundaries_and_truncated_spans() {
+    use sift_f2_preagg::wire::{Span, put_varint};
+
+    for bits in (0..64).step_by(7) {
+        for value in [(1u64 << bits) - 1, 1u64 << bits, u64::MAX >> bits] {
+            let mut bytes = Vec::new();
+            put_varint(&mut bytes, value);
+            for end in 0..bytes.len() {
+                let mut span = Span::new(&bytes[..end]);
+                assert_eq!(span.read_varint(), None);
+                assert_eq!(span.pos(), 0);
+            }
+            bytes.push(42);
+            let mut span = Span::new(&bytes);
+            assert_eq!(span.read_varint(), Some(value));
+            assert_eq!(span.rest(), &[42]);
+        }
+    }
+}

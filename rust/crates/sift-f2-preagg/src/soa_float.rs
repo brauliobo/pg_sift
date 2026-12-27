@@ -472,10 +472,10 @@ pub(crate) fn unpack_float_meas_scratch(
     if dst.len() < n {
         return false;
     }
-    dst[..n].fill(PreaggMeasure::default());
     sc.cnt.resize(n, 0);
     sc.flg.resize(n, 0);
-    let Some(mflags) = get_meas_head_scratch(sp, n, rows, dst, &mut sc.cnt[..n], &mut sc.flg[..n])
+    let Some(mflags) =
+        get_meas_head_scratch::<true>(sp, n, rows, dst, &mut sc.cnt[..n], &mut sc.flg[..n])
     else {
         return false;
     };

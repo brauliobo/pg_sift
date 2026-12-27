@@ -705,41 +705,7 @@ pub const fn star_keeps_fact(mode: u32) -> bool {
 pub fn f8_exact_int(f: f64) -> bool {
     f.is_finite() && f.abs() < 9_007_199_254_740_992.0 && f.trunc() == f
 }
-#[inline]
-pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
-    let mut sv = CSiftStrView::empty();
-    sv.len = len;
-    if len == 0 || (len <= 12 && p.is_null()) {
-        return sv;
-    }
-    // Derive the destination from the entire view so the 12 inline bytes span both fields.
-    unsafe {
-        let dst = (&raw mut sv)
-            .cast::<u8>()
-            .add(core::mem::offset_of!(CSiftStrView, prefix));
-        let n = len as usize;
-        match n {
-            1 => *dst = *p,
-            2..=3 => {
-                core::ptr::copy_nonoverlapping(p, dst, 2);
-                *dst.add(n - 1) = *p.add(n - 1);
-            }
-            4..=7 => {
-                core::ptr::copy_nonoverlapping(p, dst, 4);
-                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
-            }
-            8..=12 => {
-                core::ptr::copy_nonoverlapping(p, dst, 8);
-                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
-            }
-            _ => {
-                core::ptr::copy_nonoverlapping(p, dst, 4);
-                sv.u.ptr = p.cast();
-            }
-        }
-    }
-    sv
-}
+pub use crate::shared::make_str_view;
 
 impl fmt::Debug for CUnRun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

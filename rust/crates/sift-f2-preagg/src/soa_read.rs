@@ -251,12 +251,11 @@ pub(crate) fn unpack_meas_stream_scratch(
         dst[..n].fill(PreaggMeasure::default_for_kind(mk));
         return true;
     }
-    dst[..n].fill(PreaggMeasure::default());
     let mut sp = Span::new(data);
     v0.resize(n, 0);
     v1.resize(n, 0);
     let Some(mflags) =
-        get_meas_head_scratch(&mut sp, n, Some(rows), dst, &mut v0[..n], &mut v1[..n])
+        get_meas_head_scratch::<true>(&mut sp, n, Some(rows), dst, &mut v0[..n], &mut v1[..n])
     else {
         return false;
     };

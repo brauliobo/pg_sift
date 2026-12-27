@@ -163,8 +163,10 @@ fn opt_lru_read_sub(
         for s in 0..SIFT_SCOPE_OPT_LRU_SLOTS {
             let sl: &CScopeOptSubSlot = &oc.lru[s];
             if sl.valid && sl.sub_idx == idx && sl.sub_len == e.raw_len && !sl.sub_bytes.is_null() {
-                oc.lru_clock += 1;
-                oc.lru[s].used = oc.lru_clock;
+                if sl.used != oc.lru_clock {
+                    oc.lru_clock += 1;
+                    oc.lru[s].used = oc.lru_clock;
+                }
                 // SAFETY: `sub_bytes` holds `e.raw_len` bytes.
                 unsafe {
                     ptr::copy_nonoverlapping(

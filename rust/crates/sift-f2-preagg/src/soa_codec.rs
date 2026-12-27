@@ -111,25 +111,6 @@ fn bp_encode(vals: &[u64], bw: u8, out: &mut Vec<u8>) {
     }
 }
 
-#[inline]
-fn unpack_bits_tail(src: &[u8], bitpos: usize, bw: u32) -> u64 {
-    let mut v = 0u64;
-    let mut byte_i = bitpos >> 3;
-    let mut bit_off = (bitpos & 7) as u32;
-    let mut rem = bw;
-    let mut shift = 0u32;
-    while rem > 0 {
-        let take = rem.min(8 - bit_off);
-        let chunk = u64::from(src[byte_i] >> bit_off) & ((1u64 << take) - 1);
-        v |= chunk << shift;
-        shift += take;
-        rem -= take;
-        byte_i += 1;
-        bit_off = 0;
-    }
-    v
-}
-
 #[inline(always)]
 fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
     let (bytes, _) = src.as_chunks::<WIDTH>();
@@ -159,9 +140,15 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
             }
         }
     }
-    let rest = &src[blocks.len() * WIDTH..];
-    for (i, v) in rem.iter_mut().enumerate() {
-        *v = base.wrapping_add(unpack_bits_tail(rest, i * WIDTH, WIDTH as u32));
+    if !rem.is_empty() {
+        let rest = &src[blocks.len() * WIDTH..];
+        let mut tail = [0; 64];
+        tail[..rest.len()].copy_from_slice(rest);
+        for (i, v) in rem.iter_mut().enumerate() {
+            let bit = i * WIDTH;
+            let word = u128::from_le_bytes(*tail[bit / 8..].first_chunk().unwrap());
+            *v = base.wrapping_add((word >> (bit % 8)) as u64 & mask);
+        }
     }
 }
 
@@ -747,7 +734,7 @@ pub fn put_meas_head(
     }
 }
 
-pub(crate) fn get_meas_head_scratch(
+pub(crate) fn get_meas_head_scratch<const RESET: bool>(
     sp: &mut Span<'_>,
     n: usize,
     rows: Option<&[u64]>,
@@ -779,6 +766,9 @@ pub(crate) fn get_meas_head_scratch(
         return None;
     }
     for i in 0..n {
+        if RESET {
+            dst[i] = PreaggMeasure::default();
+        }
         dst[i].count_nonnull = cnt_slice[i];
         dst[i].flags = flg[i] as u32;
     }
@@ -806,5 +796,5 @@ pub fn get_meas_head(
 ) -> Option<u8> {
     let mut cnt = vec![0u64; n];
     let mut flg = vec![0u64; n];
-    get_meas_head_scratch(sp, n, rows, dst, &mut cnt, &mut flg)
+    get_meas_head_scratch::<false>(sp, n, rows, dst, &mut cnt, &mut flg)
 }

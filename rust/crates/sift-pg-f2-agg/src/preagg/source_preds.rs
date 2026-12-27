@@ -19,6 +19,14 @@ pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 
 pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
 
+#[inline]
+pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSet {
+    if o.psets.is_null() {
+        return ptr::null_mut();
+    }
+    o.psets.cast::<CSiftPredSet>().wrapping_add(k)
+}
+
 /// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/agg/preagg_source.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -127,11 +135,8 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
                         let pset = if !psets.is_null() {
                             // SAFETY: `k < npred` within `psets`.
                             unsafe { psets.add(k) }.cast::<c_void>()
-                        } else if !or.psets.is_null() {
-                            // SAFETY: `k < or.npreds` within `or.psets`.
-                            unsafe { or.psets.cast::<CSiftPredSet>().add(k) }.cast::<c_void>()
                         } else {
-                            ptr::null_mut()
+                            offer_pred_set(or, k).cast()
                         };
                         // SAFETY: `k < or.npreds` within `or.zones`.
                         let z = unsafe { *or.zones.add(k) };

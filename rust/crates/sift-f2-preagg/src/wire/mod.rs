@@ -250,15 +250,21 @@ impl<'a> Span<'a> {
             self.pos += 2;
             return Some(u64::from(b & 0x7f) | (u64::from(second) << 7));
         }
-        self.read_varint_slow(b, second)
+        let third = *self.data.get(self.pos + 2)?;
+        let low =
+            u64::from(b & 0x7f) | (u64::from(second & 0x7f) << 7) | (u64::from(third & 0x7f) << 14);
+        if third < 0x80 {
+            self.pos += 3;
+            return Some(low);
+        }
+        self.read_varint_slow(low)
     }
 
     #[inline(never)]
-    fn read_varint_slow(&mut self, first: u8, second: u8) -> Option<u64> {
+    fn read_varint_slow(&mut self, mut x: u64) -> Option<u64> {
         let data = self.data;
-        let mut pos = self.pos + 2;
-        let mut x = u64::from(first & 0x7F) | (u64::from(second & 0x7F) << 7);
-        let mut shift = 14u32;
+        let mut pos = self.pos + 3;
+        let mut shift = 21u32;
         while shift < 64 {
             let b = *data.get(pos)?;
             pos += 1;

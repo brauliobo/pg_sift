@@ -79,9 +79,11 @@ pub(crate) unsafe fn map_cell_dims_rs(
     unsafe {
         let mr = &mut *m;
         let gr = &*grp;
-        let nel = (*mr.u).nel.max(0) as usize;
-        for c in 0..nel {
-            if ((mr.dims >> c) & 1) != 0 && mr.pb.cdim[c] >= 0 {
+        let mut dims = mr.dims & ((1u64 << (*mr.u).nel.max(0)) - 1);
+        while dims != 0 {
+            let c = dims.trailing_zeros() as usize;
+            dims &= dims - 1;
+            if mr.pb.cdim[c] >= 0 {
                 let d = mr.pb.cdim[c] as usize;
                 if ((gr.dim_null_mask >> d) & 1) != 0 {
                     continue;

@@ -63,3 +63,39 @@ pub use sift_pg_table::types::{
     CSiftSourceCursor, CSiftSourcePage, CSiftTailShrinkResult, CSiftTransformDraft,
     CSiftTransformPrepared, CSiftXlog, CSiftZone, CXidCache, CXidHorizonCache, SiftCdGroupCellFn,
 };
+
+#[inline]
+pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
+    let mut sv = CSiftStrView::empty();
+    sv.len = len;
+    if len == 0 || (len <= 12 && p.is_null()) {
+        return sv;
+    }
+    // Derive the destination from the entire view so the 12 inline bytes span both fields.
+    unsafe {
+        let dst = (&raw mut sv)
+            .cast::<u8>()
+            .add(core::mem::offset_of!(CSiftStrView, prefix));
+        let n = len as usize;
+        match n {
+            1 => *dst = *p,
+            2..=3 => {
+                core::ptr::copy_nonoverlapping(p, dst, 2);
+                *dst.add(n - 1) = *p.add(n - 1);
+            }
+            4..=7 => {
+                core::ptr::copy_nonoverlapping(p, dst, 4);
+                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
+            }
+            8..=12 => {
+                core::ptr::copy_nonoverlapping(p, dst, 8);
+                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
+            }
+            _ => {
+                core::ptr::copy_nonoverlapping(p, dst, 4);
+                sv.u.ptr = p.cast();
+            }
+        }
+    }
+    sv
+}

@@ -218,25 +218,7 @@ pub(crate) const fn vec_cell_size(t: u32) -> usize {
 
 #[inline]
 pub(crate) fn make_strview(ptr_bytes: *const c_char, len: u32) -> CSiftStrView {
-    let mut sv = CSiftStrView {
-        len,
-        prefix: [0; 4],
-        u: CSiftStrViewTail { offset: 0 },
-    };
-    if len == 0 || ptr_bytes.is_null() {
-        return sv;
-    }
-    let ulen = len as usize;
-    if ulen <= 12 {
-        let dst = ptr::addr_of_mut!(sv.prefix).cast::<u8>();
-        // SAFETY: `ptr_bytes` is valid for `ulen` bytes; `prefix` + `u.tail` is 12 contiguous bytes.
-        unsafe { ptr::copy_nonoverlapping(ptr_bytes.cast::<u8>(), dst, ulen) };
-    } else {
-        // SAFETY: copies first 4 bytes into `sv.prefix`.
-        unsafe { ptr::copy_nonoverlapping(ptr_bytes.cast::<u8>(), sv.prefix.as_mut_ptr(), 4) };
-        sv.u = CSiftStrViewTail { ptr: ptr_bytes };
-    }
-    sv
+    sift_pg_f2_scope::shared::make_str_view(ptr_bytes.cast(), len)
 }
 
 #[inline]

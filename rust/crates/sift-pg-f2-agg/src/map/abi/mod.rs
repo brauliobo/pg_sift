@@ -5,17 +5,16 @@
 pub mod ext;
 pub use ext::*;
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 
 use sift_f2_agg::map_preagg::contract_emit::PlanCubeInfo;
 
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::live::CLiveGran;
+use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::CSiftAggBudget;
-use sift_pg_agg_exec::{CSiftStrView, CSiftStrViewTail};
 
-use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 
@@ -235,33 +234,10 @@ pub(crate) fn cube_info(cd: &CSiftPreaggCubeDesc) -> PlanCubeInfo<'_> {
 /// that outlive the returned view if `len > 12`.
 #[inline]
 pub(crate) unsafe fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
-    let mut prefix = [0u8; 4];
-    let n = len as usize;
-    if n > 0 && !p.is_null() {
-        // SAFETY: `p` covers `n` readable bytes.
-        let s = unsafe { opt_slice(p, n) };
-        let k = n.min(4);
-        prefix[..k].copy_from_slice(&s[..k]);
-        if n <= 12 {
-            let mut tail = [0u8; 8];
-            if n > 4 {
-                tail[..n - 4].copy_from_slice(&s[4..n]);
-            }
-            return CSiftStrView {
-                len,
-                prefix,
-                u: CSiftStrViewTail { tail },
-            };
-        }
-        return CSiftStrView {
-            len,
-            prefix,
-            u: CSiftStrViewTail {
-                ptr: p.cast::<c_char>(),
-            },
-        };
+    if p.is_null() {
+        return CSiftStrView::empty();
     }
-    CSiftStrView::empty()
+    sift_pg_f2_scope::shared::make_str_view(p, len)
 }
 
 /// Pure Rust equivalent of `sift_agg_budget_try_reserve` (`src/agg/ffi.h`).

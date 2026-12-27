@@ -790,7 +790,7 @@ pub(crate) unsafe fn sift_agg_preagg_cell_passes(
                     grp,
                     dim,
                     or.preds.add(k),
-                    or.psets.add(k).cast(),
+                    crate::preagg::source_preds::offer_pred_set(or, k),
                 )
             {
                 return false;

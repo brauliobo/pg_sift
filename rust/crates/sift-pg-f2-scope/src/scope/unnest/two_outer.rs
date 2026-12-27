@@ -152,6 +152,8 @@ pub struct StreamOuterBatchState {
     meta: COuterPlanMeta,
     key_map: [[i8; SIFT_AGG_MAX_KEYS]; 32],
     const_word: [[i64; SIFT_AGG_MAX_KEYS]; 32],
+    const_valid: [u32; 32],
+    dynamic_keys: [u32; 32],
     groups: Vec<StreamOuterGroup>,
     group_at: Vec<u16>,
     acc: Vec<CAggAcc>,
@@ -307,20 +309,17 @@ impl StreamOuterBatchState {
             self.spine_matched[sr >> 6] |= 1u64 << (sr & 63);
         }
 
-        let nkeys = self.meta.outer_nkeys as usize;
         let naggs = self.meta.outer_naggs as usize;
         let a = usize::from(arm_idx);
-        let mut okey = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut ovalid = 0u32;
-        for (k, okey_slot) in okey.iter_mut().enumerate().take(nkeys) {
+        let mut okey = self.const_word[a];
+        let mut ovalid = self.const_valid[a];
+        let mut dynamic = self.dynamic_keys[a];
+        while dynamic != 0 {
+            let k = dynamic.trailing_zeros() as usize;
+            dynamic &= dynamic - 1;
             let src = self.key_map[a][k];
-            if src == STREAM_OUTER_KEY_NULL {
-                continue;
-            }
-            if src == STREAM_OUTER_KEY_CONST {
-                *okey_slot = self.const_word[a][k];
-                ovalid |= 1u32 << k;
-            } else if src == STREAM_OUTER_KEY_SPINE {
+            let okey_slot = &mut okey[k];
+            if src == STREAM_OUTER_KEY_SPINE {
                 let ps = self.meta.spine_proj_slot[k] as usize;
                 let sr = srow as usize;
                 // SAFETY: `sr < spine_nrows` and `ps < spine_nproj`.
@@ -336,11 +335,7 @@ impl StreamOuterBatchState {
                 }
             } else if ((key_valid >> (src as u32)) & 1) != 0 {
                 let src_u = src as usize;
-                let typid = if (((self.meta.strings | self.meta.jsonb) >> k) & 1) != 0 {
-                    20 // INT8OID
-                } else {
-                    self.meta.outer_key_type[k]
-                };
+                let typid = self.meta.outer_key_type[k];
                 *okey_slot = if !direct_words.is_null() {
                     unsafe { *direct_words.add(src_u) }
                 } else {
@@ -475,6 +470,20 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
     let mut key_map = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut const_word = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
     unsafe { two_outer_plan_meta(p.cast(), &mut meta, &mut key_map, &mut const_word) };
+    let mut const_valid = [0; 32];
+    let mut dynamic_keys = [0; 32];
+    for k in 0..meta.outer_nkeys as usize {
+        if (meta.strings | meta.jsonb) & (1 << k) != 0 {
+            meta.outer_key_type[k] = 20;
+        }
+        for a in 0..meta.narms as usize {
+            match key_map[a][k] {
+                STREAM_OUTER_KEY_CONST => const_valid[a] |= 1 << k,
+                STREAM_OUTER_KEY_NULL => (),
+                _ => dynamic_keys[a] |= 1 << k,
+            }
+        }
+    }
     let naggs = meta.outer_naggs.max(0) as usize;
     let has_dist = meta.distinct != 0;
     let need = STREAM_GROUPS * size_of::<StreamOuterGroup>()
@@ -506,6 +515,8 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         meta,
         key_map,
         const_word,
+        const_valid,
+        dynamic_keys,
         groups: active.groups,
         group_at: vec![0u16; 2 * STREAM_GROUPS],
         acc: active.acc,

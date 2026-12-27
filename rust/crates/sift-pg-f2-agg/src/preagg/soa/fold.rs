@@ -444,12 +444,7 @@ unsafe fn soa_eval_chunk_mask(
         if d < 0 || dec {
             continue;
         }
-        let psk = if o.psets.is_null() {
-            ptr::null_mut()
-        } else {
-            // SAFETY: `k < o.npreds`.
-            unsafe { o.psets.cast::<CSiftPredSet>().add(k) }
-        };
+        let psk = crate::preagg::source_preds::offer_pred_set(o, k);
         // SAFETY: `k < o.npreds`.
         unsafe {
             soa_eval_dim_pred(

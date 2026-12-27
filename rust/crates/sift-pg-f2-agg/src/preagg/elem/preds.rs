@@ -838,7 +838,8 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part(
 }
 
 pub(crate) struct CellRanges {
-    bounds: [(i64, i64); SIFT_PREAGG_MAX_DIMS],
+    bounds: [(usize, i64, u64); SIFT_PREAGG_MAX_DIMS],
+    count: usize,
     mask: u16,
     pub(crate) remaining: c_int,
 }
@@ -848,12 +849,14 @@ impl CellRanges {
         cd: &CSiftPreaggCubeDesc,
         preds: *const SiftColPred,
         dims: &[c_int],
-    ) -> Self {
+    ) -> Option<Self> {
         let mut ranges = Self {
-            bounds: [(i64::MIN, i64::MAX); SIFT_PREAGG_MAX_DIMS],
+            bounds: [(0, 0, 0); SIFT_PREAGG_MAX_DIMS],
+            count: 0,
             mask: 0,
             remaining: 0,
         };
+        let mut bounds = [(i64::MIN, i64::MAX); SIFT_PREAGG_MAX_DIMS];
         for (k, &d) in dims.iter().enumerate().rev() {
             if d < 0 {
                 continue;
@@ -873,7 +876,7 @@ impl CellRanges {
             }
             // SAFETY: scalar comparisons have one non-null integer constant.
             let v = unsafe { (*pred.vals).v.i };
-            let (lo, hi) = &mut ranges.bounds[dim];
+            let (lo, hi) = &mut bounds[dim];
             match pred.op {
                 SIFT_COLOP_EQ => {
                     *lo = (*lo).max(v);
@@ -887,24 +890,26 @@ impl CellRanges {
             }
             ranges.mask |= 1 << dim;
         }
-        ranges
+        let mut mask = ranges.mask;
+        while mask != 0 {
+            let dim = mask.trailing_zeros() as usize;
+            let (lo, hi) = bounds[dim];
+            if lo > hi {
+                return None;
+            }
+            ranges.bounds[ranges.count] = (dim, lo, hi.wrapping_sub(lo) as u64);
+            ranges.count += 1;
+            mask &= mask - 1;
+        }
+        Some(ranges)
     }
 
     #[inline]
     pub(crate) fn passes(&self, group: &CSiftPreaggGroupHdr) -> bool {
-        let mut mask = self.mask;
-        if mask & group.dim_null_mask != 0 {
-            return false;
-        }
-        while mask != 0 {
-            let d = mask.trailing_zeros() as usize;
-            let (lo, hi) = self.bounds[d];
-            if !(lo..=hi).contains(&group.keys[d]) {
-                return false;
-            }
-            mask &= mask - 1;
-        }
-        true
+        self.mask & group.dim_null_mask == 0
+            && self.bounds[..self.count]
+                .iter()
+                .all(|&(d, lo, width)| group.keys[d].wrapping_sub(lo) as u64 <= width)
     }
 }
 

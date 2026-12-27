@@ -70,6 +70,7 @@ pub const fn star_mix64(mut x: u64) -> u64 {
 }
 
 /// Probes a hash-based `SiftStarDim` for an `i64` key (`map_preagg_dim.c:ldim_lookup`).
+#[inline]
 pub fn ldim_hash_probe(
     nkeys: usize,
     ht_cap: usize,
@@ -87,21 +88,13 @@ pub fn ldim_hash_probe(
     }
     let mask = ht_cap - 1;
     let mut slot = (h as usize) & mask;
-    while head[slot] != 0 {
-        let r0 = head[slot] - 1;
-        let mut eq = true;
-        for k in 0..nkeys {
-            if !row_matches_key(r0, k, key) {
-                eq = false;
-                break;
-            }
-        }
-        if eq {
-            return head[slot];
+    loop {
+        let row = head[slot];
+        if row == 0 || (0..nkeys).all(|k| row_matches_key(row - 1, k, key)) {
+            return row;
         }
         slot = (slot + 1) & mask;
     }
-    0
 }
 
 /// Inserts or deduplicates a required leaf in `MapDimCtx.req[]` (`add_req_leaf_ex`).
