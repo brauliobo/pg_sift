@@ -7,6 +7,9 @@
 #include "../../src/core/cmp.h"
 #include "core/testrng.h"
 
+#ifndef SIFT_GROUP_SHIFT
+#define SIFT_GROUP_SHIFT 8
+#endif
 #ifndef SIFT_BLK
 #define SIFT_BLK(t)        ((uint32_t)((t) >> 16))
 #define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
