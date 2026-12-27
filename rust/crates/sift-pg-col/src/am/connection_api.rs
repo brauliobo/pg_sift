@@ -5,9 +5,10 @@ use core::ptr;
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, sift_cpg_index_close,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_table_close, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_opt_str_raw, cm_rel_info,
+    sift_cpg_index_close, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc,
+    sift_cpg_pfree, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_table_close,
+    sift_r3_raise_err_try,
 };
 use crate::am::sql::{conn_fill_none_try, sql_resolve_major};
 use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
