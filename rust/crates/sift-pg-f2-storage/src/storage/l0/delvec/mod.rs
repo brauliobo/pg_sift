@@ -17,9 +17,9 @@ pub use crate::abi::consts::SIFT_DV_MAGIC;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::storage::l0::delvec::dv::*;
 pub use crate::storage::l0::delvec::pg::{
-    sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
-    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream,
-    sift_r3_dv_guard_track_blocks, sift_r3_dv_guard_track_extents, sift_r3_dv_horizon_open_try,
+    dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try,
+    sift_r3_dv_count_image_walk, sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta,
+    sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_blocks, sift_r3_dv_guard_track_extents,
     sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid,
     sift_r3_dv_phase_visit, sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace,
     sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
@@ -293,7 +293,7 @@ impl CXidHorizonCacheBuf {
 }
 /// C-ABI mirror of `SiftDvHorizon` (552 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CDvHorizon {
     pub hc: CXidHorizonCacheBuf,
     pub ops: CDvOps,

@@ -234,9 +234,12 @@ pub unsafe fn sift_r3_dv_conflict_out_try(
         .with_u32s([xmax]);
     crate::storage::build::du::du_op_res(1, &mut r)
 }
-pub unsafe fn sift_r3_dv_horizon_open_try(hz: &mut CDvHorizon, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default().with_i32s([5]).p(0, hz);
-    unsafe { du_op(1, &mut r, err) }
+/// Boxed: `ops.ctx` points at the horizon itself, whose address must outlive every use of `ops`.
+pub fn dv_horizon_open() -> Result<Box<CDvHorizon>, SiftError> {
+    let mut hz = Box::new(unsafe { core::mem::zeroed::<CDvHorizon>() });
+    let mut r = SiftF2DuReq::default().with_i32s([5]).p(0, &raw mut *hz);
+    du_op_res(1, &mut r)?;
+    Ok(hz)
 }
 pub unsafe fn sift_r3_dv_write_streams_try(
     rel: *mut HostRel,
@@ -495,10 +498,7 @@ unsafe fn dv_fold_prepare(
             }
             let mut w = core::mem::zeroed::<CDvWalk>();
             (sift_r3_dv_walk_begin(&mut w, rel, d, grows))?;
-            let hz =
-                sift_pg_base::guard::host_out(core::mem::zeroed::<CDvHorizon>(), |output, eb| {
-                    sift_r3_dv_horizon_open_try(output, eb)
-                })?;
+            let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;
             let mut builder: *mut CDvBuilder = sift_dvb_new(&hz.ops, ngranules, d.part_gen, dv_gen);
             let mut g = core::mem::zeroed::<CDvGran>();

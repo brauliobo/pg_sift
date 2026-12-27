@@ -350,10 +350,7 @@ pub unsafe fn sift_r3_dv_write(
     desc: *mut CPartDesc,
     out_ext: &mut CExtent,
 ) -> Result<(), sift_host::SiftError> {
-    let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let hz = dv_horizon_open()?;
     let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
     let stream = CDvStream {
         bytes,

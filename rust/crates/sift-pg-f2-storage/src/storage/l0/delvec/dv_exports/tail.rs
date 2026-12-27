@@ -238,10 +238,7 @@ pub unsafe fn sift_r3_dv_image_merge(
     unsafe {
         let nimg = if !img.is_null() { (*img).n } else { 0 };
         let mut t = marks_sorted(marks, n, ngranules, granule_rows)?;
-        let mut hz = core::mem::zeroed::<CDvHorizon>();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_dv_horizon_open_try(&mut hz, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let hz = dv_horizon_open()?;
         let b = sift_dvb_new(&hz.ops, ngranules, part_gen, dv_gen);
         let mut a = 0u32;
         let mut i = 0usize;

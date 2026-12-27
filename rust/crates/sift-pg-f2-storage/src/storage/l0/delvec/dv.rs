@@ -6,14 +6,13 @@ use crate::f2::storage::l0::delvec::dv_delta::{
     dvd_deserialize_impl, dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl,
 };
 use crate::f2::storage::l0::delvec::{
-    CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvHorizon, CDvMark, CDvWalk, CDvXmaxEntry,
-    CXidCacheBuf, CXidHorizonCacheBuf, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF,
-    DESC_NGRANULES_OFF, DESC_PART_GEN_OFF, INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP,
-    SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK, SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED,
-    SIFT_PAGE_PAYLOAD, desc_u32_mut, desc_u64_mut, dv_entries_off, fxid_follows, fxid_is_valid,
-    fxid_precedes, payload_bytes, sift_r3_dv_horizon_open_try, sift_r3_dv_horizon_status_try,
-    sift_r3_dv_read_page_try, sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at,
-    xid_is_normal, xid_is_valid,
+    CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvWalk, CDvXmaxEntry, CXidCacheBuf,
+    CXidHorizonCacheBuf, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, DESC_NGRANULES_OFF,
+    DESC_PART_GEN_OFF, INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS,
+    SIFT_DVG_KIND_MASK, SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, desc_u32_mut,
+    desc_u64_mut, dv_entries_off, dv_horizon_open, fxid_follows, fxid_is_valid, fxid_precedes,
+    payload_bytes, sift_r3_dv_horizon_status_try, sift_r3_dv_read_page_try,
+    sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at, xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char, c_int};
@@ -376,10 +375,7 @@ pub(crate) fn dv_walk_begin_impl(
         (*tail).gran = scope_alloc(core::mem::size_of::<CDvGran>(), true)?.cast();
         let mut why = sift_dvd_check_stream(w.bytes, w.len, part_gen, dv_gen, &mut w.base_len);
         if why.is_null() && w.base_len < w.len {
-            let hz =
-                sift_pg_base::guard::host_out(core::mem::zeroed::<CDvHorizon>(), |output, eb| {
-                    sift_r3_dv_horizon_open_try(output, eb)
-                })?;
+            let hz = dv_horizon_open()?;
             let ngranules = (*w.bytes.cast::<CDvHeaderData>()).ngranules;
             why = dvd_read_tail_impl(
                 &mut *w.tail,
@@ -538,13 +534,7 @@ pub(crate) fn dv_read_stream_impl(
             *desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF),
             *desc_u64_mut(desc.cast_mut(), DESC_DV_GEN_OFF),
         );
-        let mut hz = core::mem::zeroed::<CDvHorizon>();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_dv_horizon_open_try(&mut hz, &mut eb);
-        if st != SiftStatus::Ok {
-            scope_free(bytes);
-            return Err(err_from_buf(st, &eb));
-        }
+        let hz = dv_horizon_open().inspect_err(|_| scope_free(bytes))?;
         let mut why = ptr::null();
         let res = dvd_deserialize_impl(
             bytes,
