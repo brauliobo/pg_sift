@@ -111,7 +111,7 @@ const fn alloc_size_valid(sz: u64) -> bool {
     sz <= PG_MAX_ALLOC_SIZE as u64
 }
 fn check_interrupts() -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_host_check_interrupts(&mut eb) };
     if st != SiftStatus::Ok {
         Err(err_from_buf(st, &eb))
@@ -161,7 +161,7 @@ fn validate_blocked_hdr(
 pub(crate) unsafe fn create_mcxt(
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let cx = unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr(), &mut eb) };
     if cx.is_null() {
         return Err(err_from_buf(SiftStatus::ErrOom, &eb));
@@ -316,7 +316,7 @@ fn compress_sections_impl(
                 continue;
             }
             if cx.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 cx = sift_f2d_mcxt_create(
                     ptr::null_mut(),
                     c"sift compressed sections".as_ptr(),

@@ -123,13 +123,9 @@ unsafe fn ensure_worker(
             }
             let wio = CTgvIo::default().integers(&[2, i64::from(WAIT_SLICE_MS)]);
             let st = crate::shared::externs::sift_gpu_pg_wait_reset(wio.i[1], err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let ic = sift_host_check_interrupts(err);
-            if ic != SiftStatus::Ok {
-                return Err(ic);
-            }
+            ic.into_result()?;
             waited += WAIT_SLICE_MS;
         }
         let _ = sift_rs_gpu_worker_abandon_start(shm);
@@ -198,9 +194,7 @@ pub unsafe fn gpu_conn_open(
         if sift_gpu_mode == SIFT_GPU_AUTO {
             let mut fio = CTgvIo::default();
             let st = crate::shared::externs::sift_gpu_pg_find(&raw mut fio.p[0], err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let [device_value, ..] = fio.p;
             if device_value.is_null() && !host_has_device(why) {
                 return Ok(ptr::null_mut());
@@ -234,9 +228,7 @@ pub unsafe fn gpu_conn_open(
             &mut context,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         conn.rcx = context.cast::<HostMemCtx>();
         Ok(Box::into_raw(conn))
     }
@@ -304,9 +296,7 @@ unsafe fn claim_and_fill_slot(
 ) -> Result<Option<(*mut CSiftGpuSlot, *mut c_char)>, SiftStatus> {
     unsafe {
         let st = sift_rs_gpu_slot_claim(shm, gen_out, slot_out, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if *slot_out < 0 {
             return Ok(None);
         }
@@ -491,17 +481,13 @@ pub unsafe fn gpu_conn_run_stream(
         );
         if st == SIFT_VK_CANCELLED {
             let ic = sift_host_check_interrupts(err);
-            if ic != SiftStatus::Ok {
-                return Err(ic);
-            }
+            ic.into_result()?;
         }
         if let Some(sink_fn) = sink
             && status_has_data(st)
         {
             let fs = sift_rs_gpu_result_feed(job, res, sink_fn, arg, err);
-            if fs != SiftStatus::Ok {
-                return Err(fs);
-            }
+            fs.into_result()?;
         }
         Ok(st)
     }

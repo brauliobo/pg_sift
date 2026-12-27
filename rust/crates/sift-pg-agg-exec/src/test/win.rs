@@ -15,7 +15,6 @@ use crate::win::stream_step::{
     sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I32, SVEC_I64};
@@ -285,7 +284,7 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
 }
 fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     let toks: Vec<&str> = text.split(':').take(6).collect();
-    let mut f: CSiftWinFuncSpec = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut f = CSiftWinFuncSpec::default();
     f.arg_type = SVEC_I64;
     f.offset = 1;
     f.range_frame = true;
@@ -447,7 +446,7 @@ pub fn run_window(
             av: make_vec(SVEC_I64),
             afv: make_vec(SVEC_F64),
         });
-        let mut spec: CSiftWindowSpec = MaybeUninit::zeroed().assume_init();
+        let mut spec = CSiftWindowSpec::default();
         spec.mode = match mode_s.as_str() {
             "first" => 1,
             "last" => 2,
@@ -485,9 +484,7 @@ pub fn run_window(
             &mut w_ptr,
             err,
         );
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         loop {
             let mut more = false;
             let step_st = sift_rs_window_step(w_ptr, &mut more, err);

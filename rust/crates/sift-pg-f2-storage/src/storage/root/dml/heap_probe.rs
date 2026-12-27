@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call_out};
+use crate::f2::storage::common::{check_eb, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::guard::opt_slice;
 use core::cell::RefCell;
@@ -166,7 +166,7 @@ impl HeapVisibilityProbe {
         let mut max_packed = 0usize;
         let mut hit_max = 64usize;
         let mut vm_pages_start = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2s3_hp_begin_try(
                 heap,
@@ -220,12 +220,10 @@ impl HeapVisibilityProbe {
         }
         self.ordered_pending = true;
         if !self.ordered.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let val = (packed ^ (1u64 << 63)) as i64;
             let st = unsafe { sift_f2s3_hp_tuplesort_put_try(self.ordered, val, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         } else {
             if self.packed.capacity() < self.max_packed && self.packed.is_empty() {
                 self.packed.reserve_exact(self.max_packed);
@@ -242,20 +240,16 @@ impl HeapVisibilityProbe {
         boundary: c_int,
         next_block: u32,
     ) -> Result<c_int, SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if self.sift_table {
             let st = unsafe { sift_f2s3_hp_build_gate_21_try(&mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let keep = self.entries.len();
             let mut hits: Vec<ProbeDeadHitC> = Vec::new();
             let mut i = 0usize;
             while i < keep {
                 let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 let tid = self.entries[i].tid;
                 let next = probe_same_tid_end(&self.entries, i, keep);
                 self.tids_probed += 1;
@@ -275,9 +269,7 @@ impl HeapVisibilityProbe {
                         &mut eb,
                     )
                 };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 if gone {
                     self.push_dead_hits(&mut hits, i..next, rec, &mut eb)?;
                 }
@@ -309,9 +301,7 @@ impl HeapVisibilityProbe {
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut cur_bnd = boundary;
         let out_bnd: c_int;
         struct HpStreamDrop(*mut c_void, *mut c_void);
@@ -349,9 +339,7 @@ impl HeapVisibilityProbe {
                     &mut eb,
                 )
             };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             cur_bnd = retained_out;
             carried = remaining;
             self.heap_pages += pages;
@@ -398,12 +386,10 @@ impl HeapVisibilityProbe {
                 .reserve(self.max_entries - self.entries.capacity());
         }
         self.entries.clear();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !self.ordered.is_null() {
             let st = unsafe { sift_f2s3_hp_tuplesort_sort_try(self.ordered, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         } else {
             self.packed.sort_unstable();
         }
@@ -420,9 +406,7 @@ impl HeapVisibilityProbe {
                     let st = unsafe {
                         sift_f2s3_hp_tuplesort_next_try(self.ordered, &mut has, &mut val, &mut eb)
                     };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     if !has {
                         break;
                     }
@@ -436,9 +420,7 @@ impl HeapVisibilityProbe {
                     v
                 };
                 let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 let tid = packed >> 16;
                 let blk = (tid >> 16) as u32;
                 if blk != last_block {
@@ -452,9 +434,7 @@ impl HeapVisibilityProbe {
                                 &mut eb,
                             )
                         };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                     } else {
                         visible = false;
                     }

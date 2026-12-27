@@ -109,12 +109,12 @@ fn ent_sort(a: &mut [SiftEntC]) {
 }
 fn bf_create() -> *mut HostBufFile {
     let mut f = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_host_buffile_create_temp(false, &mut f, &mut eb) };
     f
 }
 fn bf_seek(f: *mut HostBufFile, at: u64) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         sift_host_buffile_seek(
             f,
@@ -129,14 +129,14 @@ fn bf_write(f: *mut HostBufFile, data: &[u8]) {
     if data.is_empty() {
         return;
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_host_buffile_write(f, data.as_ptr(), data.len(), &mut eb) };
 }
 fn bf_read_exact(f: *mut HostBufFile, dst: &mut [u8]) {
     if dst.is_empty() {
         return;
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_host_buffile_read_exact(f, dst.as_mut_ptr(), dst.len(), &mut eb) };
 }
 fn bf_close(f: *mut HostBufFile) {

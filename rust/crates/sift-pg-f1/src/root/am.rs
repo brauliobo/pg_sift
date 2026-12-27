@@ -1,3 +1,7 @@
+use crate::abi::consts::{
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
+    XACT_EVENT_PREPARE,
+};
 use crate::abi::pg_req::{RootCallbacks, RootFormat, RootOpen, RootQuery, RootWriteBuffer};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, list_free, list_member_oid, xid_op};
 use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
@@ -6,19 +10,10 @@ use crate::track::INVALID_OID;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicI32, AtomicU64};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 use sift_pg_base::pg_leaf;
-pub const SIFT_COL_FORMAT_MINOR: c_int = 15;
-#[unsafe(no_mangle)]
-pub static sift_col_format_minor: AtomicI32 = AtomicI32::new(SIFT_COL_FORMAT_MINOR);
-#[unsafe(no_mangle)]
-pub static am_leaf_plan: AtomicU64 = AtomicU64::new(0);
-use crate::abi::consts::{
-    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
-    XACT_EVENT_PREPARE,
-};
+pub use sift_pg_col::settings::{SIFT_COL_FORMAT_MINOR, sift_col_format_minor};
 const SUBXACT_EVENT_START_SUB: c_int = 0;
 use crate::abi::consts::SUBXACT_EVENT_ABORT_SUB;
 const STMT_SPECULATIVE: u32 = 1;

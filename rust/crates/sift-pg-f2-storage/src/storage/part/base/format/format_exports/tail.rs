@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
             if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
                 let (mut img, mut len, mut remote) = (ptr::null_mut(), 0u32, ptr::null_mut());
                 let mut rpid = 0u32;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let rc = sift_r3_pf_tier_host_open_try(
                     rel,
                     d,
@@ -135,9 +135,7 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
                     &mut rpid,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let p = parse_part_impl(rel, img, len, INVALID_BLOCK_NUMBER, pgen, rpid, true)?;
                 *part_remote_mut(p) = remote;
                 *out = p;
@@ -182,13 +180,11 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let mut next: c_int = 0;
         let holdoff = sift_r3_pf_holdoff_count();
         let cx = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut bw = ptr::null_mut();
         let mut run = ptr::null_mut();
         let rc = sift_r3_pf_bulk_open_try(rel, to, nto, false, false, &mut bw, &mut run, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let copy_res = (|| -> Result<(), SiftError> {
             let mut at: c_int = 0;
             let mut used = 0u32;
@@ -234,9 +230,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                             t.start + used + b,
                             &mut eb,
                         );
-                        if rc != SiftStatus::Ok {
-                            return Err(err_from_buf(rc, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(rc, &eb)?;
                     }
                     add_piece(ext, &mut next, t.start + used, take);
                     from += take;
@@ -271,9 +265,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let mut page_img = [0u64; BLCKSZ / 8];
         let page = page_img.as_mut_ptr().cast::<c_char>();
         let rc = sift_r3_pf_blk_copy_try(rel, part_header_blk(part), page, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let pdata = sift_r3_pf_page_data(page);
         let h = &mut *pdata.cast::<CPartHeaderData>();
         let sdir = pdata.add(h.secdir_off as usize).cast::<CSecDirEntry>();
@@ -317,9 +309,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 &mut extlist,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         h.total_extents = next as u32;
         h.ninline_extents = ninline;
@@ -332,13 +322,9 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         sift_r3_pf_page_seal(page);
         let mut hdr_blk = INVALID_BLOCK_NUMBER;
         let rc = sift_r3_pf_fsm_alloc_meta_try(rel, guard, &mut hdr_blk, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let rc = sift_r3_pf_write_moved_hdr_page_try(rel, hdr_blk, page, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         *freed.add(nfreed as usize) = CExtent {
             start: part_header_blk(part),
             nblocks: 1,
@@ -374,9 +360,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                     &mut dummy,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 scope_free(dummy);
             }
             let made = scope_alloc(

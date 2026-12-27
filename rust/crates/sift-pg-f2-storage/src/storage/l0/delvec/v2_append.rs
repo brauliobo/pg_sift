@@ -390,7 +390,7 @@ fn dv_prepare_delta_impl(
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let app = sift_r3_rb_alloc(cx, hdr_off + cov_bytes + tail.len(), false, false, &mut eb)
             .cast::<CDvAppend>();
         if app.is_null() {

@@ -207,20 +207,14 @@ unsafe fn rd_and_merge_cube(
     unsafe {
         let (mut p, mut len) = (ptr::null(), 0u32);
         crate::try_status!(rd_blob(r, &mut p, &mut len, err));
-        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        crate::try_status!(sift_rs_f2a_scube_undump(
-            p,
-            len,
-            c.as_mut_ptr(),
-            &mut ok,
-            err
-        ));
+        crate::try_status!(sift_rs_f2a_scube_undump(p, len, &raw mut c, &mut ok, err));
         if !ok {
             return set_err(err, SiftStatus::ErrInvariant, err_msg);
         }
-        let st = merge_fn(c.as_ptr());
-        sift_scube_free(c.as_mut_ptr());
+        let st = merge_fn(&raw const c);
+        sift_scube_free(&raw mut c);
         st
     }
 }

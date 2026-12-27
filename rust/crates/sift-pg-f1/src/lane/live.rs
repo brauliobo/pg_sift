@@ -1,5 +1,4 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use crate::bm25::bmw128::sift_live2_bounds_checksum;
     pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
@@ -19,7 +18,7 @@ pub(crate) mod prelude {
         live_bits_unpack_rs, live_check_rs, live_fill_page_rs, live2_bounds_cap_rs,
         live2_bounds_hdr_check_rs, live2_header_check_rs, live2_region_check_rs,
     };
-    pub(crate) use core::ffi::{CStr, c_int, c_void};
+    pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::align::align8_u64;
@@ -329,9 +328,7 @@ impl LiveEdit {
         }
         let mut x = CSiftXlog::default();
         let st = xlog_start(l.index, &mut x, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         for &pno in &pg[..n] {
             let mut buf = INVALID_BUFFER;
             let mut _page = ptr::null_mut();
@@ -549,7 +546,7 @@ pub(crate) fn live2_bounds_header_rs(
         ptr::from_mut(bh).cast(),
         err,
     ));
-    let mut local_eb = SiftErrBuf::zeroed();
+    let mut local_eb = SiftErrBuf::default();
     let rc = live2_bounds_hdr_check_rs(bh, off, written, l.npages, &mut local_eb);
     if rc < 0 {
         return raise_seg_corrupt(l.index, l.generation, eb_msg(&local_eb), err);

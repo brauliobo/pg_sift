@@ -1,4 +1,3 @@
-use crate::common::err_from_buf;
 use crate::common::host_out;
 use crate::consts::SIFT_BLCKSZ;
 pub(crate) use crate::host::sift_vacuum_rewrite_cap;
@@ -23,7 +22,7 @@ use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
@@ -216,15 +215,13 @@ pub(crate) fn seg_extents(
 ) -> Result<(Vec<CSiftExtent>, *mut CSiftExtent, i32), SiftError> {
     unsafe {
         let (mut ext_p, mut n) = (ptr::null_mut(), 0i32);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if e.kind == SiftSegKind::Immutable as u8 {
             sift_f1s_imm_extents_try(rel, e, &mut ext_p, &mut n, &mut eb)
         } else {
             sift_f1s_lane_extents_try(rel, e, &mut ext_p, &mut n, &mut eb)
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let v = if n > 0 && !ext_p.is_null() {
             slice::from_raw_parts(ext_p, n as usize).to_vec()
         } else {
@@ -462,7 +459,7 @@ fn space_relocate(
                 let Some(e) = e_opt else { continue };
                 let (_ext_v, raw_ext, nrel) = seg_extents(rel, &e)?;
                 let (mut done, mut written, mut new_hdr) = (false, 0u64, 0u32);
-                let mut eb3 = SiftErrBuf::zeroed();
+                let mut eb3 = SiftErrBuf::default();
                 let st3 = sift_f1s_run_move_step_try(
                     rel,
                     &e,
@@ -477,9 +474,7 @@ fn space_relocate(
                     &mut eb3,
                 );
                 crate::common::pg_free(raw_ext);
-                if st3 != SiftStatus::Ok {
-                    return Err(err_from_buf(st3, &eb3));
-                }
+                sift_pg_base::pg::error::check_status(st3, &eb3)?;
                 if !done || written == 0 {
                     return Ok(());
                 }

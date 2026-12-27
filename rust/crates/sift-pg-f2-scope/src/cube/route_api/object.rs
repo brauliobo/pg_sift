@@ -12,7 +12,6 @@ use super::super::object::{
 };
 use super::{rs_out, rs_void};
 use core::ffi::c_char;
-use core::mem::MaybeUninit;
 use core::ptr;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
@@ -39,7 +38,7 @@ pub unsafe fn sift_scope_meta_open_ex(
     flags: u32,
 ) -> bool {
     unsafe {
-        let mut s: SiftScopeSectionC = MaybeUninit::zeroed().assume_init();
+        let mut s = SiftScopeSectionC::default();
         s.p = base;
         s.len = len;
         sift_scope_meta_open_range(m, &s, flags)

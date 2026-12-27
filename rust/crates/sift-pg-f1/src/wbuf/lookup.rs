@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
             Ok(dst) => {
                 (*lf).pinned = false;
                 let mut keep = true;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = cache_commit_try(&mut keep, &mut eb);
                 if !st.is_ok() {
                     leaf_free(lf);
@@ -594,7 +594,7 @@ pub unsafe fn sift_rs_cwbuf_verify(
         let r = wbuf_open_impl(index, &*entry, schema, ptr::null_mut())?;
         let mut live = 0u64;
         let res = (|| -> Result<(), SiftError> {
-            let mut row: SiftColRowC = core::mem::zeroed();
+            let mut row = SiftColRowC::default();
             let mut deleted = false;
             while cwbuf_next_impl(&mut *r, &mut row, &mut deleted)? {
                 if !deleted {

@@ -543,7 +543,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         let (mut base, total) = (0usize, soar.ncells as usize);
         while base < total {
             let chunk = (total - base).min(VEC_LEN);
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             if !sift_host_check_interrupts(&mut eb).is_ok() {
                 return false;
             }

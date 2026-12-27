@@ -313,9 +313,7 @@ unsafe fn build_kvecs(
                                 let mut ptr = ptr::null();
                                 let mut len = 0u32;
                                 let st = t_pg_detoast_str(d, &mut ptr, &mut len, err);
-                                if st != SiftStatus::Ok {
-                                    return Err(st);
-                                }
+                                st.into_result()?;
                                 let view = make_str_view(ptr.cast::<u8>(), len);
                                 codes_seen[slot] = w;
                                 views[slot].write(view);

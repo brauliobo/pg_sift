@@ -229,12 +229,12 @@ pub(crate) fn cd_corrupt(
     part_id: u64,
     has_part: bool,
 ) -> SiftError {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cd_pg_corrupt_try(rel, msg, part_id, has_part, &mut eb) };
     err_from_buf(st, &eb)
 }
 pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> SiftError {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };
     err_from_buf(st, &eb)
 }

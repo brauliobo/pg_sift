@@ -34,7 +34,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_PART_TAIL_VER;
 use sift_pg_core::sys::common::CFullTransactionId;
 thread_local! {
@@ -50,7 +49,7 @@ unsafe extern "C" fn touched_host_txn_cx() -> *mut HostMemCtx {
         let cx = sift_rowlock_txn_cx();
         if cx != TOUCHED_CB_CX.get().cast() {
             TOUCHED_CB_CX.set(cx.cast());
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_host_mcxt_register_cb(cx, touched_cx_gone_cb, ptr::null_mut(), &mut eb);
         }
         cx

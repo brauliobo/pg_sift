@@ -447,7 +447,7 @@ pub unsafe fn sift_key_marks_open(
                 ptr::null()
             }
             Err(e) => {
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 e.write_to_buf(&mut eb);
                 key_marks_err_cstr(eb.msg_str())
             }

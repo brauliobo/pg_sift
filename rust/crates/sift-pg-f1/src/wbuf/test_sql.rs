@@ -433,13 +433,13 @@ pub unsafe fn sift_rs_test_wbuf_rows(
             (sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r))?;
             let step = (|| -> Result<(), SiftError> {
                 loop {
-                    let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+                    let mut row = SiftColRowC::default();
                     let (mut deleted, mut more) = (false, false);
-                    (sift_rs_cwbuf_next(r, row.as_mut_ptr(), &mut deleted, &mut more))?;
+                    (sift_rs_cwbuf_next(r, &raw mut row, &mut deleted, &mut more))?;
                     if !more {
                         break;
                     }
-                    let id = check_row(sc, seed, row.assume_init_ref(), true)?;
+                    let id = check_row(sc, seed, &row, true)?;
                     put_row(
                         rsinfo,
                         [e.r#gen as usize, id as usize, usize::from(deleted)],
@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                 }
                 prev_sb = sb;
                 let nrows = (*b).nrows;
-                let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+                let mut row = SiftColRowC::default();
                 for x in 0..nrows {
                     let kx = *(*b).keys.add(x as usize);
                     if x > 0 && kx <= *(*b).keys.add((x - 1) as usize) {
@@ -522,8 +522,8 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     if batch_dead(&*(b), x) {
                         continue;
                     }
-                    sift_cbatch_row(b, x, row.as_mut_ptr());
-                    let id = check_row(sc, seed, row.assume_init_ref(), false)?;
+                    sift_cbatch_row(b, x, &raw mut row);
+                    let id = check_row(sc, seed, &row, false)?;
                     put_row(
                         rsinfo,
                         [e.r#gen as usize, sb as usize, id as usize],
@@ -577,15 +577,15 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                 &mut partial,
                 &mut bs,
             ))?;
-            let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+            let mut row = SiftColRowC::default();
             for &b in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) {
                 let nrows = (*b).nrows;
                 for x in 0..nrows {
                     if batch_dead(&*(b), x) {
                         continue;
                     }
-                    sift_cbatch_row(b, x, row.as_mut_ptr());
-                    let rr = row.assume_init_ref();
+                    sift_cbatch_row(b, x, &raw mut row);
+                    let rr = &row;
                     let id = check_row(sc, seed, rr, false)?;
                     let kv = &*rr.val.add(key_leaf as usize);
                     put_row(

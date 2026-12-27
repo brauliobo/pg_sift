@@ -1,4 +1,4 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;

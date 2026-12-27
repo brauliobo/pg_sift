@@ -509,9 +509,7 @@ impl GraceJoin {
     ) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftStatus> {
         unsafe {
             let st = check_interrupt(err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let Some((hash, _len)) = spill_get_next(s, part, &mut sc.buf, &mut sc.cap, err)? else {
                 return Ok(None);
             };
@@ -813,8 +811,6 @@ pub unsafe fn spill_get_next(
     let (mut hash, mut len, mut got) = (0u64, 0u32, false);
     let st =
         unsafe { sift_agg2_spill_get(set, part, &mut hash, buf, cap, &mut len, &mut got, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(got.then_some((hash, len)))
 }

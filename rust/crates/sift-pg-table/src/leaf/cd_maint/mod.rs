@@ -67,7 +67,6 @@ use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_PAGES;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
@@ -80,9 +79,7 @@ use sift_pg_base::abi::consts::{
     EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL, SIFT_MK_COMPACT_PART, SIFT_TIER_P1,
     SIFT_TIER_P2,
 };
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_MK_COMPACT_L2;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_RETRY_TRIES;
 #[repr(C)]
 struct McNewsPrefix {
@@ -405,7 +402,7 @@ pub unsafe fn cdf_stage_rs(
     );
     let mut cd_p = crate::leaf::cd_stage_get_cd(txn)?;
     if cd_p.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let top = unsafe { sift_f2_pg_top_xact_cx() };
         cd_p = unsafe {
             sift_host_alloc(

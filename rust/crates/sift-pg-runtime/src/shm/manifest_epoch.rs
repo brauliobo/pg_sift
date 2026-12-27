@@ -119,7 +119,7 @@ pub struct CStructEpochStats {
     pub overflows: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CBackendReaderView {
     pub lock: *mut c_void,
     pub count: *mut AtomicU32,
@@ -268,9 +268,9 @@ pub(crate) unsafe fn sift_rs_struct_epoch_floor(
         let l = *loc;
         (*stats).samples += 1;
         for i in 0..max_backends {
-            let mut rv = core::mem::MaybeUninit::<CBackendReaderView>::zeroed();
-            sift_shm_host_epoch_reader_view(epochs_raw, i, rv.as_mut_ptr());
-            let b = rv.assume_init();
+            let mut rv = CBackendReaderView::default();
+            sift_shm_host_epoch_reader_view(epochs_raw, i, &raw mut rv);
+            let b = rv;
             if (*b.count).load(Ordering::Relaxed) == 0 {
                 continue;
             }

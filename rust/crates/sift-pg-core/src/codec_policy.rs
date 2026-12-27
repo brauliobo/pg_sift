@@ -6,7 +6,7 @@ use sift_codec::policy::{CcAlg, CcMode, CcPolicy, policy_for_columns, validate_p
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCcPolicy {
     pub mode: u8,
     pub alg: u8,
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_c
         };
         let name = pol.canonical_name();
         let bytes = name.as_bytes();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let out = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),

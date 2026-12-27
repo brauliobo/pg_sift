@@ -215,6 +215,11 @@ impl SiftStatus {
     }
 
     #[inline]
+    pub const fn into_result(self) -> Result<(), Self> {
+        if self.is_ok() { Ok(()) } else { Err(self) }
+    }
+
+    #[inline]
     pub const fn is_ok(self) -> bool {
         matches!(self, Self::Ok)
     }

@@ -16,7 +16,7 @@ pub unsafe fn sift_r3_part_write_joined(
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut ng64 = 0u64;
         for i in 0..n as usize {
             ng64 += part_ngranules(*src.add(i)) as u64;
@@ -31,7 +31,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let nc = part_ncols(s0) as u32;
         let cx = sift_r3_mcxt_current();
         let alloc_huge = |bytes: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let p = sift_r3_rb_alloc(cx, bytes.max(1), zero, true, &mut eb2);
             if p.is_null() {
                 Err(err_from_buf(status_from_eb(&eb2, SiftStatus::ErrOom), &eb2))
@@ -119,13 +119,9 @@ pub unsafe fn sift_r3_part_write_joined(
             };
             let mut pdir = ptr::null_mut();
             let rc = sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let rc = sift_r3_gpw_range_zone_join_try(&mut range_zones, rel, p, goff, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             *first.add(i) = goff;
             let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
             for g in 0..pg {
@@ -158,9 +154,7 @@ pub unsafe fn sift_r3_part_write_joined(
                     core::mem::size_of::<CVariantExcSummary>() as u64,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             if has_tstride {
                 let h = &*pts.cast::<CTStrideHeader>();
@@ -186,9 +180,7 @@ pub unsafe fn sift_r3_part_write_joined(
                     (h.total_strides as u64) * core::mem::size_of::<CTimeStride>() as u64,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 tstride_total += h.total_strides;
             }
             let mn = part_min_xid(p);
@@ -403,9 +395,7 @@ pub unsafe fn sift_r3_part_write_joined(
             &mut ext_flags,
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         for sec in &secs[before as usize..nsec as usize] {
             if sec.tag == SEC_KEY_MARKS {
                 sift_aux_marks(
@@ -480,9 +470,7 @@ pub unsafe fn sift_r3_part_write_joined(
         if !fill.rec.is_null() {
             scope_free(fill.rec);
         }
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let mut wb = fill.held_max + (SIFT_PAGE_PAYLOAD as u64);
         for sec in secs.iter().take(nsec as usize) {
             if sec.fill.is_none() {

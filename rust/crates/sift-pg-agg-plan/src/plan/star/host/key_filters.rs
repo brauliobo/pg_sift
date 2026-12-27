@@ -1,4 +1,3 @@
-#![allow(unused_imports)]
 use super::*;
 pub fn star_try_scope_probe(r_u64: u64, d: i32, budget: u64) -> Result<bool, SiftError> {
     unsafe {

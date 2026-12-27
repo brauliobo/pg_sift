@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
 ) {
     unsafe {
         let (mut ptr, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_chunk_put_tids(
                 tid,
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
     }
 }
 pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_int, out: *mut u64) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_rs_chunk_tids_head(
             (*c).enc,
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_skip_join(
             return false;
         }
         let count = n as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
         let st = (|| -> SiftStatus {
             let (mut secs, mut lens, mut ngs) = (
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_slc_merge(
             return false;
         }
         let count = nsrc as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
         let st = (|| -> SiftStatus {
             let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_prefix_get_head(
         0
     };
     let mut consumed = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_rs_prefix_get_head(b.cast(), avail, cx, &mut consumed, &mut eb) };
     check_granule_st(st, &eb);
     consumed
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_opt_dir_read_footer(
     unsafe {
         let mut hdr = [0u8; size_of::<COptDirHdr>()];
         let (mut size_out, mut valid_out) = (0, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = f2e_scope_read(
             opt_dir.cast_mut(),
             hdr.as_mut_ptr().cast(),
@@ -434,7 +434,7 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
             let mut roff = 0u64;
             let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
             let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let (mut restart_size, mut restart_valid) = (0, false);
             let st1 = f2e_scope_read(
                 dir_sec.cast_mut(),

@@ -90,58 +90,44 @@ pub const LW_EXCLUSIVE: c_int = 0;
 #[cfg(feature = "host-pg")]
 pub const LW_SHARED: c_int = 1;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SEC_TID_HASH;
 #[cfg(feature = "host-pg")]
 pub const SIFT_BLOB_FLAG_INLINE: u16 = 1 << 1;
 #[cfg(feature = "host-pg")]
 pub const SIFT_BLOB_FLAG_LZ4: u16 = 1 << 0;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CDCOL_KIND_MASK;
 #[cfg(feature = "host-pg")]
 pub const SIFT_CDC_FOLD: c_int = 1;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CD_ATT_TID_REMAP;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CD_OK;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CDPG_CHAIN_MASK;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_REC_BYTES;
 #[cfg(feature = "host-pg")]
 pub const SIFT_COL_DELTA_PAGE_ROOM: u32 = 8088;
 #[cfg(feature = "host-pg")]
 pub const SIFT_COL_DELTA_RUN_OUT_BYTES: usize = 8192;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CONN_OK;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_DEFAULTS_OK;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_GDESC_ALL_FROZEN;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_GDESC_SINGLE_XACT;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_H_ABORTED;
 #[cfg(feature = "host-pg")]
 pub const SIFT_PAGE_HDR_SIZE: usize = 24;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_PART_CHANGE;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_PART_COMPACT;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_PD_TID_SUCC;
 #[cfg(feature = "host-pg")]
 pub const SIFT_PT_COL_DELTA: u16 = 42;
@@ -168,7 +154,6 @@ pub const SIFT_XL_CDDIR_PREFIX: u16 = 1 << 7;
 #[cfg(feature = "host-pg")]
 pub const SIFT_XL_CDDIR_V2_COV: u16 = 1 << 8;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_XSTAT_COMMITTED;
 #[cfg(feature = "host-pg")]
 pub const TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS: u8 = 1 << 0;
@@ -186,41 +171,30 @@ pub const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452;
 #[cfg(feature = "host-pg")]
 pub const SIFT_CDDIR_VER: u16 = 1;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CDLA_INDEXED_DIR;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_CDPG_LEAVES;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_PD_TID_MASK;
 #[cfg(feature = "host-pg")]
 pub const SK_SEARCHARRAY: u32 = 0x0020;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SNAPSHOT_ANY;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SNAPSHOT_DIRTY;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::TM_BEING_MODIFIED;
 #[cfg(feature = "host-pg")]
 pub const TM_DELETED: c_int = 4;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::TM_OK;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::TM_SELF_MODIFIED;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::TM_UPDATED;
 
 /// Well-known SQLSTATE tags understood by `sift_r3_raise_err_try`.
@@ -320,7 +294,7 @@ const _: () = assert!(size_of::<CMultiXactMember>() == 8);
 /// C-ABI layout matching `SiftMxMembers` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftMxMembers {
     pub mx: u32,
     pub members: *mut CMultiXactMember,
@@ -461,7 +435,7 @@ pub fn pg_alloc_in(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and populates `eb` on failure.
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if ptr.is_null() {
@@ -497,7 +471,7 @@ pub fn raise_pg_err(
         CString::new(msg).unwrap_or_else(|_| CString::new("sift error").unwrap_or_default());
     let c_det = detail.and_then(|s| CString::new(s).ok());
     let c_hnt = hint.and_then(|s| CString::new(s).ok());
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_r3_raise_err_try` captures the PG `ErrorData` inside `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_r3_raise_err_try(
@@ -737,7 +711,6 @@ pub struct CSiftF2ColMap {
 
 /// Mirror of `SiftF2Spans` (`src/table/f2/scan.h`).
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
 
 /// Mirror of `SiftTblF2Bulk` (`src/table/f2/dml.h`).
@@ -770,16 +743,12 @@ unsafe extern "C" {
     pub fn sift_tbl_f2_pg_log(elevel: c_int, msg: *const c_char);
 }
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::sift_crc32c;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::sift_f2_inval_hits;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::sift_f2_invalidator_register;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::sift_pg_xid_precedes;
 
 #[cfg(feature = "host-pg")]

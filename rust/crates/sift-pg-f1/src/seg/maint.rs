@@ -60,7 +60,7 @@ pub(crate) unsafe fn decode_unit_impl(
         let (r, ncols) = (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize);
         let mut v: SiftCUnitViewC = core::mem::zeroed();
         let dirty = unit_dirty_impl(seg, u)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if want.is_null() {
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;

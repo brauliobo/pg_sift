@@ -10,7 +10,6 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -254,7 +253,7 @@ pub struct CGranuleWindow {
 }
 pub use crate::abi::sift_types::CSiftF2Spans;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CScanBatchView {
     pub views: *mut CColView,
     pub tid: *const u64,
@@ -342,11 +341,9 @@ pub(crate) use super::op_dispatch::{
     dispatch_scan_misc as sift_scan_pg_misc_cb, scan_pdel_has as sift_scan_pg_pdel_has,
 };
 pub(crate) fn pg_op_c(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_scan_pg_op_try(op, a, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
@@ -357,7 +354,7 @@ impl ExactCxGuard {
         name: &'static CStr,
     ) -> Result<Self, SiftError> {
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             crate::f2::storage::col_delta::sift_r3_host_alloc_exact_cx(
                 parent,
@@ -366,9 +363,7 @@ impl ExactCxGuard {
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(Self(cx.cast()))
     }
 }

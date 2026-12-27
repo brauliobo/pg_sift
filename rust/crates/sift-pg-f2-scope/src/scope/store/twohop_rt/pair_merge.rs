@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
             }
         }
         {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_rs_f2a_spm_free(base, &mut eb);
             spool_map(
                 c"scope pair merge map",

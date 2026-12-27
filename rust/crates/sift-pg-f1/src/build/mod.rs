@@ -33,30 +33,6 @@ pub const SIFT_CHOICE_ALL: c_int = 15;
 pub static sift_col_build_source: AtomicI32 = AtomicI32::new(SIFT_BUILD_SOURCE_AUTO);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_fail_sb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_gap_blocks: AtomicI32 = AtomicI32::new(-1);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_merge_workers: AtomicI32 = AtomicI32::new(-1);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_parallel_always: AtomicBool = AtomicBool::new(true);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_merge_par_kb: AtomicI32 = AtomicI32::new(12288);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_merge_slices: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_build_peak_kb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_build_peak_log: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub static sift_test_col_build_source_used: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
@@ -108,55 +84,7 @@ pub static sift_test_col_pick_random_us: AtomicU64 = AtomicU64::new(80.0_f64.to_
 pub static sift_test_col_pick_seq_us: AtomicU64 = AtomicU64::new(10.0_f64.to_bits());
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_from_index_off: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_from_index_forced: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_from_index_mutant: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_from_index_used: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_build_table_buffers: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_segment_kb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_build_runs: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_open: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_open_kb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_open_single: AtomicI32 = AtomicI32::new(-1);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_open_mutant: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub static sift_test_col_open_stats: [AtomicU8; 256] = [const { AtomicU8::new(0) }; 256];
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_build_runs_overlap: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_temp_free_kb: AtomicI32 = AtomicI32::new(-1);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_spill_run_kb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_spill_bytes: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_spill_rows: AtomicI32 = AtomicI32::new(0);
 /// C-ABI mirror of `BtCosts` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -185,3 +113,15 @@ pub static sift_vtbl_f1_build: sift_pg_base::FnTable<5> = sift_pg_base::FnTable(
     pg::choices_par::sift_col_final_name as *const ::core::ffi::c_void,
     pg::choices_par::sift_col_index_ref as *const ::core::ffi::c_void,
 ]);
+
+#[cfg(feature = "testing")]
+pub use sift_pg_col::test::gucs::{
+    sift_test_col_build_peak_kb, sift_test_col_build_peak_log, sift_test_col_build_runs,
+    sift_test_col_build_runs_overlap, sift_test_col_build_table_buffers, sift_test_col_fail_sb,
+    sift_test_col_from_index_forced, sift_test_col_from_index_mutant, sift_test_col_from_index_off,
+    sift_test_col_from_index_used, sift_test_col_gap_blocks, sift_test_col_merge_par_kb,
+    sift_test_col_merge_slices, sift_test_col_merge_workers, sift_test_col_open,
+    sift_test_col_open_kb, sift_test_col_open_mutant, sift_test_col_open_single,
+    sift_test_col_parallel_always, sift_test_col_segment_kb, sift_test_col_spill_bytes,
+    sift_test_col_spill_rows, sift_test_col_spill_run_kb, sift_test_col_temp_free_kb,
+};

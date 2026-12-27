@@ -143,12 +143,11 @@ pub unsafe extern "C" fn sift_deps_sec_validate_header(
         validate_rdep_tail(sec, len, &h, dir_end, true)
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_deps_sec_validate(
+unsafe fn validated_dependencies(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
-) -> *const c_char {
+) -> Result<SiftLookupDepsHdr, *const c_char> {
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_V2_VALIDATE);
         #[cfg(feature = "testing")]
@@ -156,16 +155,13 @@ pub unsafe extern "C" fn sift_deps_sec_validate(
             sift_preagg_refresh_stats.deps_sec_validations += 1;
         }
         let (h, dir_end, payload_end, pool_nstrings, bypass_only) =
-            match validate_hdr_impl(sec, len, ngranules, 0, true) {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
+            validate_hdr_impl(sec, len, ngranules, 0, true)?;
         if bypass_only {
-            return ptr::null();
+            return Ok(h);
         }
         let rerr = validate_rdep_tail(sec, len, &h, dir_end, false);
         if !rerr.is_null() {
-            return rerr;
+            return Err(rerr);
         }
         let sec_slice = slice::from_raw_parts(sec.cast::<u8>(), len as usize);
         let slots = slice::from_raw_parts(
@@ -177,7 +173,7 @@ pub unsafe extern "C" fn sift_deps_sec_validate(
             if let Some(err) =
                 deps_slot_validate(sec_slice, s, h.version, h.flags, dir_end, payload_end)
             {
-                return err.as_ptr();
+                return Err(err.as_ptr());
             }
             if (h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 && s.refs_len > 0 {
                 f2c_phase_visit(F2C_PV_LDEP_V2_POOLED_VAL);
@@ -187,12 +183,20 @@ pub unsafe extern "C" fn sift_deps_sec_validate(
                     pool_nstrings,
                 );
                 if !perr.is_null() {
-                    return perr;
+                    return Err(perr);
                 }
             }
         }
-        ptr::null()
+        Ok(h)
     }
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_deps_sec_validate(
+    sec: *const c_void,
+    len: u64,
+    ngranules: u32,
+) -> *const c_char {
+    unsafe { sift_deps_sec_validate_spec(sec, len, ngranules, 0) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_sec_validate_spec(
@@ -201,23 +205,12 @@ pub unsafe extern "C" fn sift_deps_sec_validate_spec(
     ngranules: u32,
     expected_spec: u64,
 ) -> *const c_char {
-    unsafe {
-        let err = sift_deps_sec_validate(sec, len, ngranules);
-        if !err.is_null() {
-            return err;
+    match unsafe { validated_dependencies(sec, len, ngranules) } {
+        Err(err) => err,
+        Ok(h) if expected_spec != 0 && h.spec != expected_spec => {
+            c"the lookup dependencies spec does not match the derived list".as_ptr()
         }
-        if expected_spec != 0 {
-            let mut h = SiftLookupDepsHdr::default();
-            ptr::copy_nonoverlapping(
-                sec.cast::<u8>(),
-                (&raw mut h).cast::<u8>(),
-                size_of::<SiftLookupDepsHdr>(),
-            );
-            if h.spec != expected_spec {
-                return c"the lookup dependencies spec does not match the derived list".as_ptr();
-            }
-        }
-        ptr::null()
+        Ok(_) => ptr::null(),
     }
 }
 pub unsafe fn sift_lookup_deps_has_slot_refs(dlp: *const SiftDerivedListPart, g: u32) -> bool {

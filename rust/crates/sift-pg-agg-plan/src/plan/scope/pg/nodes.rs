@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::plan::host::inlines::{host_op, read_fields};

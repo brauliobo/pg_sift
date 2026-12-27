@@ -78,11 +78,9 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             cursor: 0,
             pad: 0,
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let ist = sift_f2d_gran_sb_init(&mut inner, &mut eb);
-        if ist != SiftStatus::Ok {
-            return Err(err_from_buf(ist, &eb));
-        }
+        sift_pg_base::pg::error::check_status(ist, &eb)?;
         let mut iref = CChunkRef::default();
         let t_col = CColIn {
             kind: (SIFT_CELL_INT as i32),
@@ -123,20 +121,14 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
                 opt,
             )?;
             let hdr = [xrank.len() as u32, u32::from(iref.enc)];
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let st1 = sift_f2d_gran_sb_append(s, (&raw const pm).cast::<u8>(), 8, &mut aeb);
-            if st1 != SiftStatus::Ok {
-                return Err(err_from_buf(st1, &aeb));
-            }
+            sift_pg_base::pg::error::check_status(st1, &aeb)?;
             let st2 = sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 8, &mut aeb);
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &aeb));
-            }
+            sift_pg_base::pg::error::check_status(st2, &aeb)?;
             if prefixed {
                 let stp = sift_f2d_gran_prefix_put_head_try(s, &px, &mut aeb);
-                if stp != SiftStatus::Ok {
-                    return Err(err_from_buf(stp, &aeb));
-                }
+                sift_pg_base::pg::error::check_status(stp, &aeb)?;
             }
             if !xrank.is_empty() {
                 let st3 = sift_f2d_gran_sb_append(
@@ -145,9 +137,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
                     xrank.len() * 2,
                     &mut aeb,
                 );
-                if st3 != SiftStatus::Ok {
-                    return Err(err_from_buf(st3, &aeb));
-                }
+                sift_pg_base::pg::error::check_status(st3, &aeb)?;
             }
             let pad_and_append =
                 |ptr_b: *const u8, len_b: usize| -> Result<(), sift_host::SiftError> {
@@ -212,7 +202,7 @@ pub unsafe fn sift_rs_promo_strs(
             };
             if pm.kind == SIFT_PROMO_PREFIX_INT {
                 let mut consumed = 0usize;
-                let mut heb = SiftErrBuf::zeroed();
+                let mut heb = SiftErrBuf::default();
                 let hst = sift_f2d_gran_prefix_get_head_try(
                     b.cast::<c_char>(),
                     end.cast::<c_char>(),
@@ -220,9 +210,7 @@ pub unsafe fn sift_rs_promo_strs(
                     &mut consumed,
                     &mut heb,
                 );
-                if hst != SiftStatus::Ok {
-                    return Err(err_from_buf(hst, &heb));
-                }
+                sift_pg_base::pg::error::check_status(hst, &heb)?;
                 b = b.add(consumed);
             }
             let nxu = nx as usize;
@@ -296,7 +284,7 @@ pub unsafe fn sift_rs_promo_strs(
             let x1 = x0 + xrank[x0..].partition_point(|&r| c_int::from(r) < k1);
             let span = (k1 - k0).max(0) as usize;
             let mut tv = vec![0i64; span.max(1)];
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let arena = sift_f2d_scope_alloc(span.max(1) * SIFT_PROMO_ARENA_ROW, false, &mut aeb)
                 .cast::<u8>();
             if arena.is_null() {

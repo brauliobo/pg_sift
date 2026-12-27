@@ -610,17 +610,13 @@ unsafe fn next_radix_row_checked(
     unsafe {
         let mut got = false;
         let st = sift_rs_star_radix_get(rx, (*rx).parts, part, sh, row.as_mut_ptr(), &mut got, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !got {
             return Ok(None);
         }
         if sift_host_interrupt_pending() {
             let st = sift_host_check_interrupts(err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
         }
         Ok(Some(&*row.as_ptr()))
     }

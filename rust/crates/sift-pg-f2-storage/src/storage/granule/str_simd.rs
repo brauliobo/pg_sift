@@ -10,8 +10,7 @@ use crate::f2::storage::abi::granule_gp::{
     sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc,
-    scope_alloc_t, scope_free,
+    MAX_ALLOC_SIZE, corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free,
 };
 use crate::f2::storage::granule::dec::{
     chunk_block_strs_own_impl, chunk_close_impl, chunk_framed, chunk_open_impl,
@@ -204,11 +203,9 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
                 return Ok(false);
             }
             let mut hit = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             return Ok(hit);
         }
         let found = sift_like_find(&o.nd, s.cast::<u8>(), len as usize) >= 0;
@@ -410,11 +407,9 @@ fn fsst_bits(
         let nn = c.nnonnull as u32;
         let mut f = fsst_chunk_zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_fsst_chunk_open(c, &mut f, &mut ok, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if !ok {
             return Err(corrupt_err(
                 "sift: the symbol table of a string chunk is damaged",

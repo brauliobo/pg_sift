@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         if fast_done {
             sift_scpool_close(pool);
             sift_scpool_close(entries_pool);
-            let mut eb_c = SiftErrBuf::zeroed();
+            let mut eb_c = SiftErrBuf::default();
             let _ = sift_rs_f2a_scope_meta_close(fresh, &mut eb_c);
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());

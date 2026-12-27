@@ -184,7 +184,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                 if n == 0 {
                     continue;
                 }
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let copy = sift_host_alloc(
                     stage.records,
                     ptr::null_mut(),

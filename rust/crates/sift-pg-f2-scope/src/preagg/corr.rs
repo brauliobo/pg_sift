@@ -71,7 +71,7 @@ impl From<&SiftPreaggCorrFilterC> for CorrFilter {
     }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftContribPatchInputC {
     pub sec_data: *const u8,
     pub sec_len: u64,

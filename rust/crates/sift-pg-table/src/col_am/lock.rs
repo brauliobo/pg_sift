@@ -1,6 +1,6 @@
 use crate::common::{
     INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
-    err_from_buf, raise_pg_err,
+    raise_pg_err,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -38,7 +38,7 @@ fn build_option<'a>(
 }
 fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let has_ext = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_lock_db_has_extension_try(output, eb)
         })?;
@@ -79,9 +79,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut pairs: Vec<(u32, i16)> = Vec::new();
         if !raw_keys.is_null() && nkeys > 0 {
             let slice = core::slice::from_raw_parts(raw_keys, nkeys as usize);

@@ -130,7 +130,7 @@ unsafe fn eval_predicate_rows(
         let base = &par.stored.binding;
         let ri = pg_rel_info(par.stored.index, false, err);
         return_on_error!(err, false);
-        let mut pred: CSiftDerivedPredicate = core::mem::zeroed();
+        let mut pred = CSiftDerivedPredicate::default();
         sift_pg_pp_pred_ctx_op(
             0,
             (*par.vet).heap,
@@ -573,7 +573,7 @@ pub(super) unsafe fn live_filter_pred_dead(
             return false;
         }
         let base = &sr.binding;
-        let mut pred: CSiftDerivedPredicate = core::mem::zeroed();
+        let mut pred = CSiftDerivedPredicate::default();
         sift_pg_pp_pred_ctx_op(
             0,
             sr.heap,

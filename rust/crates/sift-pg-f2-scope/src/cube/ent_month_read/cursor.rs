@@ -81,27 +81,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
                     u64::from(e.cube_len),
                     err,
                 )?;
-                let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut c = SiftScopeCubeAccC::default();
                 let mut rok = false;
                 let st = sift_rs_f2a_scube_read_bytes(
-                    bytes,
-                    e.cube_len,
-                    c.as_mut_ptr(),
-                    true,
-                    true,
-                    &mut rok,
-                    err,
+                    bytes, e.cube_len, &raw mut c, true, true, &mut rok, err,
                 );
                 pfree(owned);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 if rok {
                     if !any {
-                        *out = c.assume_init();
+                        *out = c;
                         any = true;
                     } else {
-                        crate::check_status(em_merge_cube(out, c.as_mut_ptr(), err))?;
+                        crate::check_status(em_merge_cube(out, &raw mut c, err))?;
                     }
                 }
                 Ok(true)

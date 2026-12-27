@@ -440,7 +440,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             if !ok {
                 break;
             }
-            let mut col_in = MaybeUninit::<SiftColIn>::zeroed().assume_init();
+            let mut col_in = SiftColIn::default();
             col_in.kind = SIFT_CELL_STR;
             col_in.group1 = lg1 as u16;
             col_in.dcode = code;
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
                 opt_slice_mut(bnull, nrows.max(0) as usize),
                 opt_slice_mut(bval, nrows.max(0) as usize),
             );
-            let mut bcol = MaybeUninit::<SiftColIn>::zeroed().assume_init();
+            let mut bcol = SiftColIn::default();
             bcol.kind = SIFT_CELL_INT;
             bcol.i = bval;
             bcol.isnull = bnull;

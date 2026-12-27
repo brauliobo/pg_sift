@@ -45,7 +45,7 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     #[cfg(not(feature = "host-embed"))]
     {
         let mut nf: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             if (*seg).fmt >= SIFT_SEGFMT_FIELDDL {
                 sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb)
@@ -212,7 +212,7 @@ static FDL_OPS: SiftFieldDlOps = SiftFieldDlOps {
 };
 pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *mut u64) {
     let mut nf: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
         check_r3(sift_rs_r3_seg_field_sums(seg, sum_dl, &mut eb), &eb);
@@ -305,7 +305,7 @@ unsafe extern "C" fn legacy_term_cb(
         let f = usize::from(*term.cast::<u8>() - SIFT_FIELD_BASE);
         let c = seg_post_open_local((*lf).seg, info, (*lf).cx);
         let cur = sift_post_cursor(c);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         loop {
             let g = sift_next(cur);
             if g.is_null() {
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
     nf: c_int,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut u16 {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let bytes = ((*(*seg).hdr).ndocs as usize) * (nf as usize) * size_of::<u16>();
         let lim_kb = (seg_maint_budget() / 1024) as c_int;
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
 }
 pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_int) -> f32 {
     let mut dm = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let ft = (*dm).ft;
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
     nf: c_int,
     field: c_int,
 ) -> u16 {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         if !legacy.is_null() {
             let mut dm = ptr::null_mut();
@@ -471,7 +471,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
     nf: c_int,
     out: *mut u16,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         if !legacy.is_null() {
             let mut dm = ptr::null_mut();
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
 }
 pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
     let mut nf: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());

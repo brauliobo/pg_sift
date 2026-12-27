@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(
     base: *const CDerivedBase,
 ) -> bool {
     unsafe {
-        let mut opts: CScopeOptions = core::mem::zeroed();
+        let mut opts = CScopeOptions::default();
         let mut cfg: CScopeCfgFull = core::mem::zeroed();
         pg_rs_call(index, |eb| {
             sift_pg_w6a_am_options_read(index, &mut opts, eb)
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
         if !ok {
             return false;
         }
-        let mut opts: CScopeOptions = core::mem::zeroed();
+        let mut opts = CScopeOptions::default();
         let mut cfg: CScopeCfgFull = core::mem::zeroed();
         pg_rs_call(index, |eb| {
             sift_pg_w6a_am_options_read(index, &mut opts, eb)
@@ -280,9 +280,9 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
             }
         }
         let mut store = ptr::null_mut();
-        let mut identity: CDerivedLinkHeader = core::mem::zeroed();
+        let mut identity = CDerivedLinkHeader::default();
         let mut meta: SiftColMetaPageData = core::mem::zeroed();
-        let mut header: CDerivedLinkHeader = core::mem::zeroed();
+        let mut header = CDerivedLinkHeader::default();
         let mut root: CDerivedRecord = core::mem::zeroed();
         let mut got = CSiftManifestScopeRef::default();
         let mut found = false;
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         pg_rs_call(st.summaries.cast(), |eb| {
             sift_pg_w4_horizon_begin(st.summaries.cast(), eb)
         });
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st_meta = read_col_meta_eb(st.summaries.cast(), &mut meta, &mut eb);
         if st_meta == SiftStatus::Ok {
             let loc = sift_pg_rel_locator(st.summaries.cast());
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_scope_am_ref(
     ref_out: *mut CSiftManifestScopeRef,
 ) -> bool {
     unsafe {
-        let mut header: CDerivedLinkHeader = core::mem::zeroed();
+        let mut header = CDerivedLinkHeader::default();
         let ok = sift_scope_am_ref_header(storage_ptr, ref_out, &mut header, ptr::null_mut());
         if !ok {
             let (st, mut store) = (&*storage_ptr, ptr::null_mut());
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
     max_stamps: i32,
 ) -> bool {
     let mut col_meta: SiftColMetaPageData = unsafe { core::mem::zeroed() };
-    let mut header: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
+    let mut header = CDerivedLinkHeader::default();
     let mut root: CDerivedRecord = unsafe { core::mem::zeroed() };
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut ok = false;
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
         pg_rs_call(summary.cast(), |eb| {
             sift_pg_w4_horizon_begin(summary.cast(), eb)
         });
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st_meta = read_col_meta_eb(summary.cast(), &mut col_meta, &mut eb);
         if st_meta != SiftStatus::Ok {
             sift_pg_w4_horizon_end(summary.cast());
@@ -576,7 +576,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void
             &mut has_syn,
         );
         let bmeta = read_col_meta(base.cast());
-        let mut header: CDerivedLinkHeader = core::mem::zeroed();
+        let mut header = CDerivedLinkHeader::default();
         let mut root: CDerivedRecord = core::mem::zeroed();
         let ready = if has_syn {
             syn[48] == SIFT_DERIVED_READY

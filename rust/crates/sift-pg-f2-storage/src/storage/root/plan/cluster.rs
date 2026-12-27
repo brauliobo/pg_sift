@@ -47,7 +47,7 @@ unsafe extern "C" fn collect_part_cb(
                 continue;
             }
             let mut part_ptr = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let rc = sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb);
             if rc != SiftStatus::Ok {
                 st.err = Some(err_from_buf(rc, &eb));
@@ -76,7 +76,7 @@ unsafe fn col_clustering_inner(
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ceb = SiftErrBuf::zeroed();
+        let mut ceb = SiftErrBuf::default();
         let mut state = CollectState {
             items: Vec::new(),
             units: 0,
@@ -153,9 +153,7 @@ unsafe fn col_clustering_inner(
                 scored,
                 &mut ceb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ceb));
-            }
+            sift_pg_base::pg::error::check_status(st, &ceb)?;
         }
         let _ = zeroed::<CClusterZone>;
         Ok(())

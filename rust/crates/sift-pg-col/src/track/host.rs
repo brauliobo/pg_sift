@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_col_hear_plan(
     trigs: *const c_void,
 ) -> CHearPlan {
     unsafe {
-        let init = core::mem::MaybeUninit::<CHearPlan>::zeroed().assume_init();
+        let init = CHearPlan::default();
         pg_rs_call_out(index, init, |out, eb| {
             sift_rs_col_hear_plan(heap, index, trigs, out, eb)
         })

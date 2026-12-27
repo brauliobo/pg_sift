@@ -517,7 +517,7 @@ unsafe fn topk_unpack(
             pfree(raw);
             return Err(st);
         }
-        let mut dec_eb = SiftErrBuf::zeroed();
+        let mut dec_eb = SiftErrBuf::default();
         let dec_st = sift_host_lz4_decompress(
             view.cast::<u8>(),
             clen as usize,

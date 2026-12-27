@@ -70,9 +70,7 @@ pub(crate) unsafe fn lane_entry_rs(
                 let mut raw = ptr::null_mut();
                 let st =
                     sift_cpg_palloc(ptr::null_mut(), n * size_of::<i64>(), false, &mut raw, err);
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
                 let set = raw.cast::<i64>();
                 let sl = core::slice::from_raw_parts_mut(set, n);
                 for (i, dst) in sl.iter_mut().enumerate() {
@@ -109,9 +107,7 @@ pub(crate) unsafe fn shape_ways_rs(
             return Ok(true);
         }
         let (st, vc) = pg::raw::col_or_consts(q.cast_mut(), err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let (v_ptr, opno) = (vc.0 as usize, vc.1 as u32);
         let vals = vc.2.cast::<usize>();
         let (nvals, varattno, vartype) = (vc.3 as c_int, vc.4 as i16, vc.5 as u32);
@@ -132,9 +128,7 @@ pub(crate) unsafe fn shape_ways_rs(
             return Ok(false);
         }
         let (st, lc) = pg::raw::f1_att_leaf(lay.cast_mut().cast(), i64::from(col + 1), err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let l = lc as *const SiftSrcLeafC;
         if l.is_null() || (*l).shape == 0 {
             return Ok(false);
@@ -150,9 +144,7 @@ pub(crate) unsafe fn shape_ways_rs(
             &mut tupdesc,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let def = cols_ptr.add((*l).id as usize);
         let (st, sc) = pg::raw::col_shape_op(
             def.cast_mut().cast(),
@@ -161,27 +153,21 @@ pub(crate) unsafe fn shape_ways_rs(
             i64::from(col),
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let shop = sc as i64 as c_int;
         if shop == 0 {
             return Ok(false);
         }
         let cur_cx = sift_cpg_mcxt_current();
         for i in 0..(nvals as usize) {
-            let mut t: SiftColWTestC = core::mem::zeroed();
+            let mut t = SiftColWTestC::default();
             let st = shape_test_try(def, vartype, shop, *vals.add(i), cur_cx, &mut t, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let mut alt = [ptr::null::<SiftColPredC>(); 2];
             let mut npred = [0; 2];
             let mut nalt = 0;
             let st = colw_alts_try(&t, alt.as_mut_ptr(), npred.as_mut_ptr(), &mut nalt, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             for a in 0..(nalt.max(0) as usize) {
                 let np = npred[a].max(0) as usize;
                 let ands = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(
@@ -192,7 +178,7 @@ pub(crate) unsafe fn shape_ways_rs(
                 )?;
                 let mut k = 0usize;
                 for j in 0..np {
-                    let mut pr: SiftSrcPruneC = core::mem::zeroed();
+                    let mut pr = SiftSrcPruneC::default();
                     if lane_entry_rs(&*alt[a].add(j), &mut pr, err)? {
                         *ands.add(k) = pr;
                         k += 1;

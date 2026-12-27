@@ -132,7 +132,7 @@ const _: () = {
 };
 pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> SiftScopePairMapC {
     unsafe {
-        let mut r: SiftScopePairMapC = core::mem::zeroed();
+        let mut r = SiftScopePairMapC::default();
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_pair_attach(rf, pg, &raw mut r, eb)
         });
@@ -391,7 +391,7 @@ unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) 
             sift_pg_file_close(p.ords.file);
         }
         let cx = sift_pg_mcxt_of(a);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
     }
 }
@@ -435,7 +435,7 @@ unsafe fn pview(p: *mut PPages) -> SiftScopePairMapC {
             _pad2: [0; 2],
             first_multi: r.first_multi,
         };
-        let mut pm: SiftScopePairMapC = core::mem::zeroed();
+        let mut pm = SiftScopePairMapC::default();
         pm.probe = (&raw mut pr.probe).cast();
         pm.nmembers = r.nmembers;
         pm.nkeys = r.nkeys;

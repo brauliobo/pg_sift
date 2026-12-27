@@ -503,7 +503,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 } else {
                     0
                 };
-                let mut need: SiftScopeNeedMaskC = core::mem::zeroed();
+                let mut need = SiftScopeNeedMaskC::default();
                 need.meas_mask.w = [low, high];
                 need.dim_mask = (1u32 << cfg.shape.ndims) - 1;
                 p.need = need;
@@ -523,10 +523,10 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     p.any_dirty |= slot.dirty;
                 }
                 let entity = sift_f2s_entity(p_raw);
-                let mut q: SiftScopeQueryNeedsC = core::mem::zeroed();
+                let mut q = SiftScopeQueryNeedsC::default();
                 q.minmax = true;
                 q.month = SIFT_SCOPE_NO_MONTH;
-                let mut live: SiftScopeCubeAccC = core::mem::zeroed();
+                let mut live = SiftScopeCubeAccC::default();
                 if !sift_scope_cube_live(
                     &meta,
                     root,

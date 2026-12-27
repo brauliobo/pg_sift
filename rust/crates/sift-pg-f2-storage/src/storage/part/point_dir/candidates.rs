@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_point_dir_open(
             + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
         let mut head = [0u8; HEAD_MAX];
         let to_read = ser.len.min(HEAD_MAX as u64);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
@@ -43,9 +43,7 @@ pub unsafe fn sift_rs_point_dir_open(
             head.as_mut_ptr().cast::<c_void>(),
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let hdr = ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>());
         if hdr.magic != SIFT_POINT_MAGIC {
             return Err(corrupt_err(
@@ -278,7 +276,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         let mut refs_vec: Vec<u32> = Vec::new();
         for b in buckets {
             let mut range = [0u32; 2];
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2d_part_read_sec_bytes_try(
                 rel,
                 part,
@@ -288,9 +286,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                 range.as_mut_ptr().cast::<c_void>(),
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if range[0] > range[1] || range[1] > col.nentries {
                 return Err(corrupt_err(
                     "sift: a point directory bucket is past its entries",
@@ -305,7 +301,7 @@ pub unsafe fn sift_rs_point_dir_cands(
             if cnt > 0 {
                 let old_len = refs_vec.len();
                 refs_vec.resize(old_len + cnt, 0);
-                let mut reb = SiftErrBuf::zeroed();
+                let mut reb = SiftErrBuf::default();
                 let rst = sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
@@ -315,9 +311,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                     refs_vec[old_len..].as_mut_ptr().cast::<c_void>(),
                     &mut reb,
                 );
-                if rst != SiftStatus::Ok {
-                    return Err(err_from_buf(rst, &reb));
-                }
+                sift_pg_base::pg::error::check_status(rst, &reb)?;
             }
         }
         refs_vec.sort_unstable();
@@ -429,7 +423,7 @@ pub unsafe fn sift_rs_point_cands_verify(
         let mut isnull = [false; SIFT_POINT_ROWS_MAX];
         let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
         let col = (*pcr.pred).col;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if pcr.is_str {
             sift_f2d_granule_point_strs_try(
                 v,
@@ -450,9 +444,7 @@ pub unsafe fn sift_rs_point_cands_verify(
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
             &[]
         } else {

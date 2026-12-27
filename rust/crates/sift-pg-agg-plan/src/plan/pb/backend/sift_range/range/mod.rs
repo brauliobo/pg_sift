@@ -1,4 +1,3 @@
-#![allow(unused_imports)]
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::*;

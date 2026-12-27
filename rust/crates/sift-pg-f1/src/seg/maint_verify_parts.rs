@@ -56,7 +56,7 @@ pub(super) unsafe fn verify_set(
         if blob.is_null() {
             return Ok(());
         }
-        let mut s: SiftCSetC = core::mem::zeroed();
+        let mut s = SiftCSetC::default();
         if !sift_cset_open(blob, len, &mut s) {
             return Err(seg_corrupt(format!(
                 "The small-set summary of leaf {c} in unit {u} is malformed."

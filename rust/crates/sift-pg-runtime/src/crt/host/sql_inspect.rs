@@ -601,9 +601,7 @@ unsafe fn argext_alloc_state(
             )
         })
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let s: *mut CSiftArgState = raw.cast();
     unsafe { (*s).m = meta };
     Ok(s)
@@ -620,9 +618,7 @@ unsafe fn argext_is_better(
             pg::sift_crt_pg_compare_datum(s.cast(), cmp_arg, result, err)
         })
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(sift_rs_argext_is_better(dir, cmp_res))
 }
 pub(crate) unsafe fn sift_crt_argext_serial(

@@ -3,7 +3,6 @@ use super::{
 };
 use crate::f2::cube::route_api::{rs_out, rs_void};
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
@@ -87,17 +86,14 @@ unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
 unsafe extern "C" fn pck2_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
     unsafe {
         let st = box_state(arg);
-        rs_out(
-            MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
-            |o, eb| {
-                crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_member_at(
-                    st.cast(),
-                    pos,
-                    o,
-                    eb,
-                )
-            },
-        )
+        rs_out(SiftScopeMemberSpanC::default(), |o, eb| {
+            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_member_at(
+                st.cast(),
+                pos,
+                o,
+                eb,
+            )
+        })
     }
 }
 unsafe extern "C" fn pck2_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
@@ -211,10 +207,9 @@ unsafe extern "C" fn cow_pr_close(arg: *mut c_void) {
 unsafe extern "C" fn route_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
     unsafe {
         let st = box_state(arg);
-        rs_out(
-            MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
-            |o, eb| crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, o, eb),
-        )
+        rs_out(SiftScopeMemberSpanC::default(), |o, eb| {
+            crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, o, eb)
+        })
     }
 }
 unsafe extern "C" fn route_pr_ord(arg: *mut c_void, pos: u64) -> u32 {

@@ -140,7 +140,7 @@ pub struct CMapPreaggVqual {
     pub hi: [i64; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CMapElemBind {
     pub pred_dim: *mut c_int,
     pub excl_dim: [c_int; 32],
@@ -572,7 +572,7 @@ pub struct CSiftPreaggStored {
 }
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreQuals {
     pub keys: *mut c_void,
     pub nkeys: c_int,

@@ -418,25 +418,17 @@ pub unsafe fn two_explain_routes(
         if sel.len() > 1 {
             let grp = c"Scope Routes".as_ptr();
             let s1 = unsafe { explain_group(true, es, grp, grp, false, eb) };
-            if s1 != SiftStatus::Ok {
-                return Err(s1);
-            }
+            s1.into_result()?;
             for sidx in sel {
                 let rlbl = c"Route".as_ptr();
                 let s2 = unsafe { explain_group(true, es, rlbl, ptr::null(), true, eb) };
-                if s2 != SiftStatus::Ok {
-                    return Err(s2);
-                }
+                s2.into_result()?;
                 emit_one(sidx)?;
                 let s3 = unsafe { explain_group(false, es, rlbl, ptr::null(), true, eb) };
-                if s3 != SiftStatus::Ok {
-                    return Err(s3);
-                }
+                s3.into_result()?;
             }
             let s4 = unsafe { explain_group(false, es, grp, grp, false, eb) };
-            if s4 != SiftStatus::Ok {
-                return Err(s4);
-            }
+            s4.into_result()?;
         }
     }
     Ok(())
@@ -481,9 +473,7 @@ pub unsafe fn two_explain_arms(
                     i64::from(star_passes),
                     eb,
                 );
-                if s != SiftStatus::Ok {
-                    return Err(s);
-                }
+                s.into_result()?;
             }
             if ex.spill_count > 0 || verbose {
                 let mut buf = [0; 160];
@@ -497,9 +487,7 @@ pub unsafe fn two_explain_arms(
                     buf.len(),
                 );
                 let s = explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb);
-                if s != SiftStatus::Ok {
-                    return Err(s);
-                }
+                s.into_result()?;
             }
             return Ok(());
         }

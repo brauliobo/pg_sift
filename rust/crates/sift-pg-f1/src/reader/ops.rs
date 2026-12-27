@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
                 eoff: ptr::null(),
             };
         } else if r.sel.compact {
-            let mut v: SiftColVecC = core::mem::zeroed();
+            let mut v = SiftColVecC::default();
             sift_col_unit_lazy_dict(&r.unit, true);
             let read_res = srcsel_read_impl(&r.sel, &r.unit, leaf, &mut v);
             sift_col_unit_lazy_dict(&r.unit, false);
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        let mut cz: SiftColZoneC = core::mem::zeroed();
+        let mut cz = SiftColZoneC::default();
         host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz))?;
         *z = SiftSrcZoneC {
             min: cz.min,

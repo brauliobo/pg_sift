@@ -17,7 +17,7 @@ pub(crate) fn part_rows_writer_finish_impl(
     let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
     let mut desc: CPartDesc = unsafe { core::mem::zeroed() };
     let res = (|| -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !w.inited || w.nrows < 1 {
             return Err(invalid_err("sift: a part holds at least one row"));
         }
@@ -45,9 +45,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             pad: 0,
         };
         let rc = unsafe { sift_r3_gpw_encode_schema_init_try(&mut schema, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         part_encode_schema_impl(
             &mut schema,
             w.nc,
@@ -121,9 +119,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             let mut allow_compact = false;
             let rc =
                 unsafe { sift_r3_gpw_allow_compact_vers_try(w.rel, &mut allow_compact, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let rc = unsafe {
                 sift_r3_gpw_vers_maybe_compact_try(
                     allow_compact,
@@ -132,9 +128,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                     &mut eb,
                 )
             };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -336,9 +330,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             )
         };
         w.marks = ptr::null_mut();
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if !marks.is_null()
             && !unsafe {
                 sift_aux_marks(
@@ -362,9 +354,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                 &mut eb,
             )
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let stats_in = unsafe { sift_aux_col_stats((&raw mut aux).cast(), stats_len) };
         let mut has_tid_hash = false;
         let mut has_row_pack = false;
@@ -399,9 +389,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         &mut eb,
                     )
                 };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if ok {
                     unsafe {
                         sift_aux_charge((&raw mut aux).cast(), skipsec.len);
@@ -431,9 +419,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         &mut eb,
                     )
                 };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if ok {
                     unsafe {
                         sift_part_add_section(
@@ -462,9 +448,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         &mut eb,
                     )
                 };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             let mut tidhash = ptr::null_mut();
             let mut th_len = 0u64;
@@ -481,9 +465,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         &mut eb,
                     )
                 };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             has_tid_hash = !tidhash.is_null();
             has_row_pack = has_row_pack && has_tid_hash;
@@ -531,9 +513,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                         &mut eb,
                     )
                 };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
         }
         if !marks.is_null() {
@@ -552,9 +532,7 @@ pub(crate) fn part_rows_writer_finish_impl(
         let rc = unsafe {
             sift_r3_gpw_daymask_add_sec_try(&mut w.daymask, secs.as_mut_ptr(), &mut nsec, &mut eb)
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if stats_in {
             unsafe {
                 sift_part_add_section(
@@ -584,9 +562,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                 )
             };
             w.sum.mstats = ptr::null_mut();
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if !msec.is_null() && mlen > 0 {
                 unsafe {
                     sift_part_add_section(
@@ -612,9 +588,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                     &mut eb,
                 )
             };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let mut tmin = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];
@@ -668,15 +642,11 @@ pub(crate) fn part_rows_writer_finish_impl(
                 sift_r3_gpw_part_in_memory_try(w.rel, &pin, &mut desc, &mut mpart, &mut eb)
             };
             unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             unsafe { *memory = mpart.cast() };
         } else {
             let rc = unsafe { sift_r3_gpw_part_write_try(w.rel, &pin, &mut desc, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         unsafe {
             *pdesc_ext_flags_mut(&mut desc) = (if !marks.is_null() {

@@ -39,7 +39,7 @@ use crate::preagg::derived::par::{
 use crate::preagg::derived::sched_tail::sift_derived_clamp_telemetry;
 use crate::shared::{CDerivedListBuildView, CPreaggSplitOut};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::parallel::SiftDerivedRefreshScan;
@@ -214,7 +214,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         let parts = host_alloc_bytes(nu * size_of::<SiftDerivedSourcePart>(), false)
             .cast::<SiftDerivedSourcePart>();
         let state = host_alloc_bytes(nu, true);
-        let mut split = MaybeUninit::<CPreaggSplitOut>::zeroed().assume_init();
+        let mut split = CPreaggSplitOut::default();
         let part_preagg = !preagg.is_null() && sm.granularity == SIFT_PREAGG_PART as i32;
         let mut scan = SiftDerivedRefreshScan {
             cap,

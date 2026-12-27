@@ -305,7 +305,7 @@ pub unsafe fn sift_r3_dyn_builder_free(b: *mut c_void) {
         return;
     }
     let mut r = st_req(12, 3, b, ptr::null_mut());
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { st_op(4, &mut r, &mut eb) };
 }
 pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
@@ -334,7 +334,7 @@ unsafe fn dyn_read_exc_jsonb(
     scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut er: CExcReader = core::mem::zeroed();
+        let mut er = CExcReader::default();
         let (mut rlen, mut rref) = (0u32, ptr::null());
         let res = (sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref))
             .and_then(|()| dyn_decode_jsonb(rref, rlen, jbuf, row_cx, scratch));
@@ -569,7 +569,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 sift_r3_mcxt_switch(scratch);
                 for row in 0..usize::from(gd.nrows) {
                     if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
-                        let mut er: CExcReader = core::mem::zeroed();
+                        let mut er = CExcReader::default();
                         let mut rlen: u32 = 0;
                         let mut rref = ptr::null();
                         let wres = sift_rs_granule_exc_payload_in(

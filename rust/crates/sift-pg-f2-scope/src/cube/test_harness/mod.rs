@@ -17,7 +17,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
 ) -> *mut SiftScopePairMapC {
     unsafe {
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = super::abi::sift_f2a_allocset_exact_create(
             crate::host::sift_r3_current_mcxt(),
             c"scope probe test".as_ptr(),
@@ -171,10 +171,10 @@ unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) 
 }
 fn scenario_ceilings(t: &mut TCheck) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut lens = [u32::MAX, 8u32];
         let mut strs = [c"a".as_ptr().cast_mut(), c"b".as_ptr().cast_mut()];
-        let mut d: SiftScopeDictC = MaybeUninit::zeroed().assume_init();
+        let mut d = SiftScopeDictC::default();
         d.n = 2;
         d.cap = 2;
         d.str_arr = strs.as_mut_ptr();
@@ -192,7 +192,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             &mut eb,
         );
         t.chk(st_shift == SiftStatus::ErrLimit, "shift_u32 overflow guard");
-        let mut sd: SiftScopeDictC = MaybeUninit::zeroed().assume_init();
+        let mut sd = SiftScopeDictC::default();
         super::sdict::sift_sdict_init(&mut sd, ptr::null_mut());
         super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
         super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
@@ -264,7 +264,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         recs[1].root.flags = super::abi::SIFT_L2_HAS_MONTHMAP;
         recs[1].monthmap = mm.as_mut_ptr().cast();
         recs[1].root.monthmap_len = mm.len() as u32;
-        let mut em: SiftEmitC = MaybeUninit::zeroed().assume_init();
+        let mut em = SiftEmitC::default();
         em.hdr.nkeys = 2;
         em.hdr.total_granules = 4;
         let mut out_w = empty_write();
@@ -338,7 +338,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             ng == 2 && got_ords[0] == 1 && got_ords[1] == 3,
             "64-bit monthmap granules",
         );
-        let mut pm: SiftScopePairMapC = MaybeUninit::zeroed().assume_init();
+        let mut pm = SiftScopePairMapC::default();
         let mut members = [10i64, 20i64];
         let mut offs = [
             u64::from(u32::MAX) + 5,
@@ -369,7 +369,7 @@ fn scenario_ceilings(t: &mut TCheck) {
 fn scenario_probed(t: &mut TCheck) {
     unsafe {
         const N: usize = 3000;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut pairs = Vec::with_capacity(N);
         for _ in 0..N {
             pairs.push(SiftScopeMemberKeyC {
@@ -540,8 +540,8 @@ fn scenario_probed(t: &mut TCheck) {
 }
 fn scenario_cube(t: &mut TCheck, rich: bool) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
-        let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
+        let mut eb = SiftErrBuf::default();
+        let mut shape = SiftScopeShapeC::default();
         shape.nmeas = 2;
         shape.ndims = 2;
         shape.float_meas = SiftMeasMaskC { w: [2, 0] };

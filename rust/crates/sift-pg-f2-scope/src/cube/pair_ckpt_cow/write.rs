@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     unsafe {
         let mut p = Box::from_raw(arg);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if p.has_mat {
             let _ = sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false, &mut eb);
         }
@@ -329,7 +329,7 @@ unsafe fn collect_cow_touched_keys(
     let mut ts = TouchedSet {
         seen: HashSet::with_capacity(64),
         status: SiftStatus::Ok,
-        err: SiftErrBuf::zeroed(),
+        err: SiftErrBuf::default(),
     };
     let ts_ptr = ptr::from_mut(&mut ts).cast::<c_void>();
     let st = unsafe {
@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             have_last: false,
             last: 0,
             status: SiftStatus::Ok,
-            err: SiftErrBuf::zeroed(),
+            err: SiftErrBuf::default(),
         };
         let mut used_lazy = false;
         crate::try_status!(sift_f2a_cow_probe_scan_range(

@@ -74,7 +74,7 @@ pub use sift_pg_col::host::types::{
 };
 /// C-ABI mirror of `SiftCChunk` in `src/col/f1/portable.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCChunkC {
     pub enc: u8,
     pub bits: u8,

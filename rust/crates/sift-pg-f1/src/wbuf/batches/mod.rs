@@ -453,7 +453,7 @@ fn batch_drop_image(b: &mut SiftColBatchC) {
 fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bool, SiftError> {
     unsafe {
         s.recbytes += f.bytes;
-        let mut row: SiftColRowC = core::mem::zeroed();
+        let mut row = SiftColRowC::default();
         for i in 0..f.held.len() {
             let h = &f.held[i];
             if i > 0 && h.key == f.held[i - 1].key {

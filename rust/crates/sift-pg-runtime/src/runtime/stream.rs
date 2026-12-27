@@ -125,7 +125,7 @@ unsafe fn wt_write_page_impl(
 
 #[inline]
 fn fail_invariant(msg: &str) -> (SiftStatus, SiftErrBuf) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     eb.set(SiftStatus::ErrInvariant, msg, "", "");
     (SiftStatus::ErrInvariant, eb)
 }
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
             );
             let mut detail = StackFmt::<128>::new();
             let _ = write!(detail, "{n} extents and {extralen} bytes after them.");
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             eb.set(SiftStatus::ErrLimit, msg.as_str(), detail.as_str(), "");
             sift_util_raise(ptr::null_mut(), SiftStatus::ErrLimit, &eb);
         }
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
         );
 
         let mut blk = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = wt_write_page_impl(wt, page.0.as_mut_ptr(), &mut blk, &mut eb);
         if !st.is_ok() {
             sift_util_raise(ptr::null_mut(), st, &eb);
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_sw_align(
         }
         let zeros = [0u8; SIFT_SIMD_ALIGN];
         let mut done = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while !done {
             let pos = sw_tell(sw.cast_const());
             let used = (pos % (SIFT_PAGE_PAYLOAD as u64)) as usize;
@@ -239,7 +239,7 @@ unsafe fn sw_write_file_inner(
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_host_buffile_seek(file, 0, 0, SEEK_SET, &mut eb);
         if !st.is_ok() {
             return Err(fail_invariant("sift: could not rewind a spool file"));
@@ -285,7 +285,7 @@ unsafe fn sw_write_spool_inner(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut len = sift_spool_len(sp);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         spool_rewind_try(sp, &mut eb).map_err(|st| (st, eb))?;
         let cap = (len.min(SPOOL_CHUNK as u64) as usize).max(1);
         let mut buf = vec![0u8; cap];
@@ -327,7 +327,7 @@ unsafe fn sw_write_spool32_inner(
     unsafe {
         let mut wide = [0u64; 256];
         let mut narrow = [0u32; 256];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         spool_rewind_try(sp, &mut eb).map_err(|st| (st, eb))?;
         let mut left = sift_spool_len(sp) / 8;
         while left > 0 {

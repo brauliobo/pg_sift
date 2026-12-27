@@ -1,28 +1,15 @@
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_AUTO;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_BOOL;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_ALL_NULL;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_ALL_VALID;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_COMPRESSED;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_ELEMS;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ENC_KEY_ANY;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ENC_PART_DICT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
 use crate::c::sift_host_alloc;
 pub use crate::common::SIFT_CHINT_NUM64;
@@ -178,7 +165,7 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         let head = [blob.len as u32, 0u32];
         let tail_len = (out.len as usize) - (tail as usize);
         let total = (body_off as usize) + 8 + (blob.len as usize) + tail_len;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let dst = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),

@@ -439,7 +439,7 @@ pub(crate) unsafe fn delta_elem_layout_exec(
         if ((*cd).flags & sift_f2_preagg::wire::SIFT_PCUBE_ELEM_ENUM) != 0 {
             *eenum = is_elem((*cd).enum_leaf);
         }
-        let mut lay = MaybeUninit::<CArrayLayout>::zeroed().assume_init();
+        let mut lay = CArrayLayout::default();
         let has_lay = sift_granule_array_layout(v, c_int::from(len_col), &mut lay);
         let mut total = 0u32;
         if has_lay {

@@ -48,7 +48,6 @@ use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{MAX_BLOCK_NUMBER, SIFT_PAGE_DATA_OFFSET};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
 use sift_pg_base::c::{
     sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free,
@@ -341,7 +340,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             15 => {
                 let xcnt = io.a as usize;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let snap_sz = pg_layout().size_snapshotdata;
                 let raw = sift_host_alloc(
                     ptr::null_mut(),

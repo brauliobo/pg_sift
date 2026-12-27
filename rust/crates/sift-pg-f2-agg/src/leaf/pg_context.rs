@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_r3_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMem
 }
 pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut c_void) -> usize {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[0] = 5;
     r.p[0] = last_child.cast();
     let _ = unsafe { f2_op_err(0, &mut r, &mut eb) };
@@ -76,7 +76,7 @@ pub unsafe fn sift_r3_pg_cache_adopt_in(child: *mut HostMemCtx, parent: *mut Hos
     unsafe { (crate::host().sift_cache_adopt_in)(child, parent) };
 }
 pub(crate) unsafe fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { f2_op1(2, 6, rel.cast(), &mut eb) };
 }
 pub unsafe fn sift_r3_pg_mem_work_half() -> usize {
@@ -150,7 +150,7 @@ pub unsafe fn sift_f2as_pg_pfree(ptr_v: *mut c_void) {
 /* ---- Core rel/store/stage/pin/cdi/granule/slab/scan leaves ---- */
 pub unsafe fn sift_f2as_pg_rel_kind(rel: *mut HostRel) -> c_char {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[0] = 3;
     r.p[0] = rel.cast();
     let _ = unsafe { f2_op_err(2, &mut r, &mut eb) };

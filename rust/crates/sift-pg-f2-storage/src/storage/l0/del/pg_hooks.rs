@@ -369,7 +369,7 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
         let mut blks: Vec<u32> = Vec::new();
         let (mut blk, mut steps) = (head, 0u32);
         let mut page = [0u8; BLCKSZ];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut orphan = false;
         while blk != stop && blk != INVALID_BLOCK_NUMBER {
             steps += 1;

@@ -129,7 +129,7 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
             sift_f2pg_two_rstat_inc(12, 1);
             return p as *mut TwoSharedComp;
         }
-        let mut comp_gran: CPreaggGran = core::mem::zeroed();
+        let mut comp_gran = CPreaggGran::default();
         two_preagg_shared_read_gran(
             ctx.shared,
             read_rel.cast(),

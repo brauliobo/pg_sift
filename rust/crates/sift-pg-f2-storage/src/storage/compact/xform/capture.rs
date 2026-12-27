@@ -10,7 +10,7 @@ use crate::f2::storage::abi::structs::{
     CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec, CSiftTransformEventView,
 };
 use crate::f2::storage::common::compact_visit;
-use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::dict::{CCodeMap, CDictMerge};
 use crate::f2::storage::compact::digest::CTransformColDigest;
 use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
@@ -29,7 +29,7 @@ use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::lineage_codec::HybridRunGran;
 use sift_f2_compact::skip_splice::{
@@ -337,9 +337,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         }
         let mut eb = SiftErrBuf::default();
         let st = sift_f2d_ensure_gstate_compat_try(rel, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut sec = ptr::null_mut();
         let st = sift_f2d_granule_state_serialize_cols_try(
             entries.as_ptr().cast(),
@@ -350,9 +348,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
             &mut sec,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let sec_len = 16u64 + (entries.len() as u64) * 56 + (cols_buf.len() as u64) * 24;
         *out_ptr = sec;
         *len_out = sec_len;
@@ -571,18 +567,14 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             }
             let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
             let st = sift_r3_part_open(rel, d.header_blk, d.part_gen, 0, &mut part, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            let mut ev: CSiftTransformEventView = core::mem::zeroed();
+            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let mut ev = CSiftTransformEventView::default();
             let mut found = false;
             let st = sift_rs_xform_read_part_ev(rel, part, &mut ev, &mut found, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if found {
-                let mut dr: CSiftTransformDraft = core::mem::zeroed();
-                let mut tmp: CSiftTransformDraft = core::mem::zeroed();
+                let mut dr = CSiftTransformDraft::default();
+                let mut tmp = CSiftTransformDraft::default();
                 tmp.populated = true;
                 tmp.part_id = ev.hdr.part_id;
                 tmp.flags = ev.hdr.flags;
@@ -603,9 +595,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                 let st =
                     crate::guard::run_ffi(&mut eb, || sift_rs_xform_draft_clone(&tmp, &mut dr));
                 sift_transform_event_free(&mut ev);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 list.push(dr);
             }
         }

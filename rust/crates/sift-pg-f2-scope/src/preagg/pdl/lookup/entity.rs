@@ -96,13 +96,11 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             let opts = rel_options(index).cast::<CPdlPreaggIndexOptions>();
             let list = list_lookup_option_ptr(index);
             if !lp.deps_loaded {
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                     sift_derived_list_load_deps(lookup);
                 });
-                if st != SiftStatus::Ok {
-                    return Err(crate::guard::err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             let bypass_only = !lp.deps_v2_hdr.is_null()
                 && (u32::from((*lp.deps_v2_hdr).flags) & SIFT_LDEP_HDR_BYPASS_ONLY) != 0;
@@ -163,7 +161,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 bv.snapshot = (*cache).snap;
                 bv.header = (*cache).h;
                 bv.where_str = (*cache).r.where_str.cast_mut();
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let res = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     sift_derived_list_matches_view(lookup, &raw const bv)
                         && sift_derived_list_refs_current(
@@ -211,7 +209,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                 return Ok(ptr::null_mut());
             }
             let source = list_lookup_source_rs(index)?;
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let cache = match sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                 sift_host_lookup_begin_open(
                     (&raw const source).cast(),

@@ -78,7 +78,7 @@ fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: *mut SiftErrB
     }
 }
 pub(crate) fn leaked_contexts_exit_cb() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if let Ok((_, _, name, _, _, _)) = mcxt_info(ptr::null_mut(), false, &mut eb) {
         if !name.is_empty() {
             report_contexts_rs(ptr::null_mut(), &name, &mut eb);
@@ -86,7 +86,7 @@ pub(crate) fn leaked_contexts_exit_cb() {
     }
 }
 pub(crate) fn log_marks_exit_cb() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let n = sift_rs_memt_mark_count();
     for i in 0..n {
         let mut name: [c_char; 64] = [0; 64];
@@ -152,7 +152,7 @@ fn serial_tracker(t: &CMemTracker, err: *mut SiftErrBuf) -> bool {
     mcxt_info(t.root_cx, false, err).is_ok_and(|(_, _, n, _, _, _)| n == "sift agg groups")
 }
 pub(crate) fn serial_release_cb(arg: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let bytes = mcxt_info(arg.cast(), true, &mut eb).map_or(0, |x| x.4);
     let msg = format!(
         "ADMIT {} {} free bytes={bytes}",
@@ -222,7 +222,7 @@ fn note_tree_rs(
     }
 }
 pub unsafe fn sift_leak_test_init() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut a = pg_leaf!(TestMemory; n1: 0, n0: 0);
     let _ = crate::crt::test::checked(unsafe { a.call(&mut eb) });
 }
@@ -253,7 +253,7 @@ pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
 }
 pub unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     note_tree_rs(t.name, t.root_cx, used, t.budget, false, &mut eb);
 }
 #[unsafe(no_mangle)]

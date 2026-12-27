@@ -392,7 +392,7 @@ unsafe fn du64g_emit_u32_u64(
     let lim = host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
     let stats = du_stats_ptr();
     pg_run_void(|| unsafe {
-        let mut inner_eb = sift_abi::SiftErrBuf::zeroed();
+        let mut inner_eb = sift_abi::SiftErrBuf::default();
         let st = if pairs {
             sift_rs_du64g_pairs_prepare(d.rs, lim, stats.cast(), &mut inner_eb)
         } else {

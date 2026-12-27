@@ -83,7 +83,7 @@ pub struct CLookupPartImpact {
 const _: () = assert!(size_of::<CLookupPartImpact>() == 20);
 /// C-ABI mirror of `SiftLookupPlanCtx` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CLookupPlanCtx {
     pub route: *mut SiftLookupRouteView,
     pub budget: *mut SiftPlanBudget,

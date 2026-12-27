@@ -37,15 +37,11 @@ fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> Result
     unsafe { qa.read() };
     if qa.n0 >= u32::from(SIFT_F2_FMT_2_4) {
         let st = store_meta_upgrade_minor_rs(rel, SIFT_FORMAT_MINOR_PJDIR_CRC, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
     }
     let mut minor = 0u16;
     let st = store_meta_minor_rs(rel, &mut minor, err);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(minor >= SIFT_FORMAT_MINOR_PJDIR_CRC)
 }
 pub(crate) fn tomb_jdir_append_rs(

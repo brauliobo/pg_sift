@@ -1,6 +1,6 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
-use crate::plan::host::inlines::{host_op, new_node, pack, read_fields};
+use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::{invoke, pg};
 #[derive(Default)]
 pub(crate) struct BlockingPath {
@@ -481,7 +481,6 @@ pub(crate) struct IndexMetadata {
     pub(crate) count: i64,
     pub(crate) index: *mut c_void,
     pub(crate) types: *mut c_void,
-    pub(crate) families: *mut c_void,
 }
 impl IndexMetadata {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -491,7 +490,6 @@ impl IndexMetadata {
         *a = Self {
             index: ap.p[0],
             types: ap.p[2],
-            families: pb_cb(12),
             count: (ap.u[0] & 0xFFFF_FFFF) as i32 as i64,
         };
         Ok(())
@@ -515,8 +513,6 @@ impl LazyIndex {
         if ci != 0 && oix != 0 {
             pg::index_close(u2p(oix), 1)?;
         }
-        let nk = fd_get(fd_addr(lz, FD_SIFTSTARLAZY_SPEC), FD_SIFTAGGSPEC_NKEYS) as usize; // wait: SiftStarLazy.spec.nkeys!
-        let _ = nk;
         let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
         let nc = a.column as usize;
         unsafe {

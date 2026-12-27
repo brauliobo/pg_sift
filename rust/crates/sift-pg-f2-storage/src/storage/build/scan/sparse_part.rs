@@ -25,7 +25,7 @@ use crate::f2::storage::col_delta::srv_scan::{
 use crate::f2::storage::col_delta::{
     McxtRestoreGuard, check_interrupts, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_reset};
+use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_part_granules;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
@@ -42,7 +42,7 @@ use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::scan_algo::{coalesce_prefetch_pages, sparse_pred_eval_order};
 use sift_host::SiftError;
 const SPARSE_PART_MAX_GRANULES: usize = 8;
@@ -68,7 +68,7 @@ unsafe fn point_zone(
         }
         let off =
             ((col as u64) * u64::from(hdr.ngranules) + u64::from(g)) * size_of::<SiftZone>() as u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_part_read_section_bytes(
             rel,
             part,
@@ -78,9 +78,7 @@ unsafe fn point_zone(
             core::ptr::from_mut(out).cast(),
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(true)
     }
 }
@@ -100,11 +98,9 @@ unsafe fn ensure_exc(
             return Ok(());
         }
         let (raw, len) = {
-            let (mut l, mut r, mut eb) = (0u64, ptr::null_mut(), SiftErrBuf::zeroed());
+            let (mut l, mut r, mut eb) = (0u64, ptr::null_mut(), SiftErrBuf::default());
             let st = sift_r3_part_read_section(rel, part, SEC_VARIANT_EXC, &mut l, &mut r, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             (r, l)
         };
         *exc = raw.cast();
@@ -223,16 +219,14 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         }
         let mut part_cx = info.part_cx;
         if part_cx.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_host_alloc_exact_cx(
                 info.cx,
                 c"sift f2 scan part".as_ptr(),
                 &mut part_cx,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             sift_scan_pg_set(s, 6, part_cx as usize);
         }
         struct ResetGuard(*mut c_void);
@@ -499,7 +493,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 && (*ts).len
                     == u64::from((*part).hdr.ngranules) * size_of::<CTidIndexEntry>() as u64
             {
-                let mut teb = SiftErrBuf::zeroed();
+                let mut teb = SiftErrBuf::default();
                 let tst = sift_r3_part_read_section_bytes(
                     rel,
                     part,
@@ -509,9 +503,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                     (&raw mut tix[i]).cast(),
                     &mut teb,
                 );
-                if tst != SiftStatus::Ok {
-                    return Err(err_from_buf(tst, &teb));
-                }
+                sift_pg_base::pg::error::check_status(tst, &teb)?;
                 has_tix[i] = true;
                 let remaps = sift_cdi_map_remaps(pp.cd_map.cast(), g);
                 if sift_f2_bridge_granule_excluded(

@@ -164,7 +164,7 @@ pub(super) fn read_derived_state(
     let ledger_p = ledger as *mut SiftDerivedLedger;
     let lv_p = levels_out as *mut i32;
     let nl_p = nleaves_out as *mut i32;
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe {
         sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
             if sift_derived_meta_has_dir_rs(meta.compat_flags) {
@@ -180,9 +180,7 @@ pub(super) fn read_derived_state(
     };
     let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded));
     let _ = sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK);
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 #[repr(C)]

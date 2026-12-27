@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
             }
             Ok(())
         })();
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
         res?;
         *off = base_off;

@@ -356,7 +356,7 @@ unsafe fn arms_zones(
                 for pred in preds {
                     let grp = pred.group;
                     if grp == 0 {
-                        let mut cp: CColPred = core::mem::zeroed();
+                        let mut cp = CColPred::default();
                         if gate_pred_to_col(spec_i, first, schema, pred, &mut cp) {
                             pbuf.push(cp);
                         }
@@ -370,7 +370,7 @@ unsafe fn arms_zones(
                     let mut ok = true;
                     for qp in preds {
                         if qp.group == grp {
-                            let mut cp: CColPred = core::mem::zeroed();
+                            let mut cp = CColPred::default();
                             if gate_pred_to_col(spec_i, first, schema, qp, &mut cp) {
                                 gbuf.push(cp);
                             } else {
@@ -392,7 +392,7 @@ unsafe fn arms_zones(
                             (*kids.add(k)).preds = gp.add(k);
                             (*kids.add(k)).npreds = 1;
                         }
-                        let mut kp: CSiftColPrune = core::mem::zeroed();
+                        let mut kp = CSiftColPrune::default();
                         kp.any = true;
                         kp.nkids = m as c_int;
                         kp.kids = kids;
@@ -506,7 +506,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             }
             let nleaves = leaves.len() as c_int;
             if is_table {
-                let mut sq: CSiftStoreQuals = core::mem::zeroed();
+                let mut sq = CSiftStoreQuals::default();
                 let sncols = (*schema).ncols.max(1) as usize;
                 let nan_leaves = vec![true; sncols];
                 let tids_unneeded = opt_slice(scans, narms)
@@ -550,7 +550,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                             tdict[leaves[j] as usize] |= dict_leaves[j];
                         }
                     }
-                    let mut o: CSiftStoreScanOpts = core::mem::zeroed();
+                    let mut o = CSiftStoreScanOpts::default();
                     o.rel = heap;
                     o.store = store;
                     o.snap = snap;

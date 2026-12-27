@@ -42,7 +42,7 @@ pub(crate) fn read_meta_inner(rel: *mut HostRel) -> Result<SiftColMetaPageData, 
         if sift_col_meta_plan_get_meta(loc, (&raw mut copy).cast()) {
             return Ok(copy);
         }
-        let mut read: CSiftStructRead = core::mem::zeroed();
+        let mut read = CSiftStructRead::default();
         struct_read_push_inner(rel, &mut read, true)?;
         let g = StructReadEndGuard(read);
         {
@@ -94,7 +94,7 @@ pub(crate) fn read_meta_inline_inner(
         if sift_col_meta_plan_get_inline(loc, (&raw mut copy).cast(), inline_entries.cast(), n) {
             return Ok(copy);
         }
-        let mut read: CSiftStructRead = core::mem::zeroed();
+        let mut read = CSiftStructRead::default();
         struct_read_push_inner(rel, &mut read, true)?;
         let g = StructReadEndGuard(read);
         {

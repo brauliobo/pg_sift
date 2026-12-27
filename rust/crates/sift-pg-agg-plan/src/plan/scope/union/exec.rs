@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let outer_expr = list_nth(pg(12, cscan, 0, 7)?[1], 0)?;
                     let outer_expr_state =
                         exec(2, outer_expr, nd, 0, &[0, 0, 0, 0, 0, 0, 0, 4])?[0];
-                    let mut probe: CSiftScopeUnionProbe = MaybeUninit::zeroed().assume_init();
+                    let mut probe = CSiftScopeUnionProbe::default();
                     let scope_ix_oid = pg(5, list_nth(priv_l, 0)?, 0, 0)?[2] as u32;
                     let scope_ord = pg(5, list_nth(priv_l, 1)?, 0, 0)?[2] as i32;
                     let target_key = pg(5, list_nth(priv_l, 2)?, 0, 0)?[2] as i64;

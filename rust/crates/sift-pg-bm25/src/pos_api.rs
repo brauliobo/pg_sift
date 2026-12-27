@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_pos_skip(
 ) -> *const u8 {
     let q = unsafe { sift_rs_pos_next(p, end, n, last) };
     if q.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         eb.status = SiftStatus::ErrCorruptIndex as u32;
         let msg = b"sift: truncated position record";
         eb.msg[..msg.len()].copy_from_slice(msg);
@@ -377,7 +377,7 @@ pub(super) unsafe fn post_positions_rs(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_positions(c: *mut c_void, rank: u32, out: *mut SiftPosBuf) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { post_positions_rs(c, rank, out, &mut eb) };
     raise_r3_if_err(st, &eb);
 }
@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_post_pos_reader(
 ) -> *mut CSiftPosReader {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc(
             mcxt,
             size_of::<CSiftPosReader>(),
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_post_pos_reader(
 pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
     unsafe {
         let mut rec = ptr::null();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_pr_next((*r).rs, (*r).c, &POS_IO_OPS, &mut rec, len)
         });
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_post_pos_record(
 ) -> *const u8 {
     unsafe {
         let mut rec = ptr::null();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_pr_record((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut rec, len)
         });
@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_post_pos_record(
 pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) -> bool {
     unsafe {
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_pr_ckpt_ok((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut ok)
         });

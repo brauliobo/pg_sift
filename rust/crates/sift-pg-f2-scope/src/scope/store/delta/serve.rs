@@ -142,7 +142,7 @@ pub(crate) fn fold_into(
             *have = true;
             Ok(())
         } else {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2b_hook_scube_merge(dst, src.as_ptr(), &mut eb);
             sift_f2b_hook_scube_free(src.as_mut_ptr());
             status_to_err(st, &eb)
@@ -238,7 +238,7 @@ fn month_less_rest(
         let mut exact = false;
         let mut has = key_cube_impl(sc, key, &q, out, &mut exact)?;
         *served = exact;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for &(r0, r1) in &rest {
             if !has {
                 break;

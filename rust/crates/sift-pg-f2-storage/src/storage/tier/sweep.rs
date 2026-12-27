@@ -40,11 +40,11 @@ pub struct CTierSweepTally {
     pub _pad: [u8; 3],
 }
 const _: () = assert!(size_of::<CTierSweepTally>() == 16);
-use crate::f2::storage::tier::io::cstr_to_str as cstr_str;
 pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_list_try;
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_be_del_try, sift_r3_be_head_try, sift_r3_be_put_empty_try,
 };
+use sift_pg_base::guard::opt_cstr;
 fn key_part_parse(scope_id: u64, key: &str) -> Option<(u32, u32, u64, bool)> {
     let parsed = parse_object_key(scope_id, key)?;
     let mut canon: [c_char; 160] = [0; 160];
@@ -62,7 +62,7 @@ fn key_part_parse(scope_id: u64, key: &str) -> Option<(u32, u32, u64, bool)> {
     if n <= 0 {
         return None;
     }
-    let cs = cstr_str(canon.as_ptr())?;
+    let cs = unsafe { opt_cstr(canon.as_ptr()) }?;
     if cs != key {
         return None;
     }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_tier_named(
     n: c_int,
 ) -> bool {
     unsafe {
-        let Some(ks) = cstr_str(key) else {
+        let Some(ks) = opt_cstr(key) else {
             return false;
         };
         let Some((rel_number, part_id, part_gen, is_v2)) = key_part_parse(scope, ks) else {
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
     unsafe {
         (*probe).n = 0;
         rc_out.write(SIFT_TIER_OK);
-        let Some(ks) = cstr_str(key) else {
+        let Some(ks) = opt_cstr(key) else {
             return Ok(());
         };
         if key_part_parse(scope, ks).is_none() {
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
         let pref = format!("{ks}.orphan-\0");
         let mut st_tier = SIFT_TIER_OK;
         loop {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_be_list_try(
                 be,
                 pref.as_ptr().cast(),
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
             }
             let p = &mut *probe;
             while p.n > 0 {
-                let last_s = cstr_str(p.keys[(p.n - 1) as usize].as_ptr()).unwrap_or("");
+                let last_s = opt_cstr(p.keys[(p.n - 1) as usize].as_ptr()).unwrap_or("");
                 if parse_orphan_marker(last_s).is_some() {
                     break;
                 }
@@ -202,7 +202,7 @@ pub unsafe fn sift_rs_tier_sweep_key(
             rc_out.write(SIFT_TIER_OK);
             (&*gate, &mut *tally)
         };
-        let Some(ks) = cstr_str(key) else {
+        let Some(ks) = opt_cstr(key) else {
             return Ok(());
         };
         if key_part_parse(scope, ks).is_some() {

@@ -563,7 +563,7 @@ pub(crate) fn build_hot_vis(
     unsafe {
         let bytes = sift_snap_vis_bytes(snap);
         let xids = if bytes > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = sift_host_alloc(cx, ptr::null_mut(), bytes, 4, false, &mut eb);
             if p.is_null() {
                 return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
@@ -715,7 +715,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             *ok_out = false;
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
             sift_f2b_hook_cache_create_cx_in_current(
                 c"sift cache scope hot stream".as_ptr(),

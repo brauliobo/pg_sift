@@ -81,7 +81,7 @@ pub unsafe fn sift_tid_hash_alloc(
         };
         let total = (core::mem::size_of::<TidHashHdr>() as u64) + start_bytes + nrows * slot_bytes;
         sift_pg_base::guard::write_opt(len, total);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let hdr = sift_f2d_alloc_huge(ptr::null_mut(), total as usize, false, &mut eb)
             .cast::<TidHashHdr>();
         if hdr.is_null() {
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
     unsafe {
         let hdr = sift_tid_hash_alloc(nrows, ng, false, len);
         let cap = (nrows.max(1)) as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let bkt = sift_f2d_alloc_huge(
             ptr::null_mut(),
             cap * core::mem::size_of::<u32>(),
@@ -386,11 +386,9 @@ pub unsafe fn sift_rs_tid_hash_check(
         at = 0;
         while at < nrows {
             let n = (CHECK_CHUNK as u64).min(nrows - at);
-            let mut ieb = SiftErrBuf::zeroed();
+            let mut ieb = SiftErrBuf::default();
             let ist = sift_host_check_interrupts(&mut ieb);
-            if ist != SiftStatus::Ok {
-                return Err(err_from_buf(ist, &ieb));
-            }
+            sift_pg_base::pg::error::check_status(ist, &ieb)?;
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,

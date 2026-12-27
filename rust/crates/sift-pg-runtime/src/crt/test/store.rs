@@ -86,22 +86,16 @@ pub(super) fn truncate_tail_rs(
 ) -> CtResult<i64> {
     let mut before = 0u32;
     let st = rel_nblocks(index, &mut before, err);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     maint_lock(index, true, err)?;
     let st = unsafe {
         crate::guard::run_ffi(err, || sift_rs_f1_maint_truncate(index, PG_ELEVEL_NOTICE))
     };
     maint_unlock(index, true);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     let mut after = 0u32;
     let st = rel_nblocks(index, &mut after, err);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(i64::from(before) - i64::from(after))
 }
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
@@ -164,17 +158,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 let st = unsafe {
                     sift_rs_r3_store_orphans(idx.cast(), ptr::null_mut(), &mut orph, err)
                 };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 let mut ba = StoreBitmap::default();
                 ba.n0 = 1;
                 ba.p0 = orph;
                 let st = unsafe { ba.call(err) };
                 unsafe { bms_free(ba.p2.cast()) };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 n = ba.i0;
                 Ok(())
             });
@@ -286,9 +276,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut snap = ptr::null_mut();
             let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
             close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             let f = unsafe { (*snap).meta_u32(20) & SIFT_META_FAILURES_MASK };
             unsafe { sift_dir_free(snap) };
             Ok(Some(u64::from(f)))
@@ -619,17 +607,13 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
         if ext_first {
             let mut nb = 0u32;
             let st = rel_nblocks(idx.cast(), &mut nb, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             let mut ea = StoreWal::default();
             ea.p0 = idx;
             ea.n0 = 6;
             ea.n1 = nb + 1;
             let st = unsafe { ea.call(err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             unsafe { UnlockReleaseBuffer(ea.i0 as i32) };
         }
         let msg = c"raised under the extension lock".as_ptr().cast_mut();
@@ -664,9 +648,7 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
                     None,
                     err,
                 );
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
             "log" => {
                 let st = raise_ereport(
@@ -677,9 +659,7 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
                     None,
                     err,
                 );
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
             _ => return Err(ct_err("invalid kind", err)),
         }

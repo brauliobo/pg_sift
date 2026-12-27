@@ -128,11 +128,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 (*elem.add((k - npred) as usize)).col
             };
             let mut zp = ptr::null_mut();
-            let mut zeb = SiftErrBuf::zeroed();
+            let mut zeb = SiftErrBuf::default();
             let zst = sift_f2d_pin_zones_try(index, pin, leaf, &mut zp, &mut zeb);
-            if zst != SiftStatus::Ok {
-                return Err(err_from_buf(zst, &zeb));
-            }
+            sift_pg_base::pg::error::check_status(zst, &zeb)?;
             *zones.add(k as usize) = zp;
             if !zbl.is_null()
                 && leaf >= 0
@@ -148,11 +146,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && (*zbl.add(leaf)).is_null() {
                     let mut zp = ptr::null_mut();
-                    let mut zeb = SiftErrBuf::zeroed();
+                    let mut zeb = SiftErrBuf::default();
                     let zst = sift_f2d_pin_zones_try(index, pin, leaf as c_int, &mut zp, &mut zeb);
-                    if zst != SiftStatus::Ok {
-                        return Err(err_from_buf(zst, &zeb));
-                    }
+                    sift_pg_base::pg::error::check_status(zst, &zeb)?;
                     *zbl.add(leaf) = zp;
                 }
             }
@@ -161,11 +157,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.elem_dict_none = edn;
         for k in 0..(nelem as usize) {
             let mut none = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2d_elem_dict_none_try(index, part, elem.add(k), &mut none, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             *edn.add(k) = none;
         }
         let mut nspans: c_int = 0;
@@ -178,7 +172,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let keys_ptr = ptr::from_ref(&prr.keys);
             let plan_ptr = ptr::from_ref(&prr.plan).cast::<c_void>();
             let spans_ptr = ptr::from_mut(&mut prr.spans);
-            let mut seb = SiftErrBuf::zeroed();
+            let mut seb = SiftErrBuf::default();
             let sst = sift_rs_f2_granule_spans(
                 index,
                 part,
@@ -190,9 +184,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 &mut nspans,
                 &mut seb,
             );
-            if sst != SiftStatus::Ok {
-                return Err(err_from_buf(sst, &seb));
-            }
+            sift_pg_base::pg::error::check_status(sst, &seb)?;
         }
         prr.nspans = nspans;
         let (items, mut kept) = (prr.spans.items, 0u32);
@@ -219,7 +211,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             ptr::copy_nonoverlapping(cf, pcf, npred as usize);
             prr.part_cf = pcf;
             let mut cfilt_ok = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2d_part_cfilt_try(
                 index,
                 part,
@@ -233,20 +225,16 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 &mut cfilt_ok,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !cfilt_ok {
                 stats.granules_dict_skipped += i64::from(kept);
                 prr.nspans = 0;
                 return Ok(());
             }
             let mut skip = ptr::null_mut();
-            let mut skeb = SiftErrBuf::zeroed();
+            let mut skeb = SiftErrBuf::default();
             let skst = sift_f2d_skip_open_try(index, part, &mut skip, &mut skeb);
-            if skst != SiftStatus::Ok {
-                return Err(err_from_buf(skst, &skeb));
-            }
+            sift_pg_base::pg::error::check_status(skst, &skeb)?;
             prr.skip = skip;
             if !skip.is_null() {
                 let sq = pg_alloc(
@@ -264,7 +252,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                     let pdict = (*pcf.add(k)).part;
                     let pset = psets.add(k * SIFT_PRED_SET_SIZE).cast::<c_void>();
                     let mut sqk = ptr::null_mut();
-                    let mut qeb = SiftErrBuf::zeroed();
+                    let mut qeb = SiftErrBuf::default();
                     let qst = sift_f2d_skip_query_try(
                         skip,
                         cdef,
@@ -274,9 +262,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                         &mut sqk,
                         &mut qeb,
                     );
-                    if qst != SiftStatus::Ok {
-                        return Err(err_from_buf(qst, &qeb));
-                    }
+                    sift_pg_base::pg::error::check_status(qst, &qeb)?;
                     *sq.add(k) = sqk;
                 }
             }
@@ -414,7 +400,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             }
             if !zskip && nzt > 0 {
                 let schema = sift_f2d_col_rel_schema(index);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_f2d_prune_exclude_part_try(
                     index,
                     zt.cast::<c_void>(),
@@ -430,9 +416,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     &mut zskip,
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             if zskip {
                 stats.granules_zone_skipped += 1;
@@ -455,13 +439,11 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     let no_nulls = !zk.is_null() && (*zk.add(at as usize)).nnull == 0;
                     let mut kind: c_int = 0;
                     let mut res: c_int = 0;
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = sift_f2d_skip_probe_kind_try(
                         index, part, skip, sqk, at, no_nulls, &mut kind, &mut res, &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     if res == SIFT_SKIP_PRUNE {
                         if sift_f2d_skip_kind_is_bloom(kind) {
                             stats.granules_bloom_skipped += 1;

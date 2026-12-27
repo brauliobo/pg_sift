@@ -95,11 +95,9 @@ fn to_exec(n: *mut c_void, t: &mut ToExec) -> Result<*mut c_void, SiftError> {
         return Ok(ptr::null_mut());
     }
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let out = unsafe { to_exec_mut_cb(n, core::ptr::from_mut(t).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(out)
 }
 fn reads_late(n: *mut c_void, p: *mut c_void) -> Result<bool, SiftError> {

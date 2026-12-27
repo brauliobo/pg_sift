@@ -1,7 +1,7 @@
 use super::*;
 /// C-ABI mirror of `SiftScopeMergeSrc` (32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeMergeSrcC {
     pub meta: *const SiftScopeMetaC,
     pub gidx_shift: u32,
@@ -12,7 +12,7 @@ pub struct SiftScopeMergeSrcC {
 }
 /// C-ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeMergeJobC {
     pub spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pub pm: *const SiftScopePairMapC,
@@ -106,7 +106,7 @@ pub struct SiftScopeGranMaskC {
     pub all_lo: u32,
     pub all_hi: u32,
 }
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRefreshJobSnapC {
     pub old: *const SiftScopeMetaC,
     pub spec_ptr: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -336,7 +336,7 @@ pub struct SiftScopeMonthEntryC {
 }
 /// C-ABI mirror of `SiftScopeMonthTable`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeMonthTableC {
     pub n: u32,
     pub cap: u32,
@@ -377,7 +377,7 @@ pub struct SiftTopKOrderC {
 }
 /// C-ABI mirror of `SiftTopKHeap`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftTopKHeapC {
     pub n: u32,
     pub cap: u32,
@@ -406,7 +406,7 @@ pub struct SiftScopeTopKEntryWideC {
 }
 /// C-ABI mirror of `SiftScopeDict`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeDictC {
     pub n: u32,
     pub cap: u32,
@@ -464,7 +464,7 @@ pub struct SiftScopeAbsorbedCellC {
 }
 /// C-ABI mirror of `SiftScopeAbsorbed`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeAbsorbedC {
     pub nentries: u32,
     pub ndeltas: u32,
@@ -493,7 +493,7 @@ pub struct SiftScopeMemberSpanC {
 }
 /// C-ABI mirror of `SiftScopeOwners`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeOwnersC {
     pub pm: *const SiftScopePairMapC,
     pub pos: u64,

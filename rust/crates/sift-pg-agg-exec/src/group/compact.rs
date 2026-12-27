@@ -355,9 +355,7 @@ unsafe fn compact_str_fits(
     if !d_ptr.is_null() {
         let kd = unsafe { &*d_ptr };
         let st = unsafe { codes_of_part(c, g, kd, err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         if c.map_filled == kd.d.n {
             return Ok(true);
         }

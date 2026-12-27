@@ -11,7 +11,7 @@ use sift_pg_base::pg_leaf;
 pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
     unsafe {
         let l = *l_ptr;
-        let mut local_eb = SiftErrBuf::zeroed();
+        let mut local_eb = SiftErrBuf::default();
         if !live_check_rs(l.npages, l.nsb, l.nbits, &mut local_eb).is_ok() {
             pg_rs_call(l.index, |eb| {
                 raise_seg_corrupt(l.index, l.generation, eb_msg(&local_eb), eb)
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_live2_header(
                 h.cast(),
                 eb,
             ));
-            let mut local_eb = SiftErrBuf::zeroed();
+            let mut local_eb = SiftErrBuf::default();
             if !live2_header_check_rs(&*h, l.nsb, l.npages, l.nbits, &mut local_eb).is_ok() {
                 return raise_seg_corrupt(l.index, l.generation, eb_msg(&local_eb), eb);
             }
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_live2_region(
                 reg.as_mut_ptr().cast(),
                 eb,
             ));
-            let mut local_eb = SiftErrBuf::zeroed();
+            let mut local_eb = SiftErrBuf::default();
             if !live2_region_check_rs(
                 &hr,
                 sbidx,

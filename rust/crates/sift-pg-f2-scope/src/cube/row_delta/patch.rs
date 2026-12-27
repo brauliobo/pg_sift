@@ -111,9 +111,7 @@ unsafe fn finish_patch_plan(
                 }
             }
             pfree(patched);
-            if !status.is_ok() {
-                return Err(status);
-            }
+            status.into_result()?;
             return Ok(false);
         }
         sift_scope_keep_l2(p, l2);
@@ -366,7 +364,7 @@ unsafe fn patch_mem_node(
             }
             let was_pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
             let was_sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
-            let mut slice = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut slice = SiftScopeCubeAccC::default();
             let mut g_st = match init_sub_state_plain(l2_shape, l2_has_time, err) {
                 Ok(v) => v,
                 Err(st) => {
@@ -374,7 +372,7 @@ unsafe fn patch_mem_node(
                     break;
                 }
             };
-            status = scube_init_inner(slice.as_mut_ptr(), dl.spec_shape, err);
+            status = scube_init_inner(&raw mut slice, dl.spec_shape, err);
             if !status.is_ok() {
                 sift_scope_sub_state_free(&mut g_st);
                 break;
@@ -388,7 +386,7 @@ unsafe fn patch_mem_node(
                 err,
             );
             if !status.is_ok() {
-                sift_scube_free(slice.as_mut_ptr());
+                sift_scube_free(&raw mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -398,7 +396,7 @@ unsafe fn patch_mem_node(
             status = sift_f2a_gran_source_rows(src, gidx, gran_cx, rows, &mut map, err);
             if !status.is_ok() {
                 sift_f2a_mcxt_delete(gran_cx);
-                sift_scube_free(slice.as_mut_ptr());
+                sift_scube_free(&raw mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -426,7 +424,7 @@ unsafe fn patch_mem_node(
                     break;
                 }
                 if now_owned {
-                    status = scube_add_row_inner(slice.as_mut_ptr(), rb, r, map, dl.bin_cut, err);
+                    status = scube_add_row_inner(&raw mut slice, rb, r, map, dl.bin_cut, err);
                     if !status.is_ok() {
                         break;
                     }
@@ -443,7 +441,7 @@ unsafe fn patch_mem_node(
             }
             sift_f2a_mcxt_delete(gran_cx);
             if !status.is_ok() {
-                sift_scube_free(slice.as_mut_ptr());
+                sift_scube_free(&raw mut slice);
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
@@ -459,7 +457,7 @@ unsafe fn patch_mem_node(
                         *next_new_sid += 1;
                         s
                     };
-                    status = put_slice_swap(dl, sid, gidx, slice.as_ptr(), err);
+                    status = put_slice_swap(dl, sid, gidx, &raw const slice, err);
                     gref.slice_id = sid;
                 } else if !was_sliced {
                     gref.slice_id = SIFT_SCOPE_INLINE_SCAN;
@@ -467,7 +465,7 @@ unsafe fn patch_mem_node(
                     ok = false;
                 }
             }
-            sift_scube_free(slice.as_mut_ptr());
+            sift_scube_free(&raw mut slice);
             if rem_rows > 0 {
                 grans.push(g_st);
             } else {
@@ -493,9 +491,7 @@ unsafe fn patch_mem_node(
             &mut ok,
             err,
         );
-        if !status.is_ok() {
-            return Err(status);
-        }
+        status.into_result()?;
         Ok(ok)
     }
 }

@@ -85,13 +85,7 @@ pub(crate) fn ereport_err(
 ) -> Result<(), SiftError> {
     ereport_pg(PDL_ELEVEL_ERROR, code, msg, detail, hint)
 }
-#[inline]
-pub(crate) unsafe fn cstr_to_str<'a>(p: *const c_char) -> &'a str {
-    if p.is_null() {
-        return "";
-    }
-    unsafe { CStr::from_ptr(p).to_str().unwrap_or("") }
-}
+pub(crate) use sift_pg_base::guard::cstr_or_empty as cstr_to_str;
 #[inline]
 pub(crate) fn rel_oid(rel: *const c_void) -> u32 {
     sift_pdl_rel_oid(rel)

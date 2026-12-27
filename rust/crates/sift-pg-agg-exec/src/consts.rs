@@ -1,10 +1,8 @@
 #![cfg_attr(not(feature = "host-pg"), allow(dead_code))]
 pub use crate::shared::exec_consts::SIFT_AMEM_COUNT;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::AGGGEN_INIT;
 pub const AGGGEN_NULL: i64 = 2;
 pub const CMP_NO_ID: u32 = u32::MAX;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_ARENA_ALIGN;
 pub const SIFT_KEYTAB_NONE: u32 = u32::MAX;
 pub const SIFT_VK_AK_COUNT_STAR: u8 = 0;

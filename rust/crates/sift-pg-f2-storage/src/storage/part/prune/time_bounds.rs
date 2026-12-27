@@ -47,7 +47,7 @@ unsafe fn first_true(
         let mid = lo + (hi - lo) / 2;
         let mut z = CZone::default();
         let off = ((col as u64) * u64::from(ng) + u64::from(mid)) * zsz;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2d_part_read_sec_bytes_try(
                 rel,
@@ -59,9 +59,7 @@ unsafe fn first_true(
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if eval_zone_probe(probe, &z, k, flags) {
             hi = mid;
         } else {
@@ -154,7 +152,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
             if ksr.n_in_vals > 0 {
                 let mut zones = vec![CZone::default(); ng as usize];
                 let zbytes = (ng as u64) * (core::mem::size_of::<CZone>() as u64);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
@@ -164,9 +162,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     zones.as_mut_ptr().cast::<c_void>(),
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 let vals = slice::from_raw_parts(ksr.extra.in_vals, ksr.n_in_vals as usize);
                 let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
                 let (mut n, mut at) = (0usize, 0usize);

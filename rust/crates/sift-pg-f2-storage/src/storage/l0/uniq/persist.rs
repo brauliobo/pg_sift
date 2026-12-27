@@ -115,7 +115,7 @@ pub(crate) fn uniq_persist_load_impl(
         if bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES || !sift_r3_uniq_cache_room(bytes) {
             return Ok(false);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let copy = sift_r3_rb_alloc(cx, bytes, false, false, &mut eb).cast::<u64>();
         if copy.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));

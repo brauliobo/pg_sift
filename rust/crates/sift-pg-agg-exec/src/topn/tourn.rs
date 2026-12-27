@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_tourn_create(
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
         let mut rs = ptr::null_mut();
-        let mut inner_eb = sift_abi::SiftErrBuf::zeroed();
+        let mut inner_eb = sift_abi::SiftErrBuf::default();
         let st = sift_rs_tourn_create(spec, max_bytes, &mut rs, &mut inner_eb);
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &inner_eb));

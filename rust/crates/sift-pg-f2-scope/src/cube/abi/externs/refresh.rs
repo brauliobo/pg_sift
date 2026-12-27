@@ -315,7 +315,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
 pub unsafe fn sift_f2a_bld_register_run_cb(vb: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
         let b = &mut *vb;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = crate::host::sift_host_mcxt_register_cb(
             b.run_cx,
             crate::f2::cube::build_time::sift_scope_build_run_reset_cb,
@@ -330,7 +330,7 @@ pub unsafe fn sift_f2a_bld_register_key_cb(
     vb: *mut crate::cube::abi::RustScopeBuild,
     key_cx: *mut HostMemCtx,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let _ = crate::host::sift_host_mcxt_register_cb(
             key_cx,

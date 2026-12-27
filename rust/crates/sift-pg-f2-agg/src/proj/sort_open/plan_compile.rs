@@ -128,7 +128,7 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -
 #[inline]
 unsafe fn ps_node(n: *const c_void, strip: bool) -> CPgNodeView {
     unsafe {
-        let mut v: CPgNodeView = core::mem::zeroed();
+        let mut v = CPgNodeView::default();
         sift_pg_pp_node_view(n, strip, &mut v);
         v
     }
@@ -360,7 +360,7 @@ impl SortPlanCtx {
                             err,
                         );
                         return_on_error!(err, false);
-                        let mut pred: CSiftProjPred = core::mem::zeroed();
+                        let mut pred = CSiftProjPred::default();
                         let mut ok_p = false;
                         sift_r3_rs_proj_pred_of_key(
                             self.store,

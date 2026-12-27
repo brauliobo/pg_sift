@@ -533,9 +533,7 @@ pub(super) unsafe fn sb_bit_dirty(
             } else {
                 seg_live_dirty(&raw const l, seg.live.cast(), err)
             };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
         }
         let b = *seg.live.cast::<u8>().add(byte as usize);
         Ok(((b >> (idx % 8)) & 1) != 0)

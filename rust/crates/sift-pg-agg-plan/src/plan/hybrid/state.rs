@@ -15,7 +15,6 @@ pub const SIFT_HYB_OR: u32 = 4;
 pub const HC_VAR: u8 = 0;
 pub const HC_CTID: u8 = 1;
 pub const HC_SCORE: u8 = 2;
-#[allow(unused_imports)]
 pub use crate::abi::consts::INVALID_DSA_POINTER;
 /// C-ABI mirror of `SiftHybridStats` (`src/agg/planning.h`).
 #[repr(C)]

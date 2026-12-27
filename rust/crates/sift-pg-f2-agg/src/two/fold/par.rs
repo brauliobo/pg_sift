@@ -542,7 +542,7 @@ fn project_native(
 pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *mut SiftErrBuf) {
     unsafe {
         let cd = &(*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let mut o: CSiftF2GranOffer = core::mem::zeroed();
+        let mut o = CSiftF2GranOffer::default();
         o.g = f.g;
         o.gd = (&raw const f.gd).cast();
         ctx.pb = f.bind;
@@ -648,7 +648,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         let cd_ptr =
             &(*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let (cd, naggs) = (&*cd_ptr, (*ctx.outer_spec).naggs as usize);
-        let mut o: CSiftF2GranOffer = core::mem::zeroed();
+        let mut o = CSiftF2GranOffer::default();
         o.g = f.g;
         o.gd = (&raw const f.gd).cast();
         let mut off = 0u32;

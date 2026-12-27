@@ -276,9 +276,7 @@ pub unsafe fn col_track_entry_try(
 ) -> Result<*mut CColTrackEntry, SiftStatus> {
     let mut hc_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_track_context(&mut hc_res, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let served_cx = hc_res;
     let sq_p0: *mut c_void = ptr::null_mut();
     let sq_snapshot = unsafe { access::sift_cm_snapshot(sq_p0) };
@@ -295,20 +293,14 @@ pub unsafe fn col_track_entry_try(
     if needs {
         let mut idx_oid = 0u32;
         let st = unsafe { sift_rs_col_track_trigger_index(trigger, &mut idx_oid, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let mut ops = ptr::null();
         let st = unsafe { sift_rs_col_ops_of_major(SIFT_FORMAT_MAJOR as u16, &mut ops, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if idx_oid != 0 {
             let mut flags = access::CmIndexFlags::default();
             let st = unsafe { access::sift_cm_index_flags(idx_oid, 0, &mut flags, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             if flags.live {
                 let mut oc_res = ptr::null_mut();
                 let st = unsafe {
@@ -319,9 +311,7 @@ pub unsafe fn col_track_entry_try(
                         err,
                     )
                 };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
                 if !oc_res.is_null() {
                     let idx = oc_res;
                     if unsafe { sift_col_is_index(idx.cast()) } {
@@ -359,9 +349,7 @@ pub unsafe fn col_track_entry_try(
                     err,
                 )
             };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
         }
     }
     Ok(entry)

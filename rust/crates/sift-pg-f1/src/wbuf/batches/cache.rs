@@ -358,7 +358,7 @@ unsafe fn cwbuf_batches_shared_impl(
     stamp: *mut u32,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let tmp =
             crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
         let old = sift_r3_mcxt_switch(tmp);

@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mut c_void) {
-    let mut w: CParWorker = unsafe { core::mem::zeroed() };
+    let mut w = CParWorker::default();
     let mut wc = ParWorkerCleanup {
         parent: ptr::null_mut(),
         cx: ptr::null_mut(),
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                         eb,
                     )
                 });
-                let mut mem: CMemTracker = core::mem::zeroed();
+                let mut mem = CMemTracker::default();
                 let mut pb = SiftScopePoolBudgetC {
                     used: 0,
                     peak: 0,
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                 );
                 open_merge_readers(sh, w.parts.cast(), (*sh).nparticipants, &mut mr);
                 RANGE_DONE_PGSTAT.with(|c| c.set((*sh).merge_plan.report_ranges));
-                let mut job: SiftScopeMergeJobC = core::mem::zeroed();
+                let mut job = SiftScopeMergeJobC::default();
                 job.spec = (&raw mut wspec).cast();
                 job.pm = &mut pm;
                 job.range_done = range_done_cb as *const c_void;
@@ -245,7 +245,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
             ptr::write_bytes((*ldr).parts.cast::<u8>(), 0, parts_sz);
             sift_pg_w6b_sfs_init((*sh).fileset.as_mut_ptr().cast(), ldr.cast());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let pool = sift_host_alloc(
             sift_pg_w6b_top_xact_mcxt(),
             ptr::null_mut(),
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                     eb,
                 )
             });
-            let mut mem: CMemTracker = core::mem::zeroed();
+            let mut mem = CMemTracker::default();
             sift_pg_w6b_mem_init_sub(
                 &mut mem,
                 c"scope_par_merge".as_ptr(),
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             lspec.mem_budget = merge_budget as u64;
             lspec.pool_limit = sift_f2s_obj_limit().min(merge_budget as u64 / 8);
             lspec.pool_budget = &mut pb;
-            let mut flat_wr: SiftScopeWriteC = core::mem::zeroed();
+            let mut flat_wr = SiftScopeWriteC::default();
             if lspec.output.is_null() && !out.is_null() {
                 flat_wr.append = sift_scope_write_flat as *const c_void;
                 flat_wr.arg = out.cast();
@@ -550,7 +550,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 lspec.output = &mut flat_wr;
             }
             let mut peak = 0u64;
-            let mut job: SiftScopeMergeJobC = core::mem::zeroed();
+            let mut job = SiftScopeMergeJobC::default();
             job.spec = (&raw mut lspec).cast();
             job.pm = par.pm.cast_mut();
             job.src = mr.src;

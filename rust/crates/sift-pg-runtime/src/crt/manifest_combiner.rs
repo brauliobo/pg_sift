@@ -6,12 +6,9 @@ pub use crate::shm::combiner::{CCombArena, CCombHdr};
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SIFT_MC_QUEUES: usize = 512;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_MC_MAX_BATCH;
 pub const SIFT_MC_GATHER_SPINS: u32 = 8000;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_MC_MAX_RELEASE;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

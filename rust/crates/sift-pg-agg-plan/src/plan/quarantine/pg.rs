@@ -204,7 +204,7 @@ pub unsafe fn quar_host_hook_xact() {
 unsafe fn index_ident_str(index: *mut HostRel) -> String {
     unsafe {
         let mut r = EntryQuarantineWorker::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         r.i32s_0 = 2;
         r.p0 = index.cast();
         let _ = r.call(&mut eb);
@@ -431,7 +431,7 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     rel: rf.u32s_2,
                 };
                 let name = CStr::from_ptr(rf.p1.cast()).to_string_lossy().into_owned();
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = flag_index_core(index.cast(), &mut eb);
                 if st != SiftStatus::Ok {
                     let (sqlcode, _) = core_clear_saved_err(false);

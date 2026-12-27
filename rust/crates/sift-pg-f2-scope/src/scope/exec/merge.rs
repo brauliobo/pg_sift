@@ -568,9 +568,7 @@ fn build_row_cube(
     unsafe {
         let mut cube = SiftScopeCubeAccC::default();
         let st = pg_merge_scube_init(&mut cube, shape, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         cube.row_count = row.count;
         if nmeas > 0 && !cube.leaf.is_null() {
             ptr::copy_nonoverlapping(row.leaf.as_ptr(), cube.leaf, nmeas);

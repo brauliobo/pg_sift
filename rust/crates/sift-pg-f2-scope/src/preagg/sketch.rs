@@ -18,7 +18,7 @@ pub use sift_pg_f2_storage::host::SiftPreaggSketchRef;
 const _: () = assert!(size_of::<SiftPreaggSketchRef>() == 8);
 #[inline]
 unsafe fn alloc_in_cx(cx: *mut HostMemCtx, bytes: usize) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, false, &mut eb) }
 }
 #[unsafe(no_mangle)]

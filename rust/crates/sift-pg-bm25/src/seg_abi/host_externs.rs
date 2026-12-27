@@ -1,5 +1,4 @@
 use super::*;
-#[allow(unused_imports)]
 pub(crate) use crate::dispatch::io::seg_bad_format_err;
 pub(crate) use crate::dispatch::io::{
     seg_bump_dead_windows, seg_call_attr_close, seg_call_attr_fetch, seg_call_bulkdelete_cb,
@@ -12,7 +11,6 @@ pub(crate) use crate::dispatch::io::{
     seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt,
     seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
 };
-#[allow(unused_imports)]
 pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 use crate::{SIFT_CT_AUTO, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};

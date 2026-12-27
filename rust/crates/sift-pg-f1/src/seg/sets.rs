@@ -485,7 +485,7 @@ unsafe fn set_open(
             o = sift_cseg_sets_find(seg.cast(), col).cast();
         }
         if o.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let cx = create_small_mcxt(s.mcxt, c"sift cache small-set summaries")?;
             o = host_alloc(cx, size_of::<SetsOpenC>(), 8, true).cast();
             let mut dummy_len = 0u32;
@@ -628,7 +628,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
                 or.mnext = ((slot + 1) % SET_MEMO_N) as c_int;
             }
         }
-        let mut tmp: SiftCSetC = core::mem::zeroed();
+        let mut tmp = SiftCSetC::default();
         for u in ulo..uhi {
             let wi = (u as usize) / 64;
             let bit = 1u64 << (u % 64);

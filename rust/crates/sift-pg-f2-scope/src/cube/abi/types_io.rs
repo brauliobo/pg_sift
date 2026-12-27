@@ -419,7 +419,7 @@ pub struct SiftParShardFooterC {
 }
 /// C-ABI mirror of `SiftEmit` (792 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftEmitC {
     pub hdr: SiftScopeMetaHeaderC,
     pub map_meas: *const c_void,

@@ -65,7 +65,7 @@ pub(crate) fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Resul
             *slot = ptr::null_mut();
         }
         if (*slot).is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, false, false, &mut eb)
                 .cast::<u32>();
             if p.is_null() {

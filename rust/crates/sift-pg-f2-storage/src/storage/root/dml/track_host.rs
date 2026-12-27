@@ -74,7 +74,7 @@ impl TrackTargetRs {
     unsafe fn release_pg(&mut self) {
         if !self.slot.is_null() || !self.estate.is_null() {
             unsafe {
-                let _ = leaf::f2r_free_track(self.slot, self.estate, &mut SiftErrBuf::zeroed());
+                let _ = leaf::f2r_free_track(self.slot, self.estate, &mut SiftErrBuf::default());
             }
             self.slot = ptr::null_mut();
             self.estate = ptr::null_mut();

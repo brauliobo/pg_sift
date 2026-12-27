@@ -43,7 +43,6 @@ use crate::host::types::{CSiftDvRec, SiftCUnitViewC};
 unsafe extern "C" {
     static mut sift_col_gkept_stat: [i64; 4];
     static mut sift_col_gdead_stat: [i64; 4];
-    static mut sift_cseg_dict_blocks: u64;
     static mut sift_test_wbuf_key_leaf: c_int;
 }
 use crate::test::misc::cstr_arg;
@@ -828,7 +827,8 @@ pub(crate) fn sift_cm_scope_buffer(
                 g[0] as usize,
                 g[1] as usize,
                 g[2] as usize,
-                unsafe { sift_cseg_dict_blocks } as usize,
+                super::gucs::sift_cseg_dict_blocks.load(core::sync::atomic::Ordering::Relaxed)
+                    as usize,
             ]
         };
         let out = crate::test::misc::res_row(fcinfo, &v, &[false; 4])?;

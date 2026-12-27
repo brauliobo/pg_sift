@@ -398,7 +398,7 @@ unsafe fn ht_rebuild(
         while ncap < n * 2 {
             ncap *= 2;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let nht = sift_host_alloc(
             cx,
             ptr::null_mut(),
@@ -507,7 +507,7 @@ unsafe fn epoch_ensure_raw(
         if *nbuckets == *cap {
             let old_cap = (*cap).max(0) as usize;
             let new_cap = (old_cap.saturating_mul(2).max(8)).min(PG_MAX_ALLOC_SIZE / elem_sz);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let new_items =
                 sift_host_alloc(cx, ptr::null_mut(), new_cap * elem_sz, 0, false, &mut eb)
                     .cast::<u8>();
@@ -584,7 +584,7 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(
             return ptr::null_mut();
         };
         if sr.preagg.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = sift_host_alloc(
                 esr.cx,
                 ptr::null_mut(),

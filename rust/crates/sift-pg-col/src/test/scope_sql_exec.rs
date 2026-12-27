@@ -42,9 +42,7 @@ const SHARE_UPDATE_EXCL_I: c_int = 4;
 const SHARE_LOCK_I: c_int = 5;
 const EXCL_LOCK_I: c_int = 7;
 const ACCESS_EXCL_I: c_int = 8;
-#[allow(unused_imports)]
 use crate::abi::consts::PG_ERROR;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SEG_WBUF_OPEN;
 use crate::abi::consts::{SIFT_CONN_OK, SIFT_MAINT_LOCK_BLKNO};
 use crate::common::SIFT_SCOPE_JOURNALS;

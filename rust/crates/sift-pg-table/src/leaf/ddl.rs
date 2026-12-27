@@ -33,15 +33,11 @@ use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_F4;
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_NUM64;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_UUID;
 const SIFT_COLID_HEADERLESS: u8 = 1 << 0;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SEC_SCHEMA;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS;
 const AT_ADD_COLUMN: u32 = 1;
 const DDL_AT_REMOVE_NOT_NULL: u32 = 2;
@@ -68,7 +64,7 @@ fn alloc_cx(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));

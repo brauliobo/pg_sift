@@ -64,7 +64,7 @@ pub struct CPreaggDirtyRange {
 const _: () = assert!(size_of::<CPreaggDirtyRange>() == 16);
 /// C-ABI mirror of `SiftPreaggSplitOut` (64 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggSplitOut {
     pub carried: *mut u8,
     pub ncarried: c_int,

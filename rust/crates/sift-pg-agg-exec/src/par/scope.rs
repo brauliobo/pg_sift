@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             let heap = c_try(|| table_open(rinfo[0] as u32, 1))?;
             let ops = c_try(|| sift_store_ops_require((*sp).relid, false))?
                 .cast::<crate::abi::win_topn::CSiftStoreOps>();
-            let mut src: CSiftAggScanSrc = core::mem::zeroed();
+            let mut src = CSiftAggScanSrc::default();
             src.spec = sp;
             src.heap = heap;
             src.index = idx;

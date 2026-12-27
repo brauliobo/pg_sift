@@ -58,7 +58,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
 
 pub(crate) fn sift_f2v_check_interrupts() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
 }
 
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
     out: *mut SiftDropResult,
 ) {
     run_pg_out(ptr::null_mut(), (), || {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut p_op = CTierPgOp {
             n0: 4,
             s0: c"sift.drop_parts_before()".as_ptr(),

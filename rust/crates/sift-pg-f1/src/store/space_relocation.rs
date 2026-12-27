@@ -1,6 +1,5 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
-    pub(crate) use crate::c::sift_host_free;
+
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::dml::core_orch::sift_tbl_rel;
     pub(crate) use crate::host::sift_log_maint;
@@ -20,10 +19,10 @@ pub(crate) mod prelude {
         GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE,
         PG_ELEVEL_ERROR, PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress,
         SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA,
-        SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnlockPage,
+        SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK,
         UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free, check_interrupts,
         check_page_rs, cond_lock_page, current_mcxt, lock_page, page_set_used, raise_ereport,
-        read_buf_op, rel_info, rel_name_string, rel_nblocks, sift_cseg_close, sift_cseg_live_rows,
+        rel_info, rel_name_string, rel_nblocks, sift_cseg_close, sift_cseg_live_rows,
         sift_cseg_preagg_bytes, sift_cseg_ver_range, sift_maint_standby_info, sift_maint_unlock,
         sift_maintenance_busy, sift_tbl_seg_unfrozen, switch_mcxt, unlock_page, visit_phase,
     };
@@ -50,7 +49,7 @@ pub(crate) mod prelude {
     pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::pg::INVALID_BUFFER;
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::SiftSegKind;
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
@@ -373,7 +372,7 @@ pub(crate) fn cut_say_truncated_rs(
     freed: u32,
     online: bool,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut nblks = 0u32;
     let _ = rel_nblocks(rel, &mut nblks, &mut eb);
     let rname = rel_name_string(rel);
@@ -387,7 +386,7 @@ pub(crate) fn cut_say_truncated_rs(
     let _ = raise_ereport(i64::from(elevel), 0, &msg, None, None, &mut eb);
 }
 pub(crate) fn cut_say_relocated_rs(rel: *mut sift_abi::HostRel, elevel: i32, bytes: u64) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rname = rel_name_string(rel);
     let sz = fmt_bytes_str(bytes);
     let msg = format!(
@@ -404,7 +403,7 @@ pub(crate) fn cut_say_skipped_rs(
     waited: i32,
     more: i64,
 ) -> u16 {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rname = rel_name_string(rel);
     let ws = unsafe { CStr::from_ptr(what) }.to_string_lossy();
     let fmt_blk = |b: i64| fmt_bytes_str(b.max(0) as u64 * SIFT_BLCKSZ as u64);

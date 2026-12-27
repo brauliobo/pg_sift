@@ -676,7 +676,7 @@ pub unsafe fn rebal_morsels(
         if tw == 0 {
             return Ok(());
         }
-        let mut pl: CSiftMorselLanePlan = core::mem::zeroed();
+        let mut pl = CSiftMorselLanePlan::default();
         sift_morsel_lane_plan_init((&raw mut pl).cast(), (*q).n_lanes, (*q).total, tw);
         for i in 0..(*pn).plan.nrefs {
             let r = &*par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i);

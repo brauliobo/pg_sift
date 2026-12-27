@@ -136,7 +136,7 @@ pub struct CSiftMaintInputs {
     pub bytes: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CMemTracker {
     pub name: *const c_char,
     pub root_cx: *mut HostMemCtx,

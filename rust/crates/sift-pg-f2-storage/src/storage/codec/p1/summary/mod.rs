@@ -154,7 +154,7 @@ pub(crate) fn dict_set_insert_id(
         if cs.dict_n == cs.dict_cap {
             let ncap = cs.dict_max.min(cs.dict_cap * 2);
             unsafe fn repalloc_t<T>(slot: &mut *mut T, n: usize) -> Result<(), SiftError> {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let p = unsafe {
                     sift_host_realloc(
                         (*slot).cast(),

@@ -131,11 +131,9 @@ unsafe extern "C" fn tablesample_walk_cb(
 }
 fn run_tablesample_walk(n: *mut c_void, w: &mut TablesampleWalk) -> Result<bool, SiftError> {
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let res = unsafe { tablesample_walk_cb(n, core::ptr::from_mut(w).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(res)
 }
 pub fn query_has_tablesample(
@@ -288,11 +286,9 @@ unsafe extern "C" fn strip_nulling_cb(
 }
 fn run_strip_nulling(n: *mut c_void, c: &mut StripNullingCtx) -> Result<*mut c_void, SiftError> {
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let out = unsafe { strip_nulling_cb(n, core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(out)
 }
 pub fn op_strict(opno: u32) -> Result<bool, SiftError> {

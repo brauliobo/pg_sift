@@ -553,7 +553,7 @@ pub(super) fn preagg_wire_op(
             next.total_slack_bytes = 0;
             let mut guard: CSiftUncommittedGuard = zeroed();
             let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for i in 0..ledger.n {
                 let mut rec: SiftDerivedRecord = zeroed();
                 let mut gc = F2tCall::default().p(0, (&raw const ledger).cast_mut());

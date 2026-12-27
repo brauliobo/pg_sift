@@ -29,11 +29,8 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_F2_GATE_SCAN_VIEW;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_SKIP_PRUNE;
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftGranuleDict as CSiftGranuleDict};
 #[repr(C)]
@@ -111,7 +108,7 @@ pub unsafe fn sift_rs_f2_prune_new(
         }
         let raw = Box::into_raw(st);
         let cur = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_host_mcxt_register_cb(cur, prune_drop_cb, raw.cast(), &mut eb);
         raw.cast()
     }

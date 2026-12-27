@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #[cfg(feature = "host-pg")]
 pub mod dimension_groups;
 use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, CScopePlan};

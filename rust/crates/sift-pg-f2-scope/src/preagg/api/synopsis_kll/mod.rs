@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_preagg_summary_open(
                 c"The derived list header is truncated.".as_ptr(),
             );
         }
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
+        let mut hdr = CDerivedListHdr::default();
         sift_part_read_section_bytes(
             rel,
             part,
@@ -650,7 +650,7 @@ unsafe fn kll_fold_part(
         let csz = cd.cell_size() as usize;
         let sk_base = cd.refs_offset();
         for g in g0..g1 {
-            let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+            let mut gran = CPreaggGran::default();
             sift_host_preagg_check_interrupts();
             sift_preagg_gran_read(index, pp, 0, g, &mut gran);
             for c in 0..gran.ncells {

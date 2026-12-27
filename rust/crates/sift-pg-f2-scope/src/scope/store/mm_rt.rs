@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: *const c_void, ms_list: *cons
         let c = &*c_ptr.cast::<CScopeCfgFull>();
         let bs = base_measures_of(c);
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_pg_mm_match_list(c_ptr.cast(), bs, ms_list, &mut ok, &mut eb);
         ok
     }
@@ -365,9 +365,7 @@ pub(crate) unsafe fn for_each_map_granule(
             }
         }
         let _ = sift_host_pg_mcxt_delete(cx, err);
-        if status != SiftStatus::Ok {
-            return Err(status);
-        }
+        status.into_result()?;
         Ok(ok)
     }
 }

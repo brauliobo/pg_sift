@@ -1,7 +1,6 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use crate::abi::src::SiftF1SrcC;
-    pub(crate) use crate::abi::ws::{SiftAggBatchC, SiftColUnitC, SiftF1RelC};
+    pub(crate) use crate::abi::ws::{SiftColUnitC, SiftF1RelC};
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::core::batch::sift_cbatch_create;
@@ -22,7 +21,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::core::xstamp::{SiftXStampC, sift_xstamp_pack, sift_xstamp_union};
     pub(crate) use crate::host::sift_log_maint;
     pub(crate) use crate::host::{sift_col_marks_take, sift_reads_pending};
-    pub(crate) use crate::lane::ops::lane_read_locked_rs;
+
     pub(crate) use crate::pagg::reader_preagg::sift_src_preagg_spec;
     pub(crate) use crate::store::dirchain::{sift_dirchain_leaf_cap, sift_rs_f1_dirchain_read};
     pub(crate) use crate::store::entry::sift_dirchain_parts;
@@ -30,7 +29,7 @@ pub(crate) mod prelude {
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset,
         PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
         RecoveryInProgress, SIFT_PT_WBUFDATA, STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK,
-        UnlockReleaseBuffer, check_page_rs, current_mcxt, raise_ereport, rel_info, rel_name_string,
+        UnlockReleaseBuffer, current_mcxt, raise_ereport, rel_info, rel_name_string,
         relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
@@ -42,14 +41,13 @@ pub(crate) mod prelude {
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
-    pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+
     pub(crate) use sift_abi::col::SIFT_COLS_STR;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp};
-    pub(crate) use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 }
 use self::prelude::*;
 pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
@@ -250,7 +248,7 @@ pub unsafe extern "C" fn sift_dir_parts_read(
             *segs = s.segs_ptr().cast_mut();
             return 0;
         }
-        let mut chain: CSiftDirChain = core::mem::zeroed();
+        let mut chain = CSiftDirChain::default();
         let mut n = 0;
         sift_pg_base::pg::frame::pg_result(index, || {
             sift_rs_f1_dirchain_read(

@@ -39,9 +39,7 @@ pub const SIFT_SHRED_ASTEXT: c_int = 7;
 
 pub const SIFT_SHRED_ABSENT: u8 = 0;
 pub const SIFT_SHRED_NULL: u8 = 1;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_SHRED_OVERFLOW;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_SHRED_VALUE;
 
 pub const SIFT_SHRED_OVF_SHAPE: u32 = 0x01;
@@ -236,7 +234,7 @@ pub const fn is_textual(ty: c_int) -> bool {
 
 #[inline]
 pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc` catches host OOM/errors in `eb`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
@@ -250,7 +248,7 @@ pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_
 
 #[inline]
 pub fn regrow(sh: &CSiftShred, p: *mut c_void, size: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: either reallocates `p` or allocates in `sh.mcxt` with host error capture.
     let q = unsafe {
         if p.is_null() {

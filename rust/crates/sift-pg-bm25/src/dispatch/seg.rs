@@ -291,7 +291,7 @@ pub(crate) unsafe fn seg_sr_read(
 }
 #[inline]
 pub(crate) unsafe fn seg_sr_unlock(sr: *mut CSiftStreamReader) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
             #[cfg(feature = "host-pg")]
@@ -303,7 +303,7 @@ pub(crate) unsafe fn seg_sr_unlock(sr: *mut CSiftStreamReader) {
 }
 #[inline]
 pub(crate) unsafe fn seg_sr_release(sr: *mut CSiftStreamReader) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
             #[cfg(feature = "host-pg")]

@@ -281,9 +281,7 @@ pub(crate) fn dir_parts_srf_rs(
 ) -> CtResult<i32> {
     let mut snap = ptr::null_mut();
     let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     let np = unsafe { sift_dir_parts_read(index, snap, segs, parts) };
     srf_init(fcinfo, err)?;
     Ok(np)
@@ -399,9 +397,7 @@ pub(super) fn run_dir_edit(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u6
         };
         maint_unlock(idx.cast(), false);
         close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(arg.first_gen)
     }
 }
@@ -476,7 +472,7 @@ pub(super) fn run_dir_read_stale(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRes
         let (root, ver) = (*s.chain, u64::from(s.version) + 1);
         sift_dir_free(snap);
         let mut segs = ptr::null_mut();
-        let mut chain: CSiftDirChain = core::mem::zeroed();
+        let mut chain = CSiftDirChain::default();
         let mut n = 0;
         let st = crate::guard::run_ffi(err, || {
             sift_rs_f1_dirchain_read(
@@ -601,9 +597,7 @@ pub(super) fn run_dir_nest(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u6
     let st = dir_update_rs(idx.cast(), &chg, err);
     maint_unlock(idx.cast(), false);
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(arg.first_gen)
 }
 pub(super) fn run_dir_nested(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
@@ -669,7 +663,7 @@ pub(super) fn run_dir_prefix(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
         }
         srf_init(fc.cast(), err)?;
         let s = &*snap;
-        let mut chain: CSiftDirChain = core::mem::zeroed();
+        let mut chain = CSiftDirChain::default();
         let (mut segs, mut n) = (ptr::null_mut(), 0);
         if s.nchain > 0 {
             let st = crate::guard::run_ffi(err, || {
@@ -764,9 +758,7 @@ pub(super) fn run_dir_check(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u
         );
         UnlockReleaseBuffer(mb);
         close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(nchain as u64)
     }
 }

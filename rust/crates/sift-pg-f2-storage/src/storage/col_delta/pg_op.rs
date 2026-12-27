@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c
                 sift_f2st_phase_visit(90 + tag - 1);
             }
         } else if kind == 1 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             pg_try_into_err(&mut eb, move || match tag {
                 1 => sift_cd_pg_locate_gate(),
                 2 => sift_cd_pg_moved_gate(),

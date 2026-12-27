@@ -116,7 +116,7 @@ impl RsAnalyzer {
             return n as i32;
         }
         let mut out_len: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_host_ts_stem(
                 self.ts,

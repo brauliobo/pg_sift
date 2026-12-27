@@ -23,7 +23,7 @@ use crate::f2::storage::build::scan::{
 use crate::f2::storage::col_delta::{
     CPlanSnapshotPrefix, McxtRestoreGuard, check_interrupts, run_pg, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_filter_spans;
 use crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_dead;
@@ -35,7 +35,7 @@ use crate::host::{sift_f2_row_verdict, sift_f2_scan_used_cols};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
 #[allow(clippy::too_many_arguments)]
@@ -247,13 +247,11 @@ pub(crate) unsafe fn scan_slab_impl(
 ) -> Result<(), SiftError> {
     let cur = cur_mcxt();
     let mut slab_cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_r3_host_alloc_exact_cx(cur, c"sift f2 scan slab".as_ptr(), &mut slab_cx, &mut eb)
     };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     struct SlabCxGuard(*mut c_void);
     impl Drop for SlabCxGuard {
         fn drop(&mut self) {

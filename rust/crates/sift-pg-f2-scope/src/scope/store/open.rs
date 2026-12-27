@@ -107,7 +107,7 @@ impl Host {
         &self,
         f: impl FnOnce(*mut F2bScopeOpen, *mut SiftErrBuf) -> SiftStatus,
     ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = f(self.0, &mut eb);
         status_to_err(st, &eb)
     }

@@ -182,7 +182,7 @@ pub(crate) unsafe fn col_index(
                 UN_CLS_I64
             };
             {
-                let mut uc: CUnCol = core::mem::zeroed();
+                let mut uc = CUnCol::default();
                 uc.leaf = leaf;
                 uc.cls = cls;
                 uc.typid = UN_OID_BOOL;
@@ -214,7 +214,7 @@ pub(crate) unsafe fn col_index(
         let d = &*sch.cols.add(leaf as usize);
         if jtype {
             {
-                let mut uc: CUnCol = core::mem::zeroed();
+                let mut uc = CUnCol::default();
                 uc.leaf = leaf;
                 uc.cls = UN_CLS_TEXT;
                 uc.jtype = true;
@@ -233,7 +233,7 @@ pub(crate) unsafe fn col_index(
             return SiftStatus::Ok;
         }
         {
-            let mut uc: CUnCol = core::mem::zeroed();
+            let mut uc = CUnCol::default();
             uc.leaf = leaf;
             uc.cls = unnest_class_of_oid(c.typid);
             uc.month = month;

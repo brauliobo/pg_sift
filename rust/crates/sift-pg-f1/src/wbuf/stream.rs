@@ -1,7 +1,7 @@
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
 use crate::c::sift_host_mem_budget_bytes;
 use crate::common::host_out;
-use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc, pg_free};
+use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
@@ -117,7 +117,7 @@ unsafe fn stream_next_impl(
             return Ok(false);
         };
         let sb = rec_sb(first_p);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         cbatch_reset_try(b, sb)?;
         while let Some((rec_p, rec_len)) = cur {
             if rec_sb(rec_p) != sb {
@@ -132,13 +132,11 @@ unsafe fn stream_next_impl(
                 payload: rec_p.add(REC_HEAD),
                 len: rec_len - REC_HEAD,
             };
-            let mut row: SiftColRowC = core::mem::zeroed();
+            let mut row = SiftColRowC::default();
             wbuf_decode_row_impl(&mut *s.r, &raw, &mut row)?;
             let st = cbatch_add_try(b, &row, &mut eb);
             pg_free(rec_p);
-            if !st.is_ok() {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             cur = sort_next(s)?;
         }
         Ok(true)
@@ -292,12 +290,10 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
 pub unsafe fn sift_rs_cwbuf_stream_close(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
     unsafe {
         let (ts, cx) = ((*s).ts, (*s).cx);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = tuplesort_end_try(ts, &mut eb);
         sift_r3_mcxt_delete(cx);
-        if !st.is_ok() {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }

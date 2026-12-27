@@ -20,12 +20,10 @@ pub(crate) fn href_chain_read_impl(
     bad_blk_out: *mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut apg = ptr::null();
         let rc = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB, &mut apg, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let is_dir = sift_l0_page_is_dir(apg);
         sift_r3_l0h_io_rdunlock(io, tail);
         if is_dir {
@@ -76,9 +74,7 @@ pub(crate) fn href_chain_read_impl(
         while blk != INVALID_BLOCK_NUMBER && why.is_null() {
             let (cur, mut pg) = (blk, ptr::null());
             let rc = sift_r3_l0h_io_rdlock_try(io, cur, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if segs.len() == seg_max {
                 why = c"the chain is longer than a chain can be".as_ptr();
             } else if let Some(w) = href_verify(pg) {
@@ -158,7 +154,7 @@ pub unsafe fn sift_r3_l0_href_submit(
     let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
     *applied = 0;
     let mut done = 0u32;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     while done < n {
         let take = (n - done).min(max_refs);
         let mut result = 0u32;
@@ -176,9 +172,7 @@ pub unsafe fn sift_r3_l0_href_submit(
                 &mut eb,
             )
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if result != SIFT_L0_GC_APPLIED {
             *out = result;
             return Ok(());
@@ -225,12 +219,10 @@ pub unsafe fn sift_r3_l0_href_append(
         let mut entry = [0u64; 24];
         let mut tv = [0u64; 36];
         let mut head = INVALID_BLOCK_NUMBER;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         loop {
             let rc = sift_host_check_interrupts(&mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut applied = 0u32;
             let mut hot = SIFT_L0_NOT_HOT;
             if hot_ok {
@@ -353,14 +345,10 @@ pub unsafe fn sift_r3_l0_href_append(
         let mut watchdog = false;
         let rc = sift_r3_l0h_seal_if_full_try(rel, part_id, tail, &mut watchdog, &mut eb);
         sift_r3_l0_part_lock_release(rel, part_id, 0);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if first || watchdog {
             let rc = sift_r3_l0h_request_flush_try(rel, part_id, key_lo, watchdog, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         *out = SIFT_L0_APPENDED;
         Ok(())

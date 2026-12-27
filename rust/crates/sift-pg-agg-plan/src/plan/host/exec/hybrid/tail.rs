@@ -1,6 +1,6 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
-use crate::plan::host::{invoke, operations, pg};
+use crate::plan::host::{invoke, pg};
 pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] != 4 {
         return Ok(false);

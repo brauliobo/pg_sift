@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
         crate::scope::store::scope_write_bytes(out, &SIFT_SCOPE_OPT_VAR_BIT.to_le_bytes())?;
         let mut raw_buf: Vec<u8> = Vec::new();
         let mut comp_buf: Vec<u8> = Vec::new();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for ent in &mut ents {
             crate::pg::check_interrupts()?;
             let rlen = ent.raw_len;

@@ -55,7 +55,7 @@ fn pack_aux_subs(
     };
     let mut patch = CScopeSubIndexPatch::default();
     let mut plen = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let (oo, ol, os, orl) = if old_ctree.is_null() {
         (0, 0, 0, 0)
     } else {
@@ -424,7 +424,7 @@ pub(crate) fn pack_tail_and_patch(
         }
         cth.chunks_off = chunks_off;
         let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
-            let mut peb = SiftErrBuf::zeroed();
+            let mut peb = SiftErrBuf::default();
             let st = sift_f2b_hook_write_at_or_si(out, off, ptr_data, plen, &mut peb);
             status_to_err(st, &peb)
         };

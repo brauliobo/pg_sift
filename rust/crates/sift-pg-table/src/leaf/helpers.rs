@@ -76,7 +76,7 @@ pub fn register_mcxt_drop_box<T>(
 ) -> Result<*mut T, SiftError> {
     unsafe {
         let raw = Box::into_raw(val);
-        let mut ceb = SiftErrBuf::zeroed();
+        let mut ceb = SiftErrBuf::default();
         let st = sift_host_mcxt_register_cb(cx, cb, raw.cast(), &mut ceb);
         if st != SiftStatus::Ok {
             drop(Box::from_raw(raw));
@@ -91,7 +91,7 @@ pub fn copy_bytes_in_cx(
     len: usize,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let dst = sift_host_alloc(cx.cast(), ptr::null_mut(), len.max(1), 8, false, &mut eb);
         if dst.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -236,7 +236,7 @@ pub fn dsm_attach_or_create(
 ) -> *mut c_void {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if create {
             let _ = sift_rs_dsm_try(name, size, init, false, 0, &mut raw, &mut eb);
         } else {

@@ -47,9 +47,7 @@ unsafe fn gpu_format(
             eb,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(supported)
 }
 unsafe fn granule_location(
@@ -68,9 +66,7 @@ unsafe fn granule_location(
             eb,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((generation, group as u32))
 }
 unsafe fn covered_gens(
@@ -205,9 +201,7 @@ unsafe fn agg_gpu_agg_inner(
                 .ptrs((sp.filter,))
                 .integers(&[i64::from(fc - 1)]);
             let nst = vector_leaf(VexprHostOp::ListNth as u32, &mut ni, eb);
-            if nst != SiftStatus::Ok {
-                return Err(nst);
-            }
+            nst.into_result()?;
             let f_ptr = &raw mut g.filter[j];
             if !{
                 let [_, qual_node, ..] = ni.p;
@@ -273,9 +267,7 @@ unsafe fn agg_gpu_agg_inner(
                 &mut strategy,
                 eb,
             );
-            if ost != SiftStatus::Ok {
-                return Err(ost);
-            }
+            ost.into_result()?;
             let key_is_text = agg < 0
                 && it.pos >= 0
                 && sift_agg_vexpr::vexpr_plan::agg_class_of((*sp.key.add(it.pos as usize)).typid)

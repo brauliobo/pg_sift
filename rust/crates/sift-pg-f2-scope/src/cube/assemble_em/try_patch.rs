@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             || old_l1_pool + pat_l1_pool + 64 > u64::from(u32::MAX)
             || old_l2_pool + pat_l2_pool + 64 > u64::from(u32::MAX)
         {
-            let mut eb_c = SiftErrBuf::zeroed();
+            let mut eb_c = SiftErrBuf::default();
             {
                 if use_opt {
                     let _ = sift_rs_f2a_opt_writers_close(opt_wr.as_mut_ptr(), false, &mut eb_c);
@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 err,
             );
         }
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         {
             sift_scpool_close(mp_pool.as_mut_ptr());
             let _ = sift_rs_f2a_scope_meta_close(patched, &mut eb_c);

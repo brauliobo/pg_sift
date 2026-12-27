@@ -246,9 +246,7 @@ unsafe fn compile_one_regex(
         pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
         .with_status(err)
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     if c.i2 != 0 {
         let rstr = unsafe { CStr::from_ptr(rmsg.as_ptr().cast()) }
             .to_str()

@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 use super::*;
 use crate::plan::host::client::pull_vars;
 use crate::plan::host::client::{list_length, list_ptr, read};
@@ -59,7 +58,6 @@ pub(crate) fn deparse_quals(
     let mut r1 = SiftApArgs::default();
     host_op!(r1, scope_catalog, u = [1], p = [base], i = [1])?;
     let mut cx = AdviceCtx {
-        base,
         natts: relation_info.natts as i64,
         indkeys: r1.p[0],
         remap,

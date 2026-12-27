@@ -63,7 +63,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
     b.w = colb_writer_begin(b, b.budget)?;
     let old = unsafe { mcxt_switch(b.wcxt) };
     let mut written = 0i32;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let ubase = if b.spill_final { b.unit_base } else { 0 };
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
@@ -104,7 +104,7 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
         for s in 0..b.scopes.len() {
             let fk_leaf = sift_scope_fill_fk_leaf(b.sfill, s as c_int) as usize;
             let mut members = ptr::null();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st1 = sift_rs_scope_fill_members(b.sfill, s as c_int, src, &mut members, &mut eb);
             check_host_st(st1, &eb)?;
             let (nulls, nrows) = ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows);
@@ -257,7 +257,7 @@ pub(crate) unsafe fn build_cb_impl(
         b.rows = unsafe { repalloc(b.rows.cast(), b.maxrows as usize * size_of::<SiftColRowC>())? }
             .cast();
     }
-    let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
+    let mut row = SiftColRowC::default();
     unsafe {
         pg_make_row(b.r.cr, tid, values, isnull, &mut row, b.tmpcxt)?;
         sift_rs_colb_copy_row(b.r.schema, &row, b.rows.add(b.nrows as usize), b.pagecxt);
@@ -480,7 +480,7 @@ pub(crate) unsafe fn colb_begin(
         if nscope > 0 {
             b.nscope = b.r.nscope;
             b.metagen = true;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill)
             });

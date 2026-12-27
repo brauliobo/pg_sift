@@ -206,7 +206,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
                 );
                 return SiftStatus::ErrUnsupported;
             }
-            let mut de_eb = SiftErrBuf::zeroed();
+            let mut de_eb = SiftErrBuf::default();
             let dst = sift_host_lz4_decompress(
                 comp.as_ptr(),
                 comp.len(),

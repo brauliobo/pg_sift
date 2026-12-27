@@ -269,11 +269,9 @@ pub(crate) fn pg_unreg_snap(snap: *mut sift_abi::HostSnap) {
     }
 }
 pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let (st, r) = unsafe { crate::host::f2_rel_fields(rel, false, &mut eb) };
-    if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.u32s[0]) };
     Ok(())
 }

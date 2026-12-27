@@ -432,7 +432,7 @@ fn call_point_dir_build(
 ) -> Result<bool, SiftError> {
     out.len = 0;
     let mut built = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_point_dir_build(
@@ -547,7 +547,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             cursor: 0,
             pad: 0,
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(sift_f2d_gran_sb_init(&mut out, &mut eb), &eb)?;
         let mut failures = 0i32;
         failures += i32::from(!call_point_dir_build(
@@ -652,7 +652,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     for_each_part_rs(rel.raw(), |e, pd| unsafe {
         let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
         let mut dir = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)
         });

@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
         let rel_st = if loop_st == SiftStatus::Ok {
             mem_release_st(mem, err)
         } else {
-            let mut ignored = SiftErrBuf::zeroed();
+            let mut ignored = SiftErrBuf::default();
             let _ = mem_release_st(mem, &mut ignored);
             loop_st
         };
@@ -415,7 +415,7 @@ fn translate_stored_st(
             err,
         );
         if st != SiftStatus::Ok {
-            let mut ignored = SiftErrBuf::zeroed();
+            let mut ignored = SiftErrBuf::default();
             let _ = mem_release_st(mem, &mut ignored);
             super::host_pfree(m as *mut c_void);
             return Err(st);
@@ -443,7 +443,7 @@ fn translate_stored_st(
         }
         #[cfg(feature = "testing")]
         {
-            let test_bits = crate::shared::sift_test_member_hash_bits
+            let test_bits = sift_pg_col::test::gucs::sift_test_member_hash_bits
                 .load(core::sync::atomic::Ordering::Relaxed);
             if test_bits > 0 {
                 matched = false;
@@ -768,7 +768,7 @@ pub(crate) unsafe fn sift_rs_f2b_owns_cell(
         crate::try_status!(mem_hold_st(mem, err));
         let lu = mem_code_st(mem, cell.s, cell.len, err);
         if let Err(st) = lu {
-            let mut ignored = SiftErrBuf::zeroed();
+            let mut ignored = SiftErrBuf::default();
             let _ = mem_release_st(mem, &mut ignored);
             return st;
         }

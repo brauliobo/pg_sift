@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_tid_hash_find(
             return Err(oom_err());
         }
         if cnt > 0 {
-            let mut reb = SiftErrBuf::zeroed();
+            let mut reb = SiftErrBuf::default();
             let rst = sift_f2d_part_read_sec_bytes_try(
                 rel,
                 part,
@@ -142,12 +142,10 @@ pub unsafe fn sift_rs_tid_hash_probe(
                         pg_free(pr.tids.cast::<c_void>());
                         pr.tids = ptr::null_mut();
                     }
-                    let mut teb = SiftErrBuf::zeroed();
+                    let mut teb = SiftErrBuf::default();
                     let tst =
                         sift_f2d_part_read_tids_try(rel, part, dir, g, &mut pr.tids, &mut teb);
-                    if tst != SiftStatus::Ok {
-                        return Err(err_from_buf(tst, &teb));
-                    }
+                    sift_pg_base::pg::error::check_status(tst, &teb)?;
                     pr.granule = g;
                 }
                 if u64::from(h.row_idx) < gd.row_base
@@ -194,14 +192,14 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?;
                 let dir_ptr =
                     pg_alloc(dcx, core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
-                let mut heb = SiftErrBuf::zeroed();
+                let mut heb = SiftErrBuf::default();
                 let entries = sift_f2d_alloc_huge(dcx, (rows.max(1) as usize) * 8, false, &mut heb)
                     .cast::<u64>();
                 if dir_ptr.is_null() || entries.is_null() {
                     sift_f2d_mcxt_delete(dcx);
                     return Err(oom_err());
                 }
-                let mut seb = SiftErrBuf::zeroed();
+                let mut seb = SiftErrBuf::default();
                 let scratch = sift_f2d_mcxt_create(
                     ptr::null_mut(),
                     c"sift f2 tid directory scratch".as_ptr(),
@@ -216,13 +214,11 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                 let build_res = (|| -> Result<(), sift_host::SiftError> {
                     for g in 0..ng {
                         let old = sift_f2d_mcxt_switch(scratch);
-                        let mut teb = SiftErrBuf::zeroed();
+                        let mut teb = SiftErrBuf::default();
                         let st =
                             sift_f2d_pin_granule_tids_try(rel, pin, g, tids.as_mut_ptr(), &mut teb);
                         sift_f2d_mcxt_switch(old);
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &teb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &teb)?;
                         let gnrows = usize::from((*gdir.add(g as usize)).nrows);
                         for &t in &tids[..gnrows] {
                             *entries.add(filled) = (t << GRANULE_BITS) | u64::from(g);

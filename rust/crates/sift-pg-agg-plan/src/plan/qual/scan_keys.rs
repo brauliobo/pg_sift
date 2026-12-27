@@ -402,7 +402,7 @@ pub fn tb_peel_datebin(
             day: a.number2 as i32,
             month: a.number1 as i32,
         };
-        let mut db: CSiftDateBin = core::mem::zeroed();
+        let mut db = CSiftDateBin::default();
         sift_datebin_init(&mut db, &siv, or_v as i64);
         if db.stride_status != SDB_OK {
             return Ok(None);

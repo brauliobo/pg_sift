@@ -156,7 +156,7 @@ unsafe fn extract_part_key_bounds(
         if pa.is_null() || (*pa).hdr.ncubes < 1 || (*pa).hdr.ngranules < 1 {
             return false;
         }
-        let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+        let mut gran = CPreaggGran::default();
         sift_preagg_gran_read(index, pa, 0, 0, &mut gran);
         if gran.ncells == 0 {
             if !gran.cells.is_null() {
@@ -390,7 +390,7 @@ unsafe fn build_contrib_node(
                     pids[i] = pchildren[i].logical_id;
                     pgens[i] = pchildren[i].derived_gen;
                 }
-                let mut dp = MaybeUninit::<SiftContribDiffPlanC>::zeroed().assume_init();
+                let mut dp = SiftContribDiffPlanC::default();
                 crate::pg_result(ptr::null_mut(), || {
                     sift_rs_preagg_contrib_diff_children(
                         pids.as_ptr(),
@@ -555,8 +555,8 @@ unsafe fn build_contrib_node(
             let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
             let pgen = sift_manifest_new_gen(index, 1);
             rec.link.derived_gen = pgen;
-            let mut key_lo = MaybeUninit::<SiftPreaggKeyBoundC>::zeroed().assume_init();
-            let mut key_hi = MaybeUninit::<SiftPreaggKeyBoundC>::zeroed().assume_init();
+            let mut key_lo = SiftPreaggKeyBoundC::default();
+            let mut key_hi = SiftPreaggKeyBoundC::default();
             let (mut contrib_data, mut contrib_len) = (ptr::null_mut(), 0u64);
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_serialize(

@@ -19,7 +19,6 @@ use sift_cost::hybrid_cost::{HybridDir, HybridEst, HybridHost, hybrid_pick};
 use sift_host::SiftError;
 use sift_planner::hybrid_scan::{hybrid_key_set_scale, hybrid_runtime_route_decide};
 const SIFT_HYB_TABLE_ROW: f64 = 0.2;
-#[allow(unused_imports)]
 use crate::abi::consts::SK_ISNULL;
 use crate::plan::consts::SIFT_BIND_SCORE_LONG as SIFT_BIND_SCORE;
 #[inline]

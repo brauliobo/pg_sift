@@ -7,7 +7,6 @@ use sift_agg_exec::inset::{
     INSET_PLAIN_LIMIT, inset_filter_bitmap, inset_populate, inset_sort_dedup, inset_table_dims,
     inset_types_ok,
 };
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 /// C-ABI mirror of `SiftAggInSet` in `src/agg/planning.h`.
 #[repr(C)]

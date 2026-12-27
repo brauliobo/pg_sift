@@ -42,8 +42,8 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     f: F,
 ) {
     unsafe {
-        let mut frame: CSiftFfiFrame = core::mem::zeroed();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut frame = CSiftFfiFrame::default();
+        let mut eb = SiftErrBuf::default();
         sift_ffi_frame_push(&mut frame, rel);
         let st = f(&mut eb);
         sift_ffi_frame_pop(&mut frame);

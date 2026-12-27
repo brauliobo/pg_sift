@@ -364,7 +364,7 @@ pub unsafe fn sift_semi_cache_get(
         *set = ptr::null_mut();
         if n > 0 {
             let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let bytes = (n as usize) * size_of::<i64>();
             check_r3(pg_alloc(into, bytes, false, false, &mut raw, &mut eb), &eb);
             ptr::copy_nonoverlapping(src, raw.cast::<i64>(), n as usize);
@@ -423,7 +423,7 @@ pub unsafe fn sift_semi_cache_put(
         let mut copy: *mut i64 = ptr::null_mut();
         if nset > 0 {
             let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let bytes = (nset as usize) * size_of::<i64>();
             check_r3(pg_alloc(cx, bytes, false, false, &mut raw, &mut eb), &eb);
             ptr::copy_nonoverlapping(set, raw.cast::<i64>(), nset as usize);
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_segcache_get(
     obj: *mut *mut c_void,
     handle: *mut *mut c_void,
 ) -> bool {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         *handle = ptr::null_mut();
         if sift_segcache_can_keep(size) {
@@ -604,7 +604,7 @@ pub unsafe extern "C" fn sift_docdir_get(
     rank_base: *mut *mut u64,
     handle: *mut *mut c_void,
 ) -> bool {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         *handle = ptr::null_mut();
         if (*seg).uncached || (nsb as c_int) < sift_docdir_min_sb {

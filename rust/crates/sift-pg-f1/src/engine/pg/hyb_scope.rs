@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_cpg_hyb_next(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut b: SiftAggBatchC = MaybeUninit::zeroed().assume_init();
+        let mut b = SiftAggBatchC::default();
         let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: ptr::from_mut(&mut b), b0: true);
         let res = r.try_call();
         if res.is_ok() {
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_batch(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut b: SiftAggBatchC = MaybeUninit::zeroed().assume_init();
+        let mut b = SiftAggBatchC::default();
         b.n = n as u16;
         b.col = vecs.cast();
         b.mask = mask;

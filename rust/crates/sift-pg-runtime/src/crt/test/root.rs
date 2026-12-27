@@ -124,7 +124,7 @@ pub extern "C" fn sift_crash_point(cp: i32) {
         if cp != crash_point_armed() {
             return;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let tag = CRASH_POINT_NAMES
             .get(cp as usize)
             .copied()

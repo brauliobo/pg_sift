@@ -38,7 +38,7 @@ fn stream_skip_finish_impl(
         let mut body = core::mem::zeroed::<CPartBuf>();
         let mut auto_used = 0u64;
         let mut kept = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for sp in list {
             let s = &mut *sp;
             if s.data.len == 0 {
@@ -258,7 +258,7 @@ fn stream_point_add_impl(
                         nc: usize,
                     ) -> Result<(), SiftError> {
                         unsafe {
-                            let mut eb = SiftErrBuf::zeroed();
+                            let mut eb = SiftErrBuf::default();
                             let bytes = nc * core::mem::size_of::<T>();
                             let p = if !slot.is_null() {
                                 sift_r3_rb_repalloc_huge((*slot).cast(), bytes, &mut eb)

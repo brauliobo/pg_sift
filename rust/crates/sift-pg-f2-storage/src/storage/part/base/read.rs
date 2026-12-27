@@ -63,7 +63,7 @@ pub(crate) fn part_read_phys_bytes_impl(
         }
         let first = phys_off / (SIFT_PAGE_PAYLOAD as u64);
         let last = (phys_off + len - 1) / (SIFT_PAGE_PAYLOAD as u64);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if first == last {
             let blk = sift_part_page_block(part, first);
             sift_r3_part_read_page_cached_try(
@@ -78,9 +78,7 @@ pub(crate) fn part_read_phys_bytes_impl(
         } else {
             sift_r3_part_read_streamed_try(rel, part, phys_off, len, dst.cast(), &mut eb)
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }
@@ -98,11 +96,9 @@ pub(crate) fn part_read_bytes_impl(
         }
         let remote = part_remote(part);
         if !remote.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_part_tier_read_try(rel, remote, off, len, dst, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             return Ok(());
         }
         if !part_wide(part).is_null() {
@@ -125,7 +121,7 @@ fn read_stored_section(
     s: &CSecDirEntry,
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_mcxt_current();
         let out = sift_r3_rb_alloc(cx, (s.len as usize).max(1), false, true, &mut eb);
         if out.is_null() {
@@ -162,7 +158,7 @@ fn decoded_slot(
         let slot = part_decoded_slot(part);
         let mut decoded = *slot;
         if decoded.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let bytes = (part_nsec(part) as usize).max(1) * core::mem::size_of::<CSecDecoded>();
             let p = sift_r3_rb_alloc(cx.cast(), bytes, true, false, &mut eb);
             if p.is_null() {
@@ -184,11 +180,9 @@ fn blocked_dir(
         let (entry, cx) = decoded_slot(part, sec)?;
         if (*entry).blk_dir.is_null() {
             let mut dir = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_part_blocked_dir_open_try(rel, part, sec, cx, &mut dir, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             (*entry).blk_dir = dir;
         }
         Ok((*entry).blk_dir)
@@ -204,15 +198,13 @@ fn decoded_section(
         let s = &*sec;
         if (*entry).data.is_null() {
             let (mut data, mut len) = (ptr::null(), 0u64);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 let dir = blocked_dir(rel, part, sec)?;
                 let st = sift_r3_part_blocked_decomp_all_try(
                     rel, part, sec, dir, cx, &mut len, &mut data, &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             } else {
                 if s.len >= SIFT_SEC_DECOMP_MAX {
                     return Err(corrupt_err(format!(
@@ -232,9 +224,7 @@ fn decoded_section(
                     &mut eb,
                 );
                 scope_free(stored);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             (*entry).data = data;
             (*entry).len = len;
@@ -468,7 +458,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
                 reqs.as_mut_ptr(),
                 slices.as_mut_ptr(),
             );
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if nreqs == 1 {
                 let st = sift_r3_part_read_single_req_try(
                     rel,
@@ -478,9 +468,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
                     dst_base,
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             } else if nreqs > 1 {
                 let st = sift_r3_part_ios_exec_slices_try(
                     rel,
@@ -493,9 +481,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
                     mode,
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             Ok(())
         };
@@ -602,13 +588,11 @@ pub unsafe fn sift_r3_part_read_section_prefix(
                 )));
             }
             let stored = read_stored_section(rel, part, s)?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st =
                 sift_r3_part_decomp_prefix_try(rel.cast(), part, sec, stored, dst, len, &mut eb);
             scope_free(stored);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             return Ok(());
         }
         part_read_section_bytes_impl(rel, part, sec, 0, len, dst)
@@ -638,7 +622,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let kept = sift_r3_rb_alloc(cx, (len as usize).max(1), false, false, &mut eb);
         if kept.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));

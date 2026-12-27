@@ -159,7 +159,7 @@ pub const UN_NT_IS_NULL: c_int = 0;
 pub const UN_NT_IS_NOT_NULL: c_int = 1;
 /// C-ABI mirror of `UnCol` (`src/col/f2/agg/unnest/int.h`, 104 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CUnCol {
     pub leaf: c_int,
     pub cls: u32,

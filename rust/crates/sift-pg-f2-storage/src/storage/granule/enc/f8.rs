@@ -292,7 +292,7 @@ unsafe extern "C" fn put_bss_frame_cb(
 ) {
     unsafe {
         let bf = &*arg.cast::<BssFrames>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_rs_frame_f8_put(frame, bf.vals.add(first as usize), cnt, bf.alg, &mut eb);
     }
 }

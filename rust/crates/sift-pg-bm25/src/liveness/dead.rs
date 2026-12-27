@@ -146,9 +146,7 @@ fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
         if ds.status != SiftStatus::Ok {
             return Err(ds.status);
         }
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if ds.slot != ds.nslots {
             return Err(seg_corrupt(
                 seg,

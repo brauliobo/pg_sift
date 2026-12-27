@@ -106,7 +106,7 @@ pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
     unsafe {
         let mut r = SiftF2StorReq::default().with_i32s([8]);
         r.p[1] = si;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if st_op(2, &mut r, &mut eb) != SiftStatus::Ok {
             ptr::write_bytes(si.cast::<u8>(), 0, 24);
         }
@@ -314,7 +314,7 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
                     - 1,
             ) as u32;
             if (b & 0xFFFF) == 0 {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 if sift_host_check_interrupts(&mut eb) != SiftStatus::Ok {
                     return Err(crate::f2::storage::common::err_from_buf(
                         SiftStatus::ErrCanceled,

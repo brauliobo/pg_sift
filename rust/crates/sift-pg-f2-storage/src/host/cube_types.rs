@@ -151,7 +151,7 @@ pub struct SiftScopeMetaC {
 }
 /// C-ABI mirror of `SiftScopeReadMask`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeReadMaskC {
     pub n: u32,
     pub want: *mut u64,
@@ -159,7 +159,7 @@ pub struct SiftScopeReadMaskC {
 }
 /// C-ABI mirror of `SiftScopeSection`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeSectionC {
     pub p: *const c_char,
     pub len: u64,
@@ -169,7 +169,7 @@ pub struct SiftScopeSectionC {
 }
 /// C-ABI mirror of `SiftScopeWrite` (88 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeWriteC {
     pub append: *const c_void,
     pub arg: *mut c_void,
@@ -208,7 +208,7 @@ pub struct SiftScopeL0SliceEntryC {
 }
 /// C-ABI mirror of `SiftScopeMetaHeader` (160 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeMetaHeaderC {
     pub magic: u32,
     pub version: u16,
@@ -256,7 +256,7 @@ pub struct SiftScopeOptStreamFooterC {
 }
 /// C-ABI mirror of `SiftScopePairMap`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopePairMapC {
     pub nmembers: u32,
     pub npairs: u64,

@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete};
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes,
@@ -11,7 +11,7 @@ use crate::host::sift_cache_limit_bytes;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 unsafe fn load_snap(
     s: *mut CSiftPlanSnapshot,
@@ -31,7 +31,7 @@ unsafe fn load_snap(
         let mut scopes = ptr::null_mut();
         let mut nscopes: c_int = 0;
         let mut scratch = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         crate::f2::storage::common::check_eb(
             sift_f2s3_chk_mcxt_create_try(
                 c"sift plan snapshot read".as_ptr(),
@@ -414,14 +414,12 @@ pub(super) unsafe fn build_snap(
     if cold {
         let old = unsafe { sift_f2s3_chk_mcxt_switch(mcxt) };
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cst = unsafe {
             sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshot".as_ptr(), &mut cx, &mut eb)
         };
         unsafe { sift_f2s3_chk_mcxt_switch(old) };
-        if cst != SiftStatus::Ok {
-            return Err(err_from_buf(cst, &eb));
-        }
+        sift_pg_base::pg::error::check_status(cst, &eb)?;
         s = unsafe { alloc_in(cx, size_of::<CSiftPlanSnapshot>(), true)? }.cast();
         let sr = unsafe { &mut *s };
         sr.locator = env.locator;
@@ -429,9 +427,7 @@ pub(super) unsafe fn build_snap(
         sr.lifecycle_id = unsafe { sift_rs_plan_cache_register(cx) };
         let rst =
             unsafe { sift_host_mcxt_register_cb(cx, snap_card_release_cb, s.cast(), &mut eb) };
-        if rst != SiftStatus::Ok {
-            return Err(err_from_buf(rst, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rst, &eb)?;
     } else {
         let id = unsafe { ensure_lifecycle(s) };
         if !sift_rs_plan_cache_is_retired(id) {

@@ -83,11 +83,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SEC_TID_INDEX;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDCOL_GROUP_REPLACE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
@@ -209,7 +206,7 @@ pub unsafe fn cd_fo_env_open(
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             let st = store_open_impl(rel)?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let hc = sift_host_alloc(
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -447,7 +444,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
         gen_id: d.part_gen,
         twice: false,
     };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     for i in 0..nwant.max(0) as usize {
         if m.twice {
             break;
@@ -485,7 +482,7 @@ pub unsafe fn cd_fo_place_leaf(
     out_npl: *mut c_int,
     out_twice: *mut bool,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let v = unsafe {
         sift_host_alloc(
             ptr::null_mut(),
@@ -612,7 +609,7 @@ pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
         };
         let _ = cd_op(2, &mut fio);
         if fio.b0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe {
                 crate::leaf::sift_f2_pg_cd_op_try(
                     2,

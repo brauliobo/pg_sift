@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         let edim = [false; SIFT_PREAGG_MAX_DIMS];
         let emeas = [false; SIFT_PREAGG_MAX_MEAS];
         let edist = [false; SIFT_PREAGG_MAX_DIST];
-        let mut reads = MaybeUninit::<SiftPreaggReadsC>::zeroed().assume_init();
+        let mut reads = SiftPreaggReadsC::default();
         reads.meas = 1u32 << (m as u32);
         if !read_rows(
             cd,

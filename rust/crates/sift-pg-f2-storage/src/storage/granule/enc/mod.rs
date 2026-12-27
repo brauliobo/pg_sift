@@ -133,7 +133,7 @@ pub(crate) fn cc_encode_to_sb(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut ptr_out, mut len_out, mut cap_out) = (ptr::null_mut(), 0usize, 0usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let info_ptr = match info {
             Some(i) => (i as *mut CCcInfo).cast(),
             None => ptr::null_mut(),

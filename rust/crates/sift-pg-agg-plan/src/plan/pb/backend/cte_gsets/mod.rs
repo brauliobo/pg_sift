@@ -58,7 +58,6 @@ unsafe extern "C" {
 }
 #[derive(Debug)]
 pub struct AdviceCtx {
-    base: *mut c_void,
     natts: i64,
     indkeys: *mut c_void,
     remap: bool,

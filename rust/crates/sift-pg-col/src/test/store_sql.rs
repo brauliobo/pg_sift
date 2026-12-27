@@ -35,7 +35,6 @@ use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(super) const TEST_NOWBUF: i64 = 1;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::ACCESS_SHARE;
 pub(super) const ROW_EXCL: i64 = 3;
 unsafe extern "C" {

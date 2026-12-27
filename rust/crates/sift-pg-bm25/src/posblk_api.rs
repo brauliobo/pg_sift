@@ -19,7 +19,7 @@ use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk_stream::PosStreamBits;
 use sift_pg_base::abi::consts::SEEK_SET;
 pub(crate) unsafe fn sift_posbuf_grow(out: *mut SiftPosBuf, n: u32) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         let cap = n.max(64).max((*out).cap.saturating_mul(2));
         let bytes = (cap as usize) * core::mem::size_of::<u32>();
@@ -94,7 +94,7 @@ unsafe fn append_vec_to_posbytes(
 pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut SiftPosBytes) {
     unsafe {
         let (mut vec, mut vlen, mut vcap) = (ptr::null_mut(), 0usize, 0usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_posblk_encode(p, len, k, &mut vec, &mut vlen, &mut vcap, &mut eb);
         check_bm25(st, &eb);
         let gst = append_vec_to_posbytes(out, vec, vlen, vcap, &mut eb);
@@ -108,7 +108,7 @@ pub unsafe fn sift_posblk_record(bk: *mut SiftPosBlk, i: u32, out: *mut SiftPosB
         if !ok {
             return false;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let gst = append_vec_to_posbytes(out, vec, vlen, vcap, &mut eb);
         check_r3(gst, &eb);
         true

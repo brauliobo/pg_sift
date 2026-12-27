@@ -12,7 +12,7 @@ use sift_maint::format_ux::{
 pub static sift_test_quiet_build_notice: AtomicBool = AtomicBool::new(false);
 /// Operation summary descriptor (`src/core/format_ux.h` `SiftUxOp`).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SiftUxOp {
     pub am: *const c_char,
     pub name: *const c_char,

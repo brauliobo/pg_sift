@@ -22,12 +22,13 @@ use crate::wbuf::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicI64, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_col::settings::sift_col_hf_block_hits;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -40,8 +41,6 @@ const HF_BLOCKS_MAX: u32 = 1 << 17;
 const HF_SEEN_MAX: u32 = 1 << 24;
 const HF_GONE: u8 = 1;
 const HF_ANY: u8 = 2;
-#[unsafe(no_mangle)]
-pub static sift_col_hf_block_hits: AtomicI64 = AtomicI64::new(0);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ColHfBlockC {

@@ -430,7 +430,7 @@ pub unsafe fn host_colz_compress(
 ) -> usize {
     unsafe {
         let mut out_len = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = match alg as u8 {
             SIFT_CC_ALG_LZ4 => crate::c::sift_host_lz4_compress(
                 src.cast(),

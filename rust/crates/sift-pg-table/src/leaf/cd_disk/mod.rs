@@ -67,7 +67,6 @@ use sift_pg_base::abi::consts::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK,
     SIFT_BUDGET_MAINT_MEM, SIFT_CDCOL_IS_NULL,
 };
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDCOL_HAS_TAG;
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -199,7 +198,7 @@ pub fn cd_corrupt_err(rel: *mut HostRel, msg: &str) -> SiftError {
 #[inline]
 pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
     let c = std::ffi::CString::new(msg).unwrap_or_default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::leaf::sift_f2_pg_cd_op_try(
             2,
@@ -239,7 +238,7 @@ pub unsafe fn cdc_want_add(plan: *mut CSiftColDeltaCompactPlan, tid: u64) {
             p.want = fold_store_new();
         }
         let mut added = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if sift_rs_fold_store_want_add(p.want, tid, &mut added, &mut eb) == SiftStatus::Ok && added
         {
             p.nwant += 1;
@@ -334,7 +333,7 @@ pub unsafe fn cdc_decode_move_tid(buf: *const u8, h: *const CSiftColDeltaEntryHd
 }
 pub unsafe fn cdc_run_new() -> *mut c_void {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let r = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -426,7 +425,7 @@ pub unsafe fn sift_col_delta_fold_apply(
         } else {
             let mut copy: *mut c_char = ptr::null_mut();
             if !is_null {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let sz = usize::from(p.vlen) + 1;
                 let mem = sift_host_alloc(rb.cx.cast(), ptr::null_mut(), sz, 1, false, &mut eb);
                 if !mem.is_null() {

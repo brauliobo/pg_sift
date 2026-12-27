@@ -198,7 +198,7 @@ fn fsst_for(
 ) -> Result<(*mut c_void, u64), SiftError> {
     unsafe {
         let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !adopt.is_null() {
             let afsst = (*adopt).fsst;
             ptr::copy_nonoverlapping(afsst.cast::<u8>(), t.cast::<u8>(), SIFT_FSST_SIZE);
@@ -335,7 +335,7 @@ fn zstd_for(
         }
         let mut cb = ptr::null_mut();
         let mut cdict = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_p1_cdict_in(cx, dict.cast(), zlen, &mut cb, &mut cdict, &mut eb);
         if st != SiftStatus::Ok {
             scope_free(dict);

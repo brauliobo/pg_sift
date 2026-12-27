@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
         let pc = opt_slice(pair_changed, npair_changed as usize);
         select_key_runs(kv, ko, kr, ms, rf, pc, key, |m| {
             let mut owns = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = owns_cb(owns_arg, m, key, &mut owns, &mut eb);
             crate::scope::store::status_to_err(st, &eb)?;
             Ok::<_, sift_host::SiftError>(owns)
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
         let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, |m| {
             if let Some(cb) = owns_cb {
                 let mut ok = false;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = cb(owns_arg, m, &mut ok, &mut eb);
                 crate::scope::store::status_to_err(st, &eb)?;
                 Ok::<_, sift_host::SiftError>(ok)

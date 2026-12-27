@@ -44,7 +44,7 @@ use crate::shared::{
     SiftPreaggGroupHdr, SiftPreaggMeasure,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{
@@ -665,12 +665,12 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
         }
         t.cubes += c_int::from((*pp).hdr.ncubes);
         for g in 0..(*p).hdr.ngranules {
-            let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
+            let mut gd = CSiftGranuleDesc::default();
             let rec = sift_part_read_granule(rel, p, g, &mut gd);
             let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
             t.granules += 1;
             for k in 0..c_int::from((*pp).hdr.ncubes) {
-                let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+                let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(rel, pp, k, g, &mut gran);
                 t.cells += i64::from(gran.ncells);
                 if gran.ncells == 0 {
@@ -733,7 +733,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
         let reads = all_reads();
         if !pp.is_null() {
             for g in 0..(*p).hdr.ngranules {
-                let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
+                let mut gd = CSiftGranuleDesc::default();
                 let rec = sift_part_read_granule(rel, p, g, &mut gd);
                 let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
                 let rows = dead_rows(dv.as_ref(), g);
@@ -745,7 +745,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                 }
                 t.with_dead += 1;
                 t.dead += rows.len() as i64;
-                let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+                let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(rel, pp, k, g, &mut gran);
                 if !sift_preagg_delta_ok(u32::from(gd.nrows), rows.len() as u32)
                     || !sift_preagg_v2_subtract(
@@ -796,7 +796,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
         }
         for g in 0..(*p).hdr.ngranules {
             let cap = SIFT_PREAGG_SPARSE_PRED_MAX;
-            let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
+            let mut gd = CSiftGranuleDesc::default();
             let rec = sift_part_read_granule(rel, p, g, &mut gd);
             let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
             let rows = dead_rows(dv.as_ref(), g);
@@ -827,7 +827,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
                 t.overlap += i64::from(*slot);
                 *slot = true;
             }
-            let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+            let mut gran = CPreaggGran::default();
             sift_preagg_gran_read(rel, pp, k, g, &mut gran);
             let csz = (*pp).cube[k as usize].cell_size() as usize;
             let cells_copy = host_alloc_bytes((gran.ncells.max(1) as usize) * csz, false);

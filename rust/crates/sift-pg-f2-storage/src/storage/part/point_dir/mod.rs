@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_section, sift_f2d_undecided,
 };
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftColSchema, CSiftRows};
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
@@ -12,7 +12,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COLD_ASTEXT, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_TEXT, SIFT_COLT_UUID,
 };
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_part::point_dir::{
     SIFT_PCOL_UNIQUE, SIFT_POINT_LOAD, SIFT_POINT_MAGIC, SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP,
     SIFT_POINT_MAX_PCT, SIFT_POINT_MAX_VALUES, SIFT_POINT_MIN_ROWS, SIFT_POINT_NO_LEAF,
@@ -174,11 +174,9 @@ fn pad8_strinfo(out: *mut c_void) -> Result<(), sift_host::SiftError> {
         let len = sift_f2d_strinfo_len(out);
         let rem = (8 - (len & 7)) & 7;
         if rem > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2d_strinfo_append_zeros_try(out, rem, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         Ok(())
     }
@@ -187,12 +185,10 @@ fn append_bytes_strinfo(out: *mut c_void, data: &[u8]) -> Result<(), sift_host::
     if data.is_empty() {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st =
         unsafe { sift_f2d_strinfo_append_try(out, data.as_ptr(), data.len() as c_int, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 #[unsafe(no_mangle)]
@@ -378,11 +374,9 @@ pub unsafe fn sift_rs_point_dir_build(
         );
         append_bytes_strinfo(out, hdr_bytes)?;
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_strinfo_append_zeros_try(out, cols_bytes as c_int, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let gs = slice::from_raw_parts(gstart, (ng as usize) + 1);
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {

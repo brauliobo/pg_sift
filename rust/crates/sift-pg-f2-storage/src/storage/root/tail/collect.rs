@@ -13,7 +13,7 @@ use crate::f2::storage::abi::base::{CExtent, pg_free};
 use crate::f2::storage::abi::structs::{
     CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
 use crate::f2::storage::part::base::read::sift_r3_part_blocks;
 use crate::f2::storage::part::base::sift_r3_part_open;
@@ -25,7 +25,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::SIFT_PARTLIST_CAP;
 use sift_f2_wire::tail_pass::admit::{self, List as AdmitList, Window as AdmitWindow};
 use sift_f2_wire::tail_pass::collect::{
@@ -37,13 +37,11 @@ pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Resul
     unsafe {
         sift_f2s3_tail_visit(1);
         let mut lo = high_water;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while lo > 0 {
             let mut is_meta = false;
             let st = sift_f2s3_tail_fsm_is_meta_try(rel, lo - 1, &mut is_meta, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !is_meta {
                 break;
             }
@@ -63,15 +61,13 @@ pub(super) unsafe fn tail_add(
     mut part: CTailPart,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut is_meta = Vec::with_capacity(n);
         let exts = opt_slice(ext, n);
         for e in exts {
             let mut m = false;
             let st = sift_f2s3_tail_fsm_is_meta_try(rel, e.start, &mut m, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             is_meta.push(m);
         }
         let span = summarize_extents(kind, t.slab_lo, t.high_water, exts, &is_meta);
@@ -172,11 +168,9 @@ pub(super) unsafe fn part_open_try(
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(out)
 }
 #[inline]
@@ -198,12 +192,10 @@ unsafe fn add_part(
             let resuming = !t.resume.is_null();
             let mut p = ptr::null_mut();
             if !remote && !(resuming && packed) {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let pid = (*e).part_id as u32;
                 let st = sift_f2s3_tail_part_open_desc_try(rel, d, pid, &mut p, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             let mut exts = Vec::new();
             if !resuming && !remote {
@@ -242,7 +234,7 @@ unsafe fn add_part(
 use super::collect_scopes::add_scopes;
 unsafe fn fsm_action_u64(rel: *mut HostRel, action: c_int, a: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_f2s3_tail_fsm_action_try(rel, action, a, 0, &mut out, ptr::null_mut(), &mut eb)
     };
@@ -275,13 +267,11 @@ pub(super) unsafe fn tail_collect(
 ) -> Result<CTail, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(2);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = sift_f2s3_tail_mcxt_current();
         let mut scan_cx = ptr::null_mut();
         let st = sift_f2s3_chk_mcxt_create_try(c"sift tail holder".as_ptr(), &mut scan_cx, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut t = CTail {
             resume,
             lists: ptr::null_mut(),
@@ -509,7 +499,7 @@ pub(super) unsafe fn tail_rehome_manifest(
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(5);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut relist_reserved = false;
         let nlists = usize::try_from(t.nlists).unwrap_or(0);
         let lists = opt_slice(t.lists, nlists);
@@ -556,16 +546,12 @@ pub(super) unsafe fn tail_rehome_manifest(
                 ptr::null_mut(),
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         if nlists > 0 && !t.resume.is_null() && (*t.resume).directory_done {
             let mut has_sdir = false;
             let st = sift_f2s3_tail_mf_scopedir_from_try(rel, lo, &mut has_sdir, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if has_sdir {
                 let e = &lists[0].entry;
                 sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), false, true)?;
@@ -578,9 +564,7 @@ pub(super) unsafe fn tail_rehome_manifest(
                     ptr::null_mut(),
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
         }
         Ok(true)

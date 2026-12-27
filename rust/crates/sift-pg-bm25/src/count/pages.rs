@@ -165,9 +165,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
         };
         pg_mcxt_switch(old);
         pg_mcxt_reset(tmpcx);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(ok)
     }
 }

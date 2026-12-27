@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_v
         let mut tmp: [c_char; 128] = [0; 128];
         {
             let n = sift_rs_tbl_wal_desc(info, data, len, tmp.as_mut_ptr(), tmp.len());
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_host_stringinfo_append(buf, tmp.as_ptr().cast(), n, &mut eb);
         }
     }

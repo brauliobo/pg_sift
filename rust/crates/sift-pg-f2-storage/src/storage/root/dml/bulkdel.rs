@@ -25,7 +25,7 @@ impl Drop for BulkDelGuard {
     fn drop(&mut self) {
         if self.horizon_active {
             self.horizon_active = false;
-            unsafe { f2e_bulk_release(self.irel.cast(), &mut SiftErrBuf::zeroed()) };
+            unsafe { f2e_bulk_release(self.irel.cast(), &mut SiftErrBuf::default()) };
         }
         if self.active {
             self.active = false;
@@ -39,7 +39,7 @@ impl Drop for BulkDelGuard {
                     self.custom,
                     self.report_progress,
                     false,
-                    &mut SiftErrBuf::zeroed(),
+                    &mut SiftErrBuf::default(),
                 )
             };
         }

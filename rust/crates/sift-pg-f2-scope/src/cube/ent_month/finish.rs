@@ -492,7 +492,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
         if status.is_ok() && ok {
             status = sift_rs_f2a_em_out_finish(eo, err);
         }
-        let mut eb_f = SiftErrBuf::zeroed();
+        let mut eb_f = SiftErrBuf::default();
         let st_f = sift_rs_f2a_em_out_free(eo, if status.is_ok() { err } else { &mut eb_f });
         let _ = sift_host_current_mcxt;
         crate::try_status!(status);

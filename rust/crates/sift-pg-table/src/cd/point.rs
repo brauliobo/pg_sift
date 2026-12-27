@@ -8,14 +8,12 @@ use crate::cd::exec::sift_rs_cdp_scan_page_postings;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
 use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes};
-#[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaTarget;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
 use sift_pg_base::host_result;
 use sift_shm::RelFileLocator;

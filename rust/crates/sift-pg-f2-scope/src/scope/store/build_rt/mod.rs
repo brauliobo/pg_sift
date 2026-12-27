@@ -353,7 +353,7 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
         {
             Phase::InferShapes.visit();
             sift_f2s_cursor_begin_pass(core::ptr::from_mut(scan).cast());
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             scan.stats = sift_host_alloc(
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -666,7 +666,7 @@ pub(super) fn build_serial(
     dim_plan: &CScopeDimPlan,
 ) {
     unsafe {
-        let mut mem: CMemTracker = core::mem::zeroed();
+        let mut mem = CMemTracker::default();
         Phase::BuildSerial.visit();
         sift_pg_w6b_mem_init_sub(
             &mut mem,

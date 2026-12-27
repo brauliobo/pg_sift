@@ -333,7 +333,7 @@ pub(super) fn sync_partition(
     if !options.is_null() {
         derived_set_options_rs(index.cast(), options)?;
         if !partitioned {
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let nr = unsafe {
                 sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     sift_derived_needs_refresh(heap.cast(), index.cast())

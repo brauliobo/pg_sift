@@ -95,7 +95,7 @@ pub(super) unsafe fn route_check(
     out_entry: &mut CSiftPartitionEntry,
 ) -> Result<bool, SiftError> {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     check_st(
         unsafe {
             sift_r3_l0_manifest_route_check_try(
@@ -121,7 +121,7 @@ pub(super) unsafe fn del_entry_tail(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut found = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(
             sift_r3_del_manifest_find_entry_try(
                 rel,
@@ -169,7 +169,7 @@ pub(super) unsafe fn locate_part_if_candidate(
     part_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<Option<PartLocateHit>, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(sift_f2_pg_check_interrupts_try(&mut eb), &eb)?;
         if !remapped.contains(&((*d).part_gen)) {
             let mut may = true;
@@ -229,7 +229,7 @@ pub(super) unsafe fn write_merged_dv(
     outp: *mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if *dv_gen_cur == *gen_end {
             let mut g0 = 0u64;
             check_st(
@@ -380,7 +380,7 @@ unsafe fn stage_fold_pend(
     pend_head_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut blk = INVALID_BLOCK_NUMBER;
         check_st(
             sift_r3_del_pend_settle_try(
@@ -447,7 +447,7 @@ unsafe fn commit_edit_and_disarm(
     guard: &mut UncommittedGuard,
     pend_rb: &mut PendRollbackGuard,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut committed = false;
     let cres = unsafe { sift_r3_del_commit_edit_try(rel, entry, tv, ed, &mut committed, &mut eb) };
     if committed {
@@ -470,7 +470,7 @@ pub(super) unsafe fn append_pd_recs(
     if n <= 0 {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut pages_ign = 0;
     check_st(
         unsafe {
@@ -633,7 +633,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 return Ok(0);
             }
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let old = sift_r3_mcxt_current();
         let mut mem = ptr::null_mut();
         let mut root_cx = ptr::null_mut();

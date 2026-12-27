@@ -215,7 +215,7 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 #[cold]
 #[inline(never)]
 pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftError {
-    let mut full = SiftErrBuf::zeroed();
+    let mut full = SiftErrBuf::default();
     full.status = eb.status;
     full.arg0 = eb.arg0;
     full.arg1 = eb.arg1;
@@ -290,7 +290,7 @@ fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 #[cold]
 #[inline(never)]
 fn alloc_overflow_err_buf() -> *mut SiftErrBuf {
-    Box::into_raw(Box::new(SiftErrBuf::zeroed()))
+    Box::into_raw(Box::<SiftErrBuf>::default())
 }
 
 #[cold]
@@ -459,6 +459,16 @@ pub unsafe fn write_cstr(dst: *mut u8, src: &[u8]) {
     }
 }
 
+/// # Safety
+/// A non-null pointer must reference a NUL-terminated string readable for `'a`.
+#[inline]
+pub unsafe fn opt_cstr<'a>(ptr: *const c_char) -> Option<&'a str> {
+    if ptr.is_null() {
+        return None;
+    }
+    unsafe { CStr::from_ptr(ptr) }.to_str().ok()
+}
+
 /// Reads a nullable NUL-terminated C string pointer into `&str`, returning `""`
 /// when `ptr` is null or contains invalid UTF-8.
 ///
@@ -467,11 +477,7 @@ pub unsafe fn write_cstr(dst: *mut u8, src: &[u8]) {
 /// readable for `'a`.
 #[inline]
 pub unsafe fn cstr_or_empty<'a>(ptr: *const c_char) -> &'a str {
-    if ptr.is_null() {
-        return "";
-    }
-    // SAFETY: caller guarantees `ptr` points to a valid NUL-terminated C string.
-    unsafe { CStr::from_ptr(ptr) }.to_str().unwrap_or("")
+    unsafe { opt_cstr(ptr) }.unwrap_or("")
 }
 
 /// Transfers an owned `Vec<u8>` buffer to C via `(out_ptr, out_len, out_cap)`.

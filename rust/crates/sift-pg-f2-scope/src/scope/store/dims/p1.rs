@@ -23,7 +23,7 @@ pub struct CSiftDimStrItem {
     pub freq: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDimStrVec {
     pub items: *mut CSiftDimStrItem,
     pub n: u32,

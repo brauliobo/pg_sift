@@ -106,11 +106,9 @@ unsafe fn survey_part(
     cands: &mut Vec<PackCand>,
 ) -> Result<(), SiftError> {
     let mut len = 0u32;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2s3_pack_item_len_try(rel, d, e.part_id as u32, &mut len, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     if len == 0 {
         return Ok(());
     }
@@ -133,7 +131,7 @@ unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
     unsafe {
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_eb(
             sift_f2s3_pack_read_packable_try(rel, &mut ents, &mut nents, &mut eb),
             &eb,
@@ -207,7 +205,7 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
             groups[g].n = raw[g].n as c_int;
         }
         let mut swapped: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_pack_commit_batch_try(
             rel,
             c.as_ptr(),
@@ -217,9 +215,7 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
             &mut swapped,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(swapped)
     }
 }
@@ -232,11 +228,9 @@ unsafe fn pack_batch(
         sift_f2s3_pack_visit(0);
         let caller = sift_f2s3_tail_mcxt_current();
         let mut tmp = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let budget = sift_f2s3_pack_step_budget();
         let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
         let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
@@ -254,9 +248,7 @@ unsafe fn pack_batch(
                         false,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     let prev = sift_f2s3_chk_mcxt_switch(tmp);
                     let r = pack_bins(rel, &cands[at..at + n]);
                     sift_f2s3_chk_mcxt_switch(prev);
@@ -264,18 +256,14 @@ unsafe fn pack_batch(
                     packed += r?;
                     at += n;
                     let st = sift_f2_pg_vac_delay_point_try(&mut eb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     let st = sift_f2s3_pack_stage_pace_try(
                         first as c_int,
                         bins.len() as c_int,
                         true,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                 } else {
                     at += bins[b].n;
                     b += 1;
@@ -294,11 +282,9 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
     unsafe {
         pg_rs_call_out(rel, 0, |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2_pg_horizon_vac_begin_try(rel, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let res = (|| -> Result<c_int, SiftError> {
                     let mut due = false;
                     sift_f2s3_pack_due_try(rel, &mut due)?;
@@ -340,7 +326,7 @@ pub(crate) unsafe fn rehome_packed_try(
     unsafe {
         run_ffi(eb, || {
             let mut compat = 0u64;
-            let mut ceb = SiftErrBuf::zeroed();
+            let mut ceb = SiftErrBuf::default();
             sift_f2s3_pack_meta_compat_try(rel, &mut compat)?;
             if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
                 return Ok(());
@@ -420,9 +406,7 @@ pub(crate) unsafe fn rehome_packed_try(
                         ptr::null_mut(),
                         &mut ceb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     if meta_used != 0 {
                         let e = &(*tr.lists.add(nl - 1)).entry;
                         let mut mr = core::mem::zeroed();

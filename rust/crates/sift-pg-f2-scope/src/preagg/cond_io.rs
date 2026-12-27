@@ -182,7 +182,7 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
                 cb.cap.saturating_mul(2).min(max_cap)
             };
             let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let dst = sift_host_alloc(cb.cx, ptr::null_mut(), bytes, 0, false, &mut eb)
                 .cast::<SiftPreaggCondEntry>();
             if dst.is_null() {

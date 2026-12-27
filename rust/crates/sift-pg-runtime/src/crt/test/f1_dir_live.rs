@@ -31,9 +31,7 @@ pub(super) fn legacy_dirty_bit_rs(
             &mut cond,
             err,
         );
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let rblk = l.first + (b / SIFT_PAGE_PAYLOAD as u64) as u32;
         let (right, rp) =
             match crate::f1::store::host::read_buf_mode(l.index, rblk, 0, PG_BUF_EXCL, err) {
@@ -228,9 +226,7 @@ where
     wa.p0 = index.cast();
     wa.n1 = mode;
     let st = unsafe { wa.call(err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     let wt = wa.p1;
     f(wt, err)?;
     let mut ma = pg_leaf!(TestRelation; n0: 11, p1: index, p0: wt);
@@ -285,9 +281,7 @@ pub(crate) fn run_test_ambuild(
             ..CSiftDirChange::default()
         };
         let st = dir_update_rs(index, &chg, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
     }
     let res = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, err) }
         .cast::<f64>();

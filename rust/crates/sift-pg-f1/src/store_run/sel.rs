@@ -82,7 +82,7 @@ unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut c_void, isnull: *mut u8, vec: 
     }
 }
 fn overflow_error(heapoid: u32) -> SiftError {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, &mut eb) };
     if !st.is_ok() {
         return err_from_buf(st, &eb);
@@ -157,15 +157,13 @@ pub(crate) unsafe fn srcsel_read_impl(
     vec: *mut SiftColVecC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if a.compact {
             sift_rs_col_read_idx(cu, col, a.idx, a.sel.count, vec, &mut eb)
         } else {
             sift_rs_col_read(cu, col, ptr::null(), vec, &mut eb)
         };
-        if !st.is_ok() {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }

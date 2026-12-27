@@ -1,13 +1,12 @@
 use core::ffi::c_char;
 #[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicI32, Ordering};
+use core::sync::atomic::Ordering;
 use core::{ptr, slice};
+#[cfg(feature = "testing")]
+use sift_pg_col::test::gucs::sift_test_member_hash_bits;
 use sift_scope_plan::agg2_keys::{
     keymap_column_refusal, keymap_type, member_hash_bytes, scope_word_type,
 };
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_member_hash_bits: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_keymap_type(typid: u32) -> bool {
     keymap_type(typid)

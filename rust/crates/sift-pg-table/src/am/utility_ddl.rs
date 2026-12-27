@@ -10,7 +10,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 pub const LOCK_SHARE_ROW_EXCL: c_int = 6;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CAlterIdxScan {

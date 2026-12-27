@@ -70,7 +70,7 @@ fn cc_encode_strs_to_sb(
     unsafe {
         let (mut used_dict, mut ptr_out) = (false, ptr::null_mut());
         let (mut len_out, mut cap_out) = (0usize, 0usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_pg_base::guard::run_ffi(&mut eb, || {
             sift_rs_cc_encode_strs(
                 off,
@@ -401,7 +401,7 @@ pub(crate) fn put_block(
                         bytes: bytes.cast_const(),
                         pol: &pol,
                     };
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = sift_pg_base::guard::run_ffi(&mut eb, || {
                         sift_rs_frames_put(
                             &mut framed,
@@ -617,7 +617,7 @@ pub(crate) fn put_view(
 ) -> Result<(), SiftError> {
     unsafe {
         let vbytes = (nn as usize) * 16;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let views = sift_r3_alloc_aligned(vbytes.max(16), 16, &mut eb).cast::<u8>();
         if views.is_null() {
             return Err(err_from_buf(

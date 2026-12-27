@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                     due = SIFT_SCOPE_URGENT;
                     continue;
                 }
-                let mut d: CSiftF2PartDiff = core::mem::zeroed();
+                let mut d = CSiftF2PartDiff::default();
                 sift_f2s_diff_parts(rel, (&raw const m), (&raw const mr).cast(), &mut d);
                 let mut pedits = 0u32;
                 if !snap.is_null() {
@@ -458,7 +458,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         let mut added_rows = vec![0u64; (nman as usize).max(1)];
         let mut bu_rows = 0u64;
         let av_on = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0;
-        let mut av_rows: SiftScopeAbsorbedC = core::mem::zeroed();
+        let mut av_rows = SiftScopeAbsorbedC::default();
         let mut av_hz = 0u64;
         Phase::DiffPartsWithMode.visit();
         if av_on {

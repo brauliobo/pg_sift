@@ -1,6 +1,5 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
-    pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
+    pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
     pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
     pub(crate) use crate::host::{

@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_afilt_init(
             return;
         };
         let alloc_n = n.max(1) as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let order = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),

@@ -34,7 +34,7 @@ pub(crate) fn chunk_strs_own_impl(
     unsafe {
         let nn = c.nnonnull;
         let _ = values_hold(c, k0 as i64, k1 as i64)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rf = &*c.ref_;
         match c.enc {
             SIFT_CENC_ALL_NULL => Ok(()),
@@ -294,14 +294,12 @@ pub(crate) fn chunk_str_one_impl(
                 let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
                 let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
                 let mut code = 0i64;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = crate::guard::run_ffi(&mut eb, || {
                     sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
                 });
                 sift_cc_close(cc);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 if (code as u64) >= pd.n as u64 {
                     return Err(corrupt_err(
                         "sift: a dictionary code is past its dictionary",

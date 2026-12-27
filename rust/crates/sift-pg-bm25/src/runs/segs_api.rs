@@ -158,7 +158,7 @@ unsafe extern "C" fn seg_sample_cb(
     nterms: u64,
 ) {
     let ss = arg.cast::<SegSamples>();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let mut copy_raw = ptr::null_mut();
         check_r3(
@@ -209,7 +209,7 @@ pub unsafe fn sift_segs_cuts(
     target: c_int,
     cuts: *mut CSiftTermCut,
 ) -> c_int {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         host_in_temp_mcxt(c"sift segment cuts", false, |cxt, _e| {
             let mut all: *mut CRunSample = ptr::null_mut();
@@ -268,7 +268,7 @@ pub unsafe fn sift_segs_write_docs(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (st, sw) = host_in_temp_mcxt(c"sift segment docs", false, |_cxt, _e| {
             let mut positions = false;
             let rd = open_seg_readers(
@@ -280,7 +280,7 @@ pub unsafe fn sift_segs_write_docs(
                 &mut positions,
                 &mut eb,
             );
-            let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
+            let mut mo = CMergeOut::default();
             let sw = runs_segw_begin(
                 wt,
                 seg_gen,
@@ -314,11 +314,11 @@ pub unsafe fn sift_segs_write_range(
     rw: *mut CSiftSegmentWriter,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = host_in_temp_mcxt(c"sift segment range", true, |_cxt, _e| {
             let mut positions = false;
             let rd = open_seg_readers(segs, nsegs, budget, true, lo, &mut positions, &mut eb);
-            let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
+            let mut mo = CMergeOut::default();
             mo.sw = rw.cast();
             mo.budget = budget;
             let st = sift_rs_r3_runs_merge_terms(rd, nsegs, positions, &mut mo, hi, &mut eb);
@@ -365,7 +365,7 @@ unsafe extern "C" fn dump_docs_cb(
 ) {
     unsafe {
         let ds = arg.cast::<DumpState>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_r3_dump_docs(
                 &raw mut (*ds).io,
@@ -388,7 +388,7 @@ unsafe extern "C" fn dump_term_cb(
     info: *const SiftTermInfo,
 ) {
     let ds = arg.cast::<DumpState>();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let haspos = ((*info).flags & SIFT_TERM_POS) != 0;
         let st = crate::guard::run_ffi(&mut eb, || {
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_run_from_segment(
         let budget = seg_maint_budget();
         let old = pg_mcxt_switch(mcxt);
         let run = run_new(mcxt, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut ds = DumpState {
             io: MaybeUninit::zeroed().assume_init(),
             prev: 0,

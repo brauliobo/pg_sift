@@ -344,7 +344,7 @@ pub(super) unsafe fn init_scope_leaf(
         ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
         let n = arg_column as c_int;
-        let mut d = core::mem::MaybeUninit::<SiftColDef>::zeroed().assume_init();
+        let mut d = SiftColDef::default();
         d.id = n as i16;
         d.parent = -1;
         d.kind = SIFT_COLK_SCALAR;

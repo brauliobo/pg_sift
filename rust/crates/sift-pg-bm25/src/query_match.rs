@@ -25,7 +25,7 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
             QKind::Wildcard => Ok(wild_match(ltext, term)),
             QKind::Regex => {
                 let mut matched = false;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_bm25_host_regex_exec(
                     leaf.re,
                     term.as_ptr().cast::<c_char>(),

@@ -50,7 +50,7 @@ pub struct CSiftPreaggPart {
 }
 /// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/part/ffi.h`, 168 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2GranOffer {
     pub rel: *mut sift_abi::HostRel,
     pub part: *const sift_pg_col::host::types::CSiftPart,

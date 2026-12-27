@@ -239,7 +239,7 @@ impl CAggPlan {
 }
 /// C-ABI mirror of `SiftAggRel` (`src/agg/engine.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggRel {
     pub relid: u32,
     pub reloid: u32,

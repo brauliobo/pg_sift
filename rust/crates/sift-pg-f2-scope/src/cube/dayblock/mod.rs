@@ -206,9 +206,7 @@ unsafe fn sday_slot(
         }
         let new_n = tr.n;
         let st = crate::f2::cube::topk::IdixTable::from_days(tr).after_insert(new_n, at, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         tr.last = at;
         Ok(de)
     }

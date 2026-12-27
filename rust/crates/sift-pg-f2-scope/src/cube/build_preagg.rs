@@ -554,7 +554,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             cell_days: cell_days.assume_init(),
             touched: Vec::new(),
             touched_map: HashMap::new(),
-            err: SiftErrBuf::zeroed(),
+            err: SiftErrBuf::default(),
             status: SiftStatus::Ok,
         };
         let mut ok = false;

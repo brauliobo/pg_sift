@@ -7,9 +7,7 @@ use crate::common::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAGIC;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_VERSION;
 const SIFT_CDPG_KNOWN: u16 = 0x003F;
 #[repr(C)]

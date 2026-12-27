@@ -32,7 +32,7 @@ use crate::preagg::derived::io::{
 };
 use crate::preagg::derived_ledger_api::dir::derived_tree_shape_levels;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -93,8 +93,8 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
     below: u32,
 ) -> u32 {
     unsafe {
-        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard);
+        let mut io = SiftDerivedPgIoCtxC::default();
+        let host = sift_derived_io_host_make(&raw mut io, index, guard);
         let allow_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
         let (mut root, mut reused) = (INVALID_BLOCK_NUMBER, 0u64);
         let led = &*ledger;

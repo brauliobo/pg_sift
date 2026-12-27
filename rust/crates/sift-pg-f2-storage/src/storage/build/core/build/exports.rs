@@ -11,7 +11,7 @@ pub unsafe fn sift_r3_f2_build_part_gen(
             *out = next_gen(b)?;
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (*b_range_gen_taken(b)).is_null() {
             let p = crate::f2::storage::common::mcxt_alloc(b.cx(), *b.ranges() as usize, true)?;
             *b_range_gen_taken(b) = p.cast();
@@ -56,7 +56,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.field::<*mut c_void>(0) = heap.cast();
         *b.field::<*mut c_void>(8) = index.cast();
         *b.field::<*mut c_void>(328) = sift_r3_mcxt_current().cast();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut f = ptr::null();
         check_host(sift_r3_bld_f2_rel_try(index, &mut f, &mut eb), &eb)?;
         *b.field::<*const CF2Rel>(16) = f;
@@ -110,7 +110,7 @@ pub unsafe fn sift_r3_f2_build_scan(
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut is_uniq = false;
         let mut is_conc = false;
         let mut workers = 0;
@@ -267,7 +267,7 @@ pub unsafe fn sift_r3_f2_build_end(
         let b = CBuildPtr(bs.cast());
         let mut freed = *b.budget() as usize;
         sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(sift_r3_f2_build_stage_end(bs, &mut eb), &eb)?;
         if !(*b_rb(b)).is_null() {
             freed += sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
@@ -296,7 +296,7 @@ pub unsafe fn sift_r3_f2_forget_file(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(sift_r3_bld_forget_file_try(rel, &mut eb), &eb)
     })
 }
@@ -314,7 +314,7 @@ pub unsafe fn sift_r3_f2_ambuild(
         let mut outer = 0u32;
         let mut start = 0i64;
         let mut choices = [0u8; 3];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(
             sift_r3_bld_ambuild_prelude_try(
                 heap,
@@ -334,7 +334,7 @@ pub unsafe fn sift_r3_f2_ambuild(
             let mut workers = 0;
             sift_r3_bld_info_flags(info, &mut is_uniq, &mut is_conc, &mut workers);
             let budget = sift_r3_f2_build_budget(workers + 1, if is_uniq { 2 } else { 1 }) as usize;
-            let mut plan: CColSample = core::mem::zeroed();
+            let mut plan = CColSample::default();
             let mut sample_cx = ptr::null_mut();
             check_host(
                 sift_r3_bld_ambuild_setup_try(
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(sift_r3_bld_ambuildempty_try(index, &mut eb), &eb)
     })
 }

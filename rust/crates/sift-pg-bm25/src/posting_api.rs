@@ -24,7 +24,7 @@ use crate::walk_post::{
 };
 use crate::{SiftCur, SiftTermInfo};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of};
+use core::mem::offset_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -89,7 +89,7 @@ fn blob_keep_min() -> usize {
     unsafe { sift_host_limit_get(c"blob_keep_min".as_ptr(), BLOB_KEEP_MIN) as usize }
 }
 pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     eb.status = SiftStatus::ErrCorruptIndex as u32;
     let off = unsafe { (*info).post_off };
     let msg = format!("sift: term blob at {off} does not match its dictionary entry");
@@ -99,7 +99,7 @@ pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
 }
 unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: *const c_char) -> ! {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         eb.status = SiftStatus::ErrCorruptIndex as u32;
         let off = info.post_off;
         let msg = format!("sift: term blob at {off} is malformed");
@@ -171,7 +171,7 @@ unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: &SiftTermInfo) -> *mut u
         pg_post_stat(0, 1);
         pg_post_stat(1, size as u64);
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb);
         check_r3(st, &eb);
         raw.cast::<u8>()
@@ -278,7 +278,7 @@ unsafe fn post_attach(
     sr: *mut CSiftStreamReader,
     verify: bool,
 ) -> *mut CSiftPostingCursor {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let c = unsafe { host_alloc_zero_checked::<CSiftPostingCursor>(mcxt) };
     unsafe {
         (*c).info = *info;
@@ -318,7 +318,7 @@ unsafe fn post_attach(
         (*c).sr = sr;
         (*c).posoff = (*info).post_off + ((*c).bloblen as u64);
         (*c).blob = blob;
-        let mut sc = MaybeUninit::<SiftPostSidecar>::zeroed().assume_init();
+        let mut sc = SiftPostSidecar::default();
         let mut detail = ptr::null();
         let rc = sift_rs_post_attach_parse(
             info,
@@ -373,7 +373,7 @@ unsafe fn post_open_mode(
 ) -> *mut CSiftPostingCursor {
     let mut blob: *mut u8 = ptr::null_mut();
     let mut handle = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) == 0 {
             let len = blob_len_checked(info);
@@ -516,7 +516,7 @@ pub(super) unsafe extern "C" fn post_locate(cur: *mut SiftCur, start: u32, gid: 
     out
 }
 pub(super) unsafe extern "C" fn post_group_peek(cur: *const SiftCur, off: u64, out: *mut u8) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         let c = cursor_from_cur(cur.cast_mut());
         post_read_status(
@@ -563,7 +563,7 @@ pub unsafe fn sift_post_open_stream(
             return sift_post_open_uncached(sr, info, mcxt);
         }
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc(
             mcxt,
             core::mem::size_of::<CSiftPostingCursor>(),

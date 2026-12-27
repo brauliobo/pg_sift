@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
                 first_multi = cur_mem;
             }
         }
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         let _ = sift_f2a_pair_iter_close(it, &mut eb_c);
         crate::try_status!(status);
         let mut keys: Vec<i64> = seen.into_iter().collect();

@@ -59,7 +59,7 @@ fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
             let cl = cl_raw.cast::<TierCacheCleanup>();
             (*cl).cache = c;
             (*c).cleanup = cl.cast();
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
                 cx,
                 tier_cache_reset_cb,

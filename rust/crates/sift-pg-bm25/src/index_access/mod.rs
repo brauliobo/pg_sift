@@ -30,7 +30,7 @@ use sift_host::SiftError;
 pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
         let mut frame = [0usize; 4];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut out: Option<T> = None;
         let fp = frame.as_mut_ptr().cast();
         sift_ffi_frame_push(fp, rel);

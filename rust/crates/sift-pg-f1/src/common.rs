@@ -159,7 +159,7 @@ pub unsafe fn pg_alloc_aligned(
     align: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `cx` is null or valid `MemoryContext`; `eb` is a valid stack `SiftErrBuf`.
     let p = unsafe {
         crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb)
@@ -174,7 +174,7 @@ pub unsafe fn pg_alloc_aligned(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn pg_realloc(ptr_in: *mut c_void, new_bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `ptr_in` is a valid PG allocation; `eb` is valid stack memory.
     let p =
         unsafe { crate::c::sift_host_realloc(ptr_in, ptr::null_mut(), new_bytes.max(1), &mut eb) };
@@ -205,7 +205,7 @@ pub unsafe fn alloc_huge_in(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc_huge` wraps PG allocation in `SIFT_HOST_TRY`.
     let p = unsafe { sift_pg_agg_exec::sift_host_alloc_huge(cx, bytes.max(1), 0, zero, &mut eb) };
     if p.is_null() {
@@ -234,7 +234,7 @@ pub unsafe fn regrow_huge_in(
         // SAFETY: forwarded from caller.
         return unsafe { alloc_huge_in(cx, bytes, false) };
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_realloc_huge` wraps `repalloc_huge` in `SIFT_HOST_TRY`.
     let p = unsafe { sift_pg_agg_exec::sift_host_realloc_huge(cur, bytes.max(1), &mut eb) };
     if p.is_null() {

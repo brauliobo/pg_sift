@@ -9,7 +9,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
 use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_MSTATS_JOINT_MAX};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};
-use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::dict::CDictEnc;
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
 use core::ffi::{c_int, c_void};
@@ -19,7 +19,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
 };
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 use crate::abi::consts::SIFT_KK_INT8;
 const SIFT_KK_FLOAT4: u8 = 5;
@@ -504,11 +504,9 @@ pub unsafe fn sift_rs_part_key_marks(
             *km_out = ptr::null();
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_part_key_marks_load_try(rel, cpart.cast_mut(), &spec, km_out, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }

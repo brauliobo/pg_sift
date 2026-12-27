@@ -74,7 +74,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_base::guard::call_host;
-#[allow(unused_imports)]
 use sift_pg_base::pg::externs::sift_col_delta_part_map_free;
 use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -111,11 +110,9 @@ pub unsafe fn cd_writers_add(
     }
 }
 use crate::common::{SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_PAGE_HDR_SIZE};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_COLS_PER_REC;
 const SIFT_COL_DELTA_TBL_STAGE_BYTES: u64 = 81920;
 use crate::common::{SIFT_CDDIR_CHAIN_MASK, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_F2_GATE_SCAN_VIEW;
 const SIFT_F2_GATE_CD_FETCH: c_int = 31;
 const SIFT_F2_GATE_CD_WRITERS: c_int = 36;
@@ -143,7 +140,6 @@ pub struct CSiftColDeltaWriters {
     pub seen: CSiftColDeltaLast,
 }
 pub use crate::types::CSiftColDeltaCol;
-#[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaVerdict;
 #[repr(C)]
 #[derive(Debug)]

@@ -188,8 +188,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             pfree(buf);
             return st;
         }
-        let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+        let mut no_months = SiftScopeMonthTableC::default();
+        let mut no_days = SiftScopeDayTableC::default();
         if (flags & KEPT_TIME) != 0 {
             pr.kept_months =
                 palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
@@ -199,12 +199,12 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let mp = if !pr.kept_months.is_null() {
             pr.kept_months
         } else {
-            no_months.as_mut_ptr()
+            (&raw mut no_months)
         };
         let dp = if !pr.kept_days.is_null() {
             pr.kept_days
         } else {
-            no_days.as_mut_ptr()
+            (&raw mut no_days)
         };
         sift_smonth_init(mp);
         sift_sday_init(dp);

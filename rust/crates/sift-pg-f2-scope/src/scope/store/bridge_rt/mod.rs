@@ -248,7 +248,7 @@ pub(super) unsafe fn bridge_input_extents(
             let old = sift_pg_mcxt_switch(cx);
             let (mut dvext, mut ndv, mut blocks, mut nblocks) =
                 (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_pg_w6a_bridge_part_extents(
                 rel,
                 part_id,
@@ -264,7 +264,7 @@ pub(super) unsafe fn bridge_input_extents(
             }
             if st != SiftStatus::Ok {
                 {
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     let _ = sift_host_pg_mcxt_delete(cx, &mut eb2);
                     pg_rs_call(rel, |e| {
                         *e = eb;

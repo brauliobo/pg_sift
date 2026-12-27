@@ -197,7 +197,7 @@ fn opt_lru_read_sub(
         } else {
             let mut cbuf = vec![0u8; (clen as usize).max(1)];
             packed_read(r, b.blob_off + e.blob_off, &mut cbuf[..clen as usize])?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             host_result!(sift_f2b_hook_colz_require(alg, what.as_ptr()))?;
             crate::try_status!(if alg == i32::from(SIFT_CC_ALG_ZSTD) {
                 sift_host_zstd_decompress(

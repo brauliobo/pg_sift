@@ -25,7 +25,6 @@ const FUNC_MAX_ARGS: usize = 100;
 use sift_abi::pg::RECORDARRAYOID;
 use sift_pg_base::abi::consts::AGGKIND_NORMAL;
 pub use sift_pg_base::abi::consts::INTERNALOID;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::RECORDOID;
 const WHY_DISTINCT: &CStr = c"DISTINCT keeps the values of a group in one sort or set";
 const WHY_ORDER: &CStr = c"the ORDER BY of its inputs keeps the values of a group in one sort";
@@ -34,7 +33,6 @@ const WHY_UNBOUNDED: &CStr =
 const WHY_NO_COMBINE: &CStr = c"its partial states cannot be carried and combined";
 const WHY_UNSAFE: &CStr = c"a function of it is not parallel safe";
 /// C-ABI mirror of `AggAcc` (`src/agg/accumulator.h`).
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 /// C-ABI mirror of `AggGenCol` (`src/agg/ag/ag.h`).
 #[repr(C)]

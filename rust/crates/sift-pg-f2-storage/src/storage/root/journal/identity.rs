@@ -4,7 +4,7 @@ use super::prims::{
     sift_f2s3_jrnl_peek_pages_try, sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
 };
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::common::{err_from_buf, pg_rs_call_out, unsupported_err};
+use crate::f2::storage::common::{pg_rs_call_out, unsupported_err};
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
@@ -22,17 +22,13 @@ pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftErro
         if crate::host::sift_index_quarantined(index) {
             return Ok(0);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (st, rf) = crate::host::f2_rel_fields(index, true, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let nblocks = rf.u64s[0] as u32;
         let (mut has_r, mut r) = (false, CJrnlColRelCache::default());
         let st = sift_f2s3_jrnl_col_rel_get_try(index, true, &mut has_r, &mut r, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if has_r && r.known {
             return Ok(if r.lineage != 0 { r.key_att } else { 0 });
         }
@@ -41,17 +37,13 @@ pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftErro
         }
         let mut page = [0u8; BLCKSZ];
         let st = sift_f2s3_jrnl_peek_pages_try(index, 0, page.as_mut_ptr(), &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let jrnl_blk = peek_meta_jrnl_blk(&page, nblocks);
         if jrnl_blk == INVALID_BLOCK_NUMBER {
             return Ok(0);
         }
         let st = sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, page.as_mut_ptr(), &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(peek_jrnl_bound_att(&page))
     }
 }
@@ -74,7 +66,7 @@ pub unsafe fn resolve_identity(
 ) -> Result<CJournalIdentity, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(12, 1);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let explicit_att = sift_jrnl_explicit(index);
         let bound_att = if inspect_header {
             peek_bound_att(index)?
@@ -125,9 +117,7 @@ pub unsafe fn resolve_identity(
             &mut nc,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let len = usize::try_from(nc).unwrap_or(0);
         let pairs: Vec<(i16, u32)> = opt_slice(atts_ptr, len)
             .iter()

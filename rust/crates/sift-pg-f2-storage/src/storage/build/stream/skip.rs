@@ -9,7 +9,7 @@ pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Resu
             return Ok(());
         }
         let (old_c, new_c) = (s.gcap as usize, need as usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         s.plen = if !s.plen.is_null() {
             let p = sift_host_realloc(s.plen.cast(), ptr::null_mut(), new_c * 4, &mut eb);
             if p.is_null() {
@@ -54,7 +54,7 @@ pub(super) fn skip_stream_of(
     if n == cap {
         let ncap = (cap * 2).max(16);
         let bytes = (ncap as usize) * core::mem::size_of::<CSkipStreamCol>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let arr = if !unsafe { (*w.skip_streams()).is_null() } {
             let p = unsafe {
                 sift_host_realloc((*w.skip_streams()).cast(), ptr::null_mut(), bytes, &mut eb)
@@ -110,11 +110,9 @@ pub(super) fn skip_put(
         };
         *s.flags.add(g as usize) = SIFT_SKIP_GRAN_PRESENT;
         *s.plen.add(g as usize) = len;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_part_buf_append(&mut s.data, payload.cast(), len as u64, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if charge_auto {
             *w.skip_filter_bytes() += (len as u64) + meta;
         }

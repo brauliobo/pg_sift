@@ -28,10 +28,15 @@ const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
 const MOVED_PARTITIONS_KEY: u64 =
     ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
 use crate::types::RELPERSISTENCE_TEMP;
+use core::sync::atomic::{AtomicBool, Ordering};
 use sift_pg_base::abi::consts::{
     BTREE_AM_OID, PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET, TBL_WBUF_HDR_PAGE_OFF,
 };
 use sift_pg_base::abi::consts_shared::PG_LOG;
+#[unsafe(no_mangle)]
+pub static sift_tbl_load_from_copy: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+pub static sift_tbl_coalesce: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" {
     static IsBinaryUpgrade: bool;
     static IsUnderPostmaster: bool;
@@ -43,8 +48,6 @@ unsafe extern "C" {
     static sift_async_maintenance: bool;
     static mut sift_vacuum_parallel_workers: c_int;
     static sift_tbl_max_segments: c_int;
-    static mut sift_tbl_load_from_copy: bool;
-    static mut sift_tbl_coalesce: bool;
     static sift_tbl_write_buffer_limit: c_int;
     static sift_tbl_wide_rows: bool;
     static sift_tbl_inline_promote: bool;
@@ -79,9 +82,7 @@ unsafe extern "C" {
     static CacheMemoryContext: *mut sift_abi::HostMemCtx;
     static sift_tbl_f1_ops: c_void;
 }
-#[allow(unused_imports)]
 use sift_pg_base::pg::externs::GetCurrentTimestamp;
-#[allow(unused_imports)]
 use sift_pg_base::pg::externs::RecoveryInProgress;
 #[inline]
 fn f1_guc_val(idx: usize, kind: i64) -> u64 {
@@ -227,7 +228,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 match lo {
                     0 => BLCKSZ as u64,
                     1 => u64::from(sift_tbl_max_segments as u32),
-                    2 => u64::from(sift_tbl_load_from_copy),
+                    2 => u64::from(sift_tbl_load_from_copy.load(Ordering::Relaxed)),
                     4 => {
                         #[cfg(feature = "testing")]
                         {
@@ -249,11 +250,11 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                         }
                     }
                     100 => {
-                        sift_tbl_load_from_copy = (i0 >> 8) != 0;
+                        sift_tbl_load_from_copy.store((i0 >> 8) != 0, Ordering::Relaxed);
                         0
                     }
                     101 => {
-                        sift_tbl_coalesce = (i0 >> 8) != 0;
+                        sift_tbl_coalesce.store((i0 >> 8) != 0, Ordering::Relaxed);
                         0
                     }
                     _ => 0,

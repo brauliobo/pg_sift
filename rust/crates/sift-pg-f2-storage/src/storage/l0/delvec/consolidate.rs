@@ -87,16 +87,12 @@ pub(crate) unsafe fn dv_settle_part_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut store = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st0 = sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut(), &mut eb);
-        if st0 != SiftStatus::Ok {
-            return Err(err_from_buf(st0, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st0, &eb)?;
         let mut pin = ptr::null_mut();
         let st1 = sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb);
-        if st1 != SiftStatus::Ok {
-            return Err(err_from_buf(st1, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st1, &eb)?;
         let _pin_guard = PinReleaseGuard(pin);
         let scratch = ScratchCxGuard::enter(c"sift dv settle", &mut eb)?;
         let mut dv = ptr::null();
@@ -116,9 +112,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
                 ptr::null_mut(),
                 &mut eb,
             );
-            if st_c != SiftStatus::Ok {
-                return Err(err_from_buf(st_c, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st_c, &eb)?;
         }
         sift_r3_dv_extents_push(rel, d, release, nrelease)?;
         if (*settled).ndirty == 0 {
@@ -129,9 +123,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
             }
             let mut new_gen = 0u64;
             let st5 = sift_r3_pf_manifest_new_gen_try(rel, &mut new_gen, &mut eb);
-            if st5 != SiftStatus::Ok {
-                return Err(err_from_buf(st5, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st5, &eb)?;
             let mut out_ext = CExtent::default();
             let st6 = {
                 (*settled).dv_gen = new_gen;
@@ -139,9 +131,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
                     sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)
                 })
             };
-            if st6 != SiftStatus::Ok {
-                return Err(err_from_buf(st6, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st6, &eb)?;
         }
         Ok(())
     }
@@ -153,12 +143,10 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
     d: *mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut tcol: c_int = -1;
         let st0 = sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol, &mut eb);
-        if st0 != SiftStatus::Ok {
-            return Err(err_from_buf(st0, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st0, &eb)?;
         let (ndirty, ndead, flags, ext_flags, hdr_blk, ngranules, tmin0, tmax0) = {
             let h = &*h_ptr;
             let base = d.cast::<u8>();
@@ -201,9 +189,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 let _scratch = ScratchCxGuard::enter(c"sift dv meta", &mut eb)?;
                 let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
                 let st1 = sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb);
-                if st1 != SiftStatus::Ok {
-                    return Err(err_from_buf(st1, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st1, &eb)?;
                 let mut zlen = 0u64;
                 let mut zones_ptr: *mut c_void = ptr::null_mut();
                 let st2 = sift_r3_part_read_section(
@@ -214,9 +200,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                     &mut zones_ptr,
                     &mut eb,
                 );
-                if st2 != SiftStatus::Ok {
-                    return Err(err_from_buf(st2, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st2, &eb)?;
                 let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
                 let need_zlen =
                     u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);

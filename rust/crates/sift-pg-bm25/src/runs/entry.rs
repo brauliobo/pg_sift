@@ -111,7 +111,7 @@ pub unsafe fn run_new(
 ) -> *mut CSiftRun {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
         let st = pg_alloc(mcxt, total, true, false, &mut raw, &mut eb);
         check_r3(st, &eb);
@@ -243,7 +243,7 @@ unsafe fn merge_to_run_status(
         ));
         let old = pg_mcxt_switch(cxt);
         let res = (|| -> SiftStatus {
-            let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
+            let mut mo = CMergeOut::default();
             mo.run = out;
             mo.home = home;
             let (mut positions, mut rd) = (false, ptr::null_mut());
@@ -348,7 +348,7 @@ pub unsafe fn sift_shrink_work(
         return 0;
     }
     let mut docs_raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         check_r3(
             pg_alloc(
@@ -411,7 +411,7 @@ pub unsafe fn runs_segw_begin(
     budget: usize,
     arena: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let sw = sift_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget);
         let mut attr_src = ptr::null_mut();
@@ -445,7 +445,7 @@ pub(super) unsafe fn runs_open_and_begin(
 ) -> (SiftStatus, *mut CRunReader, bool, CMergeOut) {
     unsafe {
         let (mut positions, mut ndocs, mut rd) = (false, 0u64, ptr::null_mut());
-        let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
+        let mut mo = CMergeOut::default();
         let st = sift_rs_r3_runs_open_readers(
             runs,
             nruns,
@@ -487,7 +487,7 @@ pub unsafe fn sift_runs_write_tracked(
     arg: *mut c_void,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = host_in_temp_mcxt(c"sift run merge", true, |cxt, _e| {
             let (st1, rd, positions, mut mo) = runs_open_and_begin(
                 runs,

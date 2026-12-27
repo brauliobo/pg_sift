@@ -353,7 +353,7 @@ pub(crate) fn dvb_finish_impl(
             };
         check_stream_limit(size)?;
         let cx = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let buf = sift_r3_rb_alloc(cx, size as usize, false, true, &mut eb).cast::<u8>();
         if buf.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -484,12 +484,10 @@ fn dv_write_streams_body_impl(
         let mut nq = 0usize;
         let flush_q = |q: &[CDvQPage], nq: &mut usize| -> Result<(), SiftError> {
             if *nq > 0 {
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let st = sift_r3_dv_write_fn_try(write_fn, rel, q.as_ptr(), *nq as c_int, &mut eb2);
                 *nq = 0;
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb2));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb2)?;
             }
             Ok(())
         };
@@ -615,7 +613,7 @@ fn dv_write_streams_body_impl(
             sift_r3_dv_set_meta_try(rel, part_id, h, desc)?;
             if fail {
                 use crate::f2::storage::root::stor::sift_r3_raise_disk_full_try;
-                let mut feb = SiftErrBuf::zeroed();
+                let mut feb = SiftErrBuf::default();
                 let fst = sift_r3_raise_disk_full_try(
                     c"sift test: replacement deletion vector write failed (dv_replace_write)"
                         .as_ptr(),

@@ -12,7 +12,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 const MANAGED_MEMO_N: usize = 8;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOURNAL_EMPTY;
 #[derive(Copy, Clone, Default)]
 struct ManagedMemoEntry {

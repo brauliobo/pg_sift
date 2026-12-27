@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     hits: &mut hits,
                     ok: true,
                     status: SiftStatus::Ok,
-                    err: SiftErrBuf::zeroed(),
+                    err: SiftErrBuf::default(),
                 };
                 for &mem in members {
                     if !rctx.ok || !rctx.status.is_ok() {
@@ -472,9 +472,7 @@ pub(super) unsafe fn decode_part_to_acc(
                 ok = false;
             }
             pfree(owned);
-            if !status.is_ok() {
-                return Err(status);
-            }
+            status.into_result()?;
         }
         Ok(ok)
     }

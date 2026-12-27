@@ -509,7 +509,7 @@ impl StoreMcxtGuard {
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
         let mut cx = core::ptr::null_mut();
-        let mut err = SiftErrBuf::zeroed();
+        let mut err = SiftErrBuf::default();
         let status = unsafe {
             crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
                 context_or_current(parent),
@@ -518,9 +518,7 @@ impl StoreMcxtGuard {
                 &mut err,
             )
         };
-        if status != SiftStatus::Ok {
-            return Err(err_from_buf(status, &err));
-        }
+        sift_pg_base::pg::error::check_status(status, &err)?;
         Ok(Self::owned(cx))
     }
     pub(crate) fn switch_to(&mut self) {
@@ -570,7 +568,7 @@ pub fn pg_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCt
     unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, cx) }
 }
 pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st =
         unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(&mut eb) };
     if st == SiftStatus::Ok {

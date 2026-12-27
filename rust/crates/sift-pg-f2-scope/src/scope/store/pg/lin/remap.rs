@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut part_to_aff: CGenMap = core::mem::zeroed();
+        let mut part_to_aff = CGenMap::default();
         let mut retired_set = [0u64; 135]; // SiftU64Set (1080 bytes)
         let mut added_set = [0u64; 135];
         crate::try_status!(host_try_copy(err, || {

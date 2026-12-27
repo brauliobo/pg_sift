@@ -100,7 +100,7 @@ impl MergeSrc {
     }
     unsafe fn load_chunk(&mut self, idx: usize) -> Result<(), SiftError> {
         unsafe {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             loop {
                 let prev = self.inputs_vec[idx].chunk;
                 let cur = self.chunk_get();
@@ -265,7 +265,7 @@ impl MergeSrc {
     }
     unsafe fn sort_fill(&mut self) -> Result<(), SiftError> {
         unsafe {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for idx in 0..self.inputs_vec.len() {
                 if self.inputs_vec[idx].keyed || self.inputs_vec[idx].sorted {
                     continue;
@@ -568,7 +568,7 @@ pub(crate) unsafe fn colk_merge_rs(
             leaf,
             nleaf,
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let scratch = host_out(ptr::null_mut(), |scratch, eb| {
             crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), scratch, eb)
         })?;

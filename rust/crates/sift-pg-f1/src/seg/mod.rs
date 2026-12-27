@@ -141,7 +141,7 @@ pub struct SiftColLeafStatsC {
 }
 /// C-ABI mirror of `SiftCPresence` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCPresenceC {
     pub wbase: i64,
     pub nwords: u64,
@@ -196,7 +196,7 @@ pub struct SiftCGOrdBufC {
 }
 /// C-ABI mirror of `TidAcc` (96 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct TidAccC {
     pub seg: *mut SiftColSegmentC,
     pub col: c_int,

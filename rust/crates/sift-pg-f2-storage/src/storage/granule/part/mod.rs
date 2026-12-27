@@ -31,7 +31,6 @@ pub use write::*;
 pub use write_stream::*;
 pub const MIN_ZSTD_DICTIONARY_BYTES: u64 =
     sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
-#[allow(unused_imports)]
 pub use crate::f2::consts::GRANULE_FRAME_ROWS;
 pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
 pub use crate::f2::storage::abi::base::CRowVer;

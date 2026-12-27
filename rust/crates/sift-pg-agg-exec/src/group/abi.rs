@@ -20,7 +20,7 @@ pub type SiftAggDistFusedPutFn =
 pub use crate::abi::vec::CSiftRadixShape;
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftMemTracker {
     pub name: *const c_char,
     pub root_cx: *mut HostMemCtx,

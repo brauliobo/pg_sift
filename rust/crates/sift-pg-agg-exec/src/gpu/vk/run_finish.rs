@@ -1,4 +1,3 @@
-#[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{job_release, job_resident, reap_tabs, revive};
 use crate::gpu::vk::job::{Batch, CancelFn, Plan, plan_free, plan_job, slot_abandon};

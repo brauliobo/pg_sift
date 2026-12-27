@@ -48,7 +48,7 @@ fn max_fields_limit() -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_validate_fields(names, max_fields_limit())
         });
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
     fields: *const c_char,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyzer_config_set_synthetic(cfg, prefix_len, fields, max_fields_limit())
         });
@@ -123,7 +123,7 @@ pub unsafe fn sift_analyzer_config_with_fields(
         sift_analyzer_config_set_synthetic(cfg, s.prefix_index, fields);
         if s.analyzer == SIFT_ANALYZER_KEYWORD {
             if (*cfg).stemmer != SIFT_STEM_NONE || (*cfg).prefix_len != 0 || (*cfg).nfields != 0 {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 eb.status = SiftStatus::ErrInvalidParam as u32;
                 copy_c_field(
                     &mut eb.msg,
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_analyzer_create(
 ) -> *mut RsAnalyzer {
     unsafe {
         let mut utf8 = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_bm25_host_check_encoding(&mut utf8, &mut eb);
         check_r3(st, &eb);
         let mut ts = ptr::null_mut();
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_analyze_tokens(
 ) -> c_int {
     let lim = read_bm25_limits();
     let mut ntok: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         analyzer_ts_begin_local(a);
         crate::guard::run_ffi(&mut eb, || {
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_analyze_next(
 ) -> bool {
     let lim = read_bm25_limits();
     let mut has_next = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         if (*ts).off == 0 {
             analyzer_ts_begin_local(a);
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_analyze_doc(
 ) -> c_int {
     let lim = read_bm25_limits();
     let mut nterms: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         analyzer_ts_begin_local(a);
         sift_rs_analyze_doc(a, text, len, &lim, out, dl, &mut nterms, &mut eb)
@@ -256,7 +256,7 @@ pub unsafe fn sift_analyzer_expand_prefixes(
     unsafe {
         let lim = read_bm25_limits();
         let mut nout: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             sift_rs_analyzer_expand_prefixes(a, in_terms, nterms, &lim, out, &mut nout, &mut eb);
         check_bm25(st, &eb);
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_analyze_fold(
     unsafe {
         let lim = read_bm25_limits();
         let mut flen: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen)
         });
@@ -514,7 +514,7 @@ pub unsafe fn sift_analyze_source(
 ) -> u32 {
     unsafe {
         let mut dl = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = analyze_source_inner(a, len, read, arg, buf, cap, emit, out, &mut dl, &mut eb);
         check_r3(st, &eb);
         dl

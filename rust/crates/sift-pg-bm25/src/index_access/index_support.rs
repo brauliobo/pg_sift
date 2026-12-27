@@ -157,7 +157,7 @@ pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) 
         }
         QueueEndpoint::Sender { segment } => Bm25aCall::new((shared, segment)).ints([1]),
     };
-    let mut err = SiftErrBuf::zeroed();
+    let mut err = SiftErrBuf::default();
     unsafe {
         check_st(bm25a_leaf_ranges(12, &mut args, &mut err), &err);
         let [_, _, queue, process, segment, handle, ..] = args.p;
@@ -176,7 +176,7 @@ pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) 
     }
 }
 fn queue_error(message: &CStr) {
-    let mut err = SiftErrBuf::zeroed();
+    let mut err = SiftErrBuf::default();
     unsafe {
         check_st(
             bm25a_ereport_try(0, message.as_ptr(), ptr::null(), ptr::null(), &mut err),
@@ -190,7 +190,7 @@ pub(super) unsafe fn send_range(queue: *mut c_void, bytes: &[u8]) {
     }
 }
 pub(super) unsafe fn receive_range(queue: *mut c_void) -> (*const u8, usize) {
-    let mut err = SiftErrBuf::zeroed();
+    let mut err = SiftErrBuf::default();
     let (mut len, mut data) = (0, ptr::null_mut());
     unsafe {
         check_st(bm25a_check_interrupts_try(&mut err), &err);
@@ -211,7 +211,7 @@ pub(crate) unsafe fn build_wt_begin_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((index,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_build(24, &mut a, &mut eb), &eb);
             let opts = a.p[1];
             let wt = crate::bm25::sift_wt_begin(index, if init_only { 2 } else { 0 });
@@ -265,7 +265,7 @@ pub(crate) unsafe fn am_bitmap_open_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((scan,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_sys(58, &mut a, &mut eb), &eb);
             let idx = a.p[1];
             let ec = MemoryContextAllocZero(
@@ -288,7 +288,7 @@ pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> 
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((dt,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_doc(20, &mut a, &mut eb), &eb);
             if a.b[0] {
                 PopActiveSnapshot();
@@ -324,7 +324,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
                 let mut a = Bm25aCall::new((idx, h, attnos_out, types_out));
                 a.i[0] = i64::from(info.nkeyatts);
                 a.i[1] = i64::from(nc);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(bm25a_leaf_doc(8, &mut a, &mut eb), &eb);
                 let sl = if !a.b[0] {
                     let old = crate::host::pg_mcxt_switch(mcxt);
@@ -348,7 +348,7 @@ pub(crate) unsafe fn support_make_match_idx_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((req,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_funcs(17, &mut a, &mut eb), &eb);
             let (match_idx_fn, args, inputcollid) = (a.u[0] as u32, a.p[1], a.u[1] as u32);
             let cnst = makeConst(26, -1, 0, 4, analyzer_oid as usize, false, true);
@@ -364,7 +364,7 @@ pub(crate) unsafe fn support_make_index_cond_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((req,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_funcs(18, &mut a, &mut eb), &eb);
             let op = make_opclause(
                 a.u[0] as u32,
@@ -389,7 +389,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((root, expr));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_funcs(16, &mut a, &mut eb), &eb);
             if !a.b[0] {
                 *n_out = 0;
@@ -446,7 +446,7 @@ unsafe fn conjunct_matches_rs(
             return false;
         }
         let mut a = Bm25aCall::new((n,));
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(bm25a_leaf_funcs(24, &mut a, &mut eb), &eb);
         match a.i[0] {
             1 => {
@@ -501,7 +501,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((args, query.cast_mut())).uints([u64::from(fid)]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_funcs(11, &mut a, &mut eb), &eb);
             *mode_out = 0;
             if a.i[0] == 1 {
@@ -557,7 +557,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
     unsafe {
         guarded_call(|| {
             let mut c0 = Bm25aCall::new((info,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_build(2, &mut c0, &mut eb), &eb);
             let concurrent = c0.b[0];
             let ldr = sift_par_enter(concurrent);
@@ -602,7 +602,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((keys,)).ints([i64::from(col)]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_doc(2, &mut a, &mut eb), &eb);
             let cur = crate::index_access::host::system::bm25a_mcxt_current();
             let sc = crate::planner_maintenance::pg_syms::AllocSetContextCreateInternal(
@@ -635,7 +635,7 @@ pub(crate) unsafe fn doc_key_to_text_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((keys,)).ints([i64::from(col)]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_doc(2, &mut a, &mut eb), &eb);
             if a.b[0] {
                 let s = OutputFunctionCall(a.p[1].cast(), val as usize);
@@ -668,7 +668,7 @@ pub(crate) unsafe fn doctext_open_rs(
             let mut a = Bm25aCall::new((index, h, ii, es, sl, an));
             a.b[0] = settle;
             a.b[1] = windowed;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_doc(19, &mut a, &mut eb), &eb);
             crate::index_access::doc::sift_bm25_doc_keys(index, a.p[7], cur);
             *out_dt = a.p[6];
@@ -685,7 +685,7 @@ pub(crate) unsafe fn build_par_scan_end_rs(
         guarded_call(|| {
             let ldr = sift_par_enter(concurrent);
             let mut a = Bm25aCall::new((heap, ldr));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_build(37, &mut a, &mut eb), &eb);
             *out_scan_end = a.u[0] as usize;
             *out_spool_ref_sz = a.u[1] as usize;

@@ -6,7 +6,6 @@ use super::rank_tail::{
     rank_free_hash, rank_prefix_sort, rank_tie_sort, rank_varlena_eq, varlena_is_extended,
     varlena_parts,
 };
-#[allow(unused_imports)]
 use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;

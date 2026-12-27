@@ -7,7 +7,7 @@ use crate::f2::storage::abi::consts::{
     SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
 };
 use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartSpec};
-use crate::f2::storage::common::{corrupt_err, err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::dict::{CSiftHybEpochs, CSiftHybridDictPlan};
 use crate::f2::storage::compact::hybrid::emit::{CSiftHybridIn, check_granule_codec_bad_inner};
@@ -22,7 +22,7 @@ use crate::f2::storage::part::tid::{
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close};
 use sift_f2_compact::hybrid_codecs::sort_hyb_class_order;
 use sift_f2_compact::hybrid_ops::{
@@ -472,7 +472,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                     opt_slice(grans, ng as usize),
                     opt_slice(dir, ng as usize),
                 );
-                let mut b: CTidHashBuild = core::mem::zeroed();
+                let mut b = CTidHashBuild::default();
                 sift_tid_hash_build_begin(&mut b, nrows, ng, len);
                 let mut eb = SiftErrBuf::default();
                 for (g, og) in cgrs.iter().enumerate() {
@@ -484,9 +484,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                         let st = sift_f2d_part_read_tids_try(
                             h.rel, hin.part, hin.dir, og.src_g, &mut tp, &mut eb,
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                         (tp, true)
                     };
                     sift_tid_hash_build_add(&mut b, tids, u32::from(cdir[g].nrows));
@@ -540,9 +538,7 @@ pub unsafe fn sift_dicts_section(
                 let mut eb = SiftErrBuf::default();
                 let hdr = [(nd as u32).to_le_bytes(), 0u32.to_le_bytes()].concat();
                 let st = sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr(), 8, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 let dir_zeros = vec![0u8; nd * 24];
                 let st = sift_f2d_part_buf_append_try(
                     sec_out,
@@ -550,9 +546,7 @@ pub unsafe fn sift_dicts_section(
                     dir_zeros.len() as u64,
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 let mut entries: Vec<[u8; 24]> = Vec::with_capacity(nd);
                 for c in 0..ncols {
                     if !ds[c].is_null() {
@@ -600,9 +594,7 @@ pub unsafe fn sift_dicts_section(
                             u64::from(flen[c]),
                             &mut eb,
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                         let cur_len = sec_out.len;
                         let pad = ((8 - (cur_len & 7)) & 7) as usize;
                         if pad > 0 {
@@ -613,9 +605,7 @@ pub unsafe fn sift_dicts_section(
                                 pad as u64,
                                 &mut eb,
                             );
-                            if st != SiftStatus::Ok {
-                                return Err(err_from_buf(st, &eb));
-                            }
+                            sift_pg_base::pg::error::check_status(st, &eb)?;
                         }
                     }
                 }

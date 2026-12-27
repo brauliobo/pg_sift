@@ -143,7 +143,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
         guarded_call(|| {
             let BuildStorage { fs, arena, .. } = build_storage(shared);
             let mut mf = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(
                 pg_spool_shared_named(arena, fs, sift_run_file(worker, -1), &mut mf, &mut eb),
                 &eb,
@@ -187,7 +187,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((ldr,));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_build(38, &mut a, &mut eb), &eb);
             let sh = a.p[1];
             let parts = a.p[2].cast::<CBuildPart>();
@@ -262,7 +262,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if (*spool_slot).is_null() {
                 let BuildStorage { fs, arena, .. } = build_storage(shared);
                 let mut name = [0u8; 40];
@@ -303,7 +303,7 @@ pub(crate) unsafe fn build_unique_spool_export_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut r = CSiftSpoolRef::default();
             check_st(runs_spool_export(spool, &mut r, &mut eb), &eb);
             let _ = rng_field(shared, 6, |a| {
@@ -325,7 +325,7 @@ pub(crate) unsafe fn build_unique_part_read_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let BuildStorage { fs, arena, .. } = build_storage(shared);
             let mut href = CSiftSpoolRef::default();
             let _ = rng_field(shared, 6, |a| {
@@ -384,7 +384,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let mut io_raw = ptr::null_mut();
                 check_st(

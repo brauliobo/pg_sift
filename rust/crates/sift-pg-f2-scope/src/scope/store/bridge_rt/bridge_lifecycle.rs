@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         let (cx, old) =
             crate::f2::scope::store::common::mcxt_create_switch(rel, c"sift bridge deletes", false);
         let mut ok = true;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = (|| -> SiftStatus {
             let mut part = ptr::null_mut();
             crate::try_status!(super::super::pg_leaf::sift_pg_part_open_desc(
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
             SiftStatus::Ok
         })();
         let _ = sift_pg_mcxt_switch(old);
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb2);
         if st != SiftStatus::Ok {
             pg_rs_call(rel, |e| {

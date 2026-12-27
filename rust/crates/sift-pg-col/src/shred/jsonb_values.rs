@@ -76,9 +76,7 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
         let mut spec = ptr::null_mut();
         let st = sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb);
         sift_cpg_mcxt_switch(old);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         *ncols_out = (*spec).ncols;
         *ngroups_out = (*spec).ngroups;
         Ok(spec.cast())

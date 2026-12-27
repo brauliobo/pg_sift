@@ -10,7 +10,6 @@ use super::{
 use crate::f2::cube::wire::WireCurC;
 use crate::f2::cube::{palloc, pfree, set_err};
 use core::ffi::{c_char, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostScopeBuildStats, SiftErrBuf, SiftStatus};
 #[repr(C)]
@@ -327,10 +326,10 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErr
 }
 #[inline]
 pub(crate) unsafe fn get_bld_view(b: *mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
-    let mut v = MaybeUninit::<SiftBuildViewC>::zeroed();
+    let mut v = SiftBuildViewC::default();
     unsafe {
-        sift_f2a_bld_view(b, v.as_mut_ptr());
-        v.assume_init()
+        sift_f2a_bld_view(b, &raw mut v);
+        v
     }
 }
 #[inline]
@@ -454,10 +453,10 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
+        let mut snap = SiftRefreshJobSnapC::default();
         let j = {
-            sift_f2a_rjob_get(job, snap.as_mut_ptr());
-            snap.assume_init()
+            sift_f2a_rjob_get(job, &raw mut snap);
+            snap
         };
         let mut bs_buf = [0u64; 512];
         let mut scratch_out = crate::f2::cube::empty_write();
@@ -709,7 +708,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                 );
                 if st_v != SiftStatus::Ok {
                     let (mut tmp_p, mut tmp_l) = (ptr::null_mut(), 0u64);
-                    let mut ig = SiftErrBuf::zeroed();
+                    let mut ig = SiftErrBuf::default();
                     let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
                     return st_v;
                 }
@@ -730,7 +729,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                     if st_a != SiftStatus::Ok {
                         pfree(owned);
                         let (mut tmp_p, mut tmp_l) = (ptr::null_mut(), 0u64);
-                        let mut ig = SiftErrBuf::zeroed();
+                        let mut ig = SiftErrBuf::default();
                         let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
                         return st_a;
                     }

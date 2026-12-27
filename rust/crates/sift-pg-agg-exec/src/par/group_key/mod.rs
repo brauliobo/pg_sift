@@ -17,11 +17,8 @@ use sift_simd::agg::f8_cmp;
 use sift_vec::float_ord::{NanFoldTable, NanOp};
 const ROWS_HALF_SLOT_MAX: u64 = 1u64 << 31;
 use crate::consts::{CMP_NO_ID, SIFT_RADIX_BITS, SIFT_RADIX_LINE};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::FSUM_COUNT_MASK;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::FSUM_FLAG_SHIFT;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::FSUM_HI_SHIFT;
 const FSUM_FLAG_NAN: u64 = 1;
 const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;

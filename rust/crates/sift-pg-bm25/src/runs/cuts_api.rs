@@ -21,7 +21,7 @@ use crate::runs::{
 use crate::seg_abi::CSiftScoreRef;
 use crate::writer::CSiftSegmentWriter;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -75,7 +75,7 @@ pub unsafe fn sift_runs_cuts(
     name: *const c_char,
 ) -> c_int {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (res, ncuts) = host_in_temp_mcxt(c"sift run cuts", false, |cxt, _e| {
             let (mut ios_raw, mut wins_raw, mut pool) =
                 (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -205,7 +205,7 @@ pub unsafe fn sift_runs_write_docs(
     arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (st, sw) = host_in_temp_mcxt(c"sift run docs", false, |_cxt, _e| {
             let (st1, rd, _positions, mut mo) = runs_open_and_begin(
                 runs, nruns, budget, wt, seg_gen, ref_p, mcxt, progress, arg, &mut eb,
@@ -234,7 +234,7 @@ pub unsafe fn sift_runs_write_range(
     rw: *mut CSiftSegmentWriter,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = host_in_temp_mcxt(c"sift run range", false, |_cxt, _e| {
             let (mut positions, mut ndocs, mut rd) = (false, 0u64, ptr::null_mut());
             let st = (|| -> SiftStatus {
@@ -250,7 +250,7 @@ pub unsafe fn sift_runs_write_range(
                 crate::try_status!(crate::guard::run_ffi(&mut eb, || {
                     sift_rs_r3_runs_seek_range(rd, nruns, starts, lo)
                 }));
-                let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
+                let mut mo = CMergeOut::default();
                 mo.sw = rw.cast();
                 mo.budget = budget;
                 sift_rs_r3_runs_merge_terms(rd, nruns, positions, &mut mo, hi, &mut eb)

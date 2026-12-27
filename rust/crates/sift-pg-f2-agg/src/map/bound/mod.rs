@@ -561,7 +561,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                         done = true;
                         return Ok(());
                     }
-                    let mut gran: CLiveGran = core::mem::zeroed();
+                    let mut gran = CLiveGran::default();
                     let (mut need_live, mut whole, mut old_cx) = (false, false, ptr::null_mut());
                     let read_rc = read_gran_rs(
                         m,
@@ -629,7 +629,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                             spr.const_month = mr.const_month;
                         }
                     } else if gran.ncells > 0 {
-                        let mut plan: CMapCellPlan = core::mem::zeroed();
+                        let mut plan = CMapCellPlan::default();
                         let vrc = verify_and_plan_rs(m, o, cd, &gran, nmatch, &mut plan, err);
                         if err_failed(err) {
                             if !old_cx.is_null() {

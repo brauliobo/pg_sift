@@ -576,7 +576,7 @@ pub unsafe fn sift_r3_granule_dict_views(
             let _f = || {
                 let d = &*dict;
                 let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let sv = crate::c::sift_host_alloc(
                     cx.cast(),
                     ptr::null_mut(),

@@ -343,7 +343,7 @@ pub(crate) unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError>
             return Ok(());
         }
         let mut s = Box::from_raw(ptr.cast::<SiftColSorterRust>());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_r3_sort_pg_ts_end(s.pg_ts, false, &mut eb);
         if let Some(ref mut rg) = s.ranges {
             for rf in &mut rg.files {
@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         let k = build_row(s, b, r, scope_leaf, key, kept);
         let mut blen = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_sort_pg_pack_len(s.schema, &s.row, &k, &mut s.buf, &mut blen, &mut eb);
         sift_cbatch_row_free(&mut s.row);
         check_host_st(st, &eb)?;

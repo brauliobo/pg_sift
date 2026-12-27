@@ -72,7 +72,7 @@ unsafe extern "C" fn fct_recheck_verify_tramp(
 fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { bm25a_leaf_facet(9, &mut a, &mut eb) };
     check_st(st, &eb);
     a
@@ -127,7 +127,7 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mcxt = pg_mcxt_current();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for i in 0..(nsegs.max(0) as usize) {
                 let en = segs.add(i);
                 if (*en).kind == SIFT_SEG_IMMUTABLE {
@@ -283,7 +283,7 @@ pub(crate) unsafe fn facet_dict_terms_rs(
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mut n = 0u64;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for i in 0..(nsegs.max(0) as usize) {
                 let en = segs.add(i);
                 if (*en).kind == SIFT_SEG_IMMUTABLE {
@@ -316,7 +316,7 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(
                 pg_alloc(
                     chunkcx,

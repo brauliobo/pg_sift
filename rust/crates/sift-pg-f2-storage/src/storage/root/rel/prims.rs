@@ -5,7 +5,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 pub(super) fn sift_f2s3_meta_reg_seal_xact(unreg: bool) {
     unsafe {
-        let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::zeroed());
+        let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::default());
     }
 }
 pub(super) fn sift_f2s3_meta_run_seal_one_try(

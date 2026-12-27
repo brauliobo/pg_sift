@@ -1,6 +1,6 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
-use crate::plan::host::inlines::{copy_string, pack, read_fields};
+use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::{inspect, invoke, operations, pg};
 #[derive(Default)]
 pub(crate) struct CloseScope {

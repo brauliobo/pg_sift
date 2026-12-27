@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     }
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let snap_xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
-    let mut mask: SiftScopeReadMaskC = unsafe { core::mem::zeroed() };
+    let mut mask = SiftScopeReadMaskC::default();
     if !p.meta.is_null() {
         unsafe {
             pg_rs_call(p.rel, |eb| {
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             unsafe { sift_pin_cache_unpin(pin) };
         }
         if !built_ok {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
             free_mask(&mask);
             return false;
@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         }
         unsafe {
             fold_dv_entry(p_ptr, &built, scope_key, span, k);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
         }
     }

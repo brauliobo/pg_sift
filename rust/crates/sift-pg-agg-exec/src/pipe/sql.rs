@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
 }
 unsafe fn approx_new_hll(cx: *mut c_void) -> Result<*mut SiftHll, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let h = sift_host_alloc(
             cx.cast::<HostMemCtx>(),
             ptr::null_mut(),

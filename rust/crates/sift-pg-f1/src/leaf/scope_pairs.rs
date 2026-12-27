@@ -80,9 +80,7 @@ unsafe fn sc_leads(bt: u32, att: i16, err: *mut SiftErrBuf) -> Result<bool, Sift
     unsafe {
         let mut rel = ptr::null_mut();
         let st = sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, &mut rel, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let (_, kq) = crate::leaf::helpers::index_attribute(rel, 0);
         let first_att = kq.1 as i16;
         sift_cpg_index_close(rel, NO_LOCK);
@@ -99,7 +97,7 @@ unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> boo
     unsafe {
         let ps = &mut *arg.cast::<PairScanRs>();
         let (mut m, mut ok) = (0i64, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if conn_slot_code_rs(slot.cast(), ps.member, ps.kma, &mut m, &mut ok, &mut eb)
             == SiftStatus::Ok
             && ok
@@ -140,7 +138,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                 conn_probe_codec_rs(p, ps.km, err);
             }
             conn_probe_reads_rs(p, ps.member, ps.skey);
-            let mut scan: SiftConnProbeScanC = core::mem::zeroed();
+            let mut scan = SiftConnProbeScanC::default();
             let st = conn_probe_open_rs(p, &mut scan, err);
             sift_pg_base::try_status!(st);
             if !ps.km.is_null() {
@@ -234,9 +232,7 @@ unsafe fn sc_pair_vals_palloc(
             &mut raw,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let v = raw.cast::<i64>();
         for (i, p) in pairs.iter().enumerate() {
             *v.add(i) = if key { p.key } else { p.member };
@@ -258,9 +254,7 @@ unsafe fn sc_key_pairs(
 ) -> Result<Vec<CSiftScopePair>, SiftStatus> {
     unsafe {
         let (st, sc) = pg::raw::scope_specs(idx.cast(), err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let sp = sc as *const SiftScopeSpecsC;
         let ord = sc_ord(sp, kn);
         if ord < 0 {
@@ -292,9 +286,7 @@ unsafe fn sc_key_pairs(
         }
         let mut ps = PairScanRs::new(snap, &sorted, has_keys);
         let (st, rc) = pg::raw::scope_relation_index(0, heap, idx.cast(), spec, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         ps.btree = rc.0 as u32;
         ps.rel = rc.1.cast();
         ps.member = rc.2 as i16;
@@ -308,34 +300,24 @@ unsafe fn sc_key_pairs(
         ps.kma = tc as *mut sift_pg_base::abi::engine::CSiftKeyMap;
         let st = sc_pairs_of_keys(&mut ps, err);
         sift_cpg_table_close(ps.rel, NO_LOCK);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
             let mut g = PairScanRs::new(snap, &sorted, has_keys);
             let st = sc_hop(heap, idx, spec, 1, &mut g, km, ps.kma, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let st = sc_pairs_of_keys(&mut g, err);
             sift_cpg_table_close(g.rel, NO_LOCK);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let mut vias: Vec<i64> = g.out.iter().map(|p| p.member).collect();
             vias.sort_unstable();
             vias.dedup();
             let mut v = PairScanRs::new(snap, &vias, true);
             let st = sc_hop(heap, idx, spec, 2, &mut v, km, ps.kma, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let st = sc_pairs_of_keys(&mut v, err);
             sift_cpg_table_close(v.rel, NO_LOCK);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             for vp in &v.out {
                 let mut lo = g.out.partition_point(|gp| gp.member < vp.key);
                 while lo < g.out.len() && g.out[lo].member == vp.key {

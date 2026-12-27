@@ -89,9 +89,7 @@ pub(crate) fn seg_write_rs(
         };
         let st = dir_update_rs(index, &chg, err);
         maint_unlock(index, false);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(generation)
     }
 }
@@ -238,9 +236,7 @@ pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf)
     unsafe {
         let mut snap = ptr::null_mut();
         let st = dir_read_rs(rel, true, ptr::null(), &mut snap, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let ep = sift_tomb_find_seg(snap.cast());
         let hdr_blk = if ep.is_null() {
             None
@@ -253,9 +249,7 @@ pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf)
         };
         let (mut hb, mut hp) = (INVALID_BUFFER, ptr::null_mut());
         let st = lane_read_locked_rs(rel, hblk, PG_BUF_SHARE as i32, &mut hb, &mut hp, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let dh = (*lane_hdr_ptr(hp)).lanes[SIFT_TOMB_DIR_LANE].head;
         UnlockReleaseBuffer(hb);
         Ok(dh)

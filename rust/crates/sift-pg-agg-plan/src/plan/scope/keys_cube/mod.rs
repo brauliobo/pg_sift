@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #[cfg(feature = "host-pg")]
 pub mod keys;
 use crate::plan::abi::scope::{

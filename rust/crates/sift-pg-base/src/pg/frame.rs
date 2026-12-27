@@ -9,7 +9,7 @@ use super::externs::sift_pg_raise_status;
 
 /// C-ABI mirror of `SiftFfiFrame` in `host_pg/ffi_pg.h` (32 bytes).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CSiftFfiFrame {
     pub prev: *mut CSiftFfiFrame,
     pub caller_cx: *mut sift_abi::HostMemCtx,
@@ -113,7 +113,7 @@ where
     R: FnOnce(SiftStatus, &SiftErrBuf),
 {
     let mut frame = CSiftFfiFrame::empty();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `f`.
     let st = unsafe {
         sift_ffi_frame_push(&mut frame, rel);

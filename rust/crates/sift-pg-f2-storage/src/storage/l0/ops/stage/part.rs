@@ -38,7 +38,7 @@ fn new_rowbuf(
     st: *const HostTransactionStage,
 ) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
     let mut rb = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe {
         sift_r3_l0_rowbuf_new_try(
             st_spec(st),
@@ -47,9 +47,7 @@ fn new_rowbuf(
             &mut eb,
         )
     };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(rb)
 }
 fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
@@ -62,7 +60,7 @@ fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         }
         let cap = stage_part_htab_cap(nparts);
         let mask = cap - 1;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let ht =
             sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, true, false, &mut eb).cast::<u32>();
         if ht.is_null() {
@@ -157,17 +155,13 @@ fn take_update(
         if (*q).pos == (*q).n {
             drop_updates(head);
         } else {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if (*q).pos == 1 {
                 let rc = sift_r3_l0_spool_rewind_try((*q).rows, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             let rc = sift_r3_l0_spool_read_try((*q).rows, (&raw mut (*q).first).cast(), 8, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         Ok(true)
     }
@@ -182,7 +176,7 @@ pub unsafe fn sift_r3_stage_part_get(
         let mut part_id = 0u64;
         let mut key_lo = [0u8; SIFT_BOUND_BYTES];
         let mut key_hi = [0u8; SIFT_BOUND_BYTES];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_l0_manifest_route_try(
             rel,
             st_routing_mut(st),
@@ -192,9 +186,7 @@ pub unsafe fn sift_r3_stage_part_get(
             key_hi.as_mut_ptr(),
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let existing = stage_part_find(st, part_id, &key_lo, &key_hi);
         if !existing.is_null() {
             *out = existing;
@@ -254,7 +246,7 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
 ) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *p_ptr;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while rb_n(p.rb) > 0
             && p.ndropped > 0
             && sift_r3_l0_bms_is_member(p.dropped, rb_n(p.rb) - 1)
@@ -264,9 +256,7 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
             p.ndropped -= 1;
             *st_ndropped_mut(st) -= 1;
             let rc = sift_r3_l0_rowbuf_drop_at_try(p.rb, last, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         Ok(())
     }
@@ -279,13 +269,11 @@ pub unsafe fn sift_r3_stage_part_mark_dropped(
     unsafe {
         let p = &mut *p_ptr;
         let old = sift_r3_mcxt_switch(st_cx(st));
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc =
             sift_r3_l0_bms_add_member_try(p.dropped, row_idx as c_int, &mut p.dropped, &mut eb);
         sift_r3_mcxt_switch(old);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         p.ndropped += 1;
         *st_ndropped_mut(st) += 1;
         Ok(())
@@ -411,7 +399,7 @@ pub unsafe fn sift_r3_stage_queue_update(
         }
         let old = sift_r3_mcxt_switch(st_cx(st));
         let res = (|| -> Result<(), SiftError> {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let head = st_updates_slot(st).cast::<*mut UpdateQueue>();
             let mut q = *head;
             if q.is_null() || (*q).by.cid != by.cid || (*q).by.sub != by.sub || (*q).pos != 0 {
@@ -430,15 +418,11 @@ pub unsafe fn sift_r3_stage_queue_update(
             } else {
                 if (*q).rows.is_null() {
                     let rc = sift_r3_l0_spool_pool_try(pool, &mut (*q).rows, &mut eb);
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
                 let rc =
                     sift_r3_l0_spool_write_top_try((*q).rows, (&raw const tid).cast(), 8, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             (*q).n += 1;
             Ok(())

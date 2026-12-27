@@ -361,12 +361,7 @@ unsafe fn load_fresh_rdep(
         if !sift_deps_sec_validate_header(ddata, dlen, ng, spec64).is_null() {
             return out;
         }
-        let mut dh = SiftLookupDepsHdr::default();
-        ptr::copy_nonoverlapping(
-            ddata.cast::<u8>(),
-            (&raw mut dh).cast::<u8>(),
-            size_of::<SiftLookupDepsHdr>(),
-        );
+        let dh = ptr::read_unaligned(ddata.cast::<SiftLookupDepsHdr>());
         if (dh.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
             out.mode = 1;
             return out;

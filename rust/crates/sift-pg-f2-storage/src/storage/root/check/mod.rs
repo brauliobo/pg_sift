@@ -12,7 +12,7 @@ use crate::f2::storage::abi::structs::{
     CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call,
+    corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call,
 };
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::l0::delvec::sift_r3_dv_read_stream;
@@ -37,7 +37,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
 use sift_host::SiftError;
 pub(crate) const HEAP_RECHECK_BATCH: i64 = 8192;
@@ -117,11 +117,9 @@ impl Drop for HeapCloseGuard {
 }
 pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftError> {
     let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2s3_chk_mcxt_create_try(name.as_ptr(), &mut cx, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(McxtDeleteGuard(cx.cast()))
 }
 unsafe fn read_section_try(
@@ -130,11 +128,9 @@ unsafe fn read_section_try(
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
     let (mut out, mut len) = (ptr::null_mut(), 0u64);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_r3_part_read_section(rel, part, tag, &mut len, &mut out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok((out, len))
 }
 unsafe fn section_of_size(
@@ -255,11 +251,9 @@ unsafe fn check_sketches(
     unsafe {
         let mut sec: CKllSec = zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_kll_load_try(rel, part, &mut sec, &mut ok, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if !ok || spec.kll.is_null() {
             return Ok(());
         }
@@ -291,12 +285,10 @@ unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), Sif
         let (buf, len) = read_section_try(rel, part, SEC_DYN_JSONB)?;
         let mut dst: CDynStats = zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_dyn_stats_try(buf.cast(), len, &mut dst, &mut ok, &mut eb);
         pg_free(buf);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if !ok {
             return Err(corrupt_err(format!(
                 "Part {}: Its dynamic JSONB section of {len} bytes does not decode.",
@@ -321,12 +313,10 @@ unsafe fn check_sections(
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (mut dir, mut dict_n) = (ptr::null(), ptr::null());
         let st = sift_f2s3_chk_part_aux_try(rel, part, true, &mut dir, &mut dict_n, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut km = CKeySpec::default();
         let has_km = sift_f2_part_key_spec(core::ptr::from_ref(spec), &mut km);
         let ap = CSiftAuxPart {
@@ -391,9 +381,7 @@ unsafe fn check_sections(
                     &mut dv_out,
                 )
             });
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         if has_sec(SEC_TID_HASH) {
             sift_rs_tid_hash_check(rel, core::ptr::from_ref(part), part.hdr.nrows)?;
@@ -418,12 +406,10 @@ pub(crate) unsafe fn check_part_impl(
     rows: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut part_ptr = ptr::null_mut();
         let st = sift_f2s3_chk_part_open_try(rel, d, e.part_id as u32, &mut part_ptr, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let part = &mut *part_ptr;
         part.read_uncached = true;
         let mut sort_cols = [0u16; SIFT_KEY_ORDER_MAX];
@@ -433,9 +419,7 @@ pub(crate) unsafe fn check_part_impl(
         let mut read_wide = None;
         if !crate::f2::manifest::core_f2_wrap::sift_f2_pg_rel_is_derived(rel) {
             let st = sift_f2s3_chk_store_info_try(rel, ptr::null_mut(), &mut read_wide, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         let ng = part.hdr.ngranules;
         let nc = u64::from(part.hdr.ncols);

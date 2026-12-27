@@ -22,7 +22,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             return ptr::null_mut();
         }
         let raw = pag_sec.cast::<u8>();
-        let mut hdr = MaybeUninit::<SiftPreaggSecHdr>::zeroed().assume_init();
+        let mut hdr = SiftPreaggSecHdr::default();
         ptr::copy_nonoverlapping(
             raw,
             (&raw mut hdr).cast::<u8>(),
@@ -257,12 +257,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
             sift_pg_base::guard::free_opt(raw);
             return ptr::null_mut();
         }
-        let mut hdr = MaybeUninit::<SiftPreaggCondSecHdr>::zeroed().assume_init();
-        ptr::copy_nonoverlapping(
-            raw.cast::<u8>(),
-            (&raw mut hdr).cast::<u8>(),
-            size_of::<SiftPreaggCondSecHdr>(),
-        );
+        let hdr = ptr::read_unaligned(raw.cast::<SiftPreaggCondSecHdr>());
         if hdr.magic != SIFT_PAG_COND_MAGIC
             || hdr.version != SIFT_PAG_COND_VERSION
             || hdr.nstreams > SIFT_PREAGG_COND_MAX_STREAMS as u16

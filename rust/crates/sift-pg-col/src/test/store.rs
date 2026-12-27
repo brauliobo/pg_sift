@@ -23,7 +23,6 @@ use crate::test::misc::{
 };
 use crate::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -637,12 +636,12 @@ pub(super) fn next_stored_unit(scan: *mut c_void) -> Result<Option<(*mut c_void,
     unsafe {
         let ts = &*scan.cast::<TestScanRs>();
         loop {
-            let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
-            if !next_unit(ts, unit.assume_init_mut())? {
+            let mut unit = SiftColUnitC::default();
+            if !next_unit(ts, &mut unit)? {
                 return Ok(None);
             }
             let (mut segment, mut number) = (ptr::null_mut(), 0);
-            if sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) {
+            if sift_col_unit_stored(&raw const unit, &mut segment, &mut number) {
                 return Ok(Some((segment.cast(), number)));
             }
         }

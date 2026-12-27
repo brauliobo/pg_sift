@@ -39,7 +39,7 @@ pub struct SiftPatchedPartContribC {
 }
 /// C-ABI mirror of `SiftKeyNodeRec` (152 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftKeyNodeRecC {
     pub node: SiftScopeL1NodeC,
     pub block: *const c_char,
@@ -102,7 +102,7 @@ pub struct SiftScopeRowHitC {
 }
 /// C-ABI mirror of `SiftScopeRowHits`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeRowHitsC {
     pub v: *mut SiftScopeRowHitC,
     pub n: u32,
@@ -147,7 +147,7 @@ pub struct SiftSliceSwapC {
 }
 /// C-ABI mirror of `SiftKeySubState` (1000 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftKeySubStateC {
     pub all: SiftScopeCubeAccC,
     pub months: SiftScopeMonthTableC,
@@ -270,7 +270,7 @@ impl core::fmt::Debug for KeyAccC {
 }
 /// C-ABI mirror of `NodeRec` (144 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct NodeRecC {
     pub d: SiftScopeL1NodeC,
     pub pm_ord: u32,
@@ -335,7 +335,7 @@ pub struct SiftEmitStreamStitchC {
 }
 /// C-ABI mirror of `SiftScopePoolBudget` (32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopePoolBudgetC {
     pub used: u64,
     pub peak: u64,
@@ -344,7 +344,7 @@ pub struct SiftScopePoolBudgetC {
 }
 /// C-ABI mirror of `SiftPartContribWriter` (72 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPartContribWriterC {
     pub cx: *mut HostMemCtx,
     pub own_cx: *mut HostMemCtx,
@@ -386,7 +386,7 @@ impl Default for SiftPcontribCursorC {
 }
 /// C-ABI mirror of `SiftJoinSrc` (128 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftJoinSrcC {
     pub meta: *const SiftScopeMetaC,
     pub root: *const SiftScopeL2RootC,
@@ -458,7 +458,7 @@ pub struct SiftMpostSpanC {
 }
 /// C-ABI mirror of `SiftMpostLayout` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftMpostLayoutC {
     pub part_id: u64,
     pub gen_hash: u64,

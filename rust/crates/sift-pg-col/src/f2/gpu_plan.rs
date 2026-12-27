@@ -17,7 +17,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::SIFT_VK_MAXCOLS;
 use sift_host::SiftError;
 const ZONE_IN_SORT_MIN: u32 = 8;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_VIS_PER_ROW;
 /// C-ABI mirror of `SiftVkGranule` in `src/agg/vk/vk.h`.
 #[repr(C)]
@@ -340,7 +339,7 @@ unsafe fn alloc_in(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(
@@ -405,7 +404,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         });
         let pv_raw = Box::into_raw(pv_box);
         let (mut plan_cx, mut load_cx) = (ptr::null_mut(), ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
         if !st.is_ok() {

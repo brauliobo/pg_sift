@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
                     cur = parent;
                 }
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2b_hook_px_build_granules(
                 p,
                 s,

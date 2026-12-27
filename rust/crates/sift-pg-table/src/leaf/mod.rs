@@ -80,7 +80,6 @@ pub struct CSiftF2PackedTry {
 const _: () = assert!(core::mem::size_of::<CSiftF2PackedTry>() == 32);
 const _: () = assert!(offset_of!(CSiftF2PackedTry, found) == 24);
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`).
-#[allow(unused_imports)]
 pub use crate::types::CSiftPendDelIndex;
 const _: () = assert!(offset_of!(CSiftPendDelIndex, mask) == 28);
 const _: () = assert!(offset_of!(CSiftPendDelIndex, htab) == 32);

@@ -1,10 +1,12 @@
+use crate::crt::host::CastPtrExt;
 use crate::crt::host::cb_sql::sr_stream_cb;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER, ReleaseBuffer,
     UnlockReleaseBuffer, read_stream_end, sift_maint_ring, sift_page_init_data, sift_page_set_used,
 };
-use crate::crt::host::{CastPtrExt, set_pg_err};
+#[cfg(feature = "testing")]
+use crate::crt::host::set_pg_err;
 use crate::crt::reader::CSrRange;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

@@ -123,9 +123,7 @@ pub(super) unsafe fn relation_column(
         }
         let mut rc = ffi::ScopeColumn::default();
         let st = ffi::sift_sc_column(rel, att, &mut rc, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if rc.is_virtual {
             return Err(raise(
                 2,
@@ -214,9 +212,7 @@ pub(super) unsafe fn open_table_and_cols(
         }
         let mut rel = ptr::null_mut();
         let st = sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !cm_rel_info(rel).plain_heap {
             return Err(raise(
                 2,
@@ -230,14 +226,10 @@ pub(super) unsafe fn open_table_and_cols(
         }
         let mut rc = ffi::ScopeColumn::default();
         let st = ffi::sift_sc_column(rel, 0, &mut rc, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let mut hc = ffi::ScopeColumn::default();
         let st = ffi::sift_sc_column(heap, 0, &mut hc, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if rc.temporary && !hc.temporary {
             return Err(raise(
                 2,

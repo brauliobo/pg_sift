@@ -11,7 +11,7 @@ use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf};
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS,
     raw_page_free, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
@@ -196,7 +196,7 @@ pub(crate) unsafe fn shard_apply_impl(
             }
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut nsucc = 0usize;
         {
             let tail = shm.tail[s].load(Ordering::Relaxed);
@@ -208,9 +208,7 @@ pub(crate) unsafe fn shard_apply_impl(
             }
             let mut pg_ptr = ptr::null();
             let rc = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB, &mut pg_ptr, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut fits = raw_page_free(&*pg_ptr.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= tb;
             sift_r3_l0h_io_rdunlock(c.io, tail);
             if fits && td > 0 {
@@ -225,9 +223,7 @@ pub(crate) unsafe fn shard_apply_impl(
                         &mut pd_ptr,
                         &mut eb,
                     );
-                    if rc2 != SiftStatus::Ok {
-                        return Err(err_from_buf(rc2, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc2, &eb)?;
                     fits = raw_page_free(&*pd_ptr.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= td * 16;
                     sift_r3_l0h_io_rdunlock(c.io, pdb);
                 }
@@ -238,18 +234,14 @@ pub(crate) unsafe fn shard_apply_impl(
                 let mut has_pd = pdb != INVALID_BLOCK_NUMBER;
                 let mut sp = ptr::null();
                 let rc_s = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB, &mut sp, &mut eb);
-                if rc_s != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_s, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc_s, &eb)?;
                 slab_cp.copy_from_slice(opt_slice(sp.cast::<u8>(), SIFT_RS_BLCKSZ));
                 sift_r3_l0h_io_rdunlock(c.io, tail);
                 if has_pd {
                     let mut pp = ptr::null();
                     let rc_p =
                         sift_r3_l0h_io_rdlock_try(c.io, pdb, SIFT_PT_PEND_DEL, &mut pp, &mut eb);
-                    if rc_p != SiftStatus::Ok {
-                        return Err(err_from_buf(rc_p, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc_p, &eb)?;
                     pd_cp.copy_from_slice(opt_slice(pp.cast::<u8>(), SIFT_RS_BLCKSZ));
                     sift_r3_l0h_io_rdunlock(c.io, pdb);
                 }
@@ -298,9 +290,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 &mut got,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if !got {
                 for &it in items {
                     slot_set_result(it.cast(), SIFT_L0_GC_NO_PAGES);
@@ -314,9 +304,7 @@ pub(crate) unsafe fn shard_apply_impl(
             let pdb = shm.pd_tail[s].load(Ordering::Relaxed);
             let from = ln.done;
             let rc_b = sift_r3_l0h_io_rec_begin_try(c.io, &mut eb);
-            if rc_b != SiftStatus::Ok {
-                return Err(err_from_buf(rc_b, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc_b, &eb)?;
             let mut slab_pg = ptr::null_mut();
             let rc_s = sift_r3_l0h_io_rec_page_try(
                 c.io,
@@ -326,9 +314,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 &mut slab_pg,
                 &mut eb,
             );
-            if rc_s != SiftStatus::Ok {
-                return Err(err_from_buf(rc_s, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc_s, &eb)?;
             let mut pd_pg = ptr::null_mut();
             if pdb != INVALID_BLOCK_NUMBER {
                 let rc_p = sift_r3_l0h_io_rec_page_try(
@@ -339,9 +325,7 @@ pub(crate) unsafe fn shard_apply_impl(
                     &mut pd_pg,
                     &mut eb,
                 );
-                if rc_p != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_p, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc_p, &eb)?;
             }
             let changed = {
                 let slab_ref = &mut *slab_pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
@@ -357,9 +341,7 @@ pub(crate) unsafe fn shard_apply_impl(
             } else {
                 sift_r3_l0s_io_rec_abort_try(c.io, &mut eb)
             };
-            if rc_end != SiftStatus::Ok {
-                return Err(err_from_buf(rc_end, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc_end, &eb)?;
             for &it in &items[from..ln.done] {
                 slot_set_result(it.cast(), SIFT_L0_GC_APPLIED);
                 slot_publish_applied(it.cast());
@@ -375,13 +357,9 @@ pub(crate) unsafe fn shard_apply_impl(
                 used_succ += 1;
                 let old_blk = shm.tail[s].load(Ordering::Relaxed);
                 let rc_f = sift_r3_l0s_test_rotate_fail_try(&mut eb);
-                if rc_f != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_f, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc_f, &eb)?;
                 let rc_rb = sift_r3_l0h_io_rec_begin_try(c.io, &mut eb);
-                if rc_rb != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_rb, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc_rb, &eb)?;
                 let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
                     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb)

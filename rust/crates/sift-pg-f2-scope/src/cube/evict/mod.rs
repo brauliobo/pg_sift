@@ -509,12 +509,12 @@ unsafe fn unspill_months(
          -> SiftStatus {
             for i in range {
                 let clen = dir[2 * i + 1];
-                let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
                 crate::try_status!(sift_rs_f2a_scube_read_bytes(
                     cubes.as_ptr().add(off).cast::<c_char>(),
                     clen,
-                    cube.as_mut_ptr(),
+                    &raw mut cube,
                     true,
                     true,
                     &mut ok,
@@ -528,11 +528,11 @@ unsafe fn unspill_months(
                         dst,
                         sp.shape,
                         dir[2 * i] as i32,
-                        cube.as_ptr(),
+                        &raw const cube,
                         ptr::null(),
                         err,
                     );
-                    sift_scube_free(cube.as_mut_ptr());
+                    sift_scube_free(&raw mut cube);
                     st
                 };
                 crate::try_status!(st);

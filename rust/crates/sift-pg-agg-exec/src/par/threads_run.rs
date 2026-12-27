@@ -123,7 +123,7 @@ pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
         let mut base: CParShape = core::mem::zeroed();
         base.table = (*sp).is_table;
         let mut sh: CParShape = core::mem::zeroed();
-        let mut sz: CParSizes = core::mem::zeroed();
+        let mut sz = CParSizes::default();
         let mut st = 0usize;
         shape_of(
             sp,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             } else {
                 ptr::null_mut()
             };
-            let mut sz: CParSizes = core::mem::zeroed();
+            let mut sz = CParSizes::default();
             let mut state = 0usize;
             if !shape_of(spec, first, &raw mut (*p).sh, &raw const base, quals)
                 || fit_threads(
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
         pwt_pg_entry(|| {
             let items = sift_pin_win_items((*p).win);
             let mt = sift_par_pool_threads().min((items.max(1)) as i32);
-            let mut sz: CParSizes = core::mem::zeroed();
+            let mut sz = CParSizes::default();
             let mut st = 0usize;
             let stats = (*p).stats.cast::<CSiftAggScanStats>();
             let body_res = (|| -> Result<(), SiftError> {

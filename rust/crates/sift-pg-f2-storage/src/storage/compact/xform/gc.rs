@@ -6,7 +6,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
-use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
     find_lineage_ref_try, note_root_read, open_part_try, parse_root_bytes_try, part_blocks_raw_try,
@@ -31,7 +31,7 @@ use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::xform::{RootDirData, compute_prune_plan};
 use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformDirEntry;
@@ -214,16 +214,12 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         for de in dir {
             let mut ieb = SiftErrBuf::default();
             let st = unsafe { sift_host_check_interrupts(&mut ieb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ieb));
-            }
+            sift_pg_base::pg::error::check_status(st, &ieb)?;
             let mut ev: CSiftTransformEventView = unsafe { zeroed() };
             let mut ok = false;
             let st =
                 unsafe { sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ieb));
-            }
+            sift_pg_base::pg::error::check_status(st, &ieb)?;
             if ok {
                 unsafe { sift_transform_event_free(&mut ev) };
             }
@@ -428,9 +424,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         if !moved {
             if nto > 0 {
                 let st = sift_f2d_fsm_release_try(rel, to, nto, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             return Ok(());
         }

@@ -34,7 +34,7 @@ struct WrApplyCtx {
 unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadHitC, nhits: c_int) {
     unsafe {
         let ctx = &*arg.cast::<WrApplyCtx>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_write_apply_probe_hits_rs(
             ctx.rel,
             ctx.spec,

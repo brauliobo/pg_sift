@@ -391,7 +391,7 @@ pub(crate) fn dvd_deserialize_impl(
             .cast::<CDvGranuleEntry>();
         let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         let gcap = h.ndirty_granules.max(1) as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_mcxt_current();
         let gran = sift_r3_rb_alloc(
             cx,

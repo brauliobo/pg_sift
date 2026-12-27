@@ -425,7 +425,7 @@ pub(super) unsafe fn participate(
         )
     };
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    let mut dim_plan: CScopeDimPlan = unsafe { core::mem::zeroed() };
+    let mut dim_plan = CScopeDimPlan::default();
     unsafe {
         sift_f2s_storage_cfg(
             core::ptr::from_ref(storage).cast(),
@@ -552,7 +552,7 @@ pub(super) unsafe fn participate(
         unsafe { ptr::copy_nonoverlapping(&(*sh).maps, &mut maps_local, 1) };
         let lists_local = unsafe { (*sh).lists };
         let mut sink = ParOutput { writer: out, mem };
-        let mut wout: SiftScopeWriteC = unsafe { core::mem::zeroed() };
+        let mut wout = SiftScopeWriteC::default();
         wout.append = write_object_cb as *const c_void;
         wout.arg = (&raw mut sink).cast();
         spec.source = (&raw const scan.source).cast();
@@ -721,7 +721,7 @@ pub(super) unsafe fn open_merge_readers(
             let meta = mr.metas.add(who as usize);
             let _ = sift_scope_meta_open_range(meta, &sec, 0);
             {
-                let mut src: SiftScopeMergeSrcC = core::mem::zeroed();
+                let mut src = SiftScopeMergeSrcC::default();
                 src.meta = meta;
                 *mr.src.add(who as usize) = src;
             }

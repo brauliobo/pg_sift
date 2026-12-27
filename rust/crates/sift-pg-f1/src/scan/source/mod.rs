@@ -117,7 +117,7 @@ pub(crate) unsafe fn scan_add_mem_impl(
     xstamp: u32,
     roots: bool,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { scan_add_mem_status(src, b, lane, xstamp, roots, &mut eb) }
         .map_err(|st| err_from_buf(st, &eb))
 }
@@ -251,7 +251,7 @@ pub(crate) unsafe fn seg_test_impl(
     p: *const SiftColPredC,
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { seg_test_status(src, seg, def, p, t, &mut eb) }.map_err(|st| err_from_buf(st, &eb))
 }
 unsafe fn next_ahead_unit(c: *const ColCursorC, mut u: u32) -> u32 {

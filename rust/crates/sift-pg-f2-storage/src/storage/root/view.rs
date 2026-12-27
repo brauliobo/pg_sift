@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
         let mut xp: *mut *const c_char = ptr::null_mut();
         let mut xl: *mut u32 = ptr::null_mut();
         if nexc > 0 {
-            let mut er: CExcReader = MaybeUninit::zeroed().assume_init();
+            let mut er = CExcReader::default();
             xp = sift_alloc0((n as usize) * size_of::<*const c_char>()).cast::<*const c_char>();
             xl = sift_alloc0((n as usize) * size_of::<u32>()).cast::<u32>();
             for i in 0..nexc as usize {
@@ -574,7 +574,7 @@ pub unsafe fn sift_f2_decode_elem_view(
         }
         scatter(elems, sn, nelems, nl, n);
         if col_def_has_path(def) {
-            let mut er: CExcReader = MaybeUninit::zeroed().assume_init();
+            let mut er = CExcReader::default();
             let mut xp = (*cv).xpay.cast_mut();
             let mut xl = (*cv).xplen.cast_mut();
             for j in 0..neu {

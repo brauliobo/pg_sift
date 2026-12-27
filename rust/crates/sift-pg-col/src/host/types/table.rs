@@ -282,7 +282,7 @@ pub struct SiftColDictC {
 }
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColValueC {
     pub v: usize,
     pub len: u32,

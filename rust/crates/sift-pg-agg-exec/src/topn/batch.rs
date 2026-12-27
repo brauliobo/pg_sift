@@ -232,7 +232,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
         let scx = c_try(|| sift_mem_allocset_create((*s).cx, c"sift topn tbl scan".as_ptr()))?;
         let old = mcxt_switch(scx.cast());
         let res = (|| -> Result<(), SiftError> {
-            let mut schema: CSiftStoreSchema = core::mem::zeroed();
+            let mut schema = CSiftStoreSchema::default();
             let schema_fn = (*(*s).ops).schema.unwrap_or_else(|| unreachable!());
             let _ = c_try(|| schema_fn(spec.indexoid, true, &raw mut schema))?;
             let mut indexqual: *mut c_void = ptr::null_mut();

@@ -1,5 +1,4 @@
 use crate::gpu::vk::abi;
-#[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{cache_find_idx, free_tabs, make_cache};
 use crate::gpu::vk::dev_probe::{MAXDEV, choose, drop_instance, open_instance, probe_all};

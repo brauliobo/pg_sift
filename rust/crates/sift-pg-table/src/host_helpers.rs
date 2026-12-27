@@ -14,12 +14,12 @@ pub unsafe fn host_alloc(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
 #[inline]
 pub unsafe fn host_realloc(ptr_in: *mut c_void, new_bytes: usize) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_realloc(ptr_in, ptr::null_mut(), new_bytes.max(1), &mut eb) }
 }
 #[inline]
@@ -43,7 +43,7 @@ pub unsafe fn si_append(si: *mut c_void, data: &[u8]) -> SiftStatus {
     if si.is_null() || data.is_empty() {
         return SiftStatus::Ok;
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_stringinfo_append(si, data.as_ptr(), data.len(), &mut eb) }
 }
 #[inline]

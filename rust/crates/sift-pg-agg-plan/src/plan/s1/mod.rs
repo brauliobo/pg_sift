@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 pub use crate::plan::host::join::{p2u, u2p};
 pub mod ast;
 pub mod exec;

@@ -504,7 +504,7 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 return Ok(());
             }
             if g.nunits >= SIFT_SUPER_MIN_FAN {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let old = sift_r3_mcxt_switch(g.cx);
                 let inner_res = (|| -> Result<(), SiftError> {
                     let mut sis = [zero_si(); 5];

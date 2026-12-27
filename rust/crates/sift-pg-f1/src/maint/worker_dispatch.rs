@@ -463,9 +463,7 @@ pub(super) unsafe fn directory_segments(
     }
     let mut dir = CpgDirRead::default();
     let status = unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut dir.snap, eb) };
-    if !status.is_ok() {
-        return Err(status);
-    }
+    status.into_result()?;
     dir.segs = unsafe { sift_r3_dir_segs(dir.snap, &mut dir.nsegs) };
     Ok(dir)
 }

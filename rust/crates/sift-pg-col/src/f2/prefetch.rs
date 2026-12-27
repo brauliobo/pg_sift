@@ -1,8 +1,5 @@
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PF_MIN_PAGES;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
 use crate::host::f2_part::sift_r3_wide_prefetch_pages;
 use crate::host::types::CSiftPart;
@@ -22,12 +19,10 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 const SIFT_PF_BATCH_PAGES: usize = 256;
 const SIFT_PF_COLS_MAX_GRANULES: usize = 32;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_GRANULE_MAGIC;
 const SIFT_GRANULE_HDR_FIXED: usize = 16;
 const SIFT_CHUNK_REF_SIZE: usize = 16;
 /// C-ABI mirror of `SiftGranuleDesc` in `src/col/granule/granule.h`.
-#[allow(unused_imports)]
 pub use crate::host::types::CGranuleDesc;
 #[derive(Copy, Clone, Debug)]
 pub struct PrefetchPartInfo {

@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2::storage::common::err_from_buf;
 pub use crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try;
 pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_pace_pay_try, sift_r3_l0_part_lock_acquire_try,
@@ -61,11 +60,9 @@ pub struct VacReadGuard {
 }
 impl VacReadGuard {
     pub unsafe fn begin(rel: *mut HostRel) -> Result<Self, SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2_pg_horizon_vac_begin_try(rel, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(Self { rel })
     }
 }
@@ -82,12 +79,10 @@ pub struct PartChangeLockGuard {
 impl PartChangeLockGuard {
     pub unsafe fn acquire(rel: *mut HostRel, part_id: u64) -> Result<Self, SiftError> {
         let mut got = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             unsafe { sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, &mut got, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(Self { rel, part_id })
     }
 }
@@ -109,11 +104,9 @@ pub unsafe fn mf_read_parts(
 ) -> Result<(*mut CPartDesc, c_int), SiftError> {
     let mut out = ptr::null_mut();
     let mut np: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2_pg_mf_read_parts_try(rel, e, &mut out, &mut np, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok((out, np))
 }
 pub unsafe fn mf_read_range(
@@ -123,11 +116,9 @@ pub unsafe fn mf_read_range(
 ) -> Result<CSiftManifestRead, SiftError> {
     unsafe {
         let mut out: CSiftManifestRead = zeroed();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2_pg_mf_read_range_try(rel, lo, hi, &mut out, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(out)
     }
 }
@@ -139,7 +130,7 @@ pub unsafe fn mf_find_entry(
     unsafe {
         let mut entry: CSiftPartitionEntry = zeroed();
         let mut found = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_del_manifest_find_entry_try(
             rel,
             part_id,
@@ -148,34 +139,26 @@ pub unsafe fn mf_find_entry(
             &mut found,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(found.then_some(entry))
     }
 }
 pub fn vac_delay_point() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2_pg_vac_delay_point_try(&mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub fn pace_pay() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_r3_l0_pace_pay_try(&mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub unsafe fn meta_manifest_version(rel: *mut HostRel) -> Result<u64, SiftError> {
     let mut ver = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2_pg_meta_manifest_version_try(rel, &mut ver, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(ver)
 }

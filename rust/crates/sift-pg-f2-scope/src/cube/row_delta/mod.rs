@@ -65,20 +65,10 @@ pub(super) unsafe fn init_sub_state_plain(
     err: *mut SiftErrBuf,
 ) -> Result<SiftKeySubStateC, SiftStatus> {
     unsafe {
-        let mut st_out = MaybeUninit::<SiftKeySubStateC>::zeroed();
-        let st = sift_rs_f2a_scope_sub_state_init(
-            st_out.as_mut_ptr(),
-            shape,
-            has_time,
-            false,
-            false,
-            err,
-        );
-        if st.is_ok() {
-            Ok(st_out.assume_init())
-        } else {
-            Err(st)
-        }
+        let mut st_out = SiftKeySubStateC::default();
+        let st =
+            sift_rs_f2a_scope_sub_state_init(&raw mut st_out, shape, has_time, false, false, err);
+        if st.is_ok() { Ok(st_out) } else { Err(st) }
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -447,9 +437,7 @@ unsafe fn swap_slice(
             st = put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube, err);
         }
         sift_scube_free(cube);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(keeps)
     }
 }
@@ -628,9 +616,7 @@ unsafe fn take_node(
             &mut ok,
             err,
         );
-        if !status.is_ok() {
-            return Err(status);
-        }
+        status.into_result()?;
         Ok(ok)
     }
 }

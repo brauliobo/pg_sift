@@ -28,21 +28,13 @@ use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::ERR_INVALID_PARAM;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_AND;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_NOT;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_OR;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_PHRASE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_REGEX;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_TERM;
 const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
@@ -415,7 +407,7 @@ struct QuietSubxactCtx {
 unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
     unsafe {
         let ctx = &mut *(arg.cast::<QuietSubxactCtx>());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = status_from_err(&mut eb, || {
             let cfg = analyzer_config(ctx.idx_oid)?;
             let an = (bm25a_analyzer_create_try(&cfg, ctx.cx))?;

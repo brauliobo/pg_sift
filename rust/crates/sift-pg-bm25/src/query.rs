@@ -203,7 +203,7 @@ unsafe fn rust_node_to_c(
                 re_ptr = compiled_res[pos].1;
             } else {
                 let mut nothing = false;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_bm25_host_regex_compile(
                     text_ptr,
                     n.text.len() as c_int,
@@ -286,7 +286,7 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         let mut nul = Vec::with_capacity(pat.len() + 1);
         nul.extend_from_slice(pat);
         nul.push(0);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_bm25_host_regex_compile(
                 nul.as_ptr().cast::<c_char>(),

@@ -47,7 +47,6 @@ use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -461,7 +460,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
 }
 pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
     unsafe {
-        let z: CSiftAggRel = MaybeUninit::zeroed().assume_init();
+        let z = CSiftAggRel::default();
         run_pg(z, || plan_rel_impl(p))
     }
 }

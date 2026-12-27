@@ -162,9 +162,7 @@ unsafe fn span_granules(
         for mo in mo_lo..=mo_hi {
             let mut k = 0u32;
             let st = sift_f2a_monthmap_granules(m, r, mo, ords.as_mut_ptr(), cap, &mut k, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             for &o in &ords[..k as usize] {
                 held[o as usize] = 1;
             }

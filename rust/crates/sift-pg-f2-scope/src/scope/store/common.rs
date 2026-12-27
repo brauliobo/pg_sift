@@ -110,14 +110,14 @@ pub(crate) fn host_out<T: Default>(
     hook: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<T, SiftError> {
     let mut out = T::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = hook(&mut out, &mut eb);
     status_to_err(st, &eb)?;
     Ok(out)
 }
 #[inline]
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let ptr = unsafe {
         sift_host_alloc(
             ptr::null_mut::<HostMemCtx>(),
@@ -148,7 +148,7 @@ pub(crate) unsafe fn host_pfree<T>(p: *mut T) {
 }
 #[inline]
 pub(crate) fn call_eb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     status_to_err(st, &eb)
 }
@@ -170,7 +170,7 @@ pub(crate) unsafe fn host_grow_buf(
             return Ok(());
         }
         let bytes = need.max(1);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let new_ptr = if (*buf).is_null() {
             sift_host_alloc(mcxt, ptr::null_mut(), bytes, 8, false, &mut eb)
         } else {
@@ -394,7 +394,7 @@ pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::co
 }
 #[inline]
 pub(crate) fn host_alloc_cur_a8(bytes: usize, zero: bool) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 8, zero, &mut eb) }
 }
 #[inline]

@@ -391,7 +391,7 @@ unsafe fn fast_flip_write(
         ) {
             return Ok(false);
         }
-        let mut mh: SiftScopeMetaHeaderC = core::mem::zeroed();
+        let mut mh = SiftScopeMetaHeaderC::default();
         ptr::copy_nonoverlapping(
             hraw.as_ptr().add(hbuf as usize),
             (&raw mut mh).cast::<u8>(),
@@ -433,9 +433,7 @@ unsafe fn fast_flip_write(
                 err,
             );
             sift_host_free(hlz4.data);
-            if rs != SiftStatus::Ok {
-                return Err(rs);
-            }
+            rs.into_result()?;
             #[cfg(feature = "testing")]
             super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
             return Ok(true);
@@ -569,7 +567,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             let _ = sift_rs_f2a_scope_meta_close(&mut old, err);
             return rs;
         }
-        let mut diff: CSiftF2PartDiff = core::mem::zeroed();
+        let mut diff = CSiftF2PartDiff::default();
         sift_f2s_diff_parts(rel, (&raw const old), mr, &mut diff);
         if then_pm.is_null() || diff.added_rows > diff.kept_rows {
             let _ = sift_rs_f2a_scope_meta_close(&mut old, err);

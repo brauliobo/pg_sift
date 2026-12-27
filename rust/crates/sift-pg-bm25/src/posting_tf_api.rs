@@ -220,7 +220,7 @@ unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, l
         c.nbounds = cnt as c_int;
         let mut braw = ptr::null_mut();
         let bytes = (cnt.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc(c.mcxt, bytes, false, true, &mut braw, &mut eb);
         if st != SiftStatus::Ok {
             if !gids.is_null() {
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             *n = (*c).ng as c_int;
             return ptr::null();
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (*c).bounds.is_null() && !(*c).stream.is_null() {
             let (mut cap, mut ng) = (0u32, 0u32);
             let mut gids: *mut u32 = ptr::null_mut();
@@ -425,7 +425,7 @@ unsafe fn post_tf_fast(
             sift_codec_corrupt(c"tf stream: a group lies past the last posting".as_ptr());
         }
         if !(*c).stream.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_rs_ps_tf_range(
                 (*c).stream,
                 c.cast(),

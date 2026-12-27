@@ -5,7 +5,7 @@ pub use self::ops::{
     sift_rs_fsm_queue_select, sift_rs_fsm_reclaim_blocker, sift_rs_fsm_shrink_block,
     sift_rs_fsm_tail_blocker,
 };
-use super::{INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, internal_err};
+use super::{INVALID_BLOCK_NUMBER, corrupt_err, internal_err};
 use crate::f2::manifest::CSiftFsmStats;
 use crate::f2::manifest::fsm::check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
@@ -21,7 +21,7 @@ use crate::f2::manifest::pg_io::{
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_fsm::quarantine::tail_enough;
 use sift_f2_fsm::wire::{
     INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SiftFsmExtent, SiftFsmRootV2,

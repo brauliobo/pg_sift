@@ -103,7 +103,7 @@ pub struct CSiftZone {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftZone>() == 24);
 /// C-ABI mirror of `SiftTransformDraft` (144 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformDraft {
     pub populated: bool,
     pub inline_ok: bool,

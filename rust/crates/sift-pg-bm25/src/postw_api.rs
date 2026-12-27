@@ -377,7 +377,7 @@ use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
 unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc_aligned(
             arg.cast(),
             len + SIFT_KERN_PAD,
@@ -590,7 +590,7 @@ pub unsafe extern "C" fn sift_postw_add(
     pos: *const u8,
     poslen: *const u32,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { postw_add_status(w, keys, tf, dl, n, pos, poslen, &mut eb) };
     pw_check(st, &eb);
 }
@@ -601,7 +601,7 @@ pub unsafe extern "C" fn sift_postw_end_term_mem(
     mcxt: *mut HostMemCtx,
 ) -> *const u8 {
     let mut blob = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { postw_end_term_mem_status(w, info, mcxt, &mut blob, &mut eb) };
     pw_check(st, &eb);
     blob

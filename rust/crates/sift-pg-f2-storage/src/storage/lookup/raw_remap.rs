@@ -52,7 +52,7 @@ use crate::f2::storage::lookup::raw_map::{
     CRawCubeMap, cube_has_lookup_out_dim, match_raw_cube, same_payload_impl, sort_cells_vec,
 };
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedLookupKey {
     pub p: [*const c_char; 3],
     pub len: [u32; 3],
@@ -142,7 +142,7 @@ unsafe fn sift_r3_raw_cache_probe_try(
         *out0 = ptr::null();
         *out1 = ptr::null();
         host_try_unit(err, || {
-            let mut scratch = core::mem::MaybeUninit::<CDerivedLookupEntry>::zeroed().assume_init();
+            let mut scratch = CDerivedLookupEntry::default();
             let entry = sift_derived_cache_probe(cache, lkey, &mut scratch);
             if !entry.is_null() {
                 *invalid_out = (*entry).invalid;

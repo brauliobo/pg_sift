@@ -16,19 +16,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_SCOPE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME0;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME1;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_TID_ONLY;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_SCOPE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME0;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME1;
 use sift_pg_base::host_result;
 #[inline]

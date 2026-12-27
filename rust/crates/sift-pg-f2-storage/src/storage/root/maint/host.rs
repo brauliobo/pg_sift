@@ -249,7 +249,7 @@ pub(super) unsafe fn insp_pages_exact_rs(
         run_ffi(err, || {
             let mut dp = 0u64;
             for b in 0..nblocks {
-                let mut ic = SiftErrBuf::zeroed();
+                let mut ic = SiftErrBuf::default();
                 let st = crate::c::sift_host_check_interrupts(&mut ic);
                 if st != SiftStatus::Ok {
                     return Err(crate::f2::storage::common::err_from_buf(st, &ic));
@@ -359,7 +359,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
             let mut cov = 0u64;
             for g in 0..(*part).hdr.ngranules {
                 sift_pg_base::pg::check_interrupts()?;
-                let mut gd: CGranuleDesc = core::mem::zeroed();
+                let mut gd = CGranuleDesc::default();
                 let mut v: CGranuleView = core::mem::zeroed();
                 crate::f2::storage::root::check::prims::read_open_granule_inner(
                     rel,
@@ -372,7 +372,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
                 let mut chs = 0u64;
                 let nchunks = usize::from((*v.hdr).nchunks);
                 for i in 0..nchunks {
-                    let mut ch: CChunk = core::mem::zeroed();
+                    let mut ch = CChunk::default();
                     crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
                         (&raw const v),
                         i as c_int,

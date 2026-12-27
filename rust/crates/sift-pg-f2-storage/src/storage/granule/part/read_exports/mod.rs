@@ -75,12 +75,10 @@ pub unsafe fn sift_r3_part_dicts_verify(
         }
         let sec = sift_r3_del_part_section(part, SEC_DICTS);
         let dsr = &*ds;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..dsr.n as usize {
             let st_i = sift_host_check_interrupts(&mut eb);
-            if st_i != SiftStatus::Ok {
-                return Err(err_from_buf(st_i, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st_i, &eb)?;
             let e = &*dsr.dir.add(i);
             let kind = u16::from((*dsr.d.add(i)).kind);
             let parent = sift_r3_mcxt_current();

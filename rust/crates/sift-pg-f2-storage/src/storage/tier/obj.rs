@@ -20,7 +20,7 @@ const DIGEST_CHUNK: u64 = 1 << 20;
 const MAX_RANGES_BASE: u32 = 1 << 24;
 /// C-ABI mirror of `SiftTierPartRef` (96 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftTierPartRefC {
     pub part_gen: u64,
     pub part_id: u32,
@@ -803,7 +803,7 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
         let mut off = 0u64;
         while off < part.stream_len {
             let n = DIGEST_CHUNK.min(part.stream_len - off);
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_host_check_interrupts(&mut eb);
             if let Some(read_fn) = part.read_stream {
                 read_fn(part.arg, off, n, buf.as_mut_ptr().cast());

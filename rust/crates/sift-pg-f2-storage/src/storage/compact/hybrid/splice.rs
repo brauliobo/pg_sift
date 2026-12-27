@@ -16,7 +16,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_PMEAS_F4};
 use crate::f2::storage::abi::structs::CSiftHybridOutGran;
-use crate::f2::storage::common::{corrupt_err, err_from_buf, invalid_err};
+use crate::f2::storage::common::{corrupt_err, invalid_err};
 use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
@@ -239,9 +239,7 @@ fn splice_one_gran_cells(
                 dist_append.len() as u64,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         Ok(())
     }

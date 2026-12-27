@@ -281,9 +281,7 @@ unsafe fn fused_prepare_multi(
 ) -> Result<(*const CSiftAggCall, usize), SiftStatus> {
     unsafe {
         let st = ensure_fused_arrays(g, set, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(((*(*g).spec).agg, fg.narms as usize))
     }
 }

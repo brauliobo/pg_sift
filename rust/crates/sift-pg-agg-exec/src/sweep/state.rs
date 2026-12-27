@@ -21,7 +21,7 @@ use crate::consts::SIFT_PACK_MAX_KEYS;
 pub use crate::shared::plan::consts::SDB_OK;
 /// C-ABI mirror of `SiftAggSweepLead` (`src/agg/ffi.h`, size 40).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggSweepLead {
     pub key: c_int,
     pub agg: c_int,

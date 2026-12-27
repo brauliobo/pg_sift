@@ -74,7 +74,7 @@ impl CSiftWinVal {
 }
 /// C-ABI mirror of `SiftWinFuncSpec` (size 80, align 16).
 #[repr(C, align(16))]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinFuncSpec {
     pub kind: u32,
     pub arg_type: u32,
@@ -97,7 +97,7 @@ pub struct CSiftWinFuncSpec {
 }
 /// C-ABI mirror of `SiftWinTopK` (size 16).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinTopK {
     pub active: bool,
     pub _pad: [u8; 3],
@@ -106,7 +106,7 @@ pub struct CSiftWinTopK {
 }
 /// C-ABI mirror of `SiftWinFrame` (size 32).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinFrame {
     pub mode: u32,
     pub start_kind: u32,
@@ -117,7 +117,7 @@ pub struct CSiftWinFrame {
 }
 /// C-ABI mirror of `SiftWindowSpec` (size 96).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWindowSpec {
     pub mode: u32,
     pub n_part: i32,

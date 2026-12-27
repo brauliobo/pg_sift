@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
     unsafe {
         let r = &mut *run;
         if r.written {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             {
                 let _ = sift_f2r_pg_smgr_bulk_finish_try(r.state, true, &mut eb);
             }

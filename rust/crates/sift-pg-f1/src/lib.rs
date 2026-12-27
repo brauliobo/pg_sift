@@ -7,6 +7,7 @@ pub mod abi;
 pub(crate) use sift_pg_agg_exec::compat::execution_kernels;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
+#[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_bm25 as bm25;
 #[cfg(feature = "host-pg")]
 pub(crate) mod col;

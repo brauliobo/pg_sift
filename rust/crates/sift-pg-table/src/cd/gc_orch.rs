@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         f.pre_live = sift_col_delta_sorted_gens(parts, f.pre_nlive);
         sift_pg_base::guard::free_opt(parts);
         sift_pg_cd_fo_hz_reinit(f.hc);
-        let mut plan = core::mem::MaybeUninit::<CSiftColDeltaCompactPlan>::zeroed().assume_init();
+        let mut plan = CSiftColDeltaCompactPlan::default();
         sift_col_delta_compact_stream(
             &src,
             f.gens.as_ptr(),
@@ -494,7 +494,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             };
             fl = 0;
         }
-        let mut plan = core::mem::MaybeUninit::<CSiftColDeltaCompactPlan>::zeroed().assume_init();
+        let mut plan = CSiftColDeltaCompactPlan::default();
         sift_col_delta_compact_stream(
             &src,
             f.gens.as_ptr(),

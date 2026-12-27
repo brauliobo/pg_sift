@@ -14,7 +14,9 @@ use crate::crt::host::pg_syms::{
 };
 use crate::csys::dsmreg_entry::sift_dsm_find;
 use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_void};
+#[cfg(feature = "testing")]
+use core::ffi::CStr;
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_active;
@@ -493,8 +495,9 @@ pub(crate) unsafe fn wt_charge(p0: *const sift_abi::HostWriteTarget, i0: i64) ->
 pub(crate) fn test_max_extents() -> u64 {
     const SIFT_MAX_EXTENTS_WORD: u64 = sift_f1_store::wire::SIFT_MAX_EXTENTS as u64;
     #[cfg(feature = "testing")]
-    unsafe {
-        let v = crate::crt::host::pg_syms::sift_test_max_extents;
+    {
+        let v = sift_pg_f1::store::upd::sift_test_max_extents
+            .load(core::sync::atomic::Ordering::Relaxed);
         if v > 0 {
             v as u64
         } else {

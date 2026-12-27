@@ -38,16 +38,7 @@ use sift_abi::col::SIFT_COLD_ASTEXT;
 fn col_def_has_kinds(def: &SiftColDef) -> bool {
     unsafe { crate::table::col::api::def_has_kinds(def) }
 }
-#[inline]
-fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
-    let n = nsb as usize;
-    align8(n * (3 * size_of::<u64>() + 3 * size_of::<u32>()))
-        + if def.store == SIFT_COLS_STR {
-            n * 4 * size_of::<u64>()
-        } else {
-            0
-        }
-}
+use crate::seg::pagg::zone_block_size;
 #[inline]
 fn lst_stride(nsb: u32) -> u32 {
     nsb.div_ceil(SIFT_COL_ZONE_SAMPLE).max(1)
@@ -431,7 +422,7 @@ unsafe fn sample_overflow(
             }
             let coff = *v.chunk_off.add(col as usize);
             host_result!(sift_r3_cseg_unit_fill(seg, u, coff, clen))?;
-            let mut ch: SiftCChunkC = core::mem::zeroed();
+            let mut ch = SiftCChunkC::default();
             let ok = host_out(false, |output, err| {
                 sift_r3_cunit_chunk(&v, col, &mut ch, output, err)
             })?;

@@ -224,13 +224,13 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
     arg: *mut c_void,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut it = ptr::null_mut();
         let st = dict_iter_open_status(d, lo, lolen, pg_mcxt_current(), &mut it, &mut eb);
         check_r3(st, &eb);
         let mut term = ptr::null();
         let mut len: c_int = 0;
-        let mut info = core::mem::MaybeUninit::<SiftTermInfo>::zeroed();
+        let mut info = SiftTermInfo::default();
         let mut loop_st;
         loop {
             let mut has = false;
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
                 arg,
                 &mut term,
                 &mut len,
-                info.as_mut_ptr(),
+                &raw mut info,
                 &mut has,
                 &mut eb,
             );
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
                 arg,
                 term,
                 len,
-                info.as_ptr(),
+                &raw const info,
                 &mut keep,
                 &mut eb,
             );
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_dict_scan_matcher(
                 visit,
                 arg,
                 err_st: SiftStatus::Ok,
-                eb: SiftErrBuf::zeroed(),
+                eb: SiftErrBuf::default(),
             };
             if (*d).fst.is_null() {
                 (*d).fst = sift_fst_open_stream((*d).sr.cast(), fst_off, fst_len, (*d).mcxt);

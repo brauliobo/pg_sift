@@ -11,9 +11,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
             &mut cx,
             err,
         );
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         b.cx = cx;
         let ok = match topk_load_fences(b, err) {
             Ok(v) => v,

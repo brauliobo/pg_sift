@@ -185,7 +185,7 @@ pub(crate) fn read_xform_event_via_c(
 ) -> Result<Option<XformEventData>, SiftError> {
     unsafe {
         let ce = rust_dir_to_c(entry);
-        let mut ev: CSiftTransformEventView = core::mem::zeroed();
+        let mut ev = CSiftTransformEventView::default();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_event_full(
@@ -323,7 +323,7 @@ impl ResolveHost for PgResolveHost {
         header_blk: u32,
     ) -> Result<Option<XformEventData>, SiftError> {
         unsafe {
-            let mut ev: CSiftTransformEventView = core::mem::zeroed();
+            let mut ev = CSiftTransformEventView::default();
             let mut ok = false;
             let mut eb = SiftErrBuf::default();
             let st = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_cached_part_ev(
@@ -334,13 +334,11 @@ impl ResolveHost for PgResolveHost {
     }
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError> {
         unsafe {
-            let mut rv: CSiftTransformRootView = core::mem::zeroed();
+            let mut rv = CSiftTransformRootView::default();
             let mut ok = false;
             let mut eb = SiftErrBuf::default();
             let st = sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !ok {
                 return Ok(None);
             }
@@ -361,7 +359,7 @@ impl ResolveHost for PgResolveHost {
             if self.part.is_null() {
                 return Ok(None);
             }
-            let mut ev: CSiftTransformEventView = core::mem::zeroed();
+            let mut ev = CSiftTransformEventView::default();
             let mut ok = false;
             let mut eb = SiftErrBuf::default();
             let st = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev(
@@ -377,9 +375,7 @@ impl ResolveHost for PgResolveHost {
         let mut has = false;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2_pg_ledger_has_src_try(self.prev, src_gen, &mut has, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(has)
     }
 }
@@ -419,7 +415,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
         };
         let mut folded_gs = ptr::null_mut();
         if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
-            let mut ev_c: CSiftTransformEventView = core::mem::zeroed();
+            let mut ev_c = CSiftTransformEventView::default();
             ev_c.hdr.version = res.initial_event.version;
             ev_c.hdr.flags = res.initial_event.flags;
             ev_c.hdr.nsrc = res.initial_event.srcs.len() as u32;
@@ -481,9 +477,7 @@ pub unsafe fn sift_rs_xform_source_gens(
         for g in gens {
             let mut eb = SiftErrBuf::default();
             let st = sift_f2_pg_u64set_add_try(gens_set, g, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         *ok_out = true;
         Ok(())

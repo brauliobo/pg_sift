@@ -67,7 +67,7 @@ pub(crate) unsafe fn stream_emit_page_impl(
     remaining_pages: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if *w.cur_ext_blk() == (*w.cur_ext()).nblocks {
             if !(*w.bulk_run()).is_null() {
                 host_result!(sift_r3_bs_bulk_run_end_try(*w.bulk_run()))?;
@@ -190,7 +190,7 @@ unsafe fn stream_pad8(w: CStreamPtr, finishing: bool, tail_pages: u64) -> Result
 unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
         let q = if !p.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let r = sift_r3_rb_repalloc_huge(p, new, &mut eb);
             if r.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));

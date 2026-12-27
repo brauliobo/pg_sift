@@ -55,9 +55,7 @@ pub unsafe fn code_range(
         }
         let (mut p, mut len) = (ptr::null(), 0u32);
         let st = sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let d = &*k0.dict.cast::<CSiftGranuleDict>();
         let single = one_key(&*r.spec);
         Ok(if r.desc {

@@ -241,9 +241,7 @@ unsafe fn accum_part_family_meta(
         ((&raw const rr.part).cast_mut()).cast(),
     );
     let st = unsafe { po.call(err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     if po.arg0.is_null() {
         return Ok(false);
     }
@@ -254,9 +252,7 @@ unsafe fn accum_part_family_meta(
         pm.as_mut_ptr().cast(),
     );
     let st = unsafe { rd.call(err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     if !rd.flag0 {
         return Ok(false);
     }

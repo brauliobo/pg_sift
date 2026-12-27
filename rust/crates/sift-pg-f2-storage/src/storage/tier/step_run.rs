@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{check_interrupts, run_pg};
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::meta::ttl::sift_ttl_due_deletes;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
@@ -95,7 +94,7 @@ impl SweepListing for SweepRunner<'_> {
         check_interrupts()?;
         crash_or_gate(4);
         let mut rc = SIFT_TIER_OK;
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let lst = unsafe {
             crate::f2::storage::tier::sweep::sift_r3_be_list_try(
                 self.t.be,
@@ -106,9 +105,7 @@ impl SweepListing for SweepRunner<'_> {
                 &mut eb,
             )
         };
-        if lst != sift_abi::SiftStatus::Ok {
-            return Err(err_from_buf(lst, &eb));
-        }
+        sift_pg_base::pg::error::check_status(lst, &eb)?;
         self.st = rc;
         if rc != SIFT_TIER_OK {
             return Ok(None);

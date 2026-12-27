@@ -1,9 +1,7 @@
 use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
 use super::{
-    CSiftAggInCol, CSiftAggInMask, CSiftAggInput, CVxArgs, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID,
-    PG_TEXTOID, PG_VARCHAROID, SIFT_AGG_MAX_MASKS, VXO_CASE_WHEN_NTH, VXO_INPUT_HOLDS, VXO_INSPECT,
-    VXO_LIST_NTH, VXO_NUMERIC_CONST, VXO_NUMERIC_DATUM, VXO_PARAM_EVAL, VXO_QUAL_PREPASS,
-    VXO_TEXT_CONST, cstr_opt, input_add_inner, vx_op,
+    CSiftAggInCol, CSiftAggInMask, CSiftAggInput, ExprArgs, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID,
+    PG_TEXTOID, PG_VARCHAROID, SIFT_AGG_MAX_MASKS, VexprHostOp, cstr_opt, input_add_inner, vx_op,
 };
 use crate::c::sift_host_limit_get;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
@@ -103,12 +101,12 @@ impl ConvCtx {
         list: *const c_void,
         idx: c_int,
     ) -> Result<*const c_void, SiftError> {
-        let mut a = CVxArgs {
+        let mut a = ExprArgs {
             ptr_a: list.cast_mut(),
             i32_a: idx,
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_LIST_NTH, &mut a)?;
+        vx_op(VexprHostOp::ListNth, &mut a)?;
         Ok(a.ptr_b.cast_const())
     }
     fn mask_node(
@@ -122,7 +120,7 @@ impl ConvCtx {
             if i < 0 {
                 return Ok(ptr::null_mut());
             }
-            let mut ha = CVxArgs {
+            let mut ha = ExprArgs {
                 ptr_a: self.input.cast(),
                 i32_a: i + 1,
                 u32_a: if key.is_null() {
@@ -130,9 +128,9 @@ impl ConvCtx {
                 } else {
                     SAGG_C_NONE
                 },
-                ..CVxArgs::default()
+                ..ExprArgs::default()
             };
-            vx_op(VXO_INPUT_HOLDS, &mut ha)?;
+            vx_op(VexprHostOp::InputHolds, &mut ha)?;
             if !ha.flag_a {
                 return Ok(ptr::null_mut());
             }
@@ -175,12 +173,12 @@ impl ConvCtx {
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         let n = self.alloc_node(if isnull { SVX_NULL } else { SVX_CONST }, SVEC_DATUM)?;
         if !isnull {
-            let mut a = CVxArgs {
+            let mut a = ExprArgs {
                 ptr_a: self.keep.cast(),
                 u64_a: value,
-                ..CVxArgs::default()
+                ..ExprArgs::default()
             };
-            vx_op(VXO_NUMERIC_DATUM, &mut a)?;
+            vx_op(VexprHostOp::DatumCopyVarlena, &mut a)?;
             unsafe { (*n).value = a.u64_b as usize };
         }
         Ok(n)
@@ -199,11 +197,11 @@ impl ConvCtx {
             unsafe { (*n).scale = scale };
             return Ok(n);
         }
-        let mut a = CVxArgs {
+        let mut a = ExprArgs {
             u64_a: value,
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_NUMERIC_CONST, &mut a)?;
+        vx_op(VexprHostOp::NumericConst, &mut a)?;
         if a.flag_a {
             return self.numeric_datum(value, false);
         }
@@ -211,13 +209,13 @@ impl ConvCtx {
         let Some(pow10) = pow10_for_scale(scale) else {
             return self.numeric_datum(value, false);
         };
-        let mut mul = CVxArgs {
+        let mut mul = ExprArgs {
             u64_a: value,
             i64_a: pow10,
             flag_a: true,
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_NUMERIC_CONST, &mut mul)?;
+        vx_op(VexprHostOp::NumericConst, &mut mul)?;
         if mul.flag_b {
             return self.numeric_datum(value, false);
         }
@@ -274,15 +272,15 @@ impl ConvCtx {
     fn param_node(
         &mut self,
         p: *const c_void,
-        info: &CVxArgs,
+        info: &ExprArgs,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        let mut a = CVxArgs {
+        let mut a = ExprArgs {
             ptr_a: p.cast_mut(),
             ptr_b: self.params,
             ptr_c: unsafe { (*self.input).estate.cast() },
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_PARAM_EVAL, &mut a)?;
+        vx_op(VexprHostOp::ParamEval, &mut a)?;
         if !a.flag_a {
             return Ok(ptr::null_mut());
         }
@@ -292,7 +290,7 @@ impl ConvCtx {
             self.const_node(info.u32_a, info.i32_b, a.u64_a, a.flag_b)
         }
     }
-    fn var_node(&mut self, info: &CVxArgs) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn var_node(&mut self, info: &ExprArgs) -> Result<*mut CSiftVexprNode, SiftError> {
         let varno = info.u32_c;
         let varlevelsup = info.u32_d;
         let varattno = info.i32_c as i16;
@@ -382,11 +380,11 @@ impl ConvCtx {
         }
         let doc = self.list_nth(args, 0)?;
         let key_node = self.list_nth(args, 1)?;
-        let mut dinfo = CVxArgs {
+        let mut dinfo = ExprArgs {
             ptr_a: doc.cast_mut(),
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_INSPECT, &mut dinfo)?;
+        vx_op(VexprHostOp::Inspect, &mut dinfo)?;
         if dinfo.i32_a != VX_TAG_VAR
             || dinfo.u32_a != PG_JSONBOID
             || dinfo.u32_c != self.relid
@@ -395,25 +393,20 @@ impl ConvCtx {
         {
             return Ok(ptr::null_mut());
         }
-        let mut tk = CVxArgs {
-            ptr_a: key_node.cast_mut(),
-            ..CVxArgs::default()
-        };
-        vx_op(VXO_TEXT_CONST, &mut tk)?;
-        if !tk.flag_a {
+        let Some(key) = super::text_const(key_node)? else {
             return Ok(ptr::null_mut());
-        }
-        self.mask_node(dinfo.i32_c as i16, tk.str_a)
+        };
+        self.mask_node(dinfo.i32_c as i16, key)
     }
     pub fn conv(&mut self, e: *const c_void) -> Result<*mut CSiftVexprNode, SiftError> {
         if e.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut info = CVxArgs {
+        let mut info = ExprArgs {
             ptr_a: e.cast_mut(),
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_INSPECT, &mut info)?;
+        vx_op(VexprHostOp::Inspect, &mut info)?;
         match info.i32_a {
             VX_TAG_RESTRICTINFO => self.conv(info.ptr_b),
             VX_TAG_VAR => self.var_node(&info),
@@ -491,12 +484,12 @@ impl ConvCtx {
                 let outer = self.case_arg;
                 let mut args = Vec::with_capacity((2 * nwhens + 1) as usize);
                 for i in 0..nwhens {
-                    let mut cw = CVxArgs {
+                    let mut cw = ExprArgs {
                         ptr_a: info.ptr_b,
                         i32_a: i,
-                        ..CVxArgs::default()
+                        ..ExprArgs::default()
                     };
-                    vx_op(VXO_CASE_WHEN_NTH, &mut cw)?;
+                    vx_op(VexprHostOp::CaseWhenNth, &mut cw)?;
                     self.case_arg = arg;
                     let cond = self.conv(cw.ptr_b)?;
                     self.case_arg = outer;
@@ -618,16 +611,16 @@ pub fn compile_quals(
         let loop_res = (|| -> Result<Option<bool>, SiftError> {
             for i in 0..nclauses {
                 let clause = ctx.list_nth(clauses.cast(), i)?;
-                let mut qp = CVxArgs {
+                let mut qp = ExprArgs {
                     ptr_a: keep.cast(),
                     ptr_b: clause.cast_mut(),
                     ptr_c: params,
                     ptr_d: out,
                     u32_a: relid,
                     u64_a: input as usize as u64,
-                    ..CVxArgs::default()
+                    ..ExprArgs::default()
                 };
-                vx_op(VXO_QUAL_PREPASS, &mut qp)?;
+                vx_op(VexprHostOp::QualPrepass, &mut qp)?;
                 if qp.flag_a {
                     ctx.has_insets = true;
                     continue;

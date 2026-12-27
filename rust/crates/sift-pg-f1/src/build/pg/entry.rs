@@ -60,7 +60,7 @@ impl F1IndexBuild {
         }
         let mut buffered = 0u32;
         let mut pend = false;
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         unsafe { sift_rs_cwbuf_pending(&mut buffered, &mut pend) }?;
         self.heap_only = pend && buffered == im.oid;
         unsafe {
@@ -141,7 +141,7 @@ impl F1IndexBuild {
         index: *mut HostRel,
         choices: c_int,
     ) -> Result<(), SiftError> {
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         if self.scoped {
             unsafe { pg::pop_snapshot() }?;
         }

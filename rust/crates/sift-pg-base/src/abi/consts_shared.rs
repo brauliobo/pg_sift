@@ -1,6 +1,3 @@
-#![allow(dead_code)]
-#[allow(unused_imports)]
-use core::ffi::c_char;
 pub const AGG_REFUSE_AGGREGATE: u32 = 4;
 pub const AGG_REFUSE_GROUP_MEMORY: u32 = 25;
 pub const AGG_REFUSE_KEY: u32 = 5;

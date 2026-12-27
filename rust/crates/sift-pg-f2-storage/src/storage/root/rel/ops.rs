@@ -3,14 +3,12 @@ use crate::abi::{
     XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
 };
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
-use crate::f2::storage::common::{
-    check_eb, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
-};
+use crate::f2::storage::common::{check_eb, pg_rs_call, pg_rs_call_out, unsupported_err};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 #[derive(Copy, Clone)]
 struct PendingHash {
@@ -132,11 +130,9 @@ pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
 }
 unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
     let (mut relid, mut subid) = (0u32, 0u32);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2s3_relops_hook_try(index, &mut relid, &mut subid, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     PENDING_HASHES.with(|c| {
         c.borrow_mut().push(PendingHash {
             index: relid,
@@ -157,7 +153,7 @@ pub unsafe extern "C" fn sift_f2_stored_layout(
             run_ffi(eb, || {
                 let (mut has, mut relid, mut meta_hash) = (false, 0u32, 0u32);
                 let mut state_flags = 0u32;
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_relops_stored_meta_try(
                     index,
                     &mut has,
@@ -202,7 +198,7 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 let (mut before_hash, mut schema_hash) = (0u32, 0u32);
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_relops_rekey_hash_try(
                     schema,
                     attno,
@@ -212,9 +208,7 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
                     &mut schema_hash,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if before_hash != hash {
                     *out = false;
                     return Ok(());
@@ -231,21 +225,17 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 let (mut holds, mut schema_hash) = (false, 0u32);
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st =
                     sift_f2s3_relops_take_leaves_try(index, &mut holds, &mut schema_hash, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if holds {
                     *out = false;
                     return Ok(());
                 }
                 defer_schema_hash(index, schema_hash)?;
                 let st = sift_f2s3_relops_inval_try(index, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 *out = true;
                 Ok(())
             })

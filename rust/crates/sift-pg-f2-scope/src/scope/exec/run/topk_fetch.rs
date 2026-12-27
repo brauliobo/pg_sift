@@ -312,9 +312,7 @@ pub unsafe fn topk_run(
                     }
                 }
                 btree_close(&mut bctx);
-                if ret_st != SiftStatus::Ok {
-                    return Err(ret_st);
-                }
+                ret_st.into_result()?;
                 if !ok {
                     *fallback = c"a row of the ring is not the row its unique key fetches".as_ptr();
                     return Ok(false);
@@ -470,9 +468,7 @@ pub unsafe fn topk_run(
                 }
             }
             btree_close(&mut bctx);
-            if ret_st != SiftStatus::Ok {
-                return Err(ret_st);
-            }
+            ret_st.into_result()?;
             if !ok {
                 return Ok(false);
             }

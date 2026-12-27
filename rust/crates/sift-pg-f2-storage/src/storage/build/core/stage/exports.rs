@@ -19,7 +19,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_st_phase_visit(8);
         let cur_cx = sift_r3_mcxt_current();
         let mut cx = ptr::null_mut();
@@ -185,7 +185,7 @@ pub unsafe fn sift_r3_f2_stage_plan_claims(
     run_status(err, || unsafe {
         let s = &*st;
         let cl = &mut *claims;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut dp = INVALID_DSA_POINTER;
         check_host(
             sift_r3_bs_dsa_alloc_try(s.dsa, (s.nparts as usize) * 4, &mut dp, &mut eb),
@@ -232,7 +232,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
             if rb.n == 0 {
                 return Ok(());
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if !st.p1.is_null() {
                 sift_r3_p1_summary_observe_rowbuf(st.p1.cast(), rb_ptr)?;
             }
@@ -337,7 +337,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
         if !st.parallel {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !st.p1.is_null() && st.worker_id != 0 {
             let mut p1_blob = ptr::null_mut();
             let mut p1_len = 0usize;

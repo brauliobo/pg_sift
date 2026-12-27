@@ -216,7 +216,7 @@ fn cube_matches_unnest(
             if kc.has_bin {
                 let raw_leaf = spec_col_leaf(st, kc);
                 let leaf = phys_leaf(st, phys, raw_leaf);
-                let mut offer: CSiftF2GranOffer = core::mem::zeroed();
+                let mut offer = CSiftF2GranOffer::default();
                 offer.schema = st.schema.cast();
                 let cal = if leaf >= 0 {
                     sift_agg_preagg_find_cal_dim(

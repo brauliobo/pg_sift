@@ -41,7 +41,7 @@ pub(crate) fn part_encode_schema_impl(
                     0
                 },
         ];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let append = |buf: *const u8, len: c_int, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
             let rc = crate::c::sift_host_stringinfo_append(out.cast(), buf, len as usize, eb);
             if rc != SiftStatus::Ok {
@@ -137,7 +137,7 @@ pub(crate) fn part_add_tstride_section_impl(
             total_strides: total,
         };
         *tstride_off.add(ng as usize) = total;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for (p, l) in [
             (
                 (&raw const th).cast::<c_void>(),
@@ -146,19 +146,13 @@ pub(crate) fn part_add_tstride_section_impl(
             (tstride_off.cast::<c_void>(), (ng as u64 + 1) * 4),
         ] {
             let rc = sift_r3_gpw_buf_append_try(&mut ts, p, l, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let rc = sift_r3_gpw_buf_pad8_try(&mut ts, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let rc =
             sift_r3_gpw_buf_append_try(&mut ts, (*tstride).data.cast(), (*tstride).len, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         sift_part_add_section(
             secs,
             nsec,
@@ -184,7 +178,7 @@ pub(super) fn part_promos(
         )?
         .cast::<CColPromo>();
         let (cols, decl, nrows) = (rows.cols, rows.preagg_decl, rows.nrows);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for c in 0..nc as usize {
             let dict = if !dicts.is_null() {
                 *dicts.add(c)
@@ -213,9 +207,7 @@ pub(super) fn part_promos(
                 &mut matched,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if matched {
                 (*pm.add(c)).col = c as u16;
                 if !dicts.is_null() {
@@ -250,14 +242,12 @@ pub(super) fn write_rows_impl(
         let w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
         let old = sift_r3_mcxt_switch((*w).cx.cast());
         let res = (|| -> Result<(), SiftError> {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             (*w).single_rows = rows;
             (*w).single_memory = memory;
             let rc =
                 sift_r3_gpw_buf_reserve_try(&mut (*w).gstart_buf, ((n as u64) + 1) * 4, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             (*w).gstart = (*w).gstart_buf.data.cast();
             let (mut from, mut ng) = (0, 0);
             while from < n {
@@ -281,9 +271,7 @@ pub(super) fn write_rows_impl(
                     &mut codecs,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 (*w).dicts = dicts;
                 (*w).promos = promos;
                 (*w).npromo = npromo;
@@ -295,9 +283,7 @@ pub(super) fn write_rows_impl(
             if summarize && memory.is_null() {
                 let mut dl = ptr::null_mut();
                 let rc = sift_r3_gpw_derived_begin_try(rel, input.ncols, rows, &mut dl, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 (*w).dl = dl;
             }
             if summarize && input.preagg {
@@ -311,9 +297,7 @@ pub(super) fn write_rows_impl(
                     &mut pa,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 (*w).pa = pa;
             }
             Ok(())

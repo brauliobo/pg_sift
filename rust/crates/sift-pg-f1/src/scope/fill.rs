@@ -278,7 +278,7 @@ unsafe fn alloc_fill(
         let head: *mut SiftScopeFillHeadC =
             (host_alloc(mcxt, size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
         let st_ptr = Box::into_raw(Box::new(state));
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_scope_register_drop(mcxt, st_ptr.cast(), drop_scope_fill_state, &mut eb);
         if st != SiftStatus::Ok {
             drop(Box::from_raw(st_ptr));
@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_scope_fill_begin(
     out: *mut *mut SiftScopeFillHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (snap, is_par) = host_out((ptr::null_mut(), false), |(snap, is_par), eb| {
             sift_r3_scope_snap_begin(snap, is_par, eb)
         })?;

@@ -325,7 +325,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
             )
         };
         let mut waited = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         arena_cv_prepare(a.cast());
         let res = loop {
             let si_res = slot_enter(a, indexoid, loc, seg_gen, true);
@@ -430,7 +430,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
         let mut other_slot: c_int = -1;
         let mut other_tick = u64::MAX;
         let (mut other_epoch, mut freed) = (0u64, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..ARENA_SLOTS {
             let c = {
                 arena_spin_acquire(a.cast());
@@ -447,9 +447,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             } else {
                 db_exists_try(c.db, &mut alive, &mut eb)
             };
-            if !st.is_ok() {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !alive {
                 arena_spin_acquire(a.cast());
                 if (*a).slot[i].used && (*a).slot[i].epoch == c.epoch {

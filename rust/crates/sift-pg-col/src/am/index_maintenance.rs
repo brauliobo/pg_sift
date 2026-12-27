@@ -197,9 +197,7 @@ pub(super) unsafe fn parent_held_strong(
             &mut c_i2,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !c_p0.is_null() {
             sift_cpg_pfree(c_p0);
         }
@@ -267,14 +265,10 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
                         let mut acquired = false;
                         let st =
                             access::sift_cm_try_lock(parent, SHARE_LOCK as i64, &mut acquired, err);
-                        if st != SiftStatus::Ok {
-                            return Err(st);
-                        }
+                        st.into_result()?;
                         if !acquired && !parent_held_strong(table, err)? {
                             let st = access::sift_cm_lock(parent, SHARE_LOCK as i64, err);
-                            if st != SiftStatus::Ok {
-                                return Err(st);
-                            }
+                            st.into_result()?;
                         }
                         Ok(())
                     };
@@ -358,9 +352,7 @@ pub unsafe fn cm_peek_format(
     let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
     let st =
         unsafe { access::sift_cm_peek_format(idx.cast(), &mut c_u0, &mut c_u1, &mut c_u2, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((c_u0, c_u1 as u16, c_u2))
 }
 unsafe extern "C" {

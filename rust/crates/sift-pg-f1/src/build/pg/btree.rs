@@ -655,7 +655,7 @@ pub(crate) unsafe fn colb_btree_scan(
                             bi_lo: (blk & 0xFFFF) as u16,
                             ip_posid: off,
                         };
-                        let mut row: SiftColRowC = core::mem::zeroed();
+                        let mut row = SiftColRowC::default();
                         pg_make_row(
                             b.r.cr,
                             &root,

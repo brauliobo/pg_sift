@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
                 let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
                 ptr::copy_nonoverlapping(dir.cast::<u8>(), bytes, hdr);
                 let mut clen = 0usize;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let compressed = if cap > 0 && raw > 0 {
                     sift_host_zstd_compress(
                         dir.add(1).cast::<u8>(),

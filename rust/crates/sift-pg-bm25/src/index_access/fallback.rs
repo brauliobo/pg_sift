@@ -193,7 +193,7 @@ impl FbScanState {
 fn run_fb_slot(arg: *mut c_void, epq: bool) -> *mut c_void {
     unsafe {
         let fb = &mut *(arg.cast::<FbScanState>());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut out = ptr::null_mut();
         let st = status_from_err(&mut eb, || {
             out = if epq {

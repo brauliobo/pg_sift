@@ -204,7 +204,7 @@ unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
         *arr = if arr.is_null() {
             pg_alloc(ptr::null_mut(), bytes, false).cast::<T>()
         } else {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             sift_host_realloc(arr.cast::<c_void>(), ptr::null_mut(), bytes, &mut eb).cast::<T>()
         };
     }

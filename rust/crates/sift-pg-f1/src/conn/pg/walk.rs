@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
         sift_errctx_push(&mut ctx, im.oid);
         let inner = (|| -> Result<(), SiftError> {
             pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             if !tags.is_null() || adds {
                 let page_tags = if !tags.is_null() {
                     let t = &*tags;
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
     unsafe { sift_errctx_push(&mut ctx, h.relid) };
     let mut rec_p = ptr::null();
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let st = if !h.pages.is_null() {
         unsafe { sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut eb2) }
     } else {

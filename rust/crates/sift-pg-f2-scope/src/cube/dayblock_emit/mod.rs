@@ -58,14 +58,10 @@ unsafe fn stream_cube(
     unsafe {
         let mut cb = Vec::new();
         let st = scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let len = cb.len() as u32;
         let st = sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(len), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(len)
     }
 }
@@ -121,9 +117,7 @@ unsafe fn copy_or_rebind_cube(
             }
         }
         let st = sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(out_len), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(out_len)
     }
 }
@@ -149,9 +143,7 @@ unsafe fn read_sec_footer(
             err,
         ))?;
         let st = sift_f2a_bytes_read(s, slen - 8, 8, ptr::from_mut(pool).cast::<c_void>(), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         *count = f[0];
         let dir_bytes = u64::from(f[0]).saturating_mul(rec_size);
         if dir_bytes.saturating_add(16) > slen || *pool > slen {

@@ -32,11 +32,11 @@ unsafe fn em_fill_slots(
                 crate::try_status!(sift_host_check_interrupts(err));
             }
             let slot = em_slot_at(a, i);
-            let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut cube = SiftScopeCubeAccC::default();
             crate::try_status!(em_slot_to_cube(
                 a,
                 slot,
-                cube.as_mut_ptr(),
+                &raw mut cube,
                 leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
                 err,
             ));
@@ -51,7 +51,7 @@ unsafe fn em_fill_slots(
                 );
                 (hdr.k, dm.assume_init_ref())
             };
-            crate::try_status!(w.put(&key, cube.assume_init_ref(), dm_ref, err));
+            crate::try_status!(w.put(&key, &cube, dm_ref, err));
         }
         SiftStatus::Ok
     }
@@ -333,8 +333,8 @@ pub(super) unsafe fn em_merge(
                     break;
                 }
             }
-            let mut acc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            status = scube_init_inner(acc.as_mut_ptr(), ar.shape, err);
+            let mut acc = SiftScopeCubeAccC::default();
+            status = scube_init_inner(&raw mut acc, ar.shape, err);
             if !status.is_ok() {
                 break;
             }
@@ -346,12 +346,8 @@ pub(super) unsafe fn em_merge(
             };
             while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                 let r = heap[0];
-                status = sift_rs_f2a_scube_merge(
-                    acc.as_mut_ptr(),
-                    cur[r].cube.as_ptr(),
-                    ptr::null(),
-                    err,
-                );
+                status =
+                    sift_rs_f2a_scube_merge(&raw mut acc, cur[r].cube.as_ptr(), ptr::null(), err);
                 if !status.is_ok() {
                     break;
                 }
@@ -373,7 +369,7 @@ pub(super) unsafe fn em_merge(
             if status.is_ok() {
                 match sink {
                     EmSink::Run(w) => {
-                        status = w.put(&best, acc.assume_init_ref(), &dm_acc, err);
+                        status = w.put(&best, &acc, &dm_acc, err);
                     }
                     EmSink::Finish(eo, max_entries, abort_flag) => {
                         if eo.n >= *max_entries {
@@ -385,7 +381,7 @@ pub(super) unsafe fn em_merge(
                             status = sift_rs_f2a_em_out_emit_cube(
                                 *eo,
                                 &best,
-                                acc.as_ptr(),
+                                &raw const acc,
                                 &dm_acc,
                                 err,
                             );
@@ -393,7 +389,7 @@ pub(super) unsafe fn em_merge(
                     }
                 }
             }
-            sift_scube_free(acc.as_mut_ptr());
+            sift_scube_free(&raw mut acc);
         }
         for c in &mut cur {
             if c.valid && !c.run_f.is_null() {

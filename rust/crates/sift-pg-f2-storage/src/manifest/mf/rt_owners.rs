@@ -157,7 +157,7 @@ impl OwnerSpillHost for RsOwnerSpill {
         }
     }
     fn close_run(&mut self, mut run: Self::Run) {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         unsafe {
             let _ = sift_mf_pg_owner_spill_op_try(4, &mut run, ptr::null_mut(), 0, &mut eb);
         }

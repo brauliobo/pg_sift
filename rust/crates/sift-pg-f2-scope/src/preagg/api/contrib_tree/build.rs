@@ -367,7 +367,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
             }
         }
         if nleaves > 1 {
-            let mut tree = MaybeUninit::<CContribTreeOut>::zeroed().assume_init();
+            let mut tree = CContribTreeOut::default();
             if sift_preagg_contrib_tree_build(
                 index, spec, previous, build, leaves, nleaves, &mut tree,
             ) {

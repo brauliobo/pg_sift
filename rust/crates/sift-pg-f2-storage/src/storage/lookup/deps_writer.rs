@@ -25,7 +25,7 @@ use crate::host::{
 };
 use crate::host::{f2c_phase_visit, sift_format_version};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
@@ -180,11 +180,11 @@ unsafe fn deps_replay_refs(
             0
         };
         let n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
-        let mut it = MaybeUninit::<SiftDepsRefIter>::zeroed();
-        let mut rec = MaybeUninit::<SiftDepsRefRec>::zeroed();
+        let mut it = SiftDepsRefIter::default();
+        let mut rec = SiftDepsRefRec::default();
         let mut corrupt = false;
         sift_deps_ref_iter_init(
-            it.as_mut_ptr(),
+            &raw mut it,
             refs_ptr,
             refs_len,
             pooled,
@@ -193,8 +193,8 @@ unsafe fn deps_replay_refs(
             sr.deps_pool_offs,
             sr.deps_pool_bytes,
         );
-        while sift_deps_ref_iter_next(it.as_mut_ptr(), rec.as_mut_ptr(), &mut corrupt) {
-            let r = rec.assume_init_ref();
+        while sift_deps_ref_iter_next(&raw mut it, &raw mut rec, &mut corrupt) {
+            let r = &rec;
             let mut attr: *const DerivedStrHdr = ptr::null();
             sift_gran_deps_add_fk(gbuf, r.fk);
             if !rdep.is_null() {

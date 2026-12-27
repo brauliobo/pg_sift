@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         *sk_out = ptr::null_mut();
         *q_out = ptr::null_mut();
         *skip_all_out = false;
-        let mut pr: CColPred = core::mem::zeroed();
+        let mut pr = CColPred::default();
         pr.col = lf;
         pr.op = COL_CMP_IN;
         pr.nvals = n as i32;
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     none_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pr: CColPred = unsafe { core::mem::zeroed() };
+    let mut pr = CColPred::default();
     pr.col = lf;
     pr.op = COL_CMP_IN;
     pr.nvals = n as i32;

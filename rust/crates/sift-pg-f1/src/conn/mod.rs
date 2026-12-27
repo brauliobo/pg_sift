@@ -157,7 +157,7 @@ pub(crate) unsafe fn conn_changed_impl(
             return Ok(why);
         }
         let mut walk = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk)?;
         let mut map: HashMap<i64, (bool, bool)> = HashMap::with_capacity(64);
         let mut nkept = 0u64;

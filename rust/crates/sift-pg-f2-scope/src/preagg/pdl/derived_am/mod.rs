@@ -191,7 +191,7 @@ pub(super) fn derived_validate_spec(
             if let Ok(ref mut v) = view {
                 unsafe { sift_derived_list_view_end(v) };
             } else {
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let res = unsafe {
                     sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                         sift_derived_list_prepare_on(lookup_ptr.cast(), false)
@@ -237,15 +237,13 @@ pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
         let hp = &raw mut header;
         let idx_p = ctx.index;
         let mp = (&raw const meta).cast::<c_void>();
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = unsafe {
             sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 sift_derived_ledger_first(idx_p, mp, hp, ptr::null_mut());
             })
         };
-        if st != SiftStatus::Ok {
-            return Err(crate::guard::err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         sift_pdl_pg_horizon_read_unguard(ctx.index.cast(), u64::from(guarded))?;
         ctx.building = header.derived_state == 0 || header.derived_state == PDL_DERIVED_BUILDING;
         Ok(())
@@ -317,7 +315,7 @@ pub(super) fn populate_index(
             c"scan".as_ptr().cast_mut().cast(),
         )?;
     }
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe {
         sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
             let _ = sift_derived_refresh(heap, index, base.cast(), sync, info, ptr::null_mut());
@@ -326,9 +324,7 @@ pub(super) fn populate_index(
             let _ = crate::host::sift_fsm_tail_shrink(index, false);
         })
     };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     if sync {
         sift_pdl_pg_progress_build_end()?;
     }
@@ -345,7 +341,7 @@ pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
     unsafe {
         pg_call(|| {
             let ctx = &mut *arg;
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let res = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                 sift_derived_needs_refresh(ctx.heap, ctx.index)
             });
@@ -368,13 +364,11 @@ pub(crate) fn subxact_vac_step(arg: *mut VacStepCtx) {
     unsafe {
         pg_call(|| {
             let oid = (*arg).indexoid;
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 let _ = sift_derived_step(oid);
             });
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             Ok(())
         });
     }

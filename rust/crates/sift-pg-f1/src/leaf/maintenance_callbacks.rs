@@ -63,13 +63,13 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                     let mut written: u64 = 0;
                     let s = col_net_write_rs(b, seg, st.entry, st.net, &mut ne, &mut written, eb);
                     if s != SiftStatus::Ok {
-                        let mut eb2 = SiftErrBuf::zeroed();
+                        let mut eb2 = SiftErrBuf::default();
                         let _ = sift_rs_cseg_close(seg, &mut eb2);
                         return s;
                     }
                     st.written = written;
                     if written == 0 {
-                        let mut eb2 = SiftErrBuf::zeroed();
+                        let mut eb2 = SiftErrBuf::default();
                         let _ = sift_rs_cseg_close(seg, &mut eb2);
                         let msg = std::ffi::CString::new(format!(
                             "the net pre-aggregates need {ne} extents, the header holds 500"
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_rs_b2_ext_cb(
         if r.n == r.max {
             r.max = (r.max * 2).max(256);
             let bytes = (r.max as usize) * core::mem::size_of::<ExtRowC>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let nr = sift_pg_agg_exec::sift_host_realloc_huge(r.row.cast(), bytes, &mut eb);
             if nr.is_null() {
                 return;
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             let (scx, mut seg) = (cxc as *mut sift_abi::HostMemCtx, ptr::null_mut());
             let s = sift_rs_cseg_open(index, e, scx, &mut seg, eb);
             if s != SiftStatus::Ok {
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let _ = crate::col::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
                 return s;
             }
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                     &mut out,
                 )
             });
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = sift_rs_cseg_close(seg, &mut eb2);
             let _ = crate::col::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
             s

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #[cfg(feature = "host-pg")]
 pub mod cte_gsets;
 #[cfg(feature = "host-pg")]

@@ -55,7 +55,7 @@ pub struct CSortCoordinateData {
 pub use crate::host::CParLeader;
 /// C-ABI mirror of `SiftParWorker` (72 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CParWorker {
     pub _f0: u64,
     pub shared: *mut c_void,
@@ -242,7 +242,7 @@ unsafe fn leader_publish_codecs(
                 lens[w] = sl.p1_len;
             }
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut sc = ptr::null_mut();
         sift_r3_p1_build_shared_codecs(
             sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
@@ -311,7 +311,7 @@ unsafe fn worker_take_codecs(
     dsa: *mut PgDsaArea,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut sc = ptr::null_mut();
         sift_r3_shared_codecs_deserialize(
             sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
@@ -351,7 +351,7 @@ unsafe fn compute_layout(
             core::mem::size_of::<CBuildHand>()
         };
         let parts_size = slot_sz * ((nworkers + 1) as usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut usort = false;
         check_host(
             sift_r3_bs_needs_unique_sort_try(leader, &mut usort, &mut eb),
@@ -435,7 +435,7 @@ unsafe fn init_shared(
         sift_r3_par_spin_init(&mut sh.mutex);
         sift_r3_par_barrier_init(sh.phase.as_mut_ptr());
         let seg = sift_r3_par_pcxt_seg(ldr.pcxt);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if lay.staged {
             let worker_budget =
                 sift_r3_f2_build_budget(sh.nparticipants, if lay.sort_bytes > 0 { 2 } else { 1 })

@@ -433,7 +433,7 @@ unsafe extern "C" fn table_scan_cb(
         }
         if let Err(e) = build_cb_impl(bs, blk, off, values, isnull, alive) {
             bs.cb_err = Some(e);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if let Some(err) = bs.cb_err.take() {
                 err.write_to_buf(&mut eb);
                 let st = err.status();

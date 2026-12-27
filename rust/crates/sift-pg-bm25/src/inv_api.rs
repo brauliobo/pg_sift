@@ -34,7 +34,6 @@ use crate::writer::{
 };
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
 const POOL_MAX_BLOCKS: u32 = 60_000;
@@ -340,7 +339,7 @@ unsafe fn inv_add_common(
     resolve_first: bool,
 ) -> bool {
     let mut full = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
         crate::guard::run_ffi(&mut eb, || {
@@ -483,7 +482,7 @@ pub(crate) unsafe fn sift_inv_write_tracked(
     arg: *mut c_void,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg, &mut eb);
         check_r3(st, &eb);
     }
@@ -509,7 +508,7 @@ unsafe fn spill_to_inner(
         sift_pg_base::try_status!(st);
         let old = pg_mcxt_switch(cx);
         let res = {
-            let mut io = MaybeUninit::<CRunIO>::zeroed().assume_init();
+            let mut io = CRunIO::default();
             let mut meta = SiftSpillMetaC::default();
             let budget = sift_rs_ib_stat((*b).rs, 2);
             let st1 = sift_rs_r3_io_init_write(&mut io, run, budget, eb);

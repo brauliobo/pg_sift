@@ -336,7 +336,7 @@ pub struct CSiftPreaggCovReq {
     pub _pad2: [u8; 7],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggProjHost {
     pub derived: *mut c_void,
     pub preagg_inputs: u64,
@@ -415,7 +415,7 @@ pub struct CSiftF2StoreView {
 }
 pub use crate::preagg::elem_month::CSiftPreaggMonthDaySplit;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggGran {
     pub ncells: u32,
     pub granule: u32,
@@ -432,7 +432,7 @@ pub struct CSiftPreaggGran {
     pub soa: *mut c_void,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDerivedPredicate {
     pub _pad0: [u8; 8],
     pub context: *mut c_void,
@@ -475,7 +475,7 @@ pub struct CPgRelInfo {
     pub indpred: *mut c_void,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPgNodeView {
     pub kind: u8,
     pub flag: bool,

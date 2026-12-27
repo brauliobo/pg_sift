@@ -63,7 +63,7 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
         let i = index_open(sift_rel_must_exist(oid), ACCESS_SHARE_LOCK);
         let mut info = Bm25aIndexInfo::default();
         bm25a_index_info(i, &mut info);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !info.is_sift_am || info.relkind != b'i' {
             let rn = CStr::from_ptr(bm25a_rel_name(i)).to_string_lossy();
             let msg =
@@ -103,7 +103,7 @@ pub(crate) unsafe fn facet_open_check_rs(
             let h = table_open(iinfo.heap_relid, ACCESS_SHARE_LOCK);
             let mut hinfo = Bm25aIndexInfo::default();
             bm25a_index_info(h, &mut hinfo);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if finfo.heap_relid != iinfo.heap_relid {
                 let n1 = CStr::from_ptr(bm25a_rel_name(idx.cast())).to_string_lossy();
                 let n2 = CStr::from_ptr(bm25a_rel_name(fidx.cast())).to_string_lossy();
@@ -165,7 +165,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
     unsafe {
         guarded_call(|| {
             let mut qcall = Bm25aCall::new((rls_ctx,)).ints([0]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_facet(5, &mut qcall, &mut eb), &eb);
             let query = qcall.p[1].cast::<c_char>();
             let es = palloc(n.max(1) * core::mem::size_of::<usize>()).cast::<usize>();
@@ -256,7 +256,7 @@ pub(crate) unsafe fn facet_fwd_open_rs(
             let ii = BuildIndexInfo(findex.cast());
             let sl = table_slot_create(heap, ptr::null_mut());
             let mut a = Bm25aCall::new(()).ints([4]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_facet(9, &mut a, &mut eb), &eb);
             let vis = a.p[1];
             sift_vis_begin(vis.cast(), heap, GetActiveSnapshot(), ptr::null_mut(), 0);
@@ -291,7 +291,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
             if sift_vis_fetch(fw.vis.cast(), tid.as_mut_ptr().cast(), fw.slot) {
                 let old = pg_mcxt_switch(tmpcx);
                 let mut r = Bm25aCall::new((fw.estate,)).ints([5]);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(bm25a_leaf_facet(9, &mut r, &mut eb), &eb);
                 let doc =
                     sift_bm25_slot_doc(fw.heap, fw.findex.cast(), fw.fiinfo, fw.slot, fw.estate);
@@ -346,7 +346,7 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let bs = palloc0(core::mem::size_of::<RsFctBufSort>()).cast::<RsFctBufSort>();
                 let desc = CreateTemplateTupleDesc(1);
@@ -443,7 +443,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let rd = palloc0(core::mem::size_of::<RsFctRedSort>()).cast::<RsFctRedSort>();
                 let mut a = Bm25aCall::new((rsinfo,)).ints([6]).flags([partial]);

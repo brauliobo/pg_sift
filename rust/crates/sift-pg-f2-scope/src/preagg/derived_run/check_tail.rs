@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_host_derived_check_preagg_part(
         }
         for c in 0..(c_int::from((*pa).hdr.ncubes)) {
             for g in 0..(*pa).hdr.ngranules {
-                let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+                let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(index, pa, c, g, &mut gran);
                 if !gran.cells.is_null() {
                     sift_host_free(gran.cells);

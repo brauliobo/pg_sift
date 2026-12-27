@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if strat == 0 || node_kind(l) != 3 {
             return Ok(());
         }
-        let mut leaves: CSiftAggLeaves = unsafe { core::mem::zeroed() };
+        let mut leaves = CSiftAggLeaves::default();
         if leaf_q(6, rel, (&raw mut leaves).cast(), 4) == 0 {
             return Ok(());
         }

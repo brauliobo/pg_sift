@@ -116,7 +116,7 @@ pub(crate) unsafe fn rng_field(
 ) -> Bm25aCall {
     let mut a = Bm25aCall::new((sh,)).ints([sub]);
     fill(&mut a);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { bm25a_leaf_ranges(11, &mut a, &mut eb) };
     check_st(st, &eb);
     a
@@ -135,7 +135,7 @@ fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
 }
 #[inline]
 unsafe fn rwait_checked(sh: *mut c_void, kind: c_int, arg: c_int) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { bm25a_ranges_wait_try(sh, kind, arg, &mut eb) };
     check_st(st, &eb);
 }
@@ -251,7 +251,7 @@ unsafe fn rwrite_terms(
         };
         bm25a_phase_visit(VISIT_WRITE_TERMS);
         if rinfo.nsegs == 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut starts_ref = CSiftSpoolRef::default();
             let _ = rng_field(sh, 1, |a| {
                 a.p[1] = (&raw mut starts_ref).cast();
@@ -351,7 +351,7 @@ pub(crate) unsafe fn ranges_write_one_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let (cx, old) = mcxt_enter_small(c"sift range".as_ptr(), &mut eb);
             let BuildStorage {
                 fs,
@@ -388,7 +388,7 @@ pub(crate) unsafe fn ranges_write_one_rs(
 pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let (cx, old) = mcxt_enter_small(c"sift range fst".as_ptr(), &mut eb);
             let BuildStorage { fs, arena, .. } = build_storage(sh);
             let mut fnm = [0u8; 48];
@@ -425,7 +425,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                     &eb,
                 );
                 for j in 0..nterms {
-                    let mut info = MaybeUninit::<SiftTermInfo>::zeroed().assume_init();
+                    let mut info = SiftTermInfo::default();
                     let mut term = [0u8; SIFT_MAX_TERM_BYTES];
                     let l = sift_segw_range_entry(ent, term.as_mut_ptr().cast(), &mut info);
                     sift_fst_builder_add(
@@ -476,7 +476,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
             let BuildStorage { ref_p, f21, .. } = build_storage(sh);
@@ -536,7 +536,7 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
             let BuildStorage {
@@ -596,7 +596,7 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let BuildStorage { fs, arena, .. } = build_storage(sh);
             let mut fref = CSiftSpoolRef::default();
             let mut fnm = [0u8; 48];
@@ -721,7 +721,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if spool && !has_attrs {
                 ranges_publish_impl(sh, ncuts, writers, false);
             }
@@ -791,7 +791,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     rrecv_bytes(r.cast(), (&raw mut len).cast(), 1);
                     while len > 0 {
                         let mut term = [0u8; SIFT_MAX_TERM_BYTES];
-                        let mut info = MaybeUninit::<SiftTermInfo>::zeroed().assume_init();
+                        let mut info = SiftTermInfo::default();
                         rrecv_bytes(r.cast(), term.as_mut_ptr().cast(), usize::from(len));
                         rrecv_bytes(r.cast(), (&raw mut info).cast(), size_of::<SiftTermInfo>());
                         sift_segw_receive_term(

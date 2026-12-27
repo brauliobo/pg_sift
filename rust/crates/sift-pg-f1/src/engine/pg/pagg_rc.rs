@@ -534,7 +534,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
             let cb_tbl = rt.p0.cast::<*mut c_void>();
             let raw = Box::into_raw(rc);
             {
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let mut slot = ptr::null_mut();
                 let st = crate::col::pg_prim::sift_cpg_mcxt_register_drop(
                     cx,

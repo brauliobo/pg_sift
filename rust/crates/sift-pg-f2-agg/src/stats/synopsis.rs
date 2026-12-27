@@ -180,12 +180,7 @@ unsafe fn decode_with_meta(
         {
             return false;
         }
-        let mut hdr = CSiftColPlanSynopsisHdr::default();
-        ptr::copy_nonoverlapping(
-            tail.cast::<u8>(),
-            (&raw mut hdr).cast::<u8>(),
-            size_of::<CSiftColPlanSynopsisHdr>(),
-        );
+        let hdr = ptr::read_unaligned(tail.cast::<CSiftColPlanSynopsisHdr>());
         if hdr.magic != SIFT_COL_SYNOPSIS_MAGIC
             || hdr.version != SIFT_COL_SYNOPSIS_VERSION
             || hdr.ncols == 0

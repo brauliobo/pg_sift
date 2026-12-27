@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
@@ -330,7 +329,7 @@ fn scale_agg_cell(
             }
             acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
         } else if sum_wide {
-            let mut step: CAggAcc = MaybeUninit::zeroed().assume_init();
+            let mut step = CAggAcc::default();
             step.n = 1;
             let _ = exec(4, p2u(a), p2u(&mut step), 1, &[p2u(v), u64::from(r), 4])?;
             let mut m = extra;

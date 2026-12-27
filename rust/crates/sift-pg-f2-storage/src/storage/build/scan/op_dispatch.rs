@@ -475,7 +475,7 @@ fn dispatch_op44_read(a: &mut CScanOp) -> Result<(), SiftError> {
 }
 fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
     let mut pg_buf = [0u8; 8192];
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe {
         sift_host_pg_blk_read_copy(
             a.rel,

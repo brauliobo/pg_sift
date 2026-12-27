@@ -18,7 +18,7 @@ use crate::leaf::pg_req::{
 use crate::leaf::trampolines::sift_agg_proj_plan_rest_rows;
 use crate::preagg::core::abi::CSiftAggProjHost;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftProjLink;
@@ -60,8 +60,8 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
         let base_rel: *mut c_void = (*ctx.base.cast::<CSiftDerivedBase>()).rel.cast();
         let base_store: *mut sift_pg_table::types::CSiftF2Store =
             (*ctx.base.cast::<CSiftDerivedBase>()).store.cast();
-        let mut h = MaybeUninit::<CSiftAggProjHost>::zeroed();
-        let hp = h.as_mut_ptr();
+        let mut h = CSiftAggProjHost::default();
+        let hp = &raw mut h;
         (*hp).rel = base_rel.cast();
         (*hp).store = base_store;
         (*hp).derived = ctx.index.cast();

@@ -75,7 +75,7 @@ unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
                 w.level
             };
             let mut clen = 0usize;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let zst = sift_host_zstd_compress(
                 if transposed {
                     jb.scratch.cast_const()

@@ -6,7 +6,7 @@ use crate::f2::storage::tier::core::{
     SiftTierErrC, map_tier_status, write_tier_err,
 };
 use crate::f2::storage::tier::s3_open::sift_tier_s3_open;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::{ptr, slice};
@@ -163,12 +163,7 @@ struct FileListCursor {
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_file_ops, sift_r3_tier_src_len, sift_r3_tier_src_read_try,
 };
-pub fn cstr_to_str<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+use sift_pg_base::guard::opt_cstr;
 fn file_be_dir(be: *const CTierBackend) -> String {
     let fb = unsafe { &*be.cast::<CFileBe>() };
     let end = fb.dir.iter().position(|&b| b == 0).unwrap_or(fb.dir.len());
@@ -214,11 +209,11 @@ fn map_io_err_code(e: &std::io::Error) -> i32 {
     }
 }
 pub(crate) unsafe fn sift_tier_key_ok(key: *const c_char) -> bool {
-    cstr_to_str(key).is_some_and(key_ok)
+    unsafe { opt_cstr(key) }.is_some_and(key_ok)
 }
 pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierErrC) -> c_int {
     unsafe {
-        let Some(s) = cstr_to_str(uri) else {
+        let Some(s) = opt_cstr(uri) else {
             return write_tier_err(err, SIFT_TIER_E_ARG, "the location is missing or too long");
         };
         match parse_uri(s) {
@@ -252,7 +247,7 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dir = file_be_dir(be);
-        let key_s = cstr_to_str(key).unwrap_or("");
+        let key_s = opt_cstr(key).unwrap_or("");
         let Some(path_s) = join_object_path(&dir, key_s) else {
             rc_out.write(write_tier_err(
                 tier_err,
@@ -295,7 +290,7 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         let (mut off, mut rc) = (0u64, SIFT_TIER_OK);
         while off < total && rc == SIFT_TIER_OK {
             let n = SIFT_TIER_CHUNK.min(total - off);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_tier_src_read_try(src, off, n, buf.as_mut_ptr().cast(), &mut eb);
             if st != SiftStatus::Ok {
                 drop(f);
@@ -347,13 +342,13 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         Ok(())
     }
 }
-fn resolve_file_obj<'a>(
+unsafe fn resolve_file_obj<'a>(
     be: *mut CTierBackend,
     key: *const c_char,
     err: *mut SiftTierErrC,
 ) -> Result<(String, &'a str), c_int> {
     let dir = file_be_dir(be);
-    let key_s = cstr_to_str(key).unwrap_or("");
+    let key_s = unsafe { opt_cstr(key) }.unwrap_or("");
     let Some(path_s) = join_object_path(&dir, key_s) else {
         return Err(unsafe {
             write_tier_err(
@@ -442,7 +437,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_del(
     key: *const c_char,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    let (path_s, key_s) = match resolve_file_obj(be, key, err) {
+    let (path_s, key_s) = match unsafe { resolve_file_obj(be, key, err) } {
         Ok(v) => v,
         Err(rc) => return rc,
     };
@@ -469,7 +464,7 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dir_root = file_be_dir(be);
-        let pref_s = cstr_to_str(prefix).unwrap_or("");
+        let pref_s = opt_cstr(prefix).unwrap_or("");
         let p = &mut *page;
         p.n = 0;
         let dpart = pref_s.rfind('/').map_or("", |idx| &pref_s[..idx]);
@@ -494,7 +489,7 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
             }
         }
         while (p.n as usize) < LISTING_CAP {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_host_check_interrupts(&mut eb);
             if st != SiftStatus::Ok {
                 sift_tier_list_close(be, page);
@@ -561,7 +556,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
         let mut cur_key = String::new();
         let mut cur_file: Option<File> = None;
         for g in items {
-            let key_s = cstr_to_str(g.key).unwrap_or("");
+            let key_s = opt_cstr(g.key).unwrap_or("");
             if cur_file.is_none() || cur_key != key_s {
                 drop(cur_file.take());
                 let Some(path_s) = join_object_path(&dir, key_s) else {
@@ -611,7 +606,7 @@ pub(crate) unsafe fn sift_rs_tier_open(
     unsafe {
         out_be.write(ptr::null_mut());
         let open_ref = &*o;
-        let Some(uri_s) = cstr_to_str(open_ref.uri) else {
+        let Some(uri_s) = opt_cstr(open_ref.uri) else {
             {
                 let _ = write_tier_err(
                     tier_err,

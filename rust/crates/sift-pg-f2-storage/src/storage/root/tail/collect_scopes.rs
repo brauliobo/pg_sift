@@ -28,13 +28,11 @@ pub(super) unsafe fn add_scopes(
     high_water: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut nrefs: c_int = 0;
         let mut refs_ptr = ptr::null_mut();
         let st = sift_f2s3_tail_mf_scopes_try(rel, high_water, &mut nrefs, &mut refs_ptr, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let res = (|| -> Result<(), SiftError> {
             let nr = usize::try_from(nrefs).unwrap_or(0);
             let refs = opt_slice(refs_ptr, nr);

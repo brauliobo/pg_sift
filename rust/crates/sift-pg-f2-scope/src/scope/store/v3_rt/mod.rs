@@ -196,9 +196,7 @@ pub(super) unsafe fn v3_scan(
             off += bt.runs_cnt as usize;
         }
         sift_pg_base::guard::free_opt(batches);
-        if status != SiftStatus::Ok {
-            return Err(status);
-        }
+        status.into_result()?;
         Ok(V3ScanOut {
             md,
             runs,
@@ -280,7 +278,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_pg_mem_delete_release_of(p, &mut eb) };
 }
 #[allow(clippy::too_many_arguments)]

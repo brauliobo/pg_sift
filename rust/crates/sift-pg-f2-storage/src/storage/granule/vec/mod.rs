@@ -250,7 +250,7 @@ fn cursor_ints(
         if cur.cc.is_null() {
             return chunk_ints_impl(&cur.chunk, k0, k1, out);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rs = sift_cc_rs_handle(cur.cc);
         let st = if k1 - k0 == cur.chunk.nnonnull {
             sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, out))
@@ -259,9 +259,7 @@ fn cursor_ints(
                 sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out)
             })
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }

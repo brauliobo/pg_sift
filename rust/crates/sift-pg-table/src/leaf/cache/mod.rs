@@ -63,7 +63,6 @@ use sift_shm::RelFileLocator;
 const SIFT_F2_GATE_CD_LOG: c_int = 38;
 const PD_PROBE_LOAD: c_int = -2;
 use crate::common::SIFT_PAGE_HDR_SIZE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_PEND_DEL_REV;
 const SIFT_PAGE_CRC_OFF: usize = 8;
 const SIFT_FRAME_ROWS: usize = 256;
@@ -226,7 +225,7 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
                 return step;
             }
             let mut buf = 0i32;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if sift_f2_pg_pd_lock_page_try(p.rel, blk, p.part_id, &mut buf, &mut eb)
                 != SiftStatus::Ok
             {
@@ -389,7 +388,7 @@ fn ensure_gc_inval() {
 fn init_cache_kind(name: &core::ffi::CStr, kind: &CCacheKind, with_inval: bool) -> *mut c_void {
     unsafe {
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_rs_r3_cache_create_context(name.as_ptr(), &mut cx, &mut eb);
         sift_cache_register(kind);
         if with_inval {
@@ -440,7 +439,7 @@ pub unsafe fn cc_init_host() {
 }
 pub unsafe fn cc_adopt_uncached(cx: *mut HostMemCtx, is_cd: bool) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cb: unsafe extern "C" fn(*mut c_void) =
             if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
         let _ = sift_host_mcxt_register_cb(cx, cb, ptr::null_mut(), &mut eb);
@@ -765,7 +764,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
             sift_rs_f2_rowix_push(l.ix_rs, tid, idx, false);
         }
         CHAIN_CACHE_PAGES.fetch_add(1, Ordering::Relaxed);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2_pg_check_interrupts_try(&mut eb);
         if st != SiftStatus::Ok {
             l.err = Some(crate::guard::err_from_buf(st, &eb));

@@ -29,11 +29,8 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
-#[allow(unused_imports)]
 pub use crate::abi::consts::INDEX_MAX_KEYS;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SAGG_E_ELEMS_TEXT;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
 pub use crate::plan::consts::{SAGG_E_UNNEST, SIFT_AGG_JVIRT_SPAN};
 pub use crate::plan::star::run::CSiftStarIntersectIn;
@@ -121,14 +118,14 @@ pub unsafe fn spill_get(
 }
 pub unsafe fn spill_drop(s: *mut c_void, part: u32) {
     let mut a = planner::SpillDrop::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.arg0 = s;
     a.value0 = u64::from(part);
     let _ = unsafe { a.call(&mut eb) };
 }
 pub unsafe fn spill_free(s: *mut c_void) {
     let mut a = planner::SpillFree::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.arg0 = s;
     let _ = unsafe { a.call(&mut eb) };
 }
@@ -174,7 +171,7 @@ pub unsafe fn gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> Sif
 }
 pub unsafe fn gj_bits_close(b: *mut c_void) {
     let mut a = planner::GjBitsClose::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.arg0 = b;
     let _ = unsafe { a.call(&mut eb) };
 }
@@ -187,7 +184,7 @@ pub unsafe fn probe_numeric_wire(
     wire_out: *mut *mut c_void,
 ) -> bool {
     let mut a = planner::AggNumericNan::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.arg0 = v.cast_mut();
     a.value0 = u64::from(r);
     a.value1 = u64::from(is_nan);

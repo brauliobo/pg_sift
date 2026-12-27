@@ -45,7 +45,6 @@ unsafe extern "C" {
 pub use sift_pg_base::pg::mcxt::{
     mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
 };
-#[allow(dead_code)]
 unsafe extern "C" {
     pub fn sift_cpg_mcxt_create(
         parent: *mut HostMemCtx,
@@ -351,9 +350,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[allow(unused_imports)]
 pub use crate::pg::externs::sift_host_pg_buffile_read;
-#[allow(unused_imports)]
 pub use crate::pg::externs::sift_host_pg_buffile_write;
 pub unsafe fn register_box_drop<T>(
     cx: *mut HostMemCtx,

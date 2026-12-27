@@ -6,11 +6,10 @@ pub(crate) use crate::abi::consts::{
     GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE,
     GUC_UNIT_KB, GUC_UNIT_MS, INDEX_RELATION_ID, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP,
     OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP,
-    PGC_SUSET, PGC_USERSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT,
-    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
-    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
+    PGC_SUSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
+    SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB,
+    SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 pub(crate) use crate::abi::pg_types::{CErrorDataHead, CRusage};
 pub(crate) use crate::abi::sift_types::CSiftMaintOptions;
@@ -18,8 +17,8 @@ pub(crate) use crate::pg::externs::{
     BarrierAttach, BarrierDetach, BarrierInit, BufFileClose, CacheMemoryContext,
     CacheRegisterSyscacheCallback, CommandCounterIncrement, ConditionVariableBroadcast,
     ConditionVariableCancelSleep, ConditionVariableInit, ConditionVariablePrepareToSleep,
-    ConditionalLockPage, CurrentMemoryContext, CurrentResourceOwner, DefineCustomBoolVariable,
-    DefineCustomIntVariable, DefineCustomStringVariable, FreeErrorData, GetCurrentCommandId,
+    ConditionalLockPage, CurrentMemoryContext, CurrentResourceOwner, DefineCustomIntVariable,
+    DefineCustomStringVariable, FreeErrorData, GetCurrentCommandId,
     GetCurrentStatementStartTimestamp, GetCurrentSubTransactionId, GetOuterUserId,
     GetSessionUserId, GetTopFullTransactionIdIfAny, GetUserId, IndexGetRelation,
     InterruptHoldoffCount, InterruptPending, IsInParallelMode, IsTransactionState,
@@ -300,8 +299,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_maintenance_work_mem: c_int;
     pub(crate) static mut sift_format_version: c_int;
     pub(crate) static mut sift_format_write_ceiling: c_int;
-    #[cfg(feature = "testing")]
-    pub(crate) static mut sift_test_max_extents: c_int;
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_segfmt: c_int;
 }

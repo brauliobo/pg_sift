@@ -154,7 +154,7 @@ pub(super) struct Walk {
     pub(super) nslots: u32,
 }
 fn walk_docs(w: &mut Walk) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let (seg, mut dm) = (w.seg, ptr::null_mut());
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
@@ -260,7 +260,7 @@ unsafe extern "C" fn walk_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     let w = arg.cast::<Walk>();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = (*w).seg;
         let old = pg_mcxt_switch((*w).tcxt);
@@ -561,7 +561,7 @@ pub unsafe extern "C" fn sift_seg_walk(
     visit: SiftWalkVisitFn,
     arg: *mut c_void,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         ptr::write_bytes(st_out, 0, 1);
         let mut ref_s = *ref_p;

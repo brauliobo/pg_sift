@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule::{
     SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_FSST_CHECKPOINT_ROWS,
 };
 use crate::f2::storage::abi::granule_gp::CKeyPresentHdr;
-use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_mcxt_reset};
+use crate::f2::storage::common::{corrupt_err, pg_mcxt_reset};
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::granule::dec::exports::sift_chunk_close;
 use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
@@ -26,7 +26,7 @@ use core::{ptr, slice};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_PROMO};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::f2_root::check_chunks::{
     check_f8_zone_values, check_fsst_integrity, check_int_zone_values, check_key_present_rows,
     check_list_len_body, check_zone_header_meta, chunk_val_class,
@@ -83,11 +83,9 @@ unsafe fn check_fsst(
     unsafe {
         let mut f: CFsstChunk = zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_fsst_open_try(ck, &mut f, &mut ok, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if !ok {
             return Err(chunk_err(
                 cc,
@@ -152,11 +150,9 @@ fn check_list_len(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut layout: CSiftArrayLayout = zeroed();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_array_layout_try(v, c as c_int, &mut layout, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let nrows = u32::try_from(ck.nrows).unwrap_or(0);
         let nblocks = (nrows as usize).div_ceil(64);
         let (body, boff) = (
@@ -330,7 +326,7 @@ unsafe fn check_zone(
 fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Result<(), SiftError> {
     unsafe {
         let mut ck: CChunk = zeroed();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_f2s3_chk_chunk_open_try(v, (c + 1) as c_int, &mut ck)?;
         let res = (|| -> Result<(), SiftError> {
             let vc = chunk_val_class(ck.enc);
@@ -360,9 +356,7 @@ fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Res
                 let st = sift_f2s3_chk_visit_wide_try(
                     cc.rel, read_wide, v, c as c_int, ck.nrows, &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             Ok(())
         })();
@@ -385,14 +379,12 @@ fn row_mark(
             p: ptr::null(),
             len: 0,
         }; sift_abi::format::SIFT_KEY_ORDER_MAX];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for (k, kv_slot) in kvs.iter_mut().enumerate().take(nk) {
             let col = (*cc.sort_cols.add(k)) as usize;
             let kind = *cc.kinds.add(col);
             let st = sift_f2s3_chk_key_val_try(v, col as c_int, kind, row, kv_slot, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let ok = sift_key_val_encodable((&raw const cc.km_spec.cols[k]).cast(), kv_slot);
             if !ok {
                 return Err(corrupt_err(format!(

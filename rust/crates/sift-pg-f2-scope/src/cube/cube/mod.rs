@@ -414,7 +414,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
             *slot = d;
         }
         let (sets, shape) = (ar.dset, ar.shape);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if mm_any(ar.null_leaves) || ar.leaf.is_null() {
             if !ar.leaf.is_null() {
                 pfree(ar.leaf);

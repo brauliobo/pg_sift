@@ -256,21 +256,15 @@ pub unsafe fn scope_users_vec(
     let mut scope_am = 0;
     let mut idx_rel = 0;
     let st = unsafe { super::ffi::sift_sc_am(&mut scope_am, eb) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let st = unsafe { super::ffi::sift_sc_index_heap(index, true, &mut idx_rel, eb) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let mut users = std::vec::Vec::new();
     for i in 0..n {
         let oid = unsafe { *arr.add(i) };
         let mut qk = crate::ks::KsRelation::default();
         let st = unsafe { crate::ks::sift_ks_relation(oid, &mut qk, eb) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !qk.found || qk.kind != b'i' {
             continue;
         }

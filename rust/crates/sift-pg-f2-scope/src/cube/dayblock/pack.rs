@@ -14,8 +14,8 @@ pub(crate) fn day_entry_as_cube(
                 nm,
             );
         }
-        let mut acc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let p = acc.as_mut_ptr();
+        let mut acc = SiftScopeCubeAccC::default();
+        let p = &raw mut acc;
         (*p).shape = cshape;
         (*p).leaf = leaf.as_mut_ptr();
         (*p).row_count = de.row_count;
@@ -25,7 +25,7 @@ pub(crate) fn day_entry_as_cube(
         (*p).time_nn = u64::from(de.time_nn);
         (*p).time_min_cnt = u64::from(de.time_min_cnt);
         (*p).time_max_cnt = u64::from(de.time_max_cnt);
-        acc.assume_init()
+        acc
     }
 }
 pub unsafe fn sift_rs_f2a_smonth_from_days(
@@ -312,9 +312,7 @@ pub(crate) unsafe fn dayblock_put_inner(
             }
             let st = scube_merge_inner(out, c, ptr::null(), err);
             sift_scube_free(c);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
         } else {
             *out = *c;
             *any = true;

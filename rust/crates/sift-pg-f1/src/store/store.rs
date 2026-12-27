@@ -50,7 +50,7 @@ thread_local! {
 use crate::host::sift_cache_tick;
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == SiftStatus::Ok && ok
 }
@@ -61,7 +61,7 @@ pub(crate) fn rel_name(index: *mut HostRel) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 pub(crate) fn store_corrupt(index: *mut HostRel, detail: String) -> SiftError {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = crate::store::host::raise_store_corrupt(index, &detail, &mut eb);
     err_from_buf(st, &eb)
 }
@@ -69,7 +69,7 @@ fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
         let mut cmsg = detail.into_bytes();
         cmsg.push(0);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f1c_err_live_corrupt_try(index, cmsg.as_ptr().cast::<core::ffi::c_char>(), &mut eb)
         };
@@ -403,7 +403,7 @@ pub unsafe fn sift_rs_f1_check_meta_payload(
         ));
     }
     if major != SIFT_FORMAT_MAJOR || minor > max_minor {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f1c_err_format_newer_try(index, major, minor, &mut eb);
         return Err(err_from_buf(st, &eb));
     }

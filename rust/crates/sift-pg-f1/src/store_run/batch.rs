@@ -11,7 +11,7 @@ use crate::abi::ws::{
     src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try,
     src_read_types_try, src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
 };
-use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc, unsupported_err};
+use crate::common::{pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::store_run::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
 use crate::store_run::member::{f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch};
@@ -42,7 +42,7 @@ unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
     unsafe {
         let s = sp.cast::<c_void>();
         let (ntypes, lay, bits) = ((*sp).ntypes as usize, (*sp).lay, (*sp).bits);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for t in 0..ntypes {
             let tt = ptr::addr_of!((*sp).types[t]);
             let (is_key, mut ok) = ((*tt).key, false);
@@ -58,9 +58,7 @@ unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
                     &mut eb,
                 )
             };
-            if !st.is_ok() {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !ok {
                 return Ok(false);
             }

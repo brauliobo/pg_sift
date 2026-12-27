@@ -1,5 +1,4 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::core::dirpart::{sift_dirpart_leave, sift_dirpart_open};
@@ -21,10 +20,10 @@ pub(crate) mod prelude {
         META_PAGE_TYPE, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
         SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        UnlockReleaseBuffer, buf_page_info, check_page_rs, current_mcxt, log_pages, page_init_img,
-        page_set_used, raise_damage_index, raise_ereport, raise_store_corrupt, read_buf_op,
-        rel_info, rel_name_string, rel_nblocks, switch_mcxt, xlog_abort, xlog_finish,
-        xlog_register, xlog_start,
+        UnlockReleaseBuffer, buf_page_info, check_page_rs, log_pages, page_init_img, page_set_used,
+        raise_damage_index, raise_ereport, raise_store_corrupt, read_buf_op, rel_info,
+        rel_name_string, rel_nblocks, switch_mcxt, xlog_abort, xlog_finish, xlog_register,
+        xlog_start,
     };
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::store::{
@@ -44,11 +43,11 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_point;
     pub(crate) use crate::store::upd::sift_rs_f1_seg_minor;
     pub(crate) use core::ffi::{c_int, c_void};
-    pub(crate) use core::mem::{offset_of, size_of};
+    pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use core::sync::atomic::Ordering;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{
         SIFT_DIR_WIDE_MAX, SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR, SIFT_MAGIC,
     };
@@ -354,7 +353,7 @@ pub fn dir_read_rs(
         if root != 0 && !keys.is_null() {
             {
                 let mut segs = ptr::null_mut();
-                let mut chain: CSiftDirChain = core::mem::zeroed();
+                let mut chain = CSiftDirChain::default();
                 let mut n = 0i32;
                 let st = crate::guard::run_ffi(err, || {
                     sift_rs_f1_dirchain_read(

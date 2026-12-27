@@ -176,7 +176,7 @@ unsafe fn scoped_alloc_impl(
 #[inline]
 fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), n, align, zero, &mut eb);
         if p.is_null() {
             let st = SiftStatus::from_u32(eb.status);
@@ -189,7 +189,7 @@ fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut CShmArena {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let Some(total) = SIFT_ARENA_ALIGN.checked_add(cap) else {
             eb.set(SiftStatus::ErrOom, "arena allocation size overflow", "", "");
             sift_util_raise(ptr::null_mut(), SiftStatus::ErrOom, &eb);
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_free(p: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_err_rethrow(rel: *mut HostRel, err: *const CShmErr) -> ! {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let e = &*err;
         let st = match e.code {
             SIFT_ERR_CORRUPT => {

@@ -1,4 +1,3 @@
-#![allow(unused_imports)]
 use super::*;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{host_op, pack};

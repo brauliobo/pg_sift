@@ -260,9 +260,7 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c
         let (hrel, mut eff_hw) = (rel, hw);
         if hw > nblocks {
             let st3 = sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut eb);
-            if st3 != SiftStatus::Ok {
-                return Err(err_from_buf(st3, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st3, &eb)?;
         }
         let mut stats = CSiftFsmStats::default();
         sift_rs_fsm_stats_fast(hrel, &mut stats)?;

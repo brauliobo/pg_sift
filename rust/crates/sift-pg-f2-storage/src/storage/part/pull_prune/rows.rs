@@ -37,7 +37,7 @@ unsafe fn prune_rows_zone(
         let lg_nchunks = lg.nchunks;
         let lg_loaded = lg.loaded;
         let lg_void = ptr::from_mut(lg).cast::<c_void>();
-        let mut cp_buf: CSiftCfiltPred = core::mem::zeroed();
+        let mut cp_buf = CSiftCfiltPred::default();
         let cp_void = ptr::from_mut(&mut cp_buf).cast::<c_void>();
         for kid in sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) {
             if kid.nkids > 0
@@ -174,11 +174,9 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let ch = pk.col + 1;
             let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
             let mut pred_all = false;
-            let mut peb = SiftErrBuf::zeroed();
+            let mut peb = SiftErrBuf::default();
             let pst = sift_rs_f2_pull_prune_pred_all(pr, g, k as c_int, &mut pred_all, &mut peb);
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
+            sift_pg_base::pg::error::check_status(pst, &peb)?;
             if !*cf_ok.add(k) || exc || (ch as u32) >= lg_nchunks || pred_all {
                 continue;
             }

@@ -521,7 +521,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         } else {
             ptr::null()
         };
-        let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
+        let mut gd = CSiftGranuleDesc::default();
         let rec = sift_part_read_granule(rel, p, g, &mut gd);
         let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
         let mut k: c_int = -1;
@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         if k < 0 || dg.is_null() {
             return false;
         }
-        let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+        let mut gran = CPreaggGran::default();
         sift_preagg_gran_read(rel, pp, k, g, &mut gran);
         let reads = all_reads();
         let cd = &(*pp).cube[k as usize];
@@ -630,7 +630,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
         }
         let ng = (*part).hdr.ngranules;
         for g in 0..ng {
-            let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
+            let mut gd = CSiftGranuleDesc::default();
             let rec = sift_part_read_granule(rel, part, g, &mut gd);
             let need = len + gd.data_len as usize;
             if need > cap {
@@ -672,7 +672,7 @@ pub unsafe fn sift_rs_test_f2_order_scan(
             let (mut null_run_done, mut part_first, mut part_broken) = (false, false, false);
             let mut prev = 0i64;
             for g in 0..(*p).hdr.ngranules {
-                let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
+                let mut gd = CSiftGranuleDesc::default();
                 let rec = sift_part_read_granule(rel, p, g, &mut gd);
                 let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
                 let nr = usize::from(gd.nrows);

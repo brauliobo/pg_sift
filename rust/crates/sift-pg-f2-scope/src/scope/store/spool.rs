@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
             rows = (SIFT_MEM_EXACT_BLOCK / size_of::<CSiftScopeMemberKey>()).max(1) as u32;
             bytes = (rows as usize) * size_of::<CSiftScopeMemberKey>();
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rows_ptr = sift_host_alloc(root_cx, ptr::null_mut(), bytes, 8, false, &mut eb);
         if rows_ptr.is_null() {
             return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_put(
                 && bytes <= s.run_limit
                 && !sift_f2b_hook_mem_would_exceed(s.mem, bytes);
             if can_grow {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let new_p = sift_host_realloc(s.rows.cast(), ptr::null_mut(), bytes, &mut eb);
                 if new_p.is_null() {
                     return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));

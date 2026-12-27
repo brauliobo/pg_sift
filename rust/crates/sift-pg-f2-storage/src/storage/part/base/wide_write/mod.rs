@@ -5,7 +5,7 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, limit_err, maxalign_u64, scope_alloc,
+    MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64, scope_alloc,
 };
 use crate::f2::storage::granule::part::write_abi::{
     CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES,
@@ -72,7 +72,7 @@ impl WideSpool {
     }
     fn read(&self, fileno: c_int, off: i64, dst: &mut [u8]) -> Result<(), SiftError> {
         if !self.file.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let rc = unsafe {
                 let s = crate::c::sift_host_buffile_seek(self.file, fileno, off, 0, &mut eb);
                 if s == SiftStatus::Ok {
@@ -86,9 +86,7 @@ impl WideSpool {
                     s
                 }
             };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             return Ok(());
         }
         let start = off as usize;
@@ -269,11 +267,9 @@ impl WidePageEmitter {
             self.blk_i += 1;
             let mut fresh = false;
             let mut pg = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let rc = sift_r3_pf_bulk_page_try(self.bw, self.run, blk, &mut fresh, &mut pg, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, self.part_gen, self.part_id);
             let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
             ptr::copy_nonoverlapping(self.buf.as_ptr(), pdata, self.used);
@@ -283,9 +279,7 @@ impl WidePageEmitter {
             sift_r3_pf_page_set_used(pg, self.used as u32);
             if fresh {
                 let rc = sift_r3_pf_bulk_run_write_try(self.run, blk, pg, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             self.used = 0;
             Ok(())
@@ -324,12 +318,10 @@ impl WidePageEmitter {
                     core::mem::size_of::<CWideBlockDesc>(),
                 ))?;
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for b in &w.blocks {
                 let rc = sift_host_check_interrupts(&mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let clen = b.bd.comp_len as usize;
                 tmp.read(b.fileno, b.tmp_off, &mut io_buf[..clen])?;
                 self.write(&io_buf[..clen])?;

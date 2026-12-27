@@ -231,7 +231,7 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
         crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut br, eb));
         let buf = br.i32s[4];
         let pg = br.p[1].cast::<c_char>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
             h.rel, pg, blk, ptype, 0, h.part_id, &mut eb,
         );

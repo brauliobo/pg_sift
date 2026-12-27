@@ -179,7 +179,7 @@ pub(crate) unsafe fn seg_unit_blob_part(
         }
         let s = &*seg;
         let at = (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64)) + dir_off;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (*dir).is_null() {
             *dir = read_monotone_u64_dir(seg, s.mcxt, at, n, bytes, "cube directory")?;
         }

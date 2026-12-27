@@ -525,7 +525,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         } else {
             let mut pages = ptr::null_mut();
             let mut npages: c_int = 0;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut exts_unused = ptr::null_mut();
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_extlist_read(

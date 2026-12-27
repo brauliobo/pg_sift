@@ -156,9 +156,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         if listed && !ops.after_store.is_null() {
             let mut a = pg_leaf!(StoreBitmap; n0: 4, p0: ops.after_store.cast_mut(), p1: ctx);
             let st = unsafe { a.call(err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
         }
         if listed {
             let snap = unsafe { &*((*snap_p).cast::<CSiftDirSnapshot>()) };
@@ -168,28 +166,20 @@ pub(crate) unsafe fn f1i_verify_run_rs(
                 let g = unsafe { (*ep).generation };
                 let mut ea = pg_leaf!(StoreBitmap; n0: 6, p0: errctx, u0: g);
                 let st = unsafe { ea.call(err) };
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 sound &= check_step(g, ops.step_segment, err)?;
                 if ops.seg_test_gate != 0 {
                     let mut ga = pg_leaf!(StoreBitmap; n0: 8, i0: i64::from(ops.seg_test_gate));
                     let st = unsafe { ga.call(err) };
-                    if !st.is_ok() {
-                        return Err(st);
-                    }
+                    st.into_result()?;
                 }
                 let st = assert_mem(mt_buf.as_mut_ptr().cast(), err);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
         }
         let mut wa = pg_leaf!(StoreBitmap; n0: 7, p0: errctx);
         let st = unsafe { wa.call(err) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         if sound {
             sound = check_step(SIFT_CHECK_WHOLE, ops.step_totals, err)?;
         }
@@ -197,25 +187,19 @@ pub(crate) unsafe fn f1i_verify_run_rs(
             let mut a =
                 pg_leaf!(StoreBitmap; n0: 5, p0: ops.step_extra.cast_mut(), p1: ck, p2: ctx);
             let st = unsafe { a.call(err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             sound = a.b0;
         }
         if sound && heapallindexed {
             let _ = check_step(SIFT_CHECK_WHOLE, ops.step_heap, err)?;
         }
         let st = assert_mem(mt_buf.as_mut_ptr().cast(), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         unsafe { sift_errctx_pop(errctx.cast()) };
         if !ops.cleanup.is_null() {
             let mut a = pg_leaf!(StoreBitmap; n0: 4, p0: ops.cleanup.cast_mut(), p1: ctx);
             let st = unsafe { a.call(err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
         }
         Ok(())
     })();

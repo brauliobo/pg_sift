@@ -74,7 +74,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             13 => {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let raw = sift_host_alloc(
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -444,7 +444,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             8 if io.a == 0 => {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let size = size_of::<F2FetchShell>();
                 let raw = sift_host_alloc(io.p2.cast(), ptr::null_mut(), size, 8, true, &mut eb);
                 if raw.is_null() {

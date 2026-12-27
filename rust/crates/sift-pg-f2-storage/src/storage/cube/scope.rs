@@ -648,7 +648,7 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
         let (wa, pa) = (mask_words(&ar.mask), router_parts(ar));
         let (wb, pb) = (mask_words(&br.mask), router_parts(br));
         let (nruns, ngrans) = intersect_pass((ar.mask.n, wa), pa, (br.mask.n, wb), pb, None);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let nwords = ((ngrans as usize).div_ceil(64)).max(1);
         let nparts_alloc = nruns.max(1);
         let out_ptr = sift_host_alloc(

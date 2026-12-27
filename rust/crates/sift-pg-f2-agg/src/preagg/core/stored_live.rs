@@ -399,12 +399,12 @@ unsafe fn adjust_part(
                 err,
             );
             if !prior_cd.is_null() {
-                let mut fe = SiftErrBuf::zeroed();
+                let mut fe = SiftErrBuf::default();
                 sift_rs_col_delta_part_map_free(prior_cd.cast(), &mut fe);
             }
             g += 1;
         }
-        let mut ce = SiftErrBuf::zeroed();
+        let mut ce = SiftErrBuf::default();
         sift_pg_pp_call_c(
             34,
             reader.as_mut_ptr().cast(),
@@ -540,7 +540,7 @@ pub(super) unsafe fn prepare_live(
                 err,
             );
             if !prior_cd.is_null() {
-                let mut fe = SiftErrBuf::zeroed();
+                let mut fe = SiftErrBuf::default();
                 sift_rs_col_delta_part_map_free(prior_cd.cast(), &mut fe);
             }
             return_on_error!(err, false);
@@ -734,7 +734,7 @@ pub(super) unsafe fn fold_derived(
                     || (*record).link.src_ndead != 0
                     || ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0)
         };
-        let mut gran: CSiftPreaggGran = core::mem::zeroed();
+        let mut gran = CSiftPreaggGran::default();
         if !need_live && (*(*pb_ptr).pp).wire_layout == SIFT_PAG_WIRE_SOA {
             let mut rspec = [0u8; 840];
             sift_agg_preagg_build_read_spec(

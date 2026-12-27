@@ -50,7 +50,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
         let mut stage_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(
             sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb),
             &eb,
@@ -127,7 +127,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let snap = pg_xact_ctx(8)?.snap;
         let mut pages = ptr::null_mut();
         let mut np: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut found_slab = false;
         check_st(
             sift_r3_l0_slab_read_full(
@@ -236,7 +236,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             ));
         }
         let (mut unaborted, mut image) = (false, ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_dv_image_read(
             rel.raw(),
             (&raw const d).cast::<CPartDesc>(),

@@ -110,7 +110,7 @@ crate::col::build_request!(OpenParent {
     let step_res = if c.flag0 {
         let parent = unsafe { table_open(c.value0 as u32, NO_LOCK)? };
         let mut out_lin = 0u64;
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let st = unsafe { crate::guard::run_ffi(&mut eb2, || sift_rs_conn_enable(parent, pindex, false, 0, &mut out_lin)) };
         let _ = unsafe { table_close(parent, NO_LOCK) };
         check_host_st(st, &eb2)
@@ -230,7 +230,7 @@ crate::col::build_request!(ConnectionKeys {
         }
         let mut parent = ptr::null_mut();
         let mut srv = 0u32;
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let st = unsafe {
             crate::guard::run_ffi(&mut eb2, || sift_rs_conn_route_serving(heap.cast(),
                 index.cast(),
@@ -330,7 +330,7 @@ crate::col::build_request!(ForeignKey {
                 let rpt = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(key), p0: parent).try_run()? };
                 let rfm = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index).try_run()? };
                 let mut srv = 0u32;
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 if nkeys != 1 {
                     why = c"it has more than one column".as_ptr();
                 } else if unsafe { conn_index_column_impl(index.cast(), fkatt)? } == 0 {
@@ -465,7 +465,7 @@ crate::col::build_request!(CreateJournal {
     let (heap, index) = (c.arg0, c.arg1);
     let hm = unsafe { rel_meta_info(heap.cast())? };
     let im = unsafe { rel_meta_info(index.cast())? };
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     check_host_st(
         unsafe { sift_rs_col_drain_writers(hm.oid, SHARE_LOCK, &mut eb2) },
         &eb2,
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn sift_conn_connect(
     unsafe {
         pg_result(ptr::null_mut(), || {
             let mut out_lin = 0u64;
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             check_host_st(
                 crate::guard::run_ffi(&mut eb2, || {
                     sift_rs_conn_enable(
@@ -611,7 +611,7 @@ pub(crate) unsafe fn conn_build_impl(
         let mut children = conn_children_vec(im.oid)?;
         if children.is_empty() {
             let mut swap = 0u32;
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             check_host_st(
                 sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2),
                 &eb2,

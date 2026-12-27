@@ -1,6 +1,5 @@
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::{SIFT_TIER_CHUNK, sift_r3_tier_single_put_max};
-use crate::f2::storage::common::err_from_buf;
 pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
@@ -16,7 +15,7 @@ use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
@@ -89,7 +88,7 @@ const _: () = assert!(size_of::<CByteRange>() == 16);
 pub use crate::f2::storage::abi::CTierReadReq;
 /// C-ABI mirror of `SiftTierObj` (168 bytes).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CTierObj {
     pub hdr: SiftRemotePartHeaderC,
     pub part: *const sift_pg_col::host::types::CSiftPart,
@@ -208,11 +207,9 @@ fn digest_stored(
         let mut rc = SIFT_TIER_OK;
         while off < len && rc == SIFT_TIER_OK {
             let n = SIFT_TIER_CHUNK.min(len - off);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let ist = sift_host_check_interrupts(&mut eb);
-            if ist != SiftStatus::Ok {
-                return Err(err_from_buf(ist, &eb));
-            }
+            sift_pg_base::pg::error::check_status(ist, &eb)?;
             host_result!(sift_r3_be_get_try(
                 be,
                 key,
@@ -400,7 +397,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
             ));
             return Ok(());
         }
-        let mut obj: CTierObj = core::mem::zeroed();
+        let mut obj = CTierObj::default();
         let build_rc = if v2 {
             sift_tier_obj_build_v2((&raw mut obj).cast(), part.cast(), tier_err)
         } else {

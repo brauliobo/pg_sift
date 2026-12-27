@@ -18,7 +18,7 @@ use sift_f2_preagg::wire::{
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);
 /// C-ABI mirror of `SiftPreaggReads` in `src/col/f2/preagg/ffi.h` (48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggReadsC {
     pub meas: u32,
     pub minmax: u32,
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
                     count: dref.count,
                 };
                 let (mut ptr, mut need_free) = (core::ptr::null(), false);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = read_fn(dist_ctx, &cref, &mut ptr, &mut need_free, &mut eb);
                 if st != SiftStatus::Ok {
                     host_err = Some((st, eb));

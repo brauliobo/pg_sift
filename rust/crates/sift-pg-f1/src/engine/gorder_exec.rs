@@ -4,7 +4,6 @@ use crate::engine::pg::gorder_op;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 #[allow(clippy::too_many_arguments)]
@@ -20,7 +19,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
 ) -> Result<(), SiftError> {
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<bool, SiftError> {
-        let mut spec: GWalkRunSpec = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut spec = GWalkRunSpec::default();
         let mut c = gorder_op::BeginWalk {
             arg0: sh.cast_mut(),
             arg1: heap.cast(),
@@ -83,7 +82,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
     unsafe { try_gord.execute() }?;
     if try_gord.flag1 {
         let cx = unsafe { create_context(caller, c"sift f1 gorder", false) }?;
-        let mut w: GWalkWinnersOut = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut w = GWalkWinnersOut::default();
         let r = (|| -> Result<(), SiftError> {
             let mut pc = gorder_op::PrepareRows {
                 arg0: cx.cast(),

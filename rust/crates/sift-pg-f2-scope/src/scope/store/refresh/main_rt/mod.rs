@@ -240,7 +240,7 @@ pub(crate) unsafe fn refresh_object(
         if !old.chunk_reader.is_null() && (!parts || !part_keys.is_null()) {
             let ocr = &*old.chunk_reader.cast::<CScopeChunkReader>();
             let nkeys = if parts { npart_keys } else { nd };
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             chunk_dirty = sift_host_alloc(
                 caller,
                 ptr::null_mut(),
@@ -316,7 +316,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         let owner = sift_scope_am_owner(storage);
         let mut cfg: CScopeCfgFull = ptr::read(of_old);
         let mut spec: CScopeBuildSpec = core::mem::zeroed();
-        let mut dim_plan: CScopeDimPlan = core::mem::zeroed();
+        let mut dim_plan = CScopeDimPlan::default();
         let mut pm = pairs;
         let member_cap = sift_f2s_refresh_member_cap(rb_in.cast());
         let started = sift_pg_w6a_maint_step_bytes();
@@ -442,7 +442,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
             p.excl_leaf = i32::from(spec.null_filter_leaf);
         }
-        let mut held: SiftScopeRowHitsC = core::mem::zeroed();
+        let mut held = SiftScopeRowHitsC::default();
         if sift_f2s_absorbs(spec.flags) {
             p.absorbed = sift_f2s_absorb(
                 p_raw,
@@ -513,12 +513,12 @@ pub(crate) unsafe fn refresh_write_budgeted(
             .byte_add(offset_of_borrow_source())
             .cast::<*mut c_void>()) = old.chunk_reader;
         sift_f2s_refresh_budget_attach(rbudget.cast(), rebuilt.as_mut_ptr().cast());
-        let mut output: SiftScopeWriteC = core::mem::zeroed();
+        let mut output = SiftScopeWriteC::default();
         output.append = sift_scpool_write_cb as *const c_void;
         output.arg = out.as_mut_ptr().cast();
         output.borrow = sift_scpool_borrow as *const c_void;
         output.borrow_source = old.chunk_reader;
-        let mut scratch: SiftScopeWriteC = core::mem::zeroed();
+        let mut scratch = SiftScopeWriteC::default();
         scratch.append = sift_f2s_obj_append as *const c_void;
         scratch.arg = rebuilt.as_mut_ptr().cast();
         scratch.read = sift_f2s_obj_read as *const c_void;
@@ -823,7 +823,7 @@ pub(crate) unsafe fn refresh_restamp_only(
             };
         }
         let mut out = [0u64; 185];
-        let mut sw: SiftScopeWriteC = core::mem::zeroed();
+        let mut sw = SiftScopeWriteC::default();
         sw.append = sift_scpool_write_cb as *const c_void;
         sw.arg = out.as_mut_ptr().cast();
         sw.borrow = sift_scpool_borrow as *const c_void;

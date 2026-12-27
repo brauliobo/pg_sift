@@ -29,11 +29,8 @@ use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 const SIFT_BQ_VX: i32 = 1;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JF8_VATT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JINT_VATT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
 use crate::plan::consts::{

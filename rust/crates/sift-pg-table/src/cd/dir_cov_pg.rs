@@ -93,7 +93,6 @@ pub use sift_abi::ffi::CSiftExtent;
 unsafe extern "C" {
     fn sift_col_delta_page_summary(page: *const c_char, seen: *mut CSiftColDeltaBatch);
 }
-#[allow(unused_imports)]
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 #[inline]
 const fn cd_chain_mask(bloom: u64) -> u32 {
@@ -226,7 +225,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
             || n <= 0
             || h.nentries.saturating_add(n as u32) > SIFT_CDDIR_MAX_ENTRIES
         {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let msg = b"CDDIR append batch exceeds page bounds";
             let len = msg.len().min(eb.msg.len() - 1);
             eb.msg[..len].copy_from_slice(&msg[..len]);

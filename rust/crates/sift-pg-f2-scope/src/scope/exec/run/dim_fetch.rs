@@ -802,9 +802,7 @@ pub unsafe fn read_cube(
             )
         })
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     if served {
         return Ok(has);
     }

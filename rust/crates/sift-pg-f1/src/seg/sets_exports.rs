@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
             *out = false;
             return Ok(());
         }
-        let mut cs: SiftCSetC = core::mem::zeroed();
+        let mut cs = SiftCSetC::default();
         if !sift_cset_open(blob, blen, &mut cs) {
             return Err(seg_corrupt(format!(
                 "The small-set summary of leaf {col} in unit {u} is malformed."

@@ -22,7 +22,7 @@ pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/meta.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPartBuf {
     pub data: *mut u8,
     pub len: u64,

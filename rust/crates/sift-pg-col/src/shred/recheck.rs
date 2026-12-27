@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_shred_recheck_create(
     out: *mut *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc_ptr = sift_host_alloc(
             mcxt,
             ptr::null_mut(),

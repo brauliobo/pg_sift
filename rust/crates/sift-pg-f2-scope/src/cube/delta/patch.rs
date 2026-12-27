@@ -22,13 +22,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return SiftStatus::Ok;
         }
         let (rr, qr) = (&*r, &*q);
-        let mut added = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut added = SiftScopeCubeAccC::default();
         let mut has_added = false;
         let st = sift_f2a_ent_added_cube(
             e,
             rr.scope_key,
             span_month(qr.month),
-            added.as_mut_ptr(),
+            &raw mut added,
             &mut has_added,
             err,
         );
@@ -43,14 +43,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return SiftStatus::Ok;
         }
         if have {
-            let st = scube_merge_inner(out, added.as_ptr(), ptr::null(), err);
-            sift_scube_free(added.as_mut_ptr());
+            let st = scube_merge_inner(out, &raw const added, ptr::null(), err);
+            sift_scube_free(&raw mut added);
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
             }
         } else {
-            *out = added.assume_init();
+            *out = added;
         }
         *has_out = true;
         SiftStatus::Ok

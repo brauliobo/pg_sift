@@ -444,7 +444,7 @@ unsafe fn elems_batch(
         let mut total = 0u32;
         if e.spec.image != 0 {
             let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
-            let mut a: SiftArrImg = core::mem::zeroed();
+            let mut a = SiftArrImg::default();
             for j in 0..n {
                 e.offsets[j] = total;
                 e.lengths[j] = 0;

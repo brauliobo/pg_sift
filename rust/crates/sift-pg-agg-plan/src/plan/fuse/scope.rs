@@ -1,4 +1,3 @@
-#[allow(unused_imports)]
 pub use crate::abi::consts::COL_STRAT_NE;
 use crate::c::{sift_host_free, sift_host_realloc};
 use crate::hooks::pg_alloc_in;
@@ -487,7 +486,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 sift_host_free(c);
                 return Ok(());
             }
-            let mut eb2 = sift_abi::SiftErrBuf::zeroed();
+            let mut eb2 = sift_abi::SiftErrBuf::default();
             let c2 = sift_host_realloc(
                 c.cast(),
                 ptr::null_mut(),

@@ -8,7 +8,6 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{PgDsaArea, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
 const PAR_LATE: c_int = -1;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_PAR_FILTER_NONE;
 const SIFT_PAR_FILTER_READY: u32 = 2;
 #[repr(C)]
@@ -96,9 +95,7 @@ unsafe fn dsa_alloc_try(
         pg_leaf!(crate::dispatch::Bm25Parallel; i0: 2, p0: area, i1: 0, u0: bytes as u64)
             .with_status(err)
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((c.u1, c.p1))
 }
 #[inline]

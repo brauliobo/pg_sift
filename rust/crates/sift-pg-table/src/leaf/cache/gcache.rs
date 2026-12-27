@@ -87,7 +87,7 @@ pub unsafe fn cc_cd_create_try(
 }
 unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c_int) {
     let mut b = CSiftColDeltaBatch::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         if sift_rs_col_delta_page_summary(page.cast(), ptr::from_mut(&mut b), &mut eb)
             == SiftStatus::Ok
@@ -181,7 +181,6 @@ pub unsafe fn gc_g_key(
         };
     }
 }
-#[allow(unused_imports)]
 use sift_pg_base::abi::sift_types::CDlistNode;
 #[repr(C)]
 struct CSiftPinLru {
@@ -347,7 +346,7 @@ pub unsafe fn gc_g_adopt_and_attach_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gcx = CACHE_CX.get().gc_g_cx;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(
             gcx,
             ptr::null_mut(),
@@ -428,7 +427,7 @@ pub unsafe fn gc_f_key(
         }
         let mut ok = false;
         let mut fref = [0u32; 2];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let view = gb.byte_add(112).cast();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
@@ -481,7 +480,7 @@ pub unsafe fn gc_f_inflate_try(
         *fo = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
             if kind == SIFT_CELL_F8 as c_int {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let ptr_f =
                     sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, false, &mut eb);
                 if ptr_f.is_null() {
@@ -532,7 +531,7 @@ unsafe fn alloc_copy_in(
     len: usize,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let dst = sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb);
         if dst.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));

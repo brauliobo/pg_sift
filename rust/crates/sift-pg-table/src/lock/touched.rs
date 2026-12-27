@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_touched_add_by(
                 .copied()
                 .map(crate::common::CSiftTouched::from)
                 .collect();
-            let mut local_eb = SiftErrBuf::zeroed();
+            let mut local_eb = SiftErrBuf::default();
             let st = cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb);
             if st != SiftStatus::Ok {
                 TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));

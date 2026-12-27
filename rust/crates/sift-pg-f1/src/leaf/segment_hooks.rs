@@ -482,7 +482,7 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
                 );
                 if st != SiftStatus::Ok {
                     if buf != 0 {
-                        let mut eb2 = SiftErrBuf::zeroed();
+                        let mut eb2 = SiftErrBuf::default();
                         let _ = pg::raw::unlock_release_buffer(i64::from(buf), &mut eb2).0;
                     }
                     return st;

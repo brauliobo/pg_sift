@@ -122,7 +122,7 @@ pub(crate) struct CF2AggPart {
 }
 /// C-ABI mirror of `F2AggGran` (`src/col/f2/agg/ffi.h`, 32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CF2AggGran {
     pub n: c_int,
     pub views: *mut CColView,

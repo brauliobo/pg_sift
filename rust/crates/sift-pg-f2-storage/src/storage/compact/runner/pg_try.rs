@@ -330,9 +330,7 @@ where
     let mut state = State { f, out: None };
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2c_call_try(tramp::<R, F>, (&raw mut state).cast(), &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     match state.out {
         Some(v) => Ok(v),
         None => Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb)),

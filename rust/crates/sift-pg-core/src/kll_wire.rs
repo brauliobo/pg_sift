@@ -403,7 +403,7 @@ pub unsafe extern "C" fn sift_kll_spec_parse(
                 ptr::null()
             }
             Err(err) => {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 err.write_to_buf(&mut eb);
                 kll_spec_err_cstr(eb.msg_str())
             }

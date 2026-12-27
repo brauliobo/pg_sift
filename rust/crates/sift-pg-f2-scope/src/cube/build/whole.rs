@@ -208,7 +208,7 @@ pub(super) unsafe fn granule_whole(
 ) -> SiftStatus {
     unsafe {
         let mut gc = MaybeUninit::<SiftScopeGranCubeC>::zeroed();
-        let mut remapped = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut remapped = SiftScopeCubeAccC::default();
         let mut have_remapped = false;
         let mut stored: *const SiftScopeCubeAccC = ptr::null();
         let mut tail =
@@ -235,16 +235,16 @@ pub(super) unsafe fn granule_whole(
                         stored = gcr.all;
                         if !gcr.map.is_null() {
                             let old_c = sift_f2a_mcxt_switch(v.gran_cx);
-                            status = scube_init_inner(remapped.as_mut_ptr(), (*gcr.all).shape, err);
+                            status = scube_init_inner(&raw mut remapped, (*gcr.all).shape, err);
                             if status.is_ok() {
                                 have_remapped = true;
                                 status = sift_rs_f2a_scube_merge(
-                                    remapped.as_mut_ptr(),
+                                    &raw mut remapped,
                                     gcr.all,
                                     gcr.map,
                                     err,
                                 );
-                                stored = remapped.as_ptr();
+                                stored = &raw const remapped;
                             }
                             sift_f2a_mcxt_switch(old_c);
                             if !status.is_ok() {
@@ -377,7 +377,7 @@ pub(super) unsafe fn granule_whole(
             status = em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl), err);
         }
         if have_remapped {
-            sift_scube_free(remapped.as_mut_ptr());
+            sift_scube_free(&raw mut remapped);
         }
         status
     }

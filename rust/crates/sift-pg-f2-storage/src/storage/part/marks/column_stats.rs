@@ -483,10 +483,8 @@ pub unsafe fn sift_rs_f2_seed_filter(
     npreds: c_int,
     af: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_seed_filter_apply_try(rel, part, d, preds, npreds, af, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }

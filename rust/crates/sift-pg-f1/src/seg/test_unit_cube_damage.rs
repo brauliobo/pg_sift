@@ -70,19 +70,10 @@ fn census_odd_units(
     eblob: *const u8,
     elen: u32,
 ) -> i64 {
-    let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
+    let mut c = SiftCPaggCensusC::default();
     unsafe {
-        sift_cpagg_census(
-            sc,
-            spec,
-            (*spec).minmax,
-            blob,
-            len,
-            eblob,
-            elen,
-            c.as_mut_ptr(),
-        );
-        i64::from(c.assume_init().odd)
+        sift_cpagg_census(sc, spec, (*spec).minmax, blob, len, eblob, elen, &raw mut c);
+        i64::from(c.odd)
     }
 }
 #[unsafe(no_mangle)]
@@ -272,15 +263,11 @@ fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftStatus> {
         if c.enc == SIFT_COLENC_STRS {
             let (mut off, mut bytes) = (ptr::null_mut(), ptr::null_mut());
             let st = sift_rs_cchunk_strs(c, d.cx, &mut off, &mut bytes, eb.as_mut_ptr());
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
         } else {
             let mut out = vec![0i64; c.n as usize + SIFT_COL_PAD / 8];
             let st = sift_rs_cchunk_decode(c, out.as_mut_ptr(), eb.as_mut_ptr());
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
         }
         Ok(())
     }
@@ -292,13 +279,13 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
         let old = sift_cpg_mcxt_switch(d.cx);
         d.sound = true;
         let res = (|| -> Result<bool, SiftStatus> {
-            let mut c = MaybeUninit::<SiftCChunkC>::zeroed();
+            let mut c = SiftCChunkC::default();
             match d.section {
                 1 => {
-                    if !sift_cchunk_parse(p.as_ptr(), p.len() as u32, c.as_mut_ptr()) {
+                    if !sift_cchunk_parse(p.as_ptr(), p.len() as u32, &raw mut c) {
                         return Ok(false);
                     }
-                    let cv = c.assume_init();
+                    let cv = c;
                     d.needed = cv.payload.offset_from(p.as_ptr()) as u32 + cv.paylen;
                     chunk_read(d, &cv)?;
                     Ok(true)
@@ -316,25 +303,21 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         let st = sift_rs_cunit_chunk(
                             &vv,
                             col as c_int,
-                            c.as_mut_ptr(),
+                            &raw mut c,
                             &mut has,
                             eb.as_mut_ptr(),
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(st);
-                        }
+                        st.into_result()?;
                         if has {
                             let end = *vv.chunk_off.add(col) + *vv.chunk_len.add(col);
                             d.needed = d.needed.max(end);
-                            let cv = c.assume_init();
+                            let cv = c;
                             chunk_read(d, &cv)?;
                         }
                     }
                     let mut keys = vec![0u64; vv.nrows as usize + 1];
                     let st = sift_rs_cunit_keys(&vv, 7, keys.as_mut_ptr(), eb.as_mut_ptr());
-                    if st != SiftStatus::Ok {
-                        return Err(st);
-                    }
+                    st.into_result()?;
                     for r in 1..(vv.nrows as usize) {
                         d.sound &= keys[r - 1] < keys[r];
                     }

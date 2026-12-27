@@ -274,7 +274,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
     if status.is_ok() {
         status = unsafe { sift_rs_f2a_emit_stream_finish(dst, &mut delta_em, err) };
     }
-    let mut eb_c = SiftErrBuf::zeroed();
+    let mut eb_c = SiftErrBuf::default();
     let _ = unsafe { sift_rs_f2a_pcw_close(delta_pcw, &mut eb_c) };
     crate::try_status!(status);
     let dlen = unsafe { (*sinfo.delta_out).len };

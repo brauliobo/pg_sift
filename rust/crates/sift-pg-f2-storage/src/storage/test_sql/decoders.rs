@@ -216,7 +216,7 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
         host_call(143, &mut rc)?;
         let blk = rc.p[2];
         let mut row_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(
             sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb),
             &eb,
@@ -307,7 +307,7 @@ fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranul
 fn chunk_case(mode: i32) -> Result<(), SiftError> {
     unsafe {
         let mut payload = Vec::new();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut ck: CChunk = zeroed();
         match mode {
             0 => {
@@ -435,7 +435,7 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
     let mut hits = ptr::null_mut();
     let mut nhits: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits)

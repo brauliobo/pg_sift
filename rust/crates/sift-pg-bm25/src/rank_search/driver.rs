@@ -227,9 +227,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             r.verify_seg = -1;
             pg_mcxt_switch(old);
             pg_mcxt_reset(r.tmpcx);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             if !ok {
                 continue;
             }
@@ -293,9 +291,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 if sctx.status != SiftStatus::Ok {
                     return Err(sctx.status);
                 }
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
             } else {
                 let mine: Vec<CSiftParHit> = r
                     .hit

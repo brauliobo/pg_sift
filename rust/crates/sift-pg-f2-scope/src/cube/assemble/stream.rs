@@ -72,13 +72,13 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     em.l0 = zero_sec;
     em.l0_entries = ptr::null();
     em.l0_entries_sec = zero_sec;
-    let mut pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
+    let mut pcw = SiftPartContribWriterC::default();
     let mut old_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
     let mut ov_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
     let mut fresh_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
     if track_pcontrib {
         crate::try_status!(unsafe {
-            sift_rs_f2a_pcw_init_budget(pcw.as_mut_ptr(), cur_cx, pool_inline, ptr::null_mut(), err)
+            sift_rs_f2a_pcw_init_budget(&raw mut pcw, cur_cx, pool_inline, ptr::null_mut(), err)
         });
         crate::try_status!(unsafe {
             sift_rs_f2a_pcontrib_cursor_init(old_pcur.as_mut_ptr(), old, err)
@@ -182,7 +182,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                         )
                     };
                     let ref_cb = Some((ref_fn, ptr::from_mut(&mut sr).cast::<c_void>()));
-                    let pcw_opt = track_pcontrib.then_some((pcw.as_mut_ptr(), out_ord, pcur));
+                    let pcw_opt = track_pcontrib.then_some((&raw mut pcw, out_ord, pcur));
                     status = unsafe {
                         copy_key_and_pcontrib(st_ptr, (src_m, src_o, src_r), ref_cb, pcw_opt, err)
                     };
@@ -234,7 +234,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                         if status.is_ok() && track_pcontrib {
                             status = unsafe {
                                 sift_rs_f2a_pcw_copy_key_filtered(
-                                    pcw.as_mut_ptr(),
+                                    &raw mut pcw,
                                     out_ord,
                                     src_old,
                                     src_root,
@@ -270,7 +270,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                                 if same {
                                     status = unsafe {
                                         sift_rs_f2a_pcw_copy_key_filtered(
-                                            pcw.as_mut_ptr(),
+                                            &raw mut pcw,
                                             out_ord,
                                             src_old,
                                             src_root,
@@ -291,7 +291,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                                         } {
                                             status = unsafe {
                                                 sift_rs_f2a_pcw_add_bytes(
-                                                    pcw.as_mut_ptr(),
+                                                    &raw mut pcw,
                                                     out_ord,
                                                     pc.part_id,
                                                     pc.bytes,
@@ -313,7 +313,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                                     if status.is_ok() {
                                         status = unsafe {
                                             sift_rs_f2a_pcw_copy_key_filtered(
-                                                pcw.as_mut_ptr(),
+                                                &raw mut pcw,
                                                 out_ord,
                                                 fresh,
                                                 &fbuf,
@@ -352,7 +352,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     if status.is_ok() && track_pcontrib {
         status = unsafe {
             sift_rs_f2a_pcw_finish(
-                pcw.as_mut_ptr(),
+                &raw mut pcw,
                 sinfo.shape,
                 sinfo.time_leaf >= 0,
                 (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
@@ -493,13 +493,13 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     if status.is_ok() {
         status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em, err) };
     }
-    let mut eb_c = SiftErrBuf::zeroed();
+    let mut eb_c = SiftErrBuf::default();
     unsafe {
         if mp_inited {
             sift_scpool_close(mp_pool.as_mut_ptr());
         }
         if track_pcontrib {
-            let _ = sift_rs_f2a_pcw_close(pcw.as_mut_ptr(), &mut eb_c);
+            let _ = sift_rs_f2a_pcw_close(&raw mut pcw, &mut eb_c);
         }
         if have_em_pool {
             sift_scpool_close(em_pool.as_mut_ptr());

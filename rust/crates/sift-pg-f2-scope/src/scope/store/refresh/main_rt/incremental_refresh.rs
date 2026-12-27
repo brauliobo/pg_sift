@@ -24,8 +24,8 @@ pub(crate) unsafe fn refresh_incremental(
         let owner = sift_scope_am_owner(storage);
         let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
         let mut pairs: *mut SiftScopePairMapC = ptr::null_mut();
-        let mut changed: CConnKeysFull = core::mem::zeroed();
-        let mut diff: CF2PartDiff = core::mem::zeroed();
+        let mut changed = CConnKeysFull::default();
+        let mut diff = CF2PartDiff::default();
         let mut cfg: CScopeCfgFull = ptr::read(base);
         let mut rbudget: CScopeRefreshBudget = core::mem::zeroed();
         let mut fresh_stamps = [[0u8; 16]; 3];
@@ -398,7 +398,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
             c"sift scope summary refresh",
             false,
         );
-        let mut mem: CMemTracker = core::mem::zeroed();
+        let mut mem = CMemTracker::default();
         let mut out_ref = CSiftManifestScopeRef {
             scope_ord: (*cfg).ord as u16,
             flags: SIFT_SCOPEREF_ACTIVE,

@@ -240,7 +240,7 @@ unsafe fn verify_key_cube(
                 if !need[c] {
                     continue;
                 }
-                let mut ch: SiftCChunkC = core::mem::zeroed();
+                let mut ch = SiftCChunkC::default();
                 let ok_ch = host_out(false, |output, err| {
                     sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
                 })?;
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             Ok(())
         })();
         sift_r3_mcxt_switch(old);
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
         res
     }

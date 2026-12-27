@@ -300,7 +300,7 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, pat
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch_arg) == 328);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ext_holds) == 408);
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreScanOpts {
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut CSiftF2Store,

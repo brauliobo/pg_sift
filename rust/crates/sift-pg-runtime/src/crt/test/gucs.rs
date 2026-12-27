@@ -70,7 +70,7 @@ pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
 }
 fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: TestMemory) {
     let cn = CString::new(name).unwrap_or_default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.n0 = 7;
     a.n1 = kind;
     a.n2 = var_id;

@@ -9,7 +9,7 @@ use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{err_from_buf, oom_err};
+use crate::f2::storage::common::oom_err;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_f2_row_key_range(
 ) -> Result<(), sift_host::SiftError> {
     let mut has_hi = false;
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_f2d_row_key_prefix_next(
             spec,
@@ -389,9 +389,7 @@ pub unsafe fn sift_rs_f2_row_key_range(
             &mut eb,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     if ok {
         rr.has_lo = true;
         rr.has_hi = has_hi;

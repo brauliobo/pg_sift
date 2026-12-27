@@ -33,28 +33,9 @@ use sift_host::SiftError;
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
 }
-#[inline]
-fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
-    let n = nsb as usize;
-    align8(n * (3 * size_of::<u64>() + 3 * size_of::<u32>()))
-        + if def.store == SIFT_COLS_STR {
-            n * 4 * size_of::<u64>()
-        } else {
-            0
-        }
-}
-#[inline]
-fn lagg_block_size(nsb: u32) -> usize {
-    align8((nsb as usize) * (4 * size_of::<u64>() + size_of::<u32>()))
-}
-#[inline]
-fn pagg_version(minor: u8) -> u32 {
-    sift_f1_store::f1_preagg::pagg_version_for_minor(minor)
-}
-#[inline]
-fn pagg_hdr_size(ver: u32, ncols: usize) -> usize {
-    sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols)
-}
+use crate::seg::pagg::lagg_block_size;
+use crate::seg::pagg::zone_block_size;
+use sift_f1_store::f1_preagg::{pagg_hdr_size, pagg_version_for_minor as pagg_version};
 fn unit_agg_of(z: &SiftCZoneC, la: Option<&SiftCLeafAggC>) -> SiftCAggC {
     let mut a = SiftCAggC {
         nvals: z.nvals,
@@ -215,7 +196,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let mut cubes = zero_si();
         let cur = sift_r3_mcxt_current();
         if let Err(error) = sift_r3_si_init(cur, &mut cubes) {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             sift_r3_mcxt_delete(cx, &mut eb2);
             return Err(error);
         }
@@ -252,7 +233,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             Ok(())
         })();
         sift_r3_mcxt_switch(old);
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
         if let Err(e) = merge_res {
             host_free(cubes.data);

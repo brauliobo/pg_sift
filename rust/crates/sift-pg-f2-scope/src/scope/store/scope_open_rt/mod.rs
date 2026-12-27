@@ -342,7 +342,7 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
         if storage.summaries == storage.base {
             sift_f2s_cfg(storage.base.cast(), store.cast(), ord, cfg_ptr.cast());
         } else {
-            let mut opts: CScopeOptions = core::mem::zeroed();
+            let mut opts = CScopeOptions::default();
             pg_rs_call(storage.summaries.cast(), |eb| {
                 sift_pg_w4_scope_am_options(storage.summaries.cast(), &mut opts, eb)
             });

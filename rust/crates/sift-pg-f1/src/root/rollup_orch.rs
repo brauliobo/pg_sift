@@ -18,7 +18,6 @@ use crate::table::col::setsum::SiftCSetC;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
 use crate::table::col::setsum_query::sift_cset_open;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
@@ -60,11 +59,11 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                     continue;
                 }
                 let seg = cseg_open_impl(index, e, cx)?;
-                let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
+                let mut c = SiftCPaggCensusC::default();
                 let mut stale = false;
-                let r1 = sift_rs_cseg_pre_census(seg, spec, format_minor, 0, c.as_mut_ptr());
+                let r1 = sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c);
                 let r2 = if r1.is_ok() {
-                    sift_rs_cseg_pre_stale(seg, spec, format_minor, c.as_ptr(), &mut stale)
+                    sift_rs_cseg_pre_stale(seg, spec, format_minor, &raw const c, &mut stale)
                 } else {
                     Ok(())
                 };
@@ -150,14 +149,13 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     continue;
                 }
                 let step = crate::seg::with_open_seg(index, e, cx, |seg| {
-                    let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
+                    let mut c = SiftCPaggCensusC::default();
                     let exact_kinds = cseg_kinds_exact_impl(seg)?;
                     let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
                     let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
                     let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
-                    sift_rs_cseg_pre_census(seg, spec, format_minor, 0, c.as_mut_ptr())?;
-                    let (cv, nsb, s_ncols) =
-                        (c.assume_init(), (*seg).nsb, (*(*seg).schema).ncols as usize);
+                    sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c)?;
+                    let (cv, nsb, s_ncols) = (c, (*seg).nsb, (*(*seg).schema).ncols as usize);
                     units += nsb;
                     if sets_ok {
                         sets_units += nsb;
@@ -183,10 +181,10 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         for u in 0..nsb {
                             let (mut len, mut blob) = (0u32, ptr::null());
                             sift_rs_cseg_set(seg, l as c_int, u, &mut len, &mut blob)?;
-                            let mut s = MaybeUninit::<SiftCSetC>::zeroed();
-                            let open = !blob.is_null() && sift_cset_open(blob, len, s.as_mut_ptr());
+                            let mut s = SiftCSetC::default();
+                            let open = !blob.is_null() && sift_cset_open(blob, len, &raw mut s);
                             if open {
-                                let sv = s.assume_init();
+                                let sv = s;
                                 if sv.kind == SIFT_CSET_BLOOM {
                                     bloom[l] += 1;
                                 }

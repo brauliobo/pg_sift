@@ -5,10 +5,9 @@ use crate::f2::storage::abi::base::{
     sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::structs::CSiftRows;
-use crate::f2::storage::common::err_from_buf;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_granule::skip::{
     SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES,
     SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT,
@@ -858,12 +857,10 @@ pub unsafe fn sift_rs_skip_build(
             out_bytes.extend_from_slice(&d.data_off.to_le_bytes());
         }
         out_bytes.extend_from_slice(&body);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             sift_f2d_part_buf_append_try(out, out_bytes.as_ptr(), out_bytes.len() as u64, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         *built_out = true;
         Ok(())
     }

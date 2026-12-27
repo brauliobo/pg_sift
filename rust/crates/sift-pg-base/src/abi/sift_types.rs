@@ -147,7 +147,7 @@ pub struct CSiftMaintOptions {
 }
 /// C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColDef {
     pub id: i16,
     pub parent: i16,

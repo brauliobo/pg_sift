@@ -307,7 +307,7 @@ pub(super) fn cte_window_subq_props_rs(
     project: *mut c_void,
 ) -> Result<bool, SiftError> {
     let mut matched = false;
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&raw mut eb, || {
             sift_rs_cte_window_subquery_props(
@@ -323,9 +323,7 @@ pub(super) fn cte_window_subq_props_rs(
             )
         })
     };
-    if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(matched)
 }
 pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {

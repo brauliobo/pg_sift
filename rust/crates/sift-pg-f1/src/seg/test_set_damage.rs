@@ -102,9 +102,9 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
                     };
                     let mut keys = vec![0i64; (ch.n as usize).max(1)];
                     let nd = sift_cset_keys(&pcol, keys.as_mut_ptr());
-                    let mut s = MaybeUninit::<SiftCSetC>::zeroed();
-                    if sift_cset_open(orig.as_ptr(), len, s.as_mut_ptr()) {
-                        let sv = s.assume_init();
+                    let mut s = SiftCSetC::default();
+                    if sift_cset_open(orig.as_ptr(), len, &raw mut s) {
+                        let sv = s;
                         d.intact += 1;
                         if sv.kind == SIFT_CSET_EXACT {
                             d.kinds[0] += 1;
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
                     }
                     for l in 0..len {
                         d.cut += 1;
-                        if sift_cset_open(copy.as_ptr(), l, s.as_mut_ptr()) {
+                        if sift_cset_open(copy.as_ptr(), l, &raw mut s) {
                             d.cut_accepted += 1;
                         }
                     }
@@ -139,9 +139,9 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
                             }
                             copy[i] = vbyte;
                             d.damaged += 1;
-                            if sift_cset_open(copy.as_ptr(), len, s.as_mut_ptr()) {
+                            if sift_cset_open(copy.as_ptr(), len, &raw mut s) {
                                 d.accepted += 1;
-                                let sv = s.assume_init();
+                                let sv = s;
                                 if sift_cset_matches(&sv, keys.as_ptr(), nd) {
                                     d.missed += 1;
                                 }
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
                             continue;
                         }
                         d.named += 1;
-                        if sift_cset_open(copy.as_ptr(), test_len, s.as_mut_ptr()) {
+                        if sift_cset_open(copy.as_ptr(), test_len, &raw mut s) {
                             d.named_accepted += 1;
                         }
                     }
@@ -269,8 +269,8 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
                     if r.kind == SIFT_CRUN_IDENT {
                         d.kinds[1] += 1;
                     }
-                    let mut r2 = MaybeUninit::<SiftCRunC>::zeroed();
-                    if sift_crun_head(orig.as_ptr(), len, r.n, r2.as_mut_ptr()) {
+                    let mut r2 = SiftCRunC::default();
+                    if sift_crun_head(orig.as_ptr(), len, r.n, &raw mut r2) {
                         d.intact += 1;
                         if sift_crun_matches(def, &pcol, addr.as_ptr(), orig.as_ptr(), len) {
                             d.matching += 1;
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
                     }
                     for l in 0..len {
                         d.cut += 1;
-                        if sift_crun_head(orig.as_ptr(), l, r.n, r2.as_mut_ptr()) {
+                        if sift_crun_head(orig.as_ptr(), l, r.n, &raw mut r2) {
                             d.cut_accepted += 1;
                         }
                     }
@@ -290,8 +290,8 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
                             }
                             copy[i] = vbyte;
                             d.damaged += 1;
-                            if sift_crun_head(copy.as_ptr(), len, r.n, r2.as_mut_ptr()) {
-                                let r2v = r2.assume_init();
+                            if sift_crun_head(copy.as_ptr(), len, r.n, &raw mut r2) {
+                                let r2v = r2;
                                 if sift_crun_entries(
                                     &r2v,
                                     copy.as_ptr().add(SIFT_CRUN_HDR as usize),
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
                             _ => copy[1] = if copy[1] == 4 { 1 } else { 4 },
                         }
                         d.named += 1;
-                        if sift_crun_head(copy.as_ptr(), len, r.n, r2.as_mut_ptr()) {
+                        if sift_crun_head(copy.as_ptr(), len, r.n, &raw mut r2) {
                             d.named_accepted += 1;
                         }
                     }

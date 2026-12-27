@@ -100,7 +100,7 @@ unsafe fn verify_unit(
             } else {
                 group_elems[def.parent as usize]
             };
-            let mut ch: SiftCChunkC = core::mem::zeroed();
+            let mut ch = SiftCChunkC::default();
             let has_ch = host_out(false, |output, err| {
                 sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
             })?;

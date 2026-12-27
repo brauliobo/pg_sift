@@ -9,12 +9,12 @@ use sift_keystore::view::RunKey;
 use std::collections::{HashMap, VecDeque};
 fn sift_cache_commit() -> bool {
     let mut ok = false;
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
     st == sift_abi::SiftStatus::Ok && ok
 }
 unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt, parent, &mut eb) };
 }
 #[inline]

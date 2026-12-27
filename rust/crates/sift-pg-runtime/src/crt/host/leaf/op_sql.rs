@@ -97,9 +97,7 @@ unsafe fn inspectable_relation(relid: u32, err: *mut SiftErrBuf) -> Result<u32, 
     unsafe {
         let mut oid = 0;
         let st = pg::sift_crt_pg_must_exist(u64::from(relid), &mut oid, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !crate::crt::host::sql_inspect::may_inspect_rel_inner(oid as u32, err)? {
             return Err(pg::sift_crt_pg_access_denied(oid, err));
         }
@@ -341,9 +339,7 @@ pub(crate) unsafe fn sql_collect_cands(
                     &mut ia_ret,
                     err,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
                 if ia_ret == 0 {
                     return Ok(());
                 }

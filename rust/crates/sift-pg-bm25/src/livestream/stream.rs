@@ -525,9 +525,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
                 if env.status != SiftStatus::Ok {
                     return Err(env.status);
                 }
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
             Ok(())
         })();

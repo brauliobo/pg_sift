@@ -324,7 +324,7 @@ pub(crate) fn refill_due(index: *mut HostRel) -> Result<bool, SiftError> {
             return SiftStatus::Ok;
         }
         let (st, fc) = unsafe { pg::raw::scope_floor_stale(st_p, eb) };
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { pg::raw::scope_stale_end(st_p, &mut eb2).0 };
         if st == SiftStatus::Ok {
             result = fc != 0;

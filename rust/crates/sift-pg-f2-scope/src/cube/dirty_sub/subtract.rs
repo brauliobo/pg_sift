@@ -100,14 +100,14 @@ unsafe fn repair_l2_from_slices(
                     exact = false;
                     break;
                 }
-                let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
                 let st = sift_f2a_scope_slice_cube_needs(
                     old,
                     gref.slice_id,
                     true,
                     true,
-                    cube.as_mut_ptr(),
+                    &raw mut cube,
                     &mut ok,
                     err,
                 );
@@ -119,12 +119,12 @@ unsafe fn repair_l2_from_slices(
                 if exact {
                     sift_scope_fold_repair(
                         repair,
-                        cube.as_mut_ptr(),
+                        &raw mut cube,
                         &mut l2r.all,
                         loss_all,
                         &mut seen,
                     );
-                    sift_scube_free(cube.as_mut_ptr());
+                    sift_scube_free(&raw mut cube);
                 }
             }
         }
@@ -308,8 +308,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
             let collect_one =
                 |gref: SiftScopeGranRefC| -> Result<Option<SiftKeySubStateC>, SiftStatus> {
-                    let mut g = MaybeUninit::<SiftKeySubStateC>::zeroed();
-                    (*g.as_mut_ptr()).shape = l2.shape;
+                    let mut g = SiftKeySubStateC::default();
+                    g.shape = l2.shape;
                     match collect_granule_contrib(
                         old,
                         spec,
@@ -320,17 +320,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         ret_slice,
                         gref,
                         pr.key,
-                        g.as_mut_ptr(),
+                        &raw mut g,
                         sub_granules,
                         err,
                     ) {
-                        Ok(true) => Ok(Some(g.assume_init())),
+                        Ok(true) => Ok(Some(g)),
                         Ok(false) => {
-                            sift_scope_sub_state_free(g.as_mut_ptr());
+                            sift_scope_sub_state_free(&raw mut g);
                             Ok(None)
                         }
                         Err(st) => {
-                            sift_scope_sub_state_free(g.as_mut_ptr());
+                            sift_scope_sub_state_free(&raw mut g);
                             Err(st)
                         }
                     }
@@ -459,8 +459,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     if (mask & (1u64 << q)) != 0 {
                         continue;
                     }
-                    let mut g = MaybeUninit::<SiftKeySubStateC>::zeroed();
-                    (*g.as_mut_ptr()).shape = l2.shape;
+                    let mut g = SiftKeySubStateC::default();
+                    g.shape = l2.shape;
                     let cg_res = collect_granule_contrib(
                         old,
                         spec,
@@ -471,17 +471,23 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         ret_slice,
                         gref,
                         pr.key,
-                        g.as_mut_ptr(),
+                        &raw mut g,
                         sub_granules,
                         err,
                     );
                     match cg_res {
                         Ok(true) => {
-                            status = sub_gran_checked(l2, g.as_ptr(), &mut losses, &mut exact, err);
+                            status =
+                                sub_gran_checked(l2, &raw const g, &mut losses, &mut exact, err);
                             if status.is_ok() && exact {
                                 let mut pok = false;
-                                status =
-                                    sift_rs_f2a_psub_sub(psub, node_pid, g.as_ptr(), &mut pok, err);
+                                status = sift_rs_f2a_psub_sub(
+                                    psub,
+                                    node_pid,
+                                    &raw const g,
+                                    &mut pok,
+                                    err,
+                                );
                                 if status.is_ok() && !pok {
                                     exact = false;
                                 }
@@ -490,7 +496,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         Ok(false) => exact = false,
                         Err(st) => status = st,
                     }
-                    sift_scope_sub_state_free(g.as_mut_ptr());
+                    sift_scope_sub_state_free(&raw mut g);
                 }
                 if status.is_ok() && exact {
                     *pr.dirty_node.add(i as usize) = true;

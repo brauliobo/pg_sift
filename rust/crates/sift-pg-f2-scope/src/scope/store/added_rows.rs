@@ -437,7 +437,7 @@ pub unsafe fn sift_rs_f2b_added_cells(
             (r.src, r.g)
         });
         let (cx, out_cx) = super::create_temp_allocset(c"sift scope added cells")?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut res = Ok(());
         let mut k = 0usize;
         while k < n {

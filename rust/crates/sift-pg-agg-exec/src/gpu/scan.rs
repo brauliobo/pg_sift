@@ -123,7 +123,7 @@ pub struct CGpuAccSlot {
     pub v1: i64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CGpuDriveDiag {
     pub warn_cpu_fallback: bool,
     pub prog_err_sqlstate: u32,
@@ -354,9 +354,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
         unsafe {
             let mut pv = CGpuPlanView::default();
             let st = (self.vtbl.open_plan)(self.ctx, &mut pv, self.err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             let (est, zlo, zhi, zr, why) = (
                 opt_slice(pv.est_chunk, pv.ngran as usize).to_vec(),
                 opt_slice(pv.zmin, pv.ncols as usize).to_vec(),
@@ -389,9 +387,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
         unsafe {
             let (mut nu, mut to_run, mut why) = (0u32, 0u32, core::ptr::null());
             let st = (self.vtbl.open_units)(self.ctx, &mut nu, &mut to_run, &mut why, self.err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             let err_str = (!why.is_null()).then(|| cstr_to_string(why));
             Ok((nu, to_run, err_str))
         }
@@ -410,9 +406,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
                 self.ctx, unit_idx, &mut skip, &mut g0, &mut g1, &mut nops, &mut npool, &mut why,
                 self.err,
             );
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             Ok(Some((skip, g0, g1, nops, npool, cstr_to_string(why))))
         }
     }
@@ -489,9 +483,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
                 &mut why,
                 self.err,
             );
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             if caps_p.is_null() {
                 return Ok(Err(cstr_to_string(why)));
             }
@@ -519,9 +511,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
         unsafe {
             let mut ptr = core::ptr::null();
             let st = (self.vtbl.check_resident)(self.ctx, tables, first, n, &mut ptr, self.err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             Ok(opt_slice(ptr, n as usize).to_vec())
         }
     }
@@ -537,7 +527,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
     ) -> Result<(GpuRangeRes, Option<String>), SiftStatus> {
         unsafe {
             let (mut status, mut g1, mut why) = (0u32, g0, core::ptr::null());
-            let mut r: CSiftVkResult = core::mem::zeroed();
+            let mut r = CSiftVkResult::default();
             let mut bridge = ChunkCbBridge {
                 cb: on_chunk,
                 _marker: core::marker::PhantomData,
@@ -558,9 +548,7 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
                 stream_emit_trampoline,
                 self.err,
             );
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             let load_why = (!why.is_null()).then(|| cstr_to_string(why));
             Ok((
                 GpuRangeRes {

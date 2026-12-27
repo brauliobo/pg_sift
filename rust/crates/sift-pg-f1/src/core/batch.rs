@@ -22,7 +22,7 @@ use sift_col_api::format::{SIFT_COL_DICT_MAX_BYTES, SIFT_COL_MAX_VALUE};
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftColRow` in `src/col/api/leaf.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColRowC {
     pub tid: CItemPointerData,
     pub ncols: c_int,
@@ -613,7 +613,7 @@ pub(crate) fn str_record_inner(b: &mut SiftColBatchC, id: usize, len: u32) {
     }
 }
 pub(crate) fn intern_checked(d: *mut SiftCDictC, s: *const u8, len: u32) -> Result<u32, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let code = unsafe { sift_rs_cdict_intern(d, s.cast::<c_char>(), len, &mut eb) };
     if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
         return Err(SiftError::from_err_buf(

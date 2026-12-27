@@ -1,9 +1,6 @@
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
 pub(super) use crate::abi::consts::SIFT_CONN_OK;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CONN_OVERFLOW;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SCOPE_MAX;
 pub(super) use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::pg_prim::sift_cpg_rel_oid;

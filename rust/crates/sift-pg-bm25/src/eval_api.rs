@@ -408,7 +408,7 @@ pub unsafe fn sift_leaf_ub_weight(
         let mut ref_v = f64::from((*(*seg).hdr).avgdl_ref);
         if (*l).field != 0 {
             let mut nf: c_int = 0;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
             if nf >= c_int::from((*l).field) {
                 let fi = usize::from((*l).field) - 1;
@@ -435,7 +435,7 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
         let ldfs = if total <= 64 {
             stack_ldfs.as_mut_ptr()
         } else {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = pg_alloc(
                 pg_mcxt_current(),
                 total * size_of::<u32>(),

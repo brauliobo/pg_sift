@@ -29,11 +29,8 @@ pub const SJPAR_SHARED_READY: u32 = 0;
 pub const SJPAR_LOCAL_FALLBACK: u32 = 1;
 pub const SJPAR_ABORTED: u32 = 2;
 pub const SIFT_STAT_WORKERS: c_int = 1;
-#[allow(unused_imports)]
 pub use crate::abi::consts::F_INT2EQ;
-#[allow(unused_imports)]
 pub use crate::abi::consts::F_INT4EQ;
-#[allow(unused_imports)]
 pub use crate::abi::consts::F_INT8EQ;
 pub use crate::plan::consts::F_TEXTEQ;
 pub use crate::plan::consts::{

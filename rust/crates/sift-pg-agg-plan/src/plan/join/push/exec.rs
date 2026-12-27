@@ -365,7 +365,7 @@ fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError>
             }
         }
         let keys_cx = join_host::memory(qcx, u64_p(c"sift agg push keys".as_ptr()), 3, &[1])?[0];
-        let mut mt: CMemTracker = core::mem::zeroed();
+        let mut mt = CMemTracker::default();
         sift_mem_init_sub(
             &raw mut mt,
             c"agg_lookup".as_ptr(),

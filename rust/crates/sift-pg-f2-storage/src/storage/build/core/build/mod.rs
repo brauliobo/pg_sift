@@ -81,7 +81,7 @@ pub struct CBuildHand {
 }
 /// C-ABI mirror of `SiftColSample` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CColSample {
     pub pages: u32,
     pub page_budget: u32,
@@ -365,7 +365,7 @@ fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         if *b_nended(b) > 0 {
             let sp = &*(*b.splits()).add(*b_range(b) as usize);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_host(
                 sift_r3_bs_del_route_try(
                     b.index().cast(),
@@ -394,7 +394,7 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
         e.key_lo = sp.lo.as_ptr();
         e.add_parts = parts;
         e.nadd = n;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(
             sift_r3_bld_manifest_commit_try(b.index().cast(), &e, &mut eb),
             &eb,
@@ -443,7 +443,7 @@ fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
                 return Ok(g);
             }
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut g = 0u64;
         check_host(
             sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1, &mut g, &mut eb),
@@ -456,7 +456,7 @@ fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         let freed = (**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(
             sift_r3_bs_shred_reset_keys_try(b.index().cast(), &mut eb),
             &eb,

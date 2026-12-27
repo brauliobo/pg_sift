@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         let saved_pb = plan.pool_budget;
         ptr::write_bytes(plan_ptr, 0, 1);
         plan.pool_budget = saved_pb;
-        let mut log: CSiftLineageLog = core::mem::zeroed();
+        let mut log = CSiftLineageLog::default();
         if (*diff).nretired == 0 || !sift_f2s_lineage_read(rel, &mut log) {
             return false;
         }
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len > 0;
         Phase::CompactPlanHandoffMap.visit();
         let mut absorbed = [0u64; 8];
-        let mut out: CLineageHandoffOut = core::mem::zeroed();
+        let mut out = CLineageHandoffOut::default();
         (if plan.is_v3 {
             Phase::PlanHandoffV3
         } else {
@@ -490,9 +490,9 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
             sift_f2s_lineage_plan_free(&mut plan);
             return true;
         }
-        let mut rbudget: CSiftScopeRefreshBudget = core::mem::zeroed();
+        let mut rbudget = CSiftScopeRefreshBudget::default();
         let mut out: CScopeObjectOutput = core::mem::zeroed();
-        let mut new_hdr: SiftScopeMetaHeaderC = core::mem::zeroed();
+        let mut new_hdr = SiftScopeMetaHeaderC::default();
         let (mut need_rewrite, old) = (false, &*old_ptr);
         {
             let mcxt = sift_host_current_mcxt();

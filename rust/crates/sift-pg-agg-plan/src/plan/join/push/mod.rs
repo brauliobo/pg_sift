@@ -1,6 +1,5 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
-#[allow(unused_imports)]
 use crate::abi::consts::BTEQUAL_STRATEGY;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::consts::INDEX_VAR;

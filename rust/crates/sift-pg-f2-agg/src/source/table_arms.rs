@@ -363,7 +363,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             if err_failed(err) || store.is_null() {
                 return;
             }
-            let mut quals_copy: CSiftStoreQuals = core::mem::zeroed();
+            let mut spec_buf = Vec::new();
+            let mut quals_copy = CSiftStoreQuals::default();
             let use_q = if scope_table_unit_quals(
                 s,
                 &*(store),
@@ -389,7 +390,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             let spec = (*agg_scan).spec;
             let stats = (*agg_scan).stats;
             let tid_range = (*spec).tid_range;
-            let mut o: CSiftStoreScanOpts = core::mem::zeroed();
+            let mut o = CSiftStoreScanOpts::default();
             o.rel = rel;
             o.store = store;
             o.snap = snap;

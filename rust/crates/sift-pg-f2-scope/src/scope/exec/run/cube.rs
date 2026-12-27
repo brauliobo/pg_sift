@@ -152,7 +152,7 @@ pub unsafe fn scope_overlay_classify_checked(
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeEditC, SiftStatus> {
     unsafe {
-        let mut ed: SiftScopeEditC = core::mem::zeroed();
+        let mut ed = SiftScopeEditC::default();
         let st = crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
             meta,
             root,

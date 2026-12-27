@@ -11,14 +11,12 @@ use super::prims::{
     sift_jrnl_memo_valid,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
-use crate::f2::storage::common::{
-    check_eb, copy_slice_to_pg, err_from_buf, pg_rs_call, pg_rs_call_out,
-};
+use crate::f2::storage::common::{check_eb, copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::key_journal::dirty::{
     DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
     classify_map_edit, make_kind, spec_key_mask,
@@ -35,7 +33,7 @@ unsafe fn tuple_map_hash(
     unsafe {
         sift_f2s3_jrnl_visit(18, 1);
         let (mut h, mut has) = (0i64, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_jrnl_tuple_map_hash_try(
             heap,
             ptr::null_mut(),
@@ -55,7 +53,7 @@ unsafe fn tuple_map_hash(
 unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(17, 1);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut gen_val = 0u64;
         check_eb(sift_jrnl_memo_begin(true, &mut gen_val, &mut eb), &eb)?;
         let mut meta = CJrnlRelMeta::default();
@@ -86,9 +84,7 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
             &mut ovf_raw,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut set = MapSpecSet {
             specs: [JournalMapSpec::default(); MAP_SPECS_MAX],
             n: 0,
@@ -128,7 +124,7 @@ unsafe fn capture_maps(
         if set.n == 0 {
             return Ok((0, 0, false));
         }
-        let _eb = SiftErrBuf::zeroed();
+        let _eb = SiftErrBuf::default();
         for spec in set.as_slice() {
             let km = spec_key_mask(spec);
             let mode = capture_map_mode(!old.is_null(), !repl.is_null(), attrs, km) as u8;
@@ -180,14 +176,12 @@ pub(crate) unsafe fn journal_ended_inner(
     replacement: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut ceb = SiftErrBuf::zeroed();
+        let mut ceb = SiftErrBuf::default();
         let mut attrs = u64::MAX;
         if !replacement.is_null() {
             sift_f2s3_jrnl_visit(2, 1);
             let st = sift_f2s3_jrnl_changed_attrs_try(heap, old, replacement, &mut attrs, &mut ceb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ceb));
-            }
+            sift_pg_base::pg::error::check_status(st, &ceb)?;
         }
         let mut old_null = false;
         let mut old_ok = false;
@@ -211,9 +205,7 @@ pub(crate) unsafe fn journal_ended_inner(
             &mut tid,
             &mut ceb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &ceb));
-        }
+        sift_pg_base::pg::error::check_status(st, &ceb)?;
         let (tag, spec64, map_complete) = capture_maps(heap, index_oid, old, replacement, attrs)?;
         let op = if !replacement.is_null() {
             SIFT_KJ_ACT_UPDATE
@@ -294,13 +286,11 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 if !journal_on_impl(index)? {
                     return Ok(());
                 }
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let mut meta = CJrnlRelMeta::default();
                 let st =
                     sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut meta, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let index_oid = meta.relid;
                 let id = resolve_identity(heap, index, 0, true)?;
                 let key_att = if id.status == SIFT_JID_OK {
@@ -363,9 +353,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                             &mut has_map,
                             &mut ceb,
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &ceb)?;
                         if !covered {
                             if !fetched {
                                 let st = sift_f2s3_jrnl_heap_fetch_map_try(
@@ -379,9 +367,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                                     &mut fetch_ok,
                                     &mut ceb,
                                 );
-                                if st != SiftStatus::Ok {
-                                    return Err(err_from_buf(st, &ceb));
-                                }
+                                sift_pg_base::pg::error::check_status(st, &ceb)?;
                                 fetched = true;
                             }
                             if !fetch_ok {

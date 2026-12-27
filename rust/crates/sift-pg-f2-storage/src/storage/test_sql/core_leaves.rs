@@ -152,7 +152,7 @@ fn leaves_of_granule(
 ) -> Result<(), SiftError> {
     unsafe {
         let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let nr = gd.nrows as usize;
         let mut tid = vec![0u64; nr];
         sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr())?;
@@ -327,7 +327,7 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         host_call(110, &mut fc)?;
         let schema = &*fc.p[2].cast::<CF2tColSchema>();
         let (_, entries) = read_all_partitions(rel.raw())?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for e in &entries {
             {
                 let parts = read_parts_vec(rel.raw(), e)?;

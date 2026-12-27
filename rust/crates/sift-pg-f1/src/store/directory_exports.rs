@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_store_removable(index: *mut sift_abi::HostRel, xid
 }
 #[cfg(feature = "testing")]
 pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i32) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if msg_kind == 0 || msg_kind == 4 {
         let msg = if msg_kind == 0 {
             format!("sift test: space crash phase {arg0}")

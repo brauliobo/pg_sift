@@ -19,7 +19,6 @@ use crate::plan::consts::{
     IS_NOT_NULL_WORD as IS_NOT_NULL,
 };
 const KEYSET_LOC: i64 = -2;
-#[allow(unused_imports)]
 use crate::abi::consts::F_LOWER_TEXT;
 pub fn has_param_tree(root: u64) -> Result<bool, SiftError> {
     if root == 0 {

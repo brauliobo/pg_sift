@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
             if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
                 return Err("a chunk is wrapped in zstd and this build has no zstd");
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_host_zstd_decompress(
                 src.as_ptr(),
                 src.len(),
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
         match res {
             Ok(BlobUnwrapOutcome::Unchanged) => true,
             Ok(BlobUnwrapOutcome::Rewritten(tmp)) => {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_host_stringinfo_append(out, tmp.as_ptr(), tmp.len(), &mut eb);
                 if !st.is_ok() {
                     if !why.is_null() {

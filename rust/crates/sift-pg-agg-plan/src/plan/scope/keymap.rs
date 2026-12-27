@@ -346,7 +346,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
             }
             km_store_close(m, vs)?;
             if c < 0 && !m.pending.is_null() {
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let id = sift_rs_cdict_intern(m.pending.cast(), s, len, &mut eb);
                 if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
                     return Err(crate::guard::err_from_buf(
@@ -357,7 +357,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
                 c = -1 - i64::from(id);
             } else if c < 0 && m.write {
                 let one = sift_cdict_create(cur_mcxt());
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let id = sift_rs_cdict_intern(one, s, len, &mut eb);
                 if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
                     return Err(crate::guard::err_from_buf(
@@ -381,7 +381,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
             if m.extra.is_null() {
                 m.extra = sift_cdict_create(m.extra_cx).cast();
             }
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let id = sift_rs_cdict_intern(m.extra.cast(), s, len, &mut eb);
             if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
                 return Err(crate::guard::err_from_buf(

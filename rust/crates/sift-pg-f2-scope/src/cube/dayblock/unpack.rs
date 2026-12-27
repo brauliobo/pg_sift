@@ -10,12 +10,12 @@ pub(crate) unsafe fn sparse_read_and_put_day(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut day_cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        if !sparse_read_day_inner(c, sh, vf, day_id, want, day_cube.as_mut_ptr(), err)? {
+        let mut day_cube = SiftScopeCubeAccC::default();
+        if !sparse_read_day_inner(c, sh, vf, day_id, want, &raw mut day_cube, err)? {
             return Ok(false);
         }
         if want {
-            let mut dc = day_cube.assume_init();
+            let mut dc = day_cube;
             if !dayblock_put_inner(out_slot, any_slot, &mut dc, err)? {
                 c.bad = true;
                 return Ok(false);
@@ -177,13 +177,13 @@ unsafe fn day_walk_inner(
                 }
                 if ((want_mask >> d) & 1) != 0 {
                     let cbytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
-                    let mut day_cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-                    let ok = scube_read_slice(cbytes, true, true, day_cube.as_mut_ptr(), err)?;
+                    let mut day_cube = SiftScopeCubeAccC::default();
+                    let ok = scube_read_slice(cbytes, true, true, &raw mut day_cube, err)?;
                     if !ok {
                         c.bad = true;
                         break;
                     }
-                    let mut dc = day_cube.assume_init();
+                    let mut dc = day_cube;
                     if !dayblock_put_inner(out.add(at), any.add(at), &mut dc, err)? {
                         c.bad = true;
                         break;
@@ -675,8 +675,8 @@ pub unsafe fn sift_rs_f2a_scube_merge_leaves(
 ) -> SiftStatus {
     unsafe {
         let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
-        let mut tmp = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let src = sift_scube_align_leaves(dst, src_in, tmp.as_mut_ptr(), wide.as_mut_ptr());
+        let mut tmp = SiftScopeCubeAccC::default();
+        let src = sift_scube_align_leaves(dst, src_in, &raw mut tmp, wide.as_mut_ptr());
         let (dr, sr) = (&mut *dst, &*src);
         let s = dr.shape;
         if s.nmeas != sr.shape.nmeas

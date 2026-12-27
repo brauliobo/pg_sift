@@ -18,16 +18,11 @@ pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_ORDER_MAX};
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_agg::proj::ProjPredOp;
 
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_CHINT_ASTEXT;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_CHINT_UUID;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_BYTES_MAX;
 pub use sift_pg_base::abi::consts::SIFT_KEY_COLS_MAX;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_PROJ_LAYOUT_MAX;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_PROJ_MAX_COLS;
 
 pub const SPO_LT: u8 = 0;
@@ -46,33 +41,22 @@ pub const SRV_TAKE: u32 = 0;
 pub const SRV_SKIP: u32 = 1;
 pub const SRV_END: u32 = 2;
 
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KK_FLOAT8;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KK_INT8;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KK_TEXT;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KK_UUID;
 
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_EQ;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_GE;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_GT;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_IN;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_LE;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_LT;
 
 pub const SPS_BASE: u8 = 0;
 pub const SPW_COUNT: usize = 6;
 
 /// C-ABI mirror of `SiftCell` (`src/col/f2/preagg/v2.h`).
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftCell;
 
 /// C-ABI mirror of `SiftProjConst` (`src/col/f2/agg/proj/ffi.h`).
@@ -87,7 +71,7 @@ pub struct CSiftProjConst {
 
 /// C-ABI mirror of `SiftProjPred` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftProjPred {
     pub leaf: i16,
     pub op: u8,
@@ -183,7 +167,6 @@ pub struct CSiftProjLink {
 }
 
 /// C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`).
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 /// C-ABI mirror of `SiftProjParts` (`src/col/f2/proj/proj.h`).
@@ -291,7 +274,6 @@ pub struct CSiftKeyPred {
 }
 
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`).
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftPartSpec;
 
 /// C-ABI mirror of `SiftProjLayoutCol` (`src/col/f2/proj/proj.h`).

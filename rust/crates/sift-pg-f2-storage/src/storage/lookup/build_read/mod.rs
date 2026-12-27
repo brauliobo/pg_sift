@@ -104,7 +104,7 @@ pub(super) use crate::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::f2::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
 /// C-ABI mirror of `SiftDerivedLookupEntry` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedLookupEntry {
     pub key: CDerivedLookupKey,
     pub charge: usize,
@@ -628,7 +628,7 @@ unsafe extern "C" fn remap_note_ref_cb(
             len: [len0, len1, len2],
             _pad: 0,
         };
-        let mut ent = MaybeUninit::<CDerivedLookupEntry>::zeroed().assume_init();
+        let mut ent = CDerivedLookupEntry::default();
         let make_str = |p: *const c_char, l: u32| -> *const DerivedStrHdr {
             if p.is_null() {
                 return ptr::null();

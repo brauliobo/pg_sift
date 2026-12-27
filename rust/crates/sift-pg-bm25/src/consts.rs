@@ -1,25 +1,25 @@
-#![cfg_attr(not(feature = "host-pg"), allow(dead_code, unused_imports))]
+#![cfg_attr(not(feature = "host-pg"), allow(dead_code))]
 use core::ffi::c_int;
+#[cfg(feature = "host-pg")]
+pub(crate) use sift_bm25::SIFT_MAX_TF;
 pub(crate) use sift_bm25::dict::{
     SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
 };
 pub(crate) use sift_bm25::posting::posblk_stream::BLK_RAW;
 pub(crate) use sift_bm25::{
-    SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF,
-    SIFT_PREFIX_SEP,
+    SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP,
 };
-#[allow(unused_imports)]
+#[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
-#[allow(unused_imports)]
+#[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::abi::consts::ERR_INVALID_PARAM;
 pub(crate) const ERR_PROGRAM_LIMIT: c_int = 3;
 pub(crate) const ERR_INSUFFICIENT_RESOURCES: c_int = 5;
-#[allow(unused_imports)]
+#[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::abi::consts::INDEX_MAX_KEYS;
 pub(crate) const KNOB_RANGE_BYTES: c_int = 2;
 pub(crate) const KNOB_TESTING_ENABLED: c_int = 8;
 pub(crate) const LIMIT_FACET_CHUNK_SBS: c_int = 9;
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::MAX_MERGE_FANIN;
 pub(crate) const MAX_RANGES: usize = 64;
 #[cfg(feature = "testing")]
@@ -55,12 +55,10 @@ pub const SIFT_SEC_DICT: usize = 2;
 pub const SIFT_SEC_DICTIDX: usize = 3;
 pub const SIFT_SEG_DIRTY: u16 = 0x0001;
 pub(crate) const SIFT_SEG_POSITIONS: u16 = 0x0002;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_SEG_WBUF_OPEN;
 pub const SIFT_SEG_WBUF_SEALED: u8 = 3;
 pub(crate) const SIFT_SEMI_MAX_SET: u64 = 65536;
 pub(crate) const SIFT_SEMI_OVER: c_int = -1;
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SIFT_SIMD_ALIGN;
 pub const SIFT_STEM_NONE: u8 = 0;
 pub const SIFT_STEM_TS: u8 = 2;
@@ -77,8 +75,6 @@ pub(crate) const SIFT_WBUF_FORMAT_FIELDS: u16 = 8;
 pub(crate) const SIFT_WBUF_FORMAT_POS: u16 = 10;
 pub const SIFT_WBUF_SUMMARY_MAGIC: u32 = 0x5357_4253;
 pub const SIFT_WBUF_SUMMARY_OFF: usize = 104;
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SQ_FUZZY;
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SQ_REGEX;
 pub(crate) const WAIT_RANGE_FIN: c_int = 3;

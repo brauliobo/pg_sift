@@ -165,7 +165,7 @@ pub unsafe fn sift_f2as_pg_scan_errctx(scan: *mut HostF2Scan, ctx_buf: *mut c_vo
             return;
         }
         let rel: *mut HostRel = unsafe { (*scan.cast::<IndexScanPrefix>()).index_rel.cast() };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (_, r) = unsafe { crate::leaf::pg_req::f2_rel_fields(rel, false, &mut eb) };
         unsafe { (crate::host().sift_errctx_push)(ctx_buf.cast(), r.u32s[0]) };
     } else {
@@ -524,7 +524,7 @@ pub unsafe fn sift_f2as_pg_active_snap(err: *mut SiftErrBuf) -> *mut c_void {
 }
 pub unsafe fn sift_f2as_pg_tupdesc_byval(td: *const PgTupleDesc, att_idx: c_int) -> bool {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[1] = att_idx;
     r.p[0] = td.cast_mut().cast();
     let _ = unsafe { sift_f2as_attr_info(&mut r, &mut eb) };

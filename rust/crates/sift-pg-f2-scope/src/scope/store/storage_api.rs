@@ -20,7 +20,6 @@ use crate::scope::store::cow::root::{
     sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
 };
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2s_object_pairs(
@@ -295,10 +294,10 @@ unsafe fn call_sref_out(
     rel: *mut sift_abi::HostRel,
     f: impl FnOnce(*mut CSiftManifestScopeRef, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> CSiftManifestScopeRef {
-    let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
+    let mut ret_val = CSiftManifestScopeRef::default();
     unsafe {
-        pg_rs_call(rel, |eb| f(ret_val.as_mut_ptr(), eb));
-        ret_val.assume_init()
+        pg_rs_call(rel, |eb| f(&raw mut ret_val, eb));
+        ret_val
     }
 }
 pub(crate) unsafe fn sift_f2s_write_summary(
@@ -446,7 +445,7 @@ pub(crate) unsafe fn sift_f2s_write_object(
     part: *mut c_void,
     started: u64,
 ) -> CSiftManifestScopeRef {
-    let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
+    let mut ret_val = CSiftManifestScopeRef::default();
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -462,11 +461,11 @@ pub(crate) unsafe fn sift_f2s_write_object(
                 prebuilt,
                 part,
                 started,
-                ret_val.as_mut_ptr(),
+                &raw mut ret_val,
                 eb,
             )
         });
-        ret_val.assume_init()
+        ret_val
     }
 }
 #[allow(clippy::too_many_arguments)]

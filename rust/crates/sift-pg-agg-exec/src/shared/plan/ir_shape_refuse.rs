@@ -9,7 +9,7 @@ pub struct SiftInterval16 {
 }
 /// C-ABI mirror of `SiftDateBinShape` (`src/agg/expr/pg.h`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct SiftDateBinShape {
     pub stride_const: bool,
     pub stride_null: bool,

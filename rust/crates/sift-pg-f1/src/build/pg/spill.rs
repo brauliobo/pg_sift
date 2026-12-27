@@ -136,7 +136,7 @@ pub(crate) unsafe fn price_cb_impl(
             return Ok(());
         }
         p.last = *t;
-        let mut row: SiftColRowC = core::mem::zeroed();
+        let mut row = SiftColRowC::default();
         pg_make_row(p.cr, tid, values, isnull, &mut row, p.tmpcx)?;
         pg_cbatch_add(p.batch, &row)?;
         p.n += 1;
@@ -229,7 +229,7 @@ pub(crate) unsafe fn colb_spill_price(
                 maxlen: 0,
                 cursor: 0,
             };
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe {
                 crate::col::pg_prim::sift_cpg_strinfo_init(ptr::from_mut(&mut scr).cast(), &mut eb)
             };
@@ -417,7 +417,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let row_val_res = unsafe { palloc_cur(ncols * size_of::<SiftColValueC>(), false) };
     let row_elem_res = unsafe { palloc_cur((ncols + 1) * size_of::<*mut SiftColValueC>(), true) };
     unsafe { mcxt_switch(old) };
-    let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
+    let mut row = SiftColRowC::default();
     row.val = row_val_res?.cast();
     row.elem = row_elem_res?.cast();
     unsafe { mcxt_reset(b.heldcxt) };
@@ -429,7 +429,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
         (*b.batch).keyed = true;
         (*b.batch).unsorted = true;
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sample_cb_impl(
         let b = &*sm.b;
         for k in &mut sm.of {
             if k.scope < 0 {
-                let mut row: SiftColRowC = core::mem::zeroed();
+                let mut row = SiftColRowC::default();
                 pg_make_row(b.r.cr, tid, values, isnull, &mut row, sm.cx)?;
                 let v = &*row.val.add(k.leaf as usize);
                 if !v.isnull && !v.overflow && k.n < k.cap {
@@ -523,7 +523,7 @@ pub(crate) unsafe fn sample_cb_impl(
                 let old = mcxt_switch(b.cxt);
                 let mut m = 0i64;
                 let mut n = 0u32;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st1 = crate::guard::run_ffi(&mut eb, || {
                     sift_rs_scope_fill_member(
                         b.sfill,
@@ -777,7 +777,7 @@ pub(crate) fn colb_segs_room(b: &mut ColBuild, n: c_int) -> Result<(), SiftError
 pub(crate) unsafe fn next_gen(b: &ColBuild) -> Result<u64, SiftError> {
     if b.shared || !b.lvl.is_null() || b.metagen {
         let mut g = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_rs_f1_store_new_gen(b.index, &mut g, &mut eb) };
         check_host_st(st, &eb)?;
         Ok(g)

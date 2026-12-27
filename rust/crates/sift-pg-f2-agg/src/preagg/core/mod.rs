@@ -180,7 +180,7 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
             total += e.units;
         }
         if total > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             sift_pg_pp_call_c(
                 2,
                 ptr::null_mut(),

@@ -11,7 +11,6 @@ pub(crate) use host_externs::*;
 pub(crate) use sift_pg_base::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 pub use types::*;
 pub(crate) const SIFT_MAX_BM25_FIELDS: usize = 16;
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SIFT_SR_PINS;
 pub(crate) const SIFT_SEGFMT_RANKBITS: u8 = 1;
 pub(crate) const SIFT_SEGFMT_LIVEROWS: u8 = 2;

@@ -611,7 +611,7 @@ pub(crate) unsafe fn set_rel_pathlist_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         add_address_paths(root, rel)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = add_ordered_paths_pg_try(root, rel, &mut eb);
         check_host_st(st, &eb)
     }

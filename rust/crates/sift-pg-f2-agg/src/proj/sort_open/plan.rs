@@ -72,7 +72,7 @@ pub struct CSortSpec {
     pub _pad3: [u8; 4],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(super) struct CPgSortShape {
     pub base_ok: bool,
     pub has_pkeys: bool,
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_projsort_shape_ok(
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
-            let mut sh: CPgSortShape = core::mem::zeroed();
+            let mut sh = CPgSortShape::default();
             shape_ok_inner(root, rel, rte, &mut sh, err)
         })
     }
@@ -594,7 +594,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                 sift_r3_rs_proj_am_indexes(rel, &mut indexes, err);
                 return_on_error!(err);
             }
-            let mut sh: CPgSortShape = core::mem::zeroed();
+            let mut sh = CPgSortShape::default();
             let s_ok = shape_ok_inner(root.cast(), rel, rte, &mut sh, err);
             return_on_error!(err);
             let u_bnd = s_ok
@@ -745,7 +745,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                             );
                         }
                     }
-                    let mut ce = SiftErrBuf::zeroed();
+                    let mut ce = SiftErrBuf::default();
                     sift_pg_pp_call_c(
                         54,
                         ptr::addr_of_mut!(ctx.binding).cast(),
@@ -766,7 +766,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         &mut ce,
                     );
                 }
-                let mut ce = SiftErrBuf::zeroed();
+                let mut ce = SiftErrBuf::default();
                 sift_pg_pp_rel_op(
                     3,
                     0,

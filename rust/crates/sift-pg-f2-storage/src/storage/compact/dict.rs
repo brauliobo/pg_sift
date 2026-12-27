@@ -114,11 +114,9 @@ fn merge_column(
         out_off.push(0);
         let mut out_n = 0u32;
         while let Some(top) = heap.pop() {
-            let mut ieb = SiftErrBuf::zeroed();
+            let mut ieb = SiftErrBuf::default();
             let ist = sift_host_check_interrupts(&mut ieb);
-            if ist != SiftStatus::Ok {
-                return Err(err_from_buf(ist, &ieb));
-            }
+            sift_pg_base::pg::error::check_status(ist, &ieb)?;
             let target = top.bytes;
             out_bytes.extend_from_slice(target);
             out_off.push(out_bytes.len() as u32);
@@ -253,7 +251,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     opened_k
                 } else {
                     let mut p = ptr::null_mut();
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = sift_f2d_compact_open_input_try(
                         rel,
                         *at.add(k),
@@ -262,9 +260,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                         &mut p,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     p
                 };
                 let mut held = 0usize;
@@ -286,7 +282,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     };
                     let mut dptr = ptr::null();
                     if phys_col >= 0 {
-                        let mut eb = SiftErrBuf::zeroed();
+                        let mut eb = SiftErrBuf::default();
                         let st = sift_f2d_part_dict_load_str_try(
                             rel, part, phys_col, &mut dptr, &mut eb,
                         );

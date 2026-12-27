@@ -783,11 +783,9 @@ where
         let mut bin_slots = [0; SIFT_VK_MAXKEYS];
         let mut agg_kinds = [0u32; SIFT_VK_MAXAGGS];
         let cfg = fill_cfg(h, &mut bin_slots, &mut agg_kinds);
-        let mut diag: CGpuDriveDiag = core::mem::zeroed();
+        let mut diag = CGpuDriveDiag::default();
         let st = drive(&cfg, h, &mut diag);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let dst = report_diag(&*(h.run), &diag, eb);
         if dst != SiftStatus::Ok {
             Err(dst)
@@ -832,9 +830,7 @@ pub unsafe fn gpu_agg_run(
                     &mut h.g,
                     eb,
                 );
-                if gs != SiftStatus::Ok {
-                    return Err(gs);
-                }
+                gs.into_result()?;
             }
         }
         Ok(h.g)

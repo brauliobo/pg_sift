@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let mut ctx = CRelBuildCtx::default();
                 let (mut defs_ptr, mut is_json_ptr) = (ptr::null_mut(), ptr::null_mut());
                 let st = sift_f2s3_rel_build_prep_try(
@@ -181,9 +181,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     &mut is_json_ptr,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if !ctx.cached.is_null() {
                     *out = ctx.cached;
                     return Ok(());
@@ -381,9 +379,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 pg_free(defs_ptr);
                 pg_free(is_json_ptr);
                 let st = sift_f2s3_rel_build_finish_try(index, f, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 *out = f;
                 Ok(())
             })
@@ -605,7 +601,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
         let f = sift_f2_rel(index);
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let (mut col_rel, mut rowcxt, mut stage) =
                     (ptr::null(), ptr::null_mut(), ptr::null_mut());
                 let mut row_source: c_int = 0;
@@ -621,9 +617,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                     &mut tid,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if by.provisional && row_source == SIFT_STAGE_HEAP_REFS {
                     let st = sift_f2s3_rel_stage_add_try(
                         index,
@@ -635,9 +629,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         ptr::null(),
                         &mut ceb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     return Ok(());
                 }
                 let nc = usize::try_from((*f).ncols).unwrap_or(0).max(1);
@@ -693,9 +685,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                             &mut ceb,
                         );
                         pg_mcxt_reset(rowcxt);
-                        if ast != SiftStatus::Ok {
-                            return Err(err_from_buf(ast, &ceb));
-                        }
+                        sift_pg_base::pg::error::check_status(ast, &ceb)?;
                         return Ok(());
                     }
                     for c in &mut cells[..nc] {
@@ -732,9 +722,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         &mut ceb,
                     );
                     pg_mcxt_reset(rowcxt);
-                    if ast != SiftStatus::Ok {
-                        return Err(err_from_buf(ast, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(ast, &ceb)?;
                     Ok(())
                 })
             })
@@ -747,7 +735,7 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
             run_ffi(eb, || {
                 let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
                 let mut holds = false;
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_rel_holds_check_try(rel, ptr::null(), &mut holds, &mut ceb);
                 if st != SiftStatus::Ok {
                     pg_free(mr.entries);

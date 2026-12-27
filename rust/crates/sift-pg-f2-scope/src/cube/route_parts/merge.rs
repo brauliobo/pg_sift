@@ -145,7 +145,7 @@ unsafe fn route_merge_parts(
                            refs_p: &mut [u64; 184],
                            over_p: &mut [u64; 184],
                            tr_p: &mut [u64; 184]| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for p in [ids_p, refs_p, over_p, tr_p]
                 .into_iter()
                 .take(inited as usize)
@@ -314,7 +314,7 @@ unsafe fn route_merge_parts(
         }
         status = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast(), false, err);
         if !status.is_ok() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for p in [refs_p.as_mut_ptr(), over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
                 let _ = sift_f2a_scpool_close(p.cast(), true, &mut eb);
             }
@@ -322,7 +322,7 @@ unsafe fn route_merge_parts(
         }
         status = stream_and_close_one_pool(out, refs_p.as_mut_ptr().cast(), true, err);
         if !status.is_ok() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             for p in [over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
                 let _ = sift_f2a_scpool_close(p.cast(), true, &mut eb);
             }
@@ -341,7 +341,7 @@ unsafe fn route_merge_parts(
             );
         }
         if !status.is_ok() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_f2a_scpool_close(tr_p.as_mut_ptr().cast(), true, &mut eb);
             return status;
         }

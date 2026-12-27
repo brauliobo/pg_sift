@@ -504,9 +504,7 @@ unsafe fn route_want_slots(
         let (mut rgen, mut use_er) = (0u64, false);
         if m.ent_route.len > 0 {
             let rs = sift_rs_f2a_scope_ent_route_gen(p.meta.cast(), &mut rgen, &mut use_er, err);
-            if rs != SiftStatus::Ok {
-                return Err(rs);
-            }
+            rs.into_result()?;
         }
         let use_mk = !use_er && (m.pair_ckpt_v2.len > 0 || m.member_keys.len > 0);
         if !use_er && !use_mk {

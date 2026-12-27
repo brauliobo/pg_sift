@@ -222,7 +222,7 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
             let s = &*src.cast::<TopNSrc>();
             let nk = s.w.nkeys as usize;
             for i in 0..s.w.n as usize {
-                let mut row: CSiftTopNWinRow = MaybeUninit::zeroed().assume_init();
+                let mut row = CSiftTopNWinRow::default();
                 row.tid = *s.w.tid.add(i);
                 for j in 0..nk {
                     let at = i * nk + j;
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
             let (mut w_out, mut answered) = (GWalkWinnersOut::default(), false);
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb2, || {
                 sift_rs_f1_gwalk_exec(
                     cx,

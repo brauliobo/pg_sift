@@ -379,7 +379,7 @@ pub unsafe fn sift_tbl_vers_build(
                 cm: Vec::new(),
             }))
             .cast::<c_void>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let reg_st = crate::execution_kernels::sift_host_mcxt_register_cb(
                 cxt,
                 f1_vers_drop_cb,

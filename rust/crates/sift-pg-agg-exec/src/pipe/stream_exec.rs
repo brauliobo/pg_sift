@@ -42,7 +42,7 @@ pub enum StreamExecOp {
 }
 /// C-ABI mirror of `SiftAggStreamSpec` (`src/agg/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggStreamSpec {
     pub indexoid: u32,
     pub rti: u32,

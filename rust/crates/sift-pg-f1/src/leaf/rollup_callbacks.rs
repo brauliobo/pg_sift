@@ -51,10 +51,6 @@ pub(crate) struct RollupSharedC {
     pub done: [RollupDoneC; ROLLUP_DONE],
 }
 unsafe extern "C" {
-    #[cfg(feature = "testing")]
-    static mut sift_test_col_rollup_panic_armed: c_int;
-    #[cfg(feature = "testing")]
-    static mut sift_test_col_refresh_sleep_armed: c_int;
     pub(crate) static mut sift_col_hf_taken: i64;
     pub(crate) static mut sift_col_hf_asked: i64;
     pub(crate) static mut sift_col_segments_opened: i64;
@@ -78,9 +74,7 @@ unsafe fn rollup_shared_ptr(eb: *mut SiftErrBuf) -> Result<*mut RollupSharedC, S
             return Ok(p);
         }
         let (st, c) = pg::raw::dsm_join(size_of::<RollupSharedC>() as u64, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(c as *mut RollupSharedC)
     }
 }
@@ -369,8 +363,8 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
     {
         unsafe {
             let tq = pg::rollup_test_flags(core::ptr::null_mut());
-            sift_test_col_rollup_panic_armed = tq.1 as c_int;
-            sift_test_col_refresh_sleep_armed = tq.2 as c_int;
+            crate::maint::sift_test_col_rollup_panic_armed.store(tq.1 as c_int, core::sync::atomic::Ordering::Relaxed);
+            crate::maint::sift_test_col_refresh_sleep_armed.store(tq.2 as c_int, core::sync::atomic::Ordering::Relaxed);
         }
     }
     let st = unsafe {
@@ -392,7 +386,7 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
         )
     };
     #[cfg(feature = "testing")]
-    unsafe { sift_test_col_refresh_sleep_armed = 0 };
+    crate::maint::sift_test_col_refresh_sleep_armed.store(0, core::sync::atomic::Ordering::Relaxed);
     if st != SiftStatus::Ok {
         return st;
     }

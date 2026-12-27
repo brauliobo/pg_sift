@@ -363,7 +363,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                             }
                         }
                         let mut keys = vec![0i64; idx.len()];
-                        let mut eb = SiftErrBuf::zeroed();
+                        let mut eb = SiftErrBuf::default();
                         let st = crate::core::chunk_dec::sift_rs_cchunk_decode_sel(
                             c,
                             idx.as_ptr(),

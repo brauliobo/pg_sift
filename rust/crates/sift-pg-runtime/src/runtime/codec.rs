@@ -80,7 +80,7 @@ unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
             fill_worker_err((*sc).err, st, eb);
             sift_util_scope_longjmp(sc);
         }
-        let mut out = SiftErrBuf::zeroed();
+        let mut out = SiftErrBuf::default();
         let mapped = match st {
             SiftStatus::ErrUnsupported => {
                 out.hint_len = copy_cbytes(&mut out.hint, errbuf_hint_cstr(eb).to_bytes());
@@ -102,7 +102,7 @@ unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
 #[inline]
 unsafe fn alloc_in_cx_or_raise(cx: *mut c_void, bytes: usize, zero: bool) -> *mut c_void {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let p = sift_host_alloc(cx.cast(), ptr::null_mut(), bytes, 0, zero, &mut eb);
         if p.is_null() {
             let st = SiftStatus::from_u32(eb.status);
@@ -168,7 +168,7 @@ unsafe fn encode_and_append(
 ) -> bool {
     unsafe {
         let (mut ptr_out, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (st, flag) = encode_fn(&mut ptr_out, &mut len, &mut cap, &mut eb);
         if !st.is_ok() {
             cc_raise(st, &eb);
@@ -211,16 +211,14 @@ unsafe fn cc_acquire_try(
             &mut rs,
             eb,
         );
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok((rs, true))
     }
 }
 #[inline]
 unsafe fn cc_call_rs(c: *const c_void, f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (rs, eph) = match cc_acquire_try(c, &mut eb) {
             Ok(pair) => pair,
             Err(st) => {
@@ -239,7 +237,7 @@ unsafe fn cc_call_rs(c: *const c_void, f: impl FnOnce(*mut c_void, *mut SiftErrB
 #[inline]
 unsafe fn cc_query_rs<T>(c: *const c_void, f: impl FnOnce(*const c_void) -> T) -> T {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (rs, eph) = match cc_acquire_try(c, &mut eb) {
             Ok(pair) => pair,
             Err(st) => {
@@ -265,7 +263,7 @@ pub(crate) unsafe fn cc_call_a(
             ptr::write_bytes(err, 0, 1);
             (*a).used
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (rs, eph) = match cc_acquire_try(c, &mut eb) {
             Ok(pair) => pair,
             Err(st) => {
@@ -294,7 +292,7 @@ unsafe fn cc_open_common(
     nrows: u32,
 ) -> *mut c_void {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let sc = sift_util_scope_get();
         let (c, register_cx) = if sc.is_null() {
             let cx = if !mcxt.is_null() {
@@ -586,7 +584,7 @@ pub unsafe extern "C" fn sift_cc_encode_strs_dict(
 pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32) -> u32 {
     unsafe {
         let mut total = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_cc_strs_bytes(blob, len, n, &mut total));
         if !st.is_ok() {
             cc_raise(st, &eb);
@@ -622,7 +620,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
                 sift_alloc(bcap).cast::<c_char>(),
             )
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)
         });
@@ -668,7 +666,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_into(
     capacity: usize,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cc_decode_strs_into(blob, len, n, ptr::null(), off, bytes, capacity)
         });
@@ -701,7 +699,7 @@ pub unsafe extern "C" fn sift_cc_decode_bits(
     words: *mut u64,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_cc_decode_bits(blob, len, nbits, words, &mut eb);
         if !st.is_ok() {
             cc_raise(st, &eb);

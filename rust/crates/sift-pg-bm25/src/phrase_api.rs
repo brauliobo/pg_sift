@@ -55,7 +55,7 @@ use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
 use crate::wbind::scoring::leaf_weighed;
 unsafe fn alloc_zero_array<T>(mcxt: *mut HostMemCtx, count: usize) -> *mut T {
     let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { pg_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
     raise_r3_if_err(st, &eb);
     raw.cast::<T>()
@@ -154,7 +154,7 @@ unsafe fn phrase_match_rs(
     }
 }
 pub(crate) unsafe fn phrases_hold(c: *mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let p = (*c).plan;
         (*c).doc = (*c).doc.wrapping_add(1);
@@ -220,7 +220,7 @@ fn raise_phrase_invariant(gid: u32) -> ! {
         );
         f.pos
     };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     eb.status = SiftStatus::ErrInvariant as u32;
     eb.msg[..len].copy_from_slice(&tmp[..len]);
     eb.msg_len = len as u32;
@@ -228,7 +228,7 @@ fn raise_phrase_invariant(gid: u32) -> ! {
 }
 unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
     let mut matched = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         let ctx = (*(*pc).ic).pos.cast::<CPosCtx>();
         let ph = (*(*ctx).plan).phr.add((*pc).ph as usize);
@@ -279,7 +279,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
             if g.is_null() {
                 break;
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if let Err(st) = check_interrupts(&mut eb) {
                 raise_r3_if_err(st, &eb);
             }
@@ -312,7 +312,7 @@ pub(crate) unsafe fn phrase_cursor(
         }
         let pc = alloc_zero_array::<PhraseCur>(cx, 1);
         let mut buf = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc_aligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
         (*pc).c.seek = Some(phrase_seek);

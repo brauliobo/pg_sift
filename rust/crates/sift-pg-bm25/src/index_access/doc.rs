@@ -292,7 +292,7 @@ unsafe extern "C" fn attr_fetch_cb(
 ) {
     unsafe {
         let h = &*(arg.cast::<HeapAttrState>());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if h.slot.is_null() {
             bm25a_attr_fetch_heap_try(
                 h.heap,

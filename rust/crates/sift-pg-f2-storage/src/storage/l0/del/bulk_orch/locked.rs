@@ -20,7 +20,7 @@ pub(super) unsafe fn del_bulk_locked(
     flush_out: Option<&mut u32>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut guard = UncommittedGuard::new(rel)?;
         let mut entry: CSiftPartitionEntry = zeroed();
         if !key_hi.is_null() {

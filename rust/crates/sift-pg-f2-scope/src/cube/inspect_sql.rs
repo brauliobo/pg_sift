@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
         ],
     )
     .flags(&[vac_began]);
-    let mut ig = SiftErrBuf::zeroed();
+    let mut ig = SiftErrBuf::default();
     let _ = unsafe { f2a_op(17, &mut ca, &mut ig) };
     res
 }

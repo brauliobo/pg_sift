@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_granule_state_digest_col_patch(
                 arr = if arr.is_null() {
                     pg_alloc(ptr::null_mut(), bytes, false).cast::<GranuleColDigest>()
                 } else {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     sift_host_realloc(arr.cast::<c_void>(), ptr::null_mut(), bytes, &mut eb)
                         .cast::<GranuleColDigest>()
                 };

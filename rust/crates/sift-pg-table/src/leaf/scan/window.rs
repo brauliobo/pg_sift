@@ -65,7 +65,7 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
     unsafe {
         let s = &*a.cast::<ScanStateRs>();
         let mut ex = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_tbl_f2_prune_granule(
                 s.prune,
@@ -545,7 +545,7 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
             if par.next == par.window.n {
                 par.cursor.source.chain.what = c"the list of a partition".as_ptr();
                 if par.has_image {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let img = sift_host_alloc(s.cx, ptr::null_mut(), BLCKSZ, 8, false, &mut eb);
                     if img.is_null() {
                         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));

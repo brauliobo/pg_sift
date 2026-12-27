@@ -46,7 +46,7 @@ use crate::storage::l0::ops::pg::href_io::{
 };
 pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
-        let mut ieb = SiftErrBuf::zeroed();
+        let mut ieb = SiftErrBuf::default();
         if unsafe { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
             return Err(err_from_buf(SiftStatus::ErrCanceled, &ieb));
         }

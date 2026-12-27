@@ -504,9 +504,7 @@ pub(crate) unsafe fn collect_derived_vec(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let am = if preagg { ca_u2 as u32 } else { ca_u1 as u32 };
     let base = unsafe { crate::scope::store::pg::phase_stats::sift_pg_rel_oid(rel) };
     let is_ix = unsafe { sift_pg_rel_is_index(rel) };

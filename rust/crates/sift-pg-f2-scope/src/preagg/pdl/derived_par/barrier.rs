@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     entered = live;
                     if live {
                         let saved_budget = (*build).budget;
-                        let mut eb = sift_abi::SiftErrBuf::zeroed();
+                        let mut eb = sift_abi::SiftErrBuf::default();
                         let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             sift_rs_derived_par_build_dirty_ranges(
                                 sh,
@@ -120,9 +120,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                             );
                         });
                         (*build).budget = saved_budget;
-                        if st != SiftStatus::Ok {
-                            return Err(crate::guard::err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                         sift_pdl_pg_par_wait(ldr)?;
                         #[cfg(feature = "testing")]
                         {
@@ -140,9 +138,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                                 true,
                             );
                         });
-                        if st2 != SiftStatus::Ok {
-                            return Err(crate::guard::err_from_buf(st2, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st2, &eb)?;
                         #[cfg(feature = "testing")]
                         {
                             sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
@@ -329,13 +325,11 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut c_void, toc: *
                     if ((*p).cx).is_null() {
                         participant_begin(p)?;
                     }
-                    let mut eb = sift_abi::SiftErrBuf::zeroed();
+                    let mut eb = sift_abi::SiftErrBuf::default();
                     let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                         sift_rs_derived_sched_execute_claims(p);
                     });
-                    if st != SiftStatus::Ok {
-                        return Err(crate::guard::err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     let ba2 = sift_pdl_pg_par_barrier_arrive((&raw mut (*p).phase).cast())?;
                     if ba2 == 0 {
                         break;

@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut pdel_ptr = *pdel_slot;
         if pdel_ptr.is_null() {
             let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();

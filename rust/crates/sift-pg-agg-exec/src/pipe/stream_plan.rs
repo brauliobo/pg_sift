@@ -378,7 +378,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     let quals = tq.p1;
     let scan_tlist = tq.p2;
     let mut in_data = src.input;
-    let mut spec: CSiftAggStreamSpec = unsafe { core::mem::zeroed() };
+    let mut spec = CSiftAggStreamSpec::default();
     let mut spec_cx = StreamPlanCxRs {
         root: p.root,
         stage: p.stage,

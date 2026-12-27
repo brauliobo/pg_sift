@@ -36,7 +36,7 @@ pub struct SiftPartColStat {
 }
 /// C-ABI mirror of `SiftColStats` in `src/col/f2/portable.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColStatsC {
     pub hdr: *const SiftColStatsHdr,
     pub recs: *const u8,

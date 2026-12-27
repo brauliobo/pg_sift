@@ -98,7 +98,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             *out = false;
             return Ok(());
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         loop {
             let p = (*st_parts_slot(st)).add(first as usize);
             let rb = (*p).rb;
@@ -117,9 +117,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
                 sift_r3_stage_part_mark_dropped(st, p, row_idx)?;
             } else {
                 let rc = sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as c_int, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if row_idx != last {
                     let mslot = tid_htab_find(st, moved, first, last);
                     if !mslot.is_null() {
@@ -329,13 +327,11 @@ pub unsafe fn sift_r3_stage_flush_with_deletes(
 pub unsafe fn sift_r3_stage_flush_all() -> Result<(), sift_host::SiftError> {
     unsafe {
         let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for st in list {
             let mut rel = ptr::null_mut();
             let rc = sift_r3_stg_stage_rel_open_try(st, &mut rel, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if rel.is_null() {
                 continue;
             }

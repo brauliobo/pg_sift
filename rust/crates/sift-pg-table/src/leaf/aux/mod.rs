@@ -29,7 +29,6 @@ use crate::leaf::{
     sift_f2_pg_upg_op_try, tbl_extra,
 };
 use crate::row::orch::read_row_state_inner;
-#[allow(unused_imports)]
 use crate::types::CSiftColRemap;
 use crate::types::{
     CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftF2Store,
@@ -44,13 +43,9 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_UNKEYE
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SEC_SCHEMA_DEFAULTS;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_F8;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_INT;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_STR;
 use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
@@ -545,7 +540,7 @@ pub unsafe fn def_build_col_remap_try(
                 if !e.s.is_null() {
                     sift_host_free(e.s.cast_mut());
                 }
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let cur_cx = sift_r3_mcxt_current();
                 let cp = sift_host_alloc(
                     cur_cx,
@@ -599,7 +594,7 @@ pub unsafe fn def_build_col_remap_try(
                 && *store.kinds.add(c) == SIFT_CELL_STR as i32
             {
                 if num64.is_null() {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let p = sift_host_alloc(cx, ptr::null_mut(), cur_n * 2, 2, false, &mut eb);
                     if p.is_null() {
                         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -610,7 +605,7 @@ pub unsafe fn def_build_col_remap_try(
                 *num64.add(c) = i16::from(*m.old_scale.add(c));
             }
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rp = sift_host_alloc(
             cx,
             ptr::null_mut(),

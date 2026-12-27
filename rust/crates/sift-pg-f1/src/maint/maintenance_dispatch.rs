@@ -42,9 +42,7 @@ unsafe fn open_dv_walk_state(
     unsafe {
         let mut dv_st = ptr::null_mut();
         let st = dv_settle_begin_rs(index, &mut dv_st, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let ws = Box::into_raw(Box::new(DvWalkState {
             index,
             log,
@@ -57,7 +55,7 @@ unsafe fn open_dv_walk_state(
         }));
         let (st, _) = pg::raw::tomb_walk_begin((&raw mut (*ws).walk).cast(), log, eb);
         if st != SiftStatus::Ok {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = dv_settle_end_rs(dv_st, &mut eb2);
             drop(Box::from_raw(ws));
             return Err(st);
@@ -201,7 +199,7 @@ crate::col::maintenance_request!(DvWalkNext { flag0: bool, flag1: bool, arg0: *m
 crate::col::maintenance_request!(EndWalk { arg0: *mut c_void, value0: u64, fold:bool } |cr, eb| {
     let ws = unsafe { Box::from_raw(cr.arg0.cast::<DvWalkState>()) };
     let (st, _) = unsafe { pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb) };
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { dv_settle_end_rs(ws.st, &mut eb2) };
     if st != SiftStatus::Ok {
         return st;
@@ -383,7 +381,7 @@ crate::col::maintenance_request!(ReapBegin { flag0: bool, number0: i64, arg0: *m
 });
 crate::col::maintenance_request!(ReapEnd { arg0: *mut c_void } |cr, _err| {
     let h = unsafe { Box::from_raw(cr.arg0.cast::<HeapDeadRs>()) };
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { sift_host_pg_mcxt_delete(h.scx, &mut eb2) };
     unsafe { crate::col::pg_prim::sift_cpg_slot_drop(h.slot) };
     unsafe { pg::raw::table_index_fetch_end(h.scan, &mut eb2) };

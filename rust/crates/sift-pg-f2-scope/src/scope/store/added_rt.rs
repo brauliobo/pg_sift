@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         let sc = &*sc_ptr;
         let sh = (*(*sc.entity.arg).sc).shape;
         let r_ptr = if hr { rb } else { ptr::null() };
-        let mut ed: SiftScopeEditC = core::mem::zeroed();
+        let mut ed = SiftScopeEditC::default();
         crate::try_status!(sift_rs_f2a_scope_overlay_classify(
             (&raw const sc.meta),
             r_ptr,

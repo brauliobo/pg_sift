@@ -50,7 +50,7 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         let mm = src.monthmap;
         let lo = off.max(mm.raw_off);
         let hi = (off + len).min(mm.raw_off + mm.raw_len);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ =
             crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst, &mut eb);
         if hi > lo {

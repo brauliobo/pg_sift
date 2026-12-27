@@ -130,7 +130,7 @@ pub struct SiftColLaneInfoC {
     pub dict: SiftColDictC,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColZoneC {
     pub min: i64,
     pub max: i64,
@@ -191,7 +191,7 @@ pub struct SiftSrcLeafBufC {
     pub ovf: *mut u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcUnitC {
     pub sb: u32,
     pub nrow: c_int,
@@ -199,7 +199,7 @@ pub struct SiftSrcUnitC {
     pub priv_ptr: *mut c_void,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcZoneC {
     pub min: i64,
     pub max: i64,
@@ -523,7 +523,7 @@ pub struct SiftVexprMaskInC {
     pub valid: *const u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftAggBatchC {
     pub n: u16,
     pub col: *const c_void,

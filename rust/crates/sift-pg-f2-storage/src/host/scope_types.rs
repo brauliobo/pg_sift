@@ -141,7 +141,7 @@ pub struct CSiftLineageFoldBuf {
     pub pad: [u8; 7],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLineageLog {
     pub hdr: crate::f2::storage::compact::xform::ops::CSiftLineageLogHdr,
     pub nevents: u32,
@@ -305,7 +305,7 @@ pub struct CFuseHdr {
 }
 /// C ABI mirror of `SiftScopeDimPlan` (32 bytes, align 8).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeDimPlan {
     pub ndict: u32,
     pub _pad: u32,

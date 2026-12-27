@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     let kv = unsafe { *o.keys.add(key as usize) };
     let mut r_buf = SiftScopeL2RootC::default();
     let r = unsafe { sift_scope_l2_find(&(*o.sc).meta, kv, &mut r_buf) };
-    let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
+    let mut ed = SiftScopeEditC::default();
     unsafe {
         sift_scope_overlay_classify(
             &(*o.sc).meta,
@@ -192,7 +192,7 @@ pub(super) unsafe fn scope_abandon(
         sift_pg_w4_xs_fallback(reason);
         sift_f2s_close_reader(o.sc);
         let _ = sift_pg_mcxt_switch(o.old);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(o.cx, &mut eb);
         if o.heap != o.rel {
             sift_pg_w4_table_close_nolock(o.heap);

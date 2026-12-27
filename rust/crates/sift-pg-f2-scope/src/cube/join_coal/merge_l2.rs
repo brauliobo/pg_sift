@@ -317,70 +317,51 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged native v3 partition cubes",
                     );
                 }
-                let (mut ka, mut km) = (ptr::null_mut(), ptr::null_mut());
-                let (mut kd, mut ke, mut vok) = (ptr::null_mut(), ptr::null_mut(), false);
-                crate::try_status!(sift_rs_f2a_v3_load_cold(
-                    m,
-                    sr.root,
-                    ord,
-                    ptr::null(),
-                    0,
-                    shape,
-                    &mut ka,
-                    &mut km,
-                    &mut kd,
-                    &mut ke,
-                    &mut vok,
-                    err,
-                ));
-                if !vok {
-                    return set_err(
-                        err,
-                        SiftStatus::ErrInvariant,
-                        "scope join L2 merge: damaged native v3 partition cubes",
-                    );
-                }
-                if !ka.is_null() {
-                    let st = scube_merge_inner(all, ka, ptr::null(), err);
-                    sift_scube_free(ka);
-                    pfree(ka);
-                    crate::try_status!(st);
-                }
-                if !km.is_null() {
-                    let st = sift_rs_f2a_smonth_merge(months, shape, km, ptr::null(), err);
-                    sift_smonth_free(km);
-                    pfree(km);
-                    crate::try_status!(st);
-                }
-                if !kd.is_null() {
-                    let mut dst_st = SiftStatus::Ok;
-                    if !days.is_null() {
-                        dst_st = sift_rs_f2a_sday_merge(days, shape, kd, ptr::null(), err);
+                let tables = match load_cold(m, sr.root, ord, &[], shape, err) {
+                    Ok(Some(tables)) => tables,
+                    Ok(None) => {
+                        return set_err(
+                            err,
+                            SiftStatus::ErrInvariant,
+                            "scope join L2 merge: damaged native v3 partition cubes",
+                        );
                     }
-                    sift_sday_free(kd);
-                    pfree(kd);
-                    crate::try_status!(dst_st);
+                    Err(st) => return st,
+                };
+                if !tables.all.is_null() {
+                    crate::try_status!(scube_merge_inner(all, tables.all, ptr::null(), err));
                 }
-                if !ke.is_null() {
-                    let mut est = SiftStatus::Ok;
-                    if (flags & SIFT_SMETA_DUAL_EXCL) != 0 && !excl.is_null() {
-                        est = merge_excl_into(excl, &*ke, shape, err);
-                    }
-                    sift_scube_free(&mut (*ke).all);
-                    sift_smonth_free(&mut (*ke).months);
-                    sift_sday_free(&mut (*ke).days);
-                    pfree(ke);
-                    crate::try_status!(est);
+                if !tables.months.is_null() {
+                    crate::try_status!(sift_rs_f2a_smonth_merge(
+                        months,
+                        shape,
+                        tables.months,
+                        ptr::null(),
+                        err
+                    ));
+                }
+                if !tables.days.is_null() && !days.is_null() {
+                    crate::try_status!(sift_rs_f2a_sday_merge(
+                        days,
+                        shape,
+                        tables.days,
+                        ptr::null(),
+                        err
+                    ));
+                }
+                if !tables.excl.is_null() && (flags & SIFT_SMETA_DUAL_EXCL) != 0 && !excl.is_null()
+                {
+                    crate::try_status!(merge_excl_into(excl, &*tables.excl, shape, err));
                 }
                 continue;
             }
-            let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut c = SiftScopeCubeAccC::default();
             let mut ok = false;
             crate::try_status!(sift_f2a_scope_key_cube(
                 m,
                 sr.root,
                 SIFT_SCOPE_NO_MONTH,
-                c.as_mut_ptr(),
+                &raw mut c,
                 &mut ok,
                 err,
             ));
@@ -391,8 +372,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     "scope join L2 merge: damaged L2 all cube",
                 );
             }
-            let st = scube_merge_inner(all, c.as_ptr(), ptr::null(), err);
-            sift_scube_free(c.as_mut_ptr());
+            let st = scube_merge_inner(all, &raw const c, ptr::null(), err);
+            sift_scube_free(&raw mut c);
             crate::try_status!(st);
             if rr.nmonths > 0 {
                 let dir_off = sift_f2a_l2_month_dir_off(sr.root);

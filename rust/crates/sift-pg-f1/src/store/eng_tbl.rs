@@ -361,7 +361,7 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
             if (*p).col != leaf {
                 continue;
             }
-            let mut t: SiftCTestC = core::mem::zeroed();
+            let mut t = SiftCTestC::default();
             sift_ctest_make(def.cast(), ptr::null_mut(), p, &mut t);
             if t.kind == COL_TEST_RANGE || t.kind == COL_TEST_SET {
                 *lo = (*lo).max(t.lo);

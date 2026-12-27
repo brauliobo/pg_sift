@@ -18,16 +18,14 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_col::rowfile_driver::{RowBuf, RowFileDriver, RowFileHost};
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    static sift_test_col_spool_layer: c_int;
-    static mut sift_test_col_spill_bytes: c_int;
-    static mut sift_test_col_spill_rows: c_int;
-}
+use sift_pg_col::test::gucs;
 #[derive(Debug)]
 struct ContextBuf {
     cx: *mut HostMemCtx,
@@ -88,7 +86,7 @@ impl RowFileHost for PgRowFileHost {
     fn alg(&self) -> i32 {
         #[cfg(feature = "testing")]
         {
-            if unsafe { sift_test_col_spool_layer } == 4 {
+            if gucs::sift_test_col_spool_layer.load(Ordering::Relaxed) == 4 {
                 return c_int::from(SIFT_CC_ALG_NONE);
             }
         }
@@ -313,9 +311,9 @@ pub(crate) unsafe fn order_rowfile_seal(
         if st == SiftStatus::Ok {
             #[cfg(feature = "testing")]
             {
-                sift_test_col_spill_bytes =
-                    sift_test_col_spill_bytes.wrapping_add(sift_rs_rowfile_bytes(rf) as c_int);
-                sift_test_col_spill_rows = sift_test_col_spill_rows.wrapping_add(rows as c_int);
+                gucs::sift_test_col_spill_bytes
+                    .fetch_add(sift_rs_rowfile_bytes(rf) as c_int, Ordering::Relaxed);
+                gucs::sift_test_col_spill_rows.fetch_add(rows as c_int, Ordering::Relaxed);
             }
             #[cfg(not(feature = "testing"))]
             let _ = rows;

@@ -85,7 +85,7 @@ impl MfCreated {
         if !self.staged.is_null() {
             let mut sp = self.staged;
             self.staged = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             unsafe {
                 let _ = sift_mf_pg_spool_op_try(
                     4,
@@ -108,7 +108,7 @@ impl MfCreated {
             unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &self.pending, &mut n) };
         }
         let mut left = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_mf_pg_spool_op_try(2, &mut self.staged, ptr::null_mut(), 0, &mut left, &mut eb)
         };

@@ -10,17 +10,16 @@ use crate::track::{SIFT_COL_FORMAT_TOMBDV, SIFT_TOMB_DELETE, SiftTombC, TrackSeg
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicI64, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_col::settings::sift_col_dead_segments;
 const DV_ROW_INSTR: u64 = 31;
 const DV_GAIN_INSTR: u64 = 6200;
 const DV_MIN_ROWS: u32 = 64;
 const MARKS_CHUNK: usize = 8192;
 const DV_ROUTE_PROBE: u32 = 256;
-#[unsafe(no_mangle)]
-pub static sift_col_dead_segments: AtomicI64 = AtomicI64::new(0);
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DvCutInitC {
     pub flush_at: u32,

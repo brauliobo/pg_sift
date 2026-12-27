@@ -73,7 +73,7 @@ pub struct CSiftScopeLayout {
 }
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeLeg {
     pub rel: u32,
     pub member: i16,
@@ -384,7 +384,7 @@ pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
 pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
 /// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/star/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeUnionProbe {
     pub scope_ix: u32,
     pub scope_ord: i32,

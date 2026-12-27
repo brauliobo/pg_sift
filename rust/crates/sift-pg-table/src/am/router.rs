@@ -7,7 +7,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 use sift_table_am::dispatch::{
     CatalogForgetTarget, TableFormatMajor, catalog_forget_targets, new_file_major,
@@ -15,7 +14,6 @@ use sift_table_am::dispatch::{
 const ACCESS_EXCL_LOCK: i64 = 8;
 use crate::host::sift_new_relation_format_major;
 use sift_pg_base::abi::consts::SIFT_FMT_EMPTY;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::ACL_MAINTAIN;
 unsafe extern "C" {
     static sift_tbl_f1_ops: c_void;

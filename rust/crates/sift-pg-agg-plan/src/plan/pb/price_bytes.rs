@@ -28,7 +28,6 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_plan_ir::PgCostParams;
 const SIFT_WORD_BYTES: f64 = 8.0;
 const SIFT_ITEM_PTR_BYTES: f64 = 6.0;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_ELEM_VATT;
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS};
 const SIFT_RANGE_IMAGE_ROW_OPS: f64 = 6.0;

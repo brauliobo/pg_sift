@@ -363,7 +363,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                         keys += 1;
                         let (payload, mut cnt) = (slot as u32, 1u32);
                         if p.tids {
-                            let mut a: TidAccC = core::mem::zeroed();
+                            let mut a = TidAccC::default();
                             a.seg = seg;
                             a.col = c as c_int;
                             a.pl = p;

@@ -276,7 +276,7 @@ unsafe fn slc_scan_grp(
                 continue;
             }
             let mo = scope_month_of(scale_time(tm[r], t_unit));
-            let mut it: SiftScopeOwnersC = core::mem::zeroed();
+            let mut it = SiftScopeOwnersC::default();
             crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), mem[r], &mut it, err));
             let mut ord = 0u32;
             loop {

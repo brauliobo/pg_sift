@@ -1,6 +1,4 @@
-#[allow(unused_imports)]
 use crate::abi::consts::LOCK_ACCESS_SHARE;
-#[allow(unused_imports)]
 use crate::abi::consts::LOCK_NO;
 use crate::leaves::{access, pg_leaf};
 use crate::names;

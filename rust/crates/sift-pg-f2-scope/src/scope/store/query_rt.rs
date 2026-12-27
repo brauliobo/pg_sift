@@ -157,18 +157,18 @@ pub(crate) unsafe fn sift_f2b_hook_spm_owners(
     m: i64,
     it: *mut CSiftScopeOwners,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_rs_f2a_spm_owners(pm.cast(), m, it.cast::<SiftScopeOwnersC>(), &mut eb) };
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_next(it: *mut CSiftScopeOwners, ord: &mut u32) -> bool {
     let mut has = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_rs_f2a_spm_next(it.cast::<SiftScopeOwnersC>(), ord, &mut has, &mut eb) };
     has
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_key_of(pm: *const c_void, ord: u32) -> i64 {
     let mut key = 0i64;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_rs_f2a_spm_key_of(pm.cast(), ord, &mut key, &mut eb) };
     key
 }

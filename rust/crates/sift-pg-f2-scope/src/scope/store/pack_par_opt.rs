@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
             *ok_out = false;
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (buf_ref, cap_ref) = (&mut *comp_buf, &mut *comp_cap);
         if (clen as usize) > *cap_ref {
             let new_p = if (*buf_ref).is_null() {
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         if raw_len == 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let fallback = |eb: &mut SiftErrBuf| -> Result<(), SiftError> {
             let st = crate::guard::run_ffi(eb, || {
                 sift_rs_f2b_pack_or_reuse_subs(

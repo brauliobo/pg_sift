@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         let _ = sift_host_pg_mcxt_delete(sh_cx, cl_eb.as_mut_ptr());
                         return Ok(());
                     }
-                    let mut part_mem: CSiftMemTracker = core::mem::zeroed();
+                    let mut part_mem = CSiftMemTracker::default();
                     let _ = (crate::host().sift_rs_r3_mem_init)(
                         (&raw mut part_mem).cast(),
                         c"sift agg two shared parts".as_ptr(),

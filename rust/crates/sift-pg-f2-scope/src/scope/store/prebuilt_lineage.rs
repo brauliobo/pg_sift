@@ -412,7 +412,7 @@ pub(crate) use crate::scope::store::lineage::rt::{
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2b_hook_lineage_prune_run(rel, &mut eb) };
     let _ = slice::from_raw_parts::<u8>;
     status_to_err(st, &eb)

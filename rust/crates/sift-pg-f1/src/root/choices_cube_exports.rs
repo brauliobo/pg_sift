@@ -1,5 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use sift_f1_col::choices_logic::{
     ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list, format_choices_notice,
     format_col_caps, select_order_minor, split_auto_paths,
@@ -14,12 +14,7 @@ unsafe fn write_cstr(s: &str, dst: *mut c_char, cap: usize) -> usize {
     }
     need
 }
-unsafe fn opt_cstr<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+use sift_pg_base::guard::opt_cstr;
 pub(crate) unsafe extern "C" fn sift_rs_ch_kind_bit(kind: *const c_char) -> c_int {
     choice_kind_bit(unsafe { opt_cstr(kind) }.unwrap_or(""))
 }

@@ -10,9 +10,9 @@ pub unsafe fn sift_rs_granule_strs_range(
     out: *mut CStrCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let to = if all_rows { cr.nrows } else { to_in };
         let k0 = sift_chunk_rank(cr, from);
         let k1 = if to == cr.nrows {
@@ -23,7 +23,7 @@ pub unsafe fn sift_rs_granule_strs_range(
         let span = (k1 - k0).max(1) as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
         let mut l_arr: Vec<u32> = vec![0u32; span];
-        let mut seb = SiftErrBuf::zeroed();
+        let mut seb = SiftErrBuf::default();
         let sst = sift_f2d_gran_chunk_strs_try(
             cr,
             k0,
@@ -55,9 +55,7 @@ pub unsafe fn sift_rs_granule_strs_range(
             }
         }
         sift_chunk_release_strs(cr);
-        if sst != SiftStatus::Ok {
-            return Err(err_from_buf(sst, &seb));
-        }
+        sift_pg_base::pg::error::check_status(sst, &seb)?;
         Ok(())
     }
 }
@@ -73,9 +71,9 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-            sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-            let cr = c.assume_init_mut();
+            let mut c = CChunk::default();
+            sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+            let cr = &mut c;
             let ref_enc = (*cr.ref_).enc;
             let res = (|| -> Result<(), sift_host::SiftError> {
                 if cr.enc != SIFT_CENC_ALL_NULL
@@ -128,9 +126,9 @@ pub unsafe fn sift_rs_granule_chunk_len(
             *len_out = c_int::from((*vr.hdr).nrows);
             return Ok(());
         }
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let nrows = cr.nrows;
         sift_chunk_close(cr);
         *len_out = nrows;
@@ -159,9 +157,9 @@ pub unsafe fn sift_rs_granule_tags(
             *n_out = n;
             return Ok(());
         }
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let n = cr.nrows;
         ptr::write_bytes(tag, 0, n.max(0) as usize);
         if !cr.exc.is_null() {
@@ -210,19 +208,17 @@ pub fn exc_payload_one(
     col: c_int,
     i: c_int,
 ) -> Result<(*const c_char, u32), SiftError> {
-    let mut er: CExcReader = unsafe { core::mem::zeroed() };
+    let mut er = CExcReader::default();
     let mut len = 0u32;
     let mut p = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p)
         })
     };
     unsafe { sift_exc_reader_close(&mut er) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok((p, len))
 }
 #[allow(clippy::too_many_arguments)]
@@ -314,7 +310,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
         }
         let mut pay = er_ref.payloads.add(p0 as usize);
         if (er_ref.chunk.owned & SIFT_CHUNK_OWN_RAW) != 0 {
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let copy = sift_f2d_scope_alloc(plen as usize, false, &mut aeb).cast::<u8>();
             if copy.is_null() {
                 return Err(oom_err());
@@ -371,8 +367,8 @@ pub unsafe fn sift_rs_granule_visit_wide(
             }
             let mut ntag: c_int = 0;
             sift_rs_granule_tags(v, c, tag.as_mut_ptr(), &mut ntag)?;
-            let mut er = core::mem::MaybeUninit::<CExcReader>::zeroed();
-            let er_ref = er.assume_init_mut();
+            let mut er = CExcReader::default();
+            let er_ref = &mut er;
             let visit_res = (|| -> Result<(), sift_host::SiftError> {
                 for r in r0..r1 {
                     if tag[r as usize] == SIFT_COLTAG_WIDE_BLOB {

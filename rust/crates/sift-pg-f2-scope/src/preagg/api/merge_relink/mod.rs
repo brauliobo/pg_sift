@@ -465,7 +465,7 @@ unsafe fn merge_lookup_parts(
         if gmap.is_null() {
             return false;
         }
-        let mut srcs = MaybeUninit::<CMergeLookupSources>::zeroed().assume_init();
+        let mut srcs = CMergeLookupSources::default();
         let gstate = host_alloc_bytes((ng as usize) * size_of::<c_int>(), false).cast::<c_int>();
         let mut lplan = MaybeUninit::<CMergeLookupPlan>::zeroed().assume_init();
         let (mut all_base_ref, mut any_base_ref, mut ok) = (true, false, false);

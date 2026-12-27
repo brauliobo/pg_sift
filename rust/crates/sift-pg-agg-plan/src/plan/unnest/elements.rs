@@ -528,11 +528,9 @@ pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
             }
             let mut ctx = ElemReadsCtx { p, in_short: 0 };
             let mut st = SiftStatus::Ok;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let out = elem_reads_mut_cb(e, (&raw mut ctx).cast(), &mut st, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             Ok(out)
         })
     }

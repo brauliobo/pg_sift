@@ -48,7 +48,7 @@ use crate::dml::leaf::{
 #[inline]
 unsafe fn tomb_hot_pred(tomb: *const c_void, key: u64, pred: *mut u64) -> bool {
     let mut ok = false;
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             crate::tomb::runtime::sift_rs_f1_tomb_hot_pred(tomb.cast(), key, pred, &mut ok)

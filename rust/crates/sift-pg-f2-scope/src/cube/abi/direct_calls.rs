@@ -215,42 +215,6 @@ pub(crate) unsafe fn sift_f2a_pck2_pairmap(
 ) -> SiftStatus {
     unsafe { crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(sec.cast(), out, err) }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2a_pcontrib_fold_cold_l1(
-    old: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    dirty_parts: *const u64,
-    ndirty_parts: u32,
-    shape: SiftScopeShapeC,
-    fold_cubes: bool,
-    fold_days: bool,
-    dual: bool,
-    kept_all: *mut *mut SiftScopeCubeAccC,
-    kept_months: *mut *mut SiftScopeMonthTableC,
-    kept_days: *mut *mut SiftScopeDayTableC,
-    kept_excl: *mut *mut SiftKeyExclC,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::dirty::repair::sift_rs_f2a_pcontrib_fold_cold_l1(
-            old,
-            r,
-            dirty_parts,
-            ndirty_parts,
-            shape,
-            fold_cubes,
-            fold_days,
-            dual,
-            kept_all,
-            kept_months,
-            kept_days,
-            kept_excl,
-            ok_out,
-            err,
-        )
-    }
-}
 pub(crate) use crate::f2::cube::emit::sift_rs_f2a_put_refs as sift_f2a_put_refs;
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;
 pub(crate) use crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_ensure_excl as sift_f2a_sbld_ensure_excl;

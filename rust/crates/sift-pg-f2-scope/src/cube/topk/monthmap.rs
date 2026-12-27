@@ -144,9 +144,7 @@ unsafe fn monthmap_implicit_months(
         let nc = if cells { u32::from(r.nmonths) } else { 0 };
         let mut ord = u32::MAX;
         let st = sift_f2a_scope_root_ordinal(m, ptr::from_ref(r).cast::<c_void>(), &mut ord, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let mut excl = ptr::null_mut();
         let mut ne = 0u32;
         if ord != u32::MAX {

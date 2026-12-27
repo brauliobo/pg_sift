@@ -106,7 +106,7 @@ unsafe extern "C" {
 fn csc_op20(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { bm25a_leaf_cscan(20, &mut a, &mut eb) };
     check_st(st, &eb);
     a
@@ -337,7 +337,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
     unsafe {
         guarded_call(|| {
             let h = &mut *pg_handles.cast::<CScanHead>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let nw = csc_op20(4, |a| {
                     a.p[0] = node;

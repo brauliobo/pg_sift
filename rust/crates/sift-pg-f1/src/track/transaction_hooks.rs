@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
             }
         }
         if vmbuf != 0 {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = pg::raw::maint_release_buffer(vmbuf, &mut eb2).0;
         }
         out_st
@@ -515,7 +515,7 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     crate::try_status!(unsafe { sift_rs_col_hear_find(index, ctid, &mut trigs, eb) });
     let mut plan = HearPlanC::default();
     let st = unsafe { sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast(), eb) };
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { pg::raw::list_free_deep(trigs, &mut eb2).0 };
     if st == SiftStatus::Ok {
         unsafe { *out_needed = !plan.bad && !plan.make.is_null() && plan.enable.is_null() };

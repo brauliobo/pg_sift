@@ -307,7 +307,7 @@ pub unsafe fn sift_proj_part_meets_pend(
 }
 /// C-ABI mirror of `SiftDepsRefRec` in `src/col/f2/ffi.h` (56 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDepsRefRec {
     pub fk: i64,
     pub key: [*const c_char; 2],
@@ -318,7 +318,7 @@ pub struct SiftDepsRefRec {
 const _: () = assert!(core::mem::size_of::<SiftDepsRefRec>() == 56);
 /// C-ABI mirror of `SiftDepsRefIter` in `src/col/f2/ffi.h` (56 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDepsRefIter {
     pub ptr: *const u8,
     pub end: *const u8,

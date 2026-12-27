@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #[cfg(feature = "host-pg")]
 pub mod pairs;
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};

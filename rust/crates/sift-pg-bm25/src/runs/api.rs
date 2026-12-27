@@ -11,7 +11,7 @@ fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
 pub unsafe extern "C" fn runs_post_read(arg: *mut c_void, dst: *mut u8, cap: usize) -> usize {
     unsafe {
         let mut n = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_runs_post_read(arg.cast::<CRunReader>(), dst, cap, &mut n, &mut eb);
         raise_if_err(st, &eb);
         n

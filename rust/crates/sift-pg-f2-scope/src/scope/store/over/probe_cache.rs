@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         };
         let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
         let mut cube_copy: *mut c_void = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         gone_ensure_registered();
         if !sift_cache_room(need_bytes) {
             return Ok(());

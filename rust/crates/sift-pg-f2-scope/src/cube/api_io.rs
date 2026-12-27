@@ -1,7 +1,6 @@
 use super::abi::*;
 use super::route_api::{rs_out, rs_void};
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostMemCtx;
 pub unsafe extern "C" fn sift_scpool_stream_and_close(
@@ -175,10 +174,9 @@ pub(crate) unsafe fn sift_spm_member_at(
     pos: u32,
 ) -> SiftScopeMemberSpanC {
     unsafe {
-        rs_out(
-            MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
-            |o, eb| crate::f2::cube::pairmap::sift_rs_f2a_spm_member_at(pm, pos, o, eb),
-        )
+        rs_out(SiftScopeMemberSpanC::default(), |o, eb| {
+            crate::f2::cube::pairmap::sift_rs_f2a_spm_member_at(pm, pos, o, eb)
+        })
     }
 }
 pub(crate) unsafe fn sift_spm_ordinal_at(pm: *const SiftScopePairMapC, pos: u64) -> u32 {

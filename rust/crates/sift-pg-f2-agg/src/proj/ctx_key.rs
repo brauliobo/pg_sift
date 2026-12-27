@@ -55,7 +55,7 @@ pub struct CSiftAggProjSource {
 }
 /// C-ABI mirror of `SiftAggBaseParts` prefix/layout (`src/col/f2/agg/proj/ffi.h`, 104 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggBaseParts {
     pub part: *mut CSiftPartDesc,
     pub part_id: *mut u32,
@@ -103,7 +103,6 @@ use crate::proj::host::{
     sift_r3_pg_proj_key_meta, sift_r3_pg_proj_part_missing_err, sift_r3_pg_proj_plan_rest_rows,
     sift_r3_pg_proj_rest_stage_and_slabs,
 };
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::pg::externs::sift_f2e_pg_collation_deterministic;
 fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
     unsafe {

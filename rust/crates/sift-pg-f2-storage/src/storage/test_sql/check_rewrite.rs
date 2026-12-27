@@ -90,7 +90,7 @@ fn rewrite_dicts_unsorted(
     let mut blob_len = 0usize;
     let mut blob_cap = 0usize;
     let mut used_dict = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     check_st(
         unsafe {
             crate::guard::run_ffi(&mut eb, || {

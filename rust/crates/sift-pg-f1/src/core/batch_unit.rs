@@ -103,7 +103,7 @@ fn unit_emit(
                     0
                 } else {
                     let ddict = *dst.dict.add(col);
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let code =
                         sift_rs_cdict_intern(ddict, sptr.cast::<c_char>(), key as u32, &mut eb);
                     if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
@@ -187,7 +187,7 @@ fn unit_emit(
                     );
                     return Ok(());
                 }
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let code = sift_rs_cdict_intern(ddict, s, slen, &mut eb);
                 if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
                     return Err(SiftError::from_err_buf(
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             let mut keys = vec![0u64; (vr.nrows as usize).max(1)];
             if !rows.is_null() {
                 let mut some = vec![0u64; (m as usize) + 1];
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_rs_cunit_row_keys(v, sb, rows, m, some.as_mut_ptr(), &mut eb);
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     keys[r as usize] = some[j];
                 }
             } else {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_rs_cunit_keys(v, sb, keys.as_mut_ptr(), &mut eb);
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 }
                 let l = &mut lf[col];
                 let mut present = false;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_rs_cunit_chunk(v, col as i32, &mut l.c, &mut present, &mut eb);
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     && !l.inl
                 {
                     let mut some = vec![0i64; (m as usize).max(1)];
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = sift_rs_cchunk_decode_sel(&l.c, rows, m, some.as_mut_ptr(), &mut eb);
                     if st != SiftStatus::Ok {
                         return Err(SiftError::from_err_buf(st, &eb));

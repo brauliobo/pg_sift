@@ -377,7 +377,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
         );
         let changed = need_meta || !sift_col_delta_watch_matches(&watch, entry, anchor);
         if changed {
-            let mut r = core::mem::MaybeUninit::<CSiftColDeltaWatchRead>::zeroed().assume_init();
+            let mut r = CSiftColDeltaWatchRead::default();
             let prune = CSiftColDeltaPrune {
                 part_gen: tr.part_gen,
                 granule_lo: tr.granule_id,

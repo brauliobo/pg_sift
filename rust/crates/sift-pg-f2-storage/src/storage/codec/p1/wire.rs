@@ -140,7 +140,7 @@ pub(crate) unsafe fn rb_ctx_create_named(
     parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let cx = unsafe { sift_r3_rb_ctx_create(parent, name.as_ptr(), &mut eb) };
     if cx.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -359,7 +359,7 @@ fn encode_str_dict_sec(
         len: 0,
     };
     let mut from = 0u32;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     while from < d.n {
         unsafe {
             let cnt = SIFT_DICTS_CHUNK.min(d.n - from);
@@ -402,9 +402,7 @@ fn encode_str_dict_sec(
             let r: Result<(), SiftError> = (|| {
                 sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
                 let st2 = sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64, &mut eb);
-                if st2 != SiftStatus::Ok {
-                    return Err(err_from_buf(st2, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st2, &eb)?;
                 host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
                 Ok(())
             })();

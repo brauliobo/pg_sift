@@ -28,7 +28,7 @@ use crate::table::host_helpers::host_alloc;
 use crate::wbuf::batches::sift_rs_cwbuf_inserted_since;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
             let f: *mut c_void = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
                 sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output)
             })?;
-            let mut row: SiftColRowC = MaybeUninit::zeroed().assume_init();
+            let mut row = SiftColRowC::default();
             let step = (|| -> Result<(), SiftError> {
                 for &ba in sift_pg_base::guard::opt_slice(batches, nbatches.max(0) as usize) {
                     let nrows = (*ba).nrows;
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
             }
             return Ok(());
         }
-        let mut row: SiftColRowC = MaybeUninit::zeroed().assume_init();
+        let mut row = SiftColRowC::default();
         let res = (|| -> Result<(), SiftError> {
             for r in 0..nr {
                 sift_cbatch_row(batch, r, &mut row);

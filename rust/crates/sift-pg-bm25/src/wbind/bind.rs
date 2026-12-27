@@ -572,9 +572,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 err,
             );
             scan_res?;
-            if st_fin != SiftStatus::Ok {
-                return Err(st_fin);
-            }
+            st_fin.into_result()?;
             ndocs += rn;
             sum_dl += rsum;
         }

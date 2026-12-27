@@ -280,11 +280,9 @@ unsafe extern "C" fn elem_cols_mut_cb(
 unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut st = SiftStatus::Ok;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut_clause = elem_cols_mut_cb(clause, p, &mut st, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(crate::guard::err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let pv = agg_plan_view(p)?;
         {
             let mut r1 = requests::VectorExpr::default();

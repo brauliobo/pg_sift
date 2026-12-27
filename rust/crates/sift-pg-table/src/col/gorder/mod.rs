@@ -296,11 +296,11 @@ unsafe fn build_block(
             sink_len += cb.len() as u64;
             if sink_mem.len() >= mem_limit {
                 if sink_file.is_null() {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let _ = sift_host_buffile_create_temp(false, &mut sink_file, &mut eb);
                 }
                 if !sink_file.is_null() {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let _ = sift_host_buffile_write(
                         sink_file,
                         sink_mem.as_ptr(),
@@ -338,7 +338,7 @@ unsafe fn build_block(
         let _ = si_append(head_si, &head_bytes);
         let last_si = if !sink_file.is_null() {
             if !sink_mem.is_empty() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let _ =
                     sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
             }

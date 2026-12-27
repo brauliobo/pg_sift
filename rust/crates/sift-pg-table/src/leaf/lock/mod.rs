@@ -58,9 +58,7 @@ use crate::host::{
     dsm_host_code_id as sift_dsm_host_code_id, sift_r3_host_horizon_removable,
     sift_r3_host_rel_lock_id, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete,
 };
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FAST_SHARDS;
 #[repr(C)]
 struct CTmFailureData {
@@ -147,7 +145,6 @@ unsafe extern "C" {
     fn sift_mx_lowered(s: *const CSiftMxMembers, xid: u32, keep_mode: c_int) -> u32;
     fn sift_f2_pg_lw_init(lock: *mut c_void, tr: c_int);
 }
-#[allow(unused_imports)]
 use sift_pg_base::pg::externs::sift_shm_first;
 thread_local! {
     static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -546,7 +543,7 @@ pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftE
     lock_op(10, &mut io)?;
     m.n = io.i0 as c_int;
     if m.n > 0 {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let raw = unsafe {
             sift_host_alloc(
                 ptr::null_mut(),

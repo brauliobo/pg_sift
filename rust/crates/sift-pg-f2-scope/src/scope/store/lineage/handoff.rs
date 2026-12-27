@@ -48,7 +48,7 @@ pub struct CSiftHandoffAffPart {
     pub pad: u32,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CLineageHandoffOut {
     pub ok: bool,
     pub any_remapped: bool,

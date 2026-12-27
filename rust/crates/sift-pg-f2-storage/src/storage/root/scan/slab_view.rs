@@ -77,7 +77,7 @@ unsafe fn keep_rows(
             nrows,
         };
         let raw = Box::into_raw(Box::new((key, rb))).cast::<c_void>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_host_mcxt_register_cb(mcxt, forget_slab_rows_cb, raw, &mut eb);
         if st != SiftStatus::Ok {
             drop(Box::from_raw(raw.cast::<(SlabKey, *mut c_void)>()));
@@ -119,14 +119,12 @@ pub unsafe extern "C" fn sift_f2_slab_part(
             run_ffi(eb, || {
                 let dr = &*d;
                 let kept = kept_rows(rel, dr, u64::from(part_id));
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let (rb, copy_first) = if !kept.is_null() {
                     (kept, true)
                 } else {
                     let st = sift_f2s3_slab_gate_reread_try(&mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     let mut rb_ptr = ptr::null_mut();
                     let mut nrows: c_int = 0;
                     let st = sift_f2s3_slab_read_try(
@@ -140,9 +138,7 @@ pub unsafe extern "C" fn sift_f2_slab_part(
                         &mut nrows,
                         &mut ceb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     (rb_ptr, false)
                 };
                 let mut made: CSiftPartDesc = zeroed();
@@ -157,9 +153,7 @@ pub unsafe extern "C" fn sift_f2_slab_part(
                     &mut part,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if part.is_null() {
                     return Err(SiftError::Serialization {
                         msg: format!("the micro-slab of partition {part_id} is gone"),
@@ -183,7 +177,7 @@ unsafe fn slab_desc_read_impl(
         let caller = sift_f2s3_chk_mcxt_switch(mcxt);
         let mut rb = ptr::null_mut();
         let mut nrows: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_slab_read_try(
             rel, store, e.part_id, l0_head, -1, 0, &mut rb, &mut nrows, &mut eb,
         );
@@ -200,18 +194,14 @@ unsafe fn slab_desc_read_impl(
         let mut scratch = ptr::null_mut();
         let st =
             sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let old = sift_f2s3_chk_mcxt_switch(scratch);
         let mut part = ptr::null_mut();
         let st =
             sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part, &mut eb);
         sift_f2s3_chk_mcxt_switch(old);
         pg_mcxt_delete(scratch);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         keep_rows(rel, e.part_id, l0_head, nrows as u64, rb, mcxt)?;
         d.header_blk = l0_head;
         d.ext_flags |= SIFT_PART_EXT_SLAB;
@@ -259,7 +249,7 @@ unsafe fn slab_view_impl(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (*snap).tails.is_null() {
             let st = sift_f2s3_slab_hydrated_try(
                 rel,
@@ -270,9 +260,7 @@ unsafe fn slab_view_impl(
                 &mut snap,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         let sr = &*snap;
         let npart = usize::try_from(sr.npartitions).unwrap_or(0);
@@ -353,12 +341,10 @@ pub unsafe fn view_matching_res(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     unsafe {
-        let mut ceb = SiftErrBuf::zeroed();
+        let mut ceb = SiftErrBuf::default();
         let mut snap = ptr::null();
         let st = sift_f2s3_slab_hydrated_try(rel, mcxt, match_fn, arg, true, &mut snap, &mut ceb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &ceb));
-        }
+        sift_pg_base::pg::error::check_status(st, &ceb)?;
         let caller = sift_f2s3_chk_mcxt_switch(mcxt);
         let vres = slab_view_impl(rel, store, snap, mcxt);
         sift_f2s3_chk_mcxt_switch(caller);
@@ -399,7 +385,7 @@ pub unsafe extern "C" fn sift_f2_parallel_view(
         }
         pg_rs_call_out(rel, ptr::null(), |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let mut snap = ptr::null();
                 let st = sift_f2s3_slab_hydrated_try(
                     rel,
@@ -410,9 +396,7 @@ pub unsafe extern "C" fn sift_f2_parallel_view(
                     &mut snap,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let npart = usize::try_from((*snap).npartitions).unwrap_or(0);
                 let (mut saw_slab, mut unflushed) = (false, false);
                 for i in 0..npart {
@@ -426,9 +410,7 @@ pub unsafe extern "C" fn sift_f2_parallel_view(
                             &mut ok,
                             &mut ceb,
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &ceb)?;
                         if !ok {
                             unflushed = true;
                         }
@@ -445,9 +427,7 @@ pub unsafe extern "C" fn sift_f2_parallel_view(
                         &mut snap2,
                         &mut ceb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     *out = if unflushed {
                         slab_view_impl(rel, store, snap2, mcxt)?
                     } else {

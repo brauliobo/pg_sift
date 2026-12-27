@@ -1,8 +1,5 @@
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_POINT_ROWS_MAX;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_TIER_COLD_L2;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_TIER_WARM_L1;
 use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::types::StringInfoDataC;
@@ -69,7 +66,7 @@ fn encode_and_open(
     compress_alg: i32,
 ) -> Result<EncodedGranule, SiftError> {
     unsafe {
-        let mut gin: CGranuleIn = MaybeUninit::zeroed().assume_init();
+        let mut gin = CGranuleIn::default();
         gin.nrows = tids.len() as c_int;
         gin.ncols = 1;
         gin.tid = tids.as_ptr();
@@ -87,11 +84,11 @@ fn encode_and_open(
             cursor: 0,
         };
         host_result!(sift_cpg_strinfo_init((&raw mut out).cast()))?;
-        let mut desc = MaybeUninit::<CGranuleDesc>::zeroed();
+        let mut desc = CGranuleDesc::default();
         let enc_res = sift_pg_base::host_result!(sift_rs_granule_encode(
             (&raw mut out).cast(),
             &gin,
-            desc.as_mut_ptr()
+            (&raw mut desc)
         ));
         if let Err(e) = enc_res {
             sift_cpg_pfree(out.data.cast());
@@ -104,7 +101,7 @@ fn encode_and_open(
             sift_cpg_pfree(out.data.cast());
             v
         };
-        let desc_val = desc.assume_init();
+        let desc_val = desc;
         let mut view = MaybeUninit::<CGranuleView>::zeroed();
         sift_rs_granule_open(
             raw.as_ptr().cast(),
@@ -300,7 +297,7 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
                 };
             }
         }
-        let mut col: CColIn = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut col = CColIn::default();
         col.kind = if is_str {
             SIFT_CELL_STR as i32
         } else {
@@ -394,7 +391,7 @@ fn point_case_failures(
                 }
             }
         }
-        let mut col: CColIn = MaybeUninit::zeroed().assume_init();
+        let mut col = CColIn::default();
         col.kind = match kind {
             0 => SIFT_CELL_INT as i32,
             1 => SIFT_CELL_F8 as i32,

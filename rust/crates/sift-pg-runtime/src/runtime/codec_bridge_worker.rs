@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
         (*c).lazy_len = len;
         (*c).lazy_nrows = nrows;
         let mut rs = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_cc_open(blob, len, verify, true, nrows, &mut rs, &mut eb);
         if !st.is_ok() {
             fill_worker_err(err, st, &eb);
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
 ) -> bool {
     unsafe {
         ptr::write_bytes(err, 0, 1);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut total = 0u32;
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_cc_strs_bytes(blob, len, n, &mut total));
         if !st.is_ok() {
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
     unsafe {
         ptr::write_bytes(err, 0, 1);
         let mark = (*a).used;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_cc_decode_bits(blob, len, nbits, words, &mut eb);
         if !st.is_ok() {
             fill_worker_err(err, st, &eb);
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
 unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut CSiftShredSpec {
     unsafe {
         let mut spec = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_shred_spec_parse(text, one_level, &mut spec, &mut eb);
         if !st.is_ok() {
             if eb.msg[0] == 0 {

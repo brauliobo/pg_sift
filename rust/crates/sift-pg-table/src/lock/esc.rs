@@ -26,11 +26,9 @@ const SIFT_ESC_FLAG_ACTIVE: u8 = 1 << 0;
 const SIFT_ESC_FLAG_PREPARED: u8 = 1 << 1;
 const SIFT_LOCK_REL_KEY_BLKNO: u32 = 0xFFFF_D000;
 const SIFT_LOCK_PART_KEY_BASE: u32 = 0xFFFF_D001;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_LOCK_PART_ESC_SLOTS;
 const SIFT_LOCK_REL_BULK_BLKNO: u32 = 0xFFFF_E000;
 const SIFT_LOCK_PART_ESC_BASE: u32 = 0xFFFF_E001;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
 pub const SIFT_F2_ROW_2PC_LOCK_BLKNO: u32 = 0xFFFF_F810;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;

@@ -34,7 +34,7 @@ pub struct SiftConnProbeC {
     pub seen: *mut c_void,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SiftConnProbeScanC {
     pub heap: *mut HostRel,
     pub idx: *mut HostRel,
@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
                 }
             }
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = pg::raw::table_close(heap.cast(), &mut eb2).0;
         out_st
     }
@@ -590,7 +590,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
             }
             n += 1;
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0;
         if out_st == SiftStatus::Ok {
             *nrows_out = n;

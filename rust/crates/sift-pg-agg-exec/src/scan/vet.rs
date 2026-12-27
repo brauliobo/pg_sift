@@ -124,9 +124,7 @@ unsafe fn prefetch_to(
     while pf < dirty.len() && nblocks > 0 {
         if pf == 0 || dirty[pf].blk != dirty[pf - 1].blk {
             let st = unsafe { sift_r3_vet_prefetch_block(heap, dirty[pf].blk, err) };
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             nblocks -= 1;
         }
         pf += 1;

@@ -11,9 +11,7 @@ unsafe extern "C" {
     pub fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
     pub fn heap_freetuple(htup: *mut c_void);
 }
-#[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::list_free;
-#[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::sift_tbl_is_table;
 #[inline]
 pub fn sift_db_has_extension() -> bool {

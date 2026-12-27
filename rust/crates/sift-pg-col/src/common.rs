@@ -22,13 +22,10 @@ use crate::{
 };
 
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_NUM64;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_ENC_FRAMED;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_ENC_MASK;
 #[cfg(feature = "host-pg")]
 pub const SIFT_SCOPE_JOURNALS: usize = 3;
@@ -59,9 +56,7 @@ pub unsafe fn init_strinfo(
     };
     // SAFETY: `s` is valid writable storage for `StringInfoData`.
     let st = unsafe { sift_cpg_strinfo_init((&raw mut s).cast(), err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(s)
 }
 
@@ -87,9 +82,7 @@ pub unsafe fn palloc_array<T>(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(arr.cast::<T>())
 }
 
@@ -106,9 +99,7 @@ pub unsafe fn try_open_rel_op(
     let mut c_res = ptr::null_mut();
     let st =
         unsafe { access::sift_cm_try_open(u64::from(relid), i64::from(lockmode), &mut c_res, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(c_res)
 }
 
@@ -137,9 +128,7 @@ pub unsafe fn resolve_scope_rel(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(oc_res as u32)
 }
 
@@ -155,9 +144,7 @@ pub unsafe fn rel_index_oids(
     let mut lc_i1: i64 = 0;
     let mut lc_p1 = ptr::null_mut();
     let st = unsafe { access::sift_cm_index_oids(rel.cast(), &mut lc_p1, &mut lc_i1, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((lc_p1.cast::<u32>(), lc_i1 as usize))
 }
 
@@ -172,15 +159,11 @@ pub unsafe fn col_ops_for_index(
 ) -> Result<*const c_void, SiftStatus> {
     let mut c_res: u64 = 0;
     let st = unsafe { access::sift_cm_major(index.cast(), &mut c_res, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let mut ops = ptr::null();
     // SAFETY: resolves static ops table for format major.
     let st = unsafe { crate::host::table::sift_rs_col_ops_of_major(c_res as u16, &mut ops, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(ops)
 }
 
@@ -202,9 +185,7 @@ pub unsafe fn arg_cstr_opt(
     let mut s = ptr::null_mut();
     // SAFETY: extracts non-null text arg as C string.
     let st = unsafe { sift_cpg_arg_cstr(fcinfo, argno, &mut s, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(s)
 }
 

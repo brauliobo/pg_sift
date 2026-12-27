@@ -336,7 +336,7 @@ pub unsafe fn vis_begin_init(
         sift_xid_cache_init(&mut vr.xc, snap);
         vr.snap_xmin = sift_vis_snap_xmin(snap);
         let mut ser = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 0, &mut ser, &mut eb);
         vr.serializable = ser;
         let stype = snap_type_of(snap);

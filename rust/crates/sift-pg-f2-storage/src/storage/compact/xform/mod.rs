@@ -50,7 +50,7 @@ pub struct CSiftTransformDirHdr {
 const _: () = assert!(size_of::<CSiftTransformDirHdr>() == 16);
 /// C-ABI mirror of `SiftTransformRootView` (`src/col/f2/journal.h`, 96 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformRootView {
     pub root: CSiftTransformRoot,
     pub dir_hdr: CSiftTransformDirHdr,

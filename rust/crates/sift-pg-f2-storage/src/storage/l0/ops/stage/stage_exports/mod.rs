@@ -108,22 +108,18 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
     unsafe {
         {
             let _f = || {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 if kind == 1 {
                     let list: Vec<*mut sift_abi::HostTransactionStage> =
                         STAGES.with(|c| c.borrow().clone());
                     let rc = sift_r3_stg_push_active_snap_try(&mut eb);
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                     let res = (|| -> Result<(), SiftError> {
                         for st in list {
                             let mut rel = ptr::null_mut();
                             if stage_holds(st) {
                                 let rc = sift_r3_stg_stage_rel_open_try(st, &mut rel, &mut eb);
-                                if rc != SiftStatus::Ok {
-                                    return Err(err_from_buf(rc, &eb));
-                                }
+                                sift_pg_base::pg::error::check_status(rc, &eb)?;
                             }
                             let step =
                                 if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
@@ -185,7 +181,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                 let list: Vec<*mut sift_abi::HostTransactionStage> =
                     STAGES.with(|c| c.borrow().clone());
                 let parent = if is_commit { parent_subid } else { 0 };
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 for st in list {
                     if *st_sub_max_mut(st) >= my_subid {
                         sift_r3_stg_note_sub_scan();
@@ -207,9 +203,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                                 &mut dropped,
                                 &mut eb,
                             );
-                            if rc != SiftStatus::Ok {
-                                return Err(err_from_buf(rc, &eb));
-                            }
+                            sift_pg_base::pg::error::check_status(rc, &eb)?;
                             if dropped > 0 {
                                 sift_stage_part_changed(st, p);
                                 sift_stage_tid_invalidate(st);
@@ -237,9 +231,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                             parent_subid,
                             &mut eb,
                         );
-                        if rc != SiftStatus::Ok {
-                            return Err(err_from_buf(rc, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(rc, &eb)?;
                     }
                 }
                 Ok(())

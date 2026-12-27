@@ -428,7 +428,6 @@ pub struct CTwoLookupValidation {
     pub snapshot: *mut sift_abi::HostSnap,
     pub cache: *mut c_void,
 }
-#[allow(unused_imports)]
 pub use crate::preagg::core::abi::CSiftAggPgItem;
 pub use crate::preagg::core::abi::{CSiftPreaggCubeStats, CSiftPreaggStored};
 pub use sift_pg_agg_exec::two::cohorts::CSiftTwoSharedArm;

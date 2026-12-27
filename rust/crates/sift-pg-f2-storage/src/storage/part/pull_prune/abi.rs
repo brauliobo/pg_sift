@@ -70,7 +70,7 @@ pub struct CSiftF2PullStats {
 }
 /// C-ABI mirror of `SiftCfiltPred` (`src/col/granule/filter.h`, 192 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCfiltPred {
     pub def: *const CColDef,
     pub pred: *const CColPred,
@@ -101,7 +101,7 @@ pub struct CSiftDaymask {
 pub use sift_abi::ffi::CSiftArrayLayout;
 /// C-ABI mirror of `SiftColPrune` (`src/col/api/source.h`, 104 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColPrune {
     pub preds: *const CColPred,
     pub npreds: c_int,
@@ -127,7 +127,7 @@ pub struct CSiftColPrune {
     pub safe_hi: i64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLazyGranule {
     pub part: *const CSiftPart,
     pub gd: CGranuleDesc,

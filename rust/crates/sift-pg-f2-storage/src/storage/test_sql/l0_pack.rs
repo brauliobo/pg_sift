@@ -144,7 +144,7 @@ pub fn sql_spec_owns_declarations(
         host_call(110, &mut sc)?;
         let f2rel = sc.p[1].cast::<CSiftF2Rel>();
         let mut stage_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_stage_get(
             rel.raw(),
             (&raw const (*f2rel).spec).cast(),
@@ -166,7 +166,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
         let mut stage_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb);
         check_st(st, &eb)?;
         let n = arg_i32(fcinfo, 1)?;
@@ -203,7 +203,7 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let l0_head = part_l0_head_rs(rel.raw(), e)?;
         if l0_head != INVALID_BLOCK_NUMBER {
             let mut is_dir = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe {
                 crate::guard::run_ffi(&mut eb, || {
                     sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir)
@@ -266,7 +266,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
             return Ok(SqlRet::Null);
         }
         let mut walked = CChainStamp::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)
         });
@@ -450,7 +450,7 @@ pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         };
         let nblocks = crate::f2::storage::test_sql::host::rel_info(rel.raw(), false)?.nblocks;
         let mut tail_blk = INVALID_BLOCK_NUMBER;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_fsm_walk_list(
                 rel.raw(),

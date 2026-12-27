@@ -9,7 +9,7 @@ use sift_bm25::runs::{
 use sift_host::SiftError;
 #[inline]
 fn try_cb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     if st != SiftStatus::Ok {
         return Err(SiftError::from_err_buf(st, &eb));
@@ -81,7 +81,7 @@ impl RunSamplesAdapter<'_> {
             self.left[ri] -= 1;
             let io = &mut self.ios[ri];
             io.nsmp += 1;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let tlen = io_get_varint_rs(io, &mut eb)
                 .map_err(|st| SiftError::from_err_buf(st, &eb))? as usize;
             if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
@@ -108,7 +108,7 @@ impl RunSamplesAdapter<'_> {
 }
 impl SampleStreamHost for RunSamplesAdapter<'_> {
     fn init_run(&mut self, run_idx: usize) -> Result<(u64, u64, Option<SampleHead>), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let left = unsafe { io_get_varint_rs(&mut self.ios[run_idx], &mut eb) }
             .map_err(|st| SiftError::from_err_buf(st, &eb))?;
         let end = unsafe { io_get_varint_rs(&mut self.ios[run_idx], &mut eb) }
@@ -131,7 +131,7 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
         })
     }
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_interrupts(&mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))
     }
 }
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_r3_runs_seek_range(
         let lo_term = lo
             .as_ref()
             .map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..n {
             if st_slice[i] == 0 {
                 continue;
@@ -217,7 +217,7 @@ fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
     if bytes.is_empty() {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { io_put_rs(&mut *io, bytes.as_ptr(), bytes.len(), &mut eb) }
         .map_err(|st| SiftError::from_err_buf(st, &eb))
 }

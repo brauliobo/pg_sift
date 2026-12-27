@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let cbase = base.cast::<CDerivedBase>();
         let spec = opaque.cast::<CPreaggIndexSpec>();
         let base_rel = (*cbase).rel;
-        let mut lin = MaybeUninit::<CSiftCompactLineageView>::zeroed().assume_init();
+        let mut lin = CSiftCompactLineageView::default();
         if !sift_compact_lineage_read_desc(base_rel, desc, (*src).part_id, previous, &mut lin) {
             return false;
         }
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         if relevant_fold && folded_gs.is_null() {
             return false;
         }
-        let mut corrs_buf = MaybeUninit::<CTransformPreaggCorrs>::zeroed().assume_init();
+        let mut corrs_buf = CTransformPreaggCorrs::default();
         let f24 = (sift_col_meta_read(base_rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0;
         let have_corrs = f24
             && sift_transform_read_preagg_corrs(base_rel, part.cast(), previous, &mut corrs_buf);

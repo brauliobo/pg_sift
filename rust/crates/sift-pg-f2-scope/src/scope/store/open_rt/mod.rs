@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_f2s_close_reader(sc_ptr: *mut CScopeHandle) {
         if !p.is_null() {
             let pm = (*p).pm.cast::<SiftScopePairMapC>();
             if !pm.is_null() && !((*pm).probe).is_null() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let _ = sift_rs_f2a_spm_free(pm, &mut eb);
             }
         }

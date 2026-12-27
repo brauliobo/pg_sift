@@ -38,7 +38,7 @@ pub unsafe fn sift_rs_colw_begin(
         if schema.is_null() || out.is_null() {
             return Err(invalid_err("sift_colw_begin: null argument"));
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mcxt = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(
                 parent,

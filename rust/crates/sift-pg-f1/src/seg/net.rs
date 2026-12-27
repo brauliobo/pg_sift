@@ -227,7 +227,7 @@ pub(crate) unsafe fn net_blob_impl(
                 host_realloc(wr.buf[k].cast(), wr.cap[k]).cast()
             };
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let off = at + blob_off + nu.off + if k == 1 { u64::from(nu.len[0]) } else { 0 };
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_r3_seg_read(seg, off, *len_out as usize, wr.buf[k].cast())
@@ -373,7 +373,7 @@ pub(crate) unsafe fn net_unit(
             .iter()
             .enumerate()
         {
-            let mut ch: SiftCChunkC = core::mem::zeroed();
+            let mut ch = SiftCChunkC::default();
             let ok_ch = host_out(false, |output, err| {
                 sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
             })?;

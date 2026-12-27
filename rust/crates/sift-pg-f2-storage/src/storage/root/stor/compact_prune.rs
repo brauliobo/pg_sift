@@ -262,7 +262,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             let budget = sift_f2_step_budget();
             while next[i] >= 0 && !sift_maint_step_spent(budget) {
                 let j = next[i] as usize;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 if sift_host_check_interrupts(&mut eb) != SiftStatus::Ok {
                     return Err(crate::f2::storage::common::err_from_buf(
                         SiftStatus::ErrCanceled,
@@ -372,7 +372,7 @@ pub unsafe fn sift_f2d_col_rel_schema(index: *mut HostRel) -> *const CSiftColSch
     let mut r = crate::f2::storage::build::du::SiftF2DuReq::default();
     r.i32s[0] = 4;
     r.p[0] = index.cast();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if unsafe { crate::f2::storage::build::du::du_op(10, &mut r, &mut eb) } == SiftStatus::Ok {
         r.p[1].cast()
     } else {

@@ -13,7 +13,6 @@ use sift_ht::fuse_safety::{
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_planner::fusion_safety::{fuse_sort_op_safe, jsonb_col_raising_read};
-#[allow(dead_code)]
 pub fn sift_rs_jsonb_col_raising_read(
     jmember: c_int,
     jleaf: c_int,
@@ -116,7 +115,7 @@ struct PgFuseHost {
 }
 impl PgFuseHost {
     fn call(&self, op: c_int, io: &mut CFuseIo) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { (self.cb)(op, self.ctx, io, &mut eb) };
         if st == SiftStatus::Ok {
             Ok(())

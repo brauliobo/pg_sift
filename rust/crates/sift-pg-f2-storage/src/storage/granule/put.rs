@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces,
     sift_f2d_scope_free,
 };
-use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err};
+use crate::f2::storage::common::{invalid_err, limit_err};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -149,12 +149,10 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
         host_result!(sift_f2d_gran_sb_init(body))?;
         let opt = chunk_opts(ir, c);
         if c == SIFT_COL_TID_IDX {
-            let mut teb = SiftErrBuf::zeroed();
+            let mut teb = SiftErrBuf::default();
             let tst =
                 sift_f2d_gran_chunk_put_tids_try(body, ir.tid, ir.nrows, ref_, &opt, &mut teb);
-            if tst != SiftStatus::Ok {
-                return Err(err_from_buf(tst, &teb));
-            }
+            sift_pg_base::pg::error::check_status(tst, &teb)?;
         } else {
             let col = &*ir.cols.add((c - 1) as usize);
             let n = chunk_rows(ir, col)?;
@@ -183,12 +181,10 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                     if sift_chunk_payload(col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
                         let opt = chunk_opts(ir, c);
                         *ref_ = CChunkRef::default();
-                        let mut seb = SiftErrBuf::zeroed();
+                        let mut seb = SiftErrBuf::default();
                         let sst =
                             sift_f2d_gran_chunk_put_spliced_try(body, col, n, ref_, &opt, &mut seb);
-                        if sst != SiftStatus::Ok {
-                            return Err(err_from_buf(sst, &seb));
-                        }
+                        sift_pg_base::pg::error::check_status(sst, &seb)?;
                         chunk_mark_elems(&mut *ref_, col);
                         return Ok(());
                     }
@@ -201,7 +197,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                     pad: 0,
                 };
                 sift_rs_granule_chunk_put(&mut tmp, ref_, in_, c)?;
-                let mut aeb = SiftErrBuf::zeroed();
+                let mut aeb = SiftErrBuf::default();
                 let ast = sift_f2d_part_buf_append_try(
                     body,
                     tmp.data.cast::<u8>(),
@@ -209,9 +205,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                     &mut aeb,
                 );
                 sift_f2d_scope_free(tmp.data.cast::<c_void>());
-                if ast != SiftStatus::Ok {
-                    return Err(err_from_buf(ast, &aeb));
-                }
+                sift_pg_base::pg::error::check_status(ast, &aeb)?;
                 Ok(())
             };
             sift_pg_base::guard::run_ffi(err, _f)
@@ -243,17 +237,13 @@ pub unsafe fn sift_rs_granule_assemble_buf(
             nulls |= r.nnonnull != ir.nrows as u32;
             r.len = b.len as u32;
             if b.len > 0 {
-                let mut aeb = SiftErrBuf::zeroed();
+                let mut aeb = SiftErrBuf::default();
                 let ast = sift_f2d_part_buf_append_try(out, b.data, b.len, &mut aeb);
-                if ast != SiftStatus::Ok {
-                    return Err(err_from_buf(ast, &aeb));
-                }
+                sift_pg_base::pg::error::check_status(ast, &aeb)?;
             }
-            let mut peb = SiftErrBuf::zeroed();
+            let mut peb = SiftErrBuf::default();
             let pst = sift_f2d_gran_part_buf_pad8(out, &mut peb);
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
+            sift_pg_base::pg::error::check_status(pst, &peb)?;
             let ref_off = (start as usize)
                 + core::mem::size_of::<CGranuleHeader>()
                 + c * core::mem::size_of::<CChunkRef>();
@@ -351,11 +341,9 @@ pub unsafe fn sift_rs_granule_encode(
                     let hdrlen = core::mem::size_of::<CGranuleHeader>()
                         + nchunks * core::mem::size_of::<CChunkRef>();
                     let start = (*out).len as usize;
-                    let mut seb = SiftErrBuf::zeroed();
+                    let mut seb = SiftErrBuf::default();
                     let sst = sift_f2d_gran_sb_spaces(out, hdrlen as c_int, &mut seb);
-                    if sst != SiftStatus::Ok {
-                        return Err(err_from_buf(sst, &seb));
-                    }
+                    sift_pg_base::pg::error::check_status(sst, &seb)?;
                     let mut nulls = false;
                     for c in 0..nchunks {
                         let mut r = refs[c];
@@ -363,21 +351,17 @@ pub unsafe fn sift_rs_granule_encode(
                         let cur_len = (*out).len as usize;
                         r.off = (cur_len - start) as u32;
                         r.len = bodies[c].len as u32;
-                        let mut aeb = SiftErrBuf::zeroed();
+                        let mut aeb = SiftErrBuf::default();
                         let ast = sift_f2d_gran_sb_append(
                             out,
                             bodies[c].data.cast::<u8>(),
                             bodies[c].len as usize,
                             &mut aeb,
                         );
-                        if ast != SiftStatus::Ok {
-                            return Err(err_from_buf(ast, &aeb));
-                        }
-                        let mut peb = SiftErrBuf::zeroed();
+                        sift_pg_base::pg::error::check_status(ast, &aeb)?;
+                        let mut peb = SiftErrBuf::default();
                         let pst = sift_f2d_gran_sb_pad8(out, &mut peb);
-                        if pst != SiftStatus::Ok {
-                            return Err(err_from_buf(pst, &peb));
-                        }
+                        sift_pg_base::pg::error::check_status(pst, &peb)?;
                         let ref_off = start
                             + core::mem::size_of::<CGranuleHeader>()
                             + c * core::mem::size_of::<CChunkRef>();
@@ -537,16 +521,14 @@ pub unsafe fn sift_rs_range_zone_join(
         for &rz in rzs {
             let mut shifted = rz;
             shifted.granule += goff;
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let ast = sift_f2d_part_buf_append_try(
                 out,
                 (&raw const shifted).cast::<u8>(),
                 core::mem::size_of::<CRangeZone>() as u64,
                 &mut aeb,
             );
-            if ast != SiftStatus::Ok {
-                return Err(err_from_buf(ast, &aeb));
-            }
+            sift_pg_base::pg::error::check_status(ast, &aeb)?;
         }
         Ok(())
     }

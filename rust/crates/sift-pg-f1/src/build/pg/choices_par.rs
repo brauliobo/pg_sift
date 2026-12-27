@@ -44,11 +44,7 @@ use crate::track::track::sift_rs_col_track_incomplete;
 use sift_pg_col::types::sift_flip7_types_is_array;
 
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    static sift_test_col_spool_used_rows: core::sync::atomic::AtomicI32;
-    static sift_test_col_spool_est_bytes: core::sync::atomic::AtomicI32;
-    static sift_test_col_spool_ranges: core::sync::atomic::AtomicI32;
-}
+use sift_pg_col::test::gucs;
 
 unsafe fn ch_str_op(
     which: i32,
@@ -132,7 +128,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_grp_reason(
     col: *const c_char,
 ) -> *const c_char {
     let mut out = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
     let _ = unsafe {
         crate::guard::run_ffi(&mut eb, || {
@@ -762,11 +758,9 @@ pub(crate) fn peak_begin() {
     crate::build::sift_test_col_spill_bytes.store(0, Ordering::Relaxed);
     crate::build::sift_test_col_spill_rows.store(0, Ordering::Relaxed);
     crate::build::sift_test_col_open_stats[0].store(0, Ordering::Relaxed);
-    unsafe {
-        sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
-        sift_test_col_spool_est_bytes.store(0, Ordering::Relaxed);
-        sift_test_col_spool_ranges.store(0, Ordering::Relaxed);
-    }
+    gucs::sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
+    gucs::sift_test_col_spool_est_bytes.store(0, Ordering::Relaxed);
+    gucs::sift_test_col_spool_ranges.store(0, Ordering::Relaxed);
 }
 
 /// Public C/Rust helper `sift_colb_peak_note`.

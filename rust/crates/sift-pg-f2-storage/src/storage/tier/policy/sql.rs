@@ -733,7 +733,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
 pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64) -> i32 {
     run_pg_out(ptr::null_mut(), 0, || {
         let g = open_test_target(relid)?;
-        let mut rref: SiftTierPartRefC = unsafe { core::mem::zeroed() };
+        let mut rref = SiftTierPartRefC::default();
         let mut pages = 0i32;
         let mut fo = CTierPgOp {
             rel: g.rel,
@@ -751,7 +751,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -
     unsafe {
         run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
             let g = open_test_target(relid)?;
-            let mut rref: SiftTierPartRefC = core::mem::zeroed();
+            let mut rref = SiftTierPartRefC::default();
             let mut fo = CTierPgOp {
                 rel: g.rel,
                 n0: 2,

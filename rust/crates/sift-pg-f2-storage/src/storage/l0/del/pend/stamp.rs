@@ -15,7 +15,7 @@ pub(crate) fn pend_del_stamp_impl(
             if steps > WALK_MAX {
                 return Err(corrupt_err("the pending deletes chain loops".to_string()));
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             sift_pg_base::pg::check_interrupts()?;
             let sr = sift_r3_del_pd_read_page_try(
                 rel,
@@ -24,9 +24,7 @@ pub(crate) fn pend_del_stamp_impl(
                 page_buf.as_mut_ptr(),
                 &mut eb,
             );
-            if sr != SiftStatus::Ok {
-                return Err(err_from_buf(sr, &eb));
-            }
+            sift_pg_base::pg::error::check_status(sr, &eb)?;
             let pd = &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>();
             if scope == SIFT_PD_CHAIN_UNSETTLED && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
                 break;
@@ -400,7 +398,7 @@ pub unsafe fn sift_r3_pend_del_passthrough(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = match op {
                 0 => sift_r3_pend_meta_new_try(rel, a1.cast_mut(), a3.cast(), &mut eb),
                 1 => sift_r3_pend_meta_release_try(rel, a5, &mut eb),
@@ -415,9 +413,7 @@ pub unsafe fn sift_r3_pend_del_passthrough(
                 ),
                 _ => SiftStatus::Ok,
             };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let _ = a0;
             Ok(())
         };

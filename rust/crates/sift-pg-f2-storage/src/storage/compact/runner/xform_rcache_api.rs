@@ -111,9 +111,7 @@ pub(crate) fn open_part_try(
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
     let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(part)
 }
 pub(crate) fn part_blocks_raw_try(
@@ -131,9 +129,7 @@ pub(crate) fn read_sec_raw_try(
     let (mut len, mut raw) = (0u64, ptr::null_mut());
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_part_read_sec_try(rel, part, tag, &mut len, &mut raw, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok((raw, len))
 }
 pub(crate) fn read_meta_dir_try(
@@ -319,9 +315,7 @@ pub(crate) unsafe fn parse_root_bytes_try(
         *out = zeroed();
         sift_rs_xform_parse_root(raw.cast(), len, out, &mut rc, &mut ver, &mut eb)
     };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     if rc == 1 {
         return Ok(false);
     }

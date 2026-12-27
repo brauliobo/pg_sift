@@ -347,11 +347,11 @@ pub(crate) unsafe fn unit_group_pg_try(
             let lead = lead_raw.cast::<u32>();
             g.counts = lead.add(1);
             g.eoff = eoff_raw.cast::<u32>();
-            let mut c = MaybeUninit::<SiftCChunkC>::zeroed();
+            let mut c = SiftCChunkC::default();
             let have = host_out(false, |output, err| {
-                sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, c.as_mut_ptr(), output, err)
+                sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, &raw mut c, output, err)
             })?;
-            let ch = c.assume_init();
+            let ch = c;
             if !kept.is_null() && have && ch.n == n {
                 let (kr, mut acc) = (&*kept, 0u32);
                 *g.eoff = 0;

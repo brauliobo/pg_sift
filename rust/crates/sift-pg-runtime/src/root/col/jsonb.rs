@@ -14,15 +14,14 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
-use sift_pg_table::host_helpers::host_strdup_bytes;
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_no_present: AtomicBool = AtomicBool::new(false);
 pub use sift_pg_col::host::types::SiftColShredAdapter;
 use sift_pg_col::host::types::{LeafKind, ShredAttr, ShredLeaf};
 pub(crate) use sift_pg_col::host::types::{SlotData, SpecColInfo, SpecGroupInfo};
+#[cfg(feature = "testing")]
+use sift_pg_col::test::gucs::sift_test_col_no_present;
+use sift_pg_table::host_helpers::host_strdup_bytes;
 unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
 }

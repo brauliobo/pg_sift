@@ -33,15 +33,15 @@ unsafe fn coalesce_end_run(
         let (mut ncmembers, mut cmembers_cap) = (0u32, 0u32);
         let mut bloom: *mut c_char = ptr::null_mut();
         let (mut bloom_len, mut bloom_members, mut mcount_sum) = (0u32, 0u64, 0u64);
-        let mut c_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut c_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        let mut c_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+        let mut c_all = SiftScopeCubeAccC::default();
+        let mut c_months = SiftScopeMonthTableC::default();
+        let mut c_days = SiftScopeDayTableC::default();
         let mut c_excl: *mut KeyExclAccC = ptr::null_mut();
         let st = {
             ptr::write_bytes(d, 0, 1);
-            let st = scube_init_inner(c_all.as_mut_ptr(), sbld_l1_shape(sp), err);
-            sift_smonth_init(c_months.as_mut_ptr());
-            sift_sday_init(c_days.as_mut_ptr());
+            let st = scube_init_inner(&raw mut c_all, sbld_l1_shape(sp), err);
+            sift_smonth_init(&raw mut c_months);
+            sift_sday_init(&raw mut c_days);
             (*d).flags = SIFT_L1_ALL_PURE;
             (*d).member_lo = first_nd.d.member_lo;
             (*d).member_hi = first_nd.d.member_hi;
@@ -103,9 +103,9 @@ unsafe fn coalesce_end_run(
                 sp,
                 nd,
                 &cur.block,
-                c_all.as_mut_ptr(),
-                c_months.as_mut_ptr(),
-                c_days.as_mut_ptr(),
+                &raw mut c_all,
+                &raw mut c_months,
+                &raw mut c_days,
                 &mut c_excl,
                 err,
             );
@@ -158,7 +158,7 @@ unsafe fn coalesce_end_run(
                 }
                 (*d).member_count = mcount_sum.min(u64::from(u32::MAX)) as u32;
                 strinfo_init(&mut *blk);
-                let all_rows = (*c_all.as_ptr()).row_count;
+                let all_rows = c_all.row_count;
                 let top2_min = if sp.no_opt_streams {
                     2
                 } else {
@@ -187,9 +187,9 @@ unsafe fn coalesce_end_run(
                     ncmembers,
                     bloom,
                     bloom_len,
-                    c_all.as_ptr(),
-                    c_months.as_ptr(),
-                    c_days.as_ptr(),
+                    &raw const c_all,
+                    &raw const c_months,
+                    &raw const c_days,
                     (ea, em, ed),
                     Some(top2_min),
                     err,
@@ -204,9 +204,9 @@ unsafe fn coalesce_end_run(
                 pfree(bloom);
             }
             sbld_excl_free(&mut c_excl);
-            sift_scube_free(c_all.as_mut_ptr());
-            sift_smonth_free(c_months.as_mut_ptr());
-            sift_sday_free(c_days.as_mut_ptr());
+            sift_scube_free(&raw mut c_all);
+            sift_smonth_free(&raw mut c_months);
+            sift_sday_free(&raw mut c_days);
         }
         *next_j_out = j;
         status
@@ -270,13 +270,9 @@ unsafe fn raw_node_val(
     err: *mut SiftErrBuf,
 ) -> Result<NodeRecC, SiftStatus> {
     unsafe {
-        let mut nr = MaybeUninit::<NodeRecC>::zeroed();
-        let st = raw_node_at(ev_nodes, ev_n, final_node, idx, nr.assume_init_mut(), err);
-        if st.is_ok() {
-            Ok(nr.assume_init())
-        } else {
-            Err(st)
-        }
+        let mut nr = NodeRecC::default();
+        let st = raw_node_at(ev_nodes, ev_n, final_node, idx, &mut nr, err);
+        if st.is_ok() { Ok(nr) } else { Err(st) }
     }
 }
 fn shift_end_node(cur: &mut EndNode, next: &mut EndNode) {
@@ -477,7 +473,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     break;
                 }
                 let cn = cn.assume_init();
-                let mut nr = MaybeUninit::<SiftKeyNodeRecC>::zeroed().assume_init();
+                let mut nr = SiftKeyNodeRecC::default();
                 nr.node = cn.node;
                 nr.block_len = cn.block_len;
                 nr.block_off = cn.block_off;
@@ -542,7 +538,7 @@ pub(super) unsafe fn emit_node_direct(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut nr = MaybeUninit::<SiftKeyNodeRecC>::zeroed().assume_init();
+        let mut nr = SiftKeyNodeRecC::default();
         nr.node = nd.d;
         nr.block_len = nd.block_len;
         if !inline_blk.is_null() {

@@ -165,9 +165,7 @@ pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftS
     let mut io = CTgvIo::default();
     io.p[0] = shm_init_cb as *mut c_void;
     let st = unsafe { crate::shared::externs::sift_gpu_pg_attach(io.p[0], &raw mut io.p[1], err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let [_, shared_memory, ..] = io.p;
     let p = shared_memory.cast::<CSiftGpuShm>();
     SHM_PTR.with(|c| c.set(p));
@@ -288,7 +286,7 @@ unsafe fn serve_run(
             grans_raw.cast::<CSiftVkGranule>(),
             &mut job,
         );
-        let mut res: CSiftVkResult = core::mem::zeroed();
+        let mut res = CSiftVkResult::default();
         let vk_st = sift_vk_run(
             w.seat.vk,
             (&raw const job).cast::<SiftVkJob>(),
@@ -383,7 +381,7 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
         (*s).error[0] = 0;
         ptr::write_bytes(&mut (*s).res, 0, 1);
         let mut tup = (w as *mut WorkerState, s, stage);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut try_io = CTgvIo::default().ptrs((
             w.jobcx,
             serve_body_cb as *mut c_void,
@@ -485,7 +483,7 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
                     serve(w, &mut (*shm).slot[i], gen_id, stage_ptr(shm, i as c_int));
                 }
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if sift_host_check_interrupts(&mut eb) != SiftStatus::Ok {
                 break;
             }
@@ -537,7 +535,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
         let my_pid = init.u[0] as u32;
         let my_procno = init.i[1] as c_int;
         w.basecx = init.p[1].cast::<HostMemCtx>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let Ok(shm) = attach_shm(&mut eb) else {
             let ex = CTgvIo::default().integers(&[1]);
             let _ = crate::shared::externs::sift_gpu_pg_exit(ex.i[0]);

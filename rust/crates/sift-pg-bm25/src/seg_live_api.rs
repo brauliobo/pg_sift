@@ -31,7 +31,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
         if (*c).state == 1 && (*c).g.gid >= target {
             return &raw const (*c).g;
         }
-        let mut legacy = MaybeUninit::<SiftGrp>::zeroed().assume_init();
+        let mut legacy = SiftGrp::default();
         let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
         let mut sb = target.max((*(*seg).hdr).sb_lo);
         while sift_seg_docs_next(seg, sb, &mut dc) {

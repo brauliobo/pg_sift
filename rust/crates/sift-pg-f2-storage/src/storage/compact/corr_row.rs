@@ -117,7 +117,7 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
                 32
             };
             let bytes = (ncap as usize) * core::mem::size_of::<CTransformCorrection>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let next = if !buf.corrs.is_null() {
                 sift_host_realloc(buf.corrs.cast::<c_void>(), ptr::null_mut(), bytes, &mut eb)
                     .cast::<CTransformCorrection>()
@@ -141,7 +141,7 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
                 ncap = ncap.saturating_mul(2);
             }
             ncap = ncap.min(SIFT_TRANSFORM_CORR_CAP);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let next = if !buf.payload.is_null() {
                 sift_host_realloc(
                     buf.payload.cast::<c_void>(),
@@ -760,7 +760,7 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
             ptr::read_unaligned(d.add(120).cast::<*mut CTransformCorrection>()),
             ptr::read_unaligned(d.add(128).cast::<*mut u8>()),
         );
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let corrs_bytes = (new_nc as usize) * core::mem::size_of::<CTransformCorrection>();
         let new_corrs = if !old_corrs.is_null() {
             sift_host_realloc(

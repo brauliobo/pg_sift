@@ -25,7 +25,6 @@ use crate::scope::store::spool::{
     sift_rs_f2b_spool_sort,
 };
 use core::ffi::{c_char, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostBufFile, HostRel, HostSnap};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -217,12 +216,12 @@ pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const c_vo
     }
 }
 pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
-    let mut out = MaybeUninit::<CSiftHandoffLen>::zeroed();
+    let mut out = CSiftHandoffLen::default();
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_handoff_finish(w, out.as_mut_ptr())
+            sift_rs_f2b_handoff_finish(w, &raw mut out)
         });
-        out.assume_init()
+        out
     }
 }
 pub unsafe extern "C" fn sift_handoff_reader_open(

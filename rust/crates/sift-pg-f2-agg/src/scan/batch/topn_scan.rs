@@ -302,7 +302,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let _ = sift_host_pg_mcxt_reset((*s).gcx, eb);
             let old = mcxt_switch((*s).gcx);
-            let mut g: CF2AggGran = core::mem::zeroed();
+            let mut g = CF2AggGran::default();
             let mut pass: *mut u64 = ptr::null_mut();
             if c_int::from(tk.kind) == TOPN_L0_SLAB {
                 let plan = &*(*(*s).c).plan;

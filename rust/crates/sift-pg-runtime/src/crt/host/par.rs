@@ -6,10 +6,11 @@ use crate::csys::par_morsel::{
     CParArenas, CParCfg, CParOps, CParRange, FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn,
     OverflowDrainFn, ReleaseSlotFn, SealFn, sift_rs_par_run,
 };
+#[cfg(feature = "testing")]
+use crate::csys::par_pool::sift_rs_test_par_pool_idle;
 use crate::csys::par_pool::{
     CParLease, sift_rs_par_lease_init, sift_rs_par_pool_before_shmem_exit,
     sift_rs_par_pool_fork_child, sift_rs_par_pool_proc_exit, sift_rs_par_pool_wait,
-    sift_rs_test_par_pool_idle,
 };
 use crate::runtime::shm_morsel::{CMorselQueue, sift_rs_morsel_init_weighted};
 use crate::runtime::shm_par::CShmErr;

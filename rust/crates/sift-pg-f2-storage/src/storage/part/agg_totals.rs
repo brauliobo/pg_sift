@@ -66,7 +66,7 @@ unsafe fn builder_grow(b: *mut CAggTotalsBuilder, need: u32) {
         };
         let old_sz = (br.gcap as usize) * core::mem::size_of::<GranSum>();
         let new_sz = (new_cap as usize) * core::mem::size_of::<GranSum>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for k in 0..(br.ncols as usize) {
             let tc = &mut *br.cols.add(k);
             let p = if tc.sums.is_null() {
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         let hdr_bytes = (core::mem::size_of::<AggTotalsHdr>() as u64)
             + nc * (core::mem::size_of::<AggTotalsCol>() as u64);
         let total_bytes = hdr_bytes + nc * col_bytes;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let buf =
             sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false, &mut eb).cast::<u8>();
         if buf.is_null() {
@@ -496,7 +496,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
         let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
         let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let out =
             sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false, &mut eb).cast::<u8>();
         if out.is_null() {

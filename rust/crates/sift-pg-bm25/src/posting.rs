@@ -17,7 +17,7 @@ const SIFT_TERM_BMW128: u8 = 0x20;
 const SIFT_TERM_POS64: u8 = 0x40;
 const SIFT_GS_BLKBOUND: u8 = 0x02;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPostSidecar {
     pub ng: u32,
     pub nwin: u32,

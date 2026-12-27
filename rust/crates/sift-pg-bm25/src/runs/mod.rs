@@ -57,7 +57,7 @@ pub struct CSiftRun {
 }
 /// C-ABI mirror of `RunIO` in `src/bm25/runs_int.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CRunIO {
     pub spool: *mut c_void,
     pub buf: *mut u8,
@@ -140,7 +140,7 @@ pub struct CRunHome {
 }
 /// C-ABI mirror of `MergeOut` in `src/bm25/runs/int.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CMergeOut {
     pub sw: *mut c_void,
     pub budget: usize,

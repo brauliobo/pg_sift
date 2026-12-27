@@ -7,19 +7,19 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
 ) -> SiftStatus {
     unsafe {
         let ar = &mut *a;
-        let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut cube = SiftScopeCubeAccC::default();
         let mut leaf = [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
         crate::try_status!(em_slot_to_cube(
             ar,
             src_slot,
-            cube.as_mut_ptr(),
+            &raw mut cube,
             leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
             err,
         ));
         crate::try_status!(em_slot_add_cube(
             ar,
             dst_slot,
-            cube.assume_init_ref(),
+            &cube,
             ptr::null(),
             false,
             err,

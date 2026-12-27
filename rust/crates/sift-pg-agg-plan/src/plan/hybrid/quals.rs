@@ -45,7 +45,6 @@ use crate::plan::consts::SIFT_ARR_INT4_WORD as SIFT_ARR_INT4;
 use crate::plan::consts::SIFT_ARR_TEXT_WORD as SIFT_ARR_TEXT;
 const SIFT_ARR_INT8: u64 = 3;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SK_ISNULL;
 use crate::plan::consts::SK_SEARCHNULL_WORD as SK_SEARCHNULL;
 const SK_SEARCHNOTNULL_WORD: u64 = sift_abi::pg::SK_SEARCHNOTNULL as u64;

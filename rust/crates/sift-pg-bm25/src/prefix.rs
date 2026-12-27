@@ -717,9 +717,7 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
             if u.status != SiftStatus::Ok {
                 return Err(u.status);
             }
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             if !u.direct() && !u.spilled {
                 eval_prefix_stat(STAT_PEAK, u.total);
             }

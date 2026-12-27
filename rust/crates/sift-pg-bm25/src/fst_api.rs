@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
     }
 }
 pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let (st, bytes) = unsafe {
         sift_rs_fst_builder_seal((*b).rs);
         let st = fst_flush_chunk_status(b, &mut eb);
@@ -120,7 +120,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
 }
 pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx) -> *mut SiftFst {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let fst = host_alloc_zero_checked::<SiftFst>(mcxt);
         let st2 = sift_rs_fst_open_mem(data, len, fst, &mut eb);
         check_bm25(st2, &eb);
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_fst_open_stream(
 ) -> *mut SiftFst {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let alloc_len = (len as usize).max(1);
         let st = pg_alloc(mcxt, alloc_len, false, true, &mut raw, &mut eb);
         check_r3(st, &eb);
@@ -154,7 +154,7 @@ pub unsafe fn sift_fst_scan_blocks(
 ) -> bool {
     unsafe {
         let (mut blocks, mut count, mut handled) = (ptr::null_mut(), 0usize, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_fst_scan_collect(
             fst,
             leaf,

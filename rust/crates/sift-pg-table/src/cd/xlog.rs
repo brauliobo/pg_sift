@@ -120,7 +120,7 @@ unsafe extern "C" {
 }
 fn raise_damage(msg: &str) -> sift_host::SiftError {
     let c_msg = CString::new(msg).unwrap_or_default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { cdxl_damage_try(c_msg.as_ptr(), &mut eb) };
     err_from_buf(st, &eb)
 }
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_
                 rec.dir_flags
             )
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = crate::c::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
     }
 }
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_cddir_xlog_append_desc(buf: *mut c_void, r: *mut c
                 rec.prev_total_delta_pages, rec.nentries, rec.flags
             )
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = crate::c::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
     }
 }

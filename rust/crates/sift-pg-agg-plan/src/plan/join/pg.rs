@@ -359,12 +359,7 @@ pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
     join_host::ext::tail::count(u64::from(check_stack))?[0];
     Ok(())
 }
-pub unsafe fn opt_cstr<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+pub use sift_pg_base::guard::opt_cstr;
 #[derive(Copy, Clone, Debug)]
 pub struct PgCostGucs {
     pub seq_page_cost: f64,

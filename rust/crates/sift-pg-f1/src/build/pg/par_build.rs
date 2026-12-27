@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let Some(nlaunched) = launch_build(ldr, index, nworkers)? else {
             return Ok(ptr::null_mut());
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let gapn = if nlaunched > 0 {
             let mut g = 0u32;
             (sift_rs_col_build_gap(heap, index, &mut g))?;

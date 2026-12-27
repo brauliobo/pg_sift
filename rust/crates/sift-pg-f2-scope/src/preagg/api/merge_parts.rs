@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         let nu = n.max(0) as usize;
         let source = host_alloc_bytes(nu.max(1) * size_of::<*const SiftPartDictC>(), false)
             .cast::<*const SiftPartDictC>();
-        let empty = MaybeUninit::<SiftPartDictC>::zeroed().assume_init();
+        let empty = SiftPartDictC::default();
         for p in 0..nu {
             let d = sift_part_dict_load(index, *parts.add(p), leaf, SIFT_DICT_KIND_STR as i32);
             if d.is_null() {
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         break 'done;
                     }
                     for g in g0..(g0 + gn) {
-                        let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+                        let mut gran = CPreaggGran::default();
                         let mut ok = false;
                         sift_host_preagg_check_interrupts();
                         sift_preagg_gran_read(inp.rel, src, k, g, &mut gran);

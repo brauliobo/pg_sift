@@ -236,7 +236,7 @@ fn shmem_try_locked(
     found: &mut bool,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut r = EntrySharedStruct::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.p0 = name.as_ptr().cast_mut().cast();
     r.u64s_0 = size as u64;
     let st = unsafe { r.call(&mut eb) };
@@ -265,15 +265,13 @@ unsafe fn create_seg_raw(
     let mut own = EntryOwnerState::default();
     own.i32s_0 = 0;
     let st = unsafe { own.call(err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     #[cfg(feature = "testing")]
     if unsafe { crate::csys::shm_dsmreg::sift_rs_dsm_test_fails(name) } {
         let mut rel = own;
         rel.i32s_0 = 1;
         rel.b0 = true;
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { rel.call(&mut eb2) };
         let msg = format!(
             "could not resize shared memory segment \"/PostgreSQL.0\" to {size} bytes: No space left on device (test)"
@@ -286,7 +284,7 @@ unsafe fn create_seg_raw(
     let mut cr = EntrySegmentOpen::default();
     cr.i32s_0 = 1;
     cr.u64s_0 = size as u64;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { cr.call(&mut eb) };
     if st == SiftStatus::Ok {
         let mut rel = own;
@@ -299,7 +297,7 @@ unsafe fn create_seg_raw(
     let mut rel = own;
     rel.i32s_0 = 1;
     rel.b0 = true;
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { rel.call(&mut eb2) };
     if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES
         || sqlcode == ERRCODE_DISK_FULL_CODE
@@ -395,7 +393,7 @@ pub(crate) fn dsm_host_shared_tables_limit() -> usize {
 
 pub(crate) fn dsm_host_addin_lock(exclusive: bool) {
     let mut r = EntryInitLock::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 0;
     r.b0 = exclusive;
     let _ = unsafe { r.call(&mut eb) };
@@ -403,7 +401,7 @@ pub(crate) fn dsm_host_addin_lock(exclusive: bool) {
 
 pub(crate) fn dsm_host_addin_unlock() {
     let mut r = EntryInitLock::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 1;
     let _ = unsafe { r.call(&mut eb) };
 }
@@ -635,7 +633,7 @@ pub(crate) unsafe fn dsm_host_log_shortage(
         )
         .unwrap_or_default()
     };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { crate::crt::entry::core_ereport_err(PG_LOG, 0, &m, Some(&h), None, &mut eb) };
 }
 

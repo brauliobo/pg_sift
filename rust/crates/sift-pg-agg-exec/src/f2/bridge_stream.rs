@@ -22,7 +22,6 @@ struct CSiftF2Stream {
     started: bool,
 }
 /// C-ABI mirror of `SiftTidBridge` (`src/core/span.h`, size 240).
-#[allow(unused_imports)]
 use sift_pg_bm25::eval_abi::CSiftTidBridge;
 /// C-ABI mirror of `F2Scan` (`src/col/f2/scan/int.h`, size 5544).
 #[repr(C)]

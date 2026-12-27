@@ -41,7 +41,7 @@ pub(crate) unsafe fn scan_mask_empty_rs(mask: *const u64, nrows: c_int) -> bool 
 }
 pub unsafe fn sift_f2as_pg_stat_add(kind: c_int, n: u64) {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[1] = kind;
     r.u64s[0] = n;
     let _ = unsafe { sift_f2as_scan_stat(&mut r, &mut eb) };
@@ -668,7 +668,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
 pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const c_void) -> bool {
     unsafe {
         let mut rr = SiftF2AsPgReq::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         rr.p[0] = rel.cast_mut();
         let _ = sift_f2as_rel_info(&mut rr, &mut eb);
         let paths = rr.p[2];

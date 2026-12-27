@@ -94,7 +94,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
     shared: *const c_void,
 ) -> *mut CSiftPlan {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut init = Bm25aCall::new((pg_handles, st));
         init.i = [1, -1, 0, 0, 0, 0];
         check_st(bm25a_leaf_cscan(20, &mut init, &mut eb), &eb);
@@ -237,7 +237,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
     unsafe {
         guarded_status(err, || {
             let h = &mut *pg_handles.cast::<CScanHead>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 if !h.kcx.is_null() {
                     MemoryContextDelete(h.kcx);
@@ -317,7 +317,7 @@ pub(crate) unsafe fn fb_begin_rs(
             let td = CreateTemplateTupleDesc(1);
             TupleDescInitEntry(td, 1, c"tid".as_ptr(), TIDOID, -1, 0);
             let mut a = Bm25aCall::new((node, estate, td)).ints([0]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_fb(24, &mut a, &mut eb), &eb);
             let (h, heap, ttable, qcxt, snap, min_ops) =
                 (a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5]);

@@ -27,15 +27,15 @@ pub struct RuntimeHost {
 }
 pub use sift_pg_core::sys::common;
 #[cfg(feature = "host-pg")]
-#[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
+#[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub mod crt;
 #[cfg(feature = "host-pg")]
-#[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
+#[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub mod csys;
 pub mod exports;
 pub use sift_pg_core::sys::hll;
 #[cfg(feature = "host-pg")]
-#[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
+#[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub mod maint;
 pub mod root;
 #[cfg_attr(not(feature = "host-pg"), allow(dead_code))]

@@ -519,7 +519,7 @@ pub(crate) unsafe fn live_parts_inner(
             filter.cast(),
             sr.live,
         );
-        let mut parts: CSiftAggBaseParts = core::mem::zeroed();
+        let mut parts = CSiftAggBaseParts::default();
         sift_r3_rs_agg_host_base(
             ptr::addr_of!(host_s).cast(),
             plan.cast(),

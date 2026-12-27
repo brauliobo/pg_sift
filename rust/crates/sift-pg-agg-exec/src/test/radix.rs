@@ -9,7 +9,7 @@ use crate::par::exec_bridges::{
 use crate::test::pg::{SiftTestPgArgs, TestResult, fc_i32, fc_i64, form_tuple, pg_op};
 use crate::vexpr::host::sift_ht_init_ex;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::{hash_bytes, hash1};
@@ -204,7 +204,7 @@ unsafe extern "C" fn radix_shape_merge(
     }
 }
 fn make_radix_shape(mode: u32) -> CSiftRadixShape {
-    let mut sh: CSiftRadixShape = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut sh = CSiftRadixShape::default();
     sh.wide_key = mode == MODE_WIDE;
     sh.ext_dist_off = SIFT_HT_NO_EXT;
     if mode != MODE_UNGROUPED {
@@ -298,7 +298,7 @@ unsafe fn radix_merge_parts(
     unsafe {
         let mut part = 0u32;
         while sift_par_next_part(c, &mut part) {
-            let mut ht: CSiftSaltedHT = MaybeUninit::zeroed().assume_init();
+            let mut ht = CSiftSaltedHT::default();
             let mut m = CRecMerge {
                 shape: sh,
                 ht: &mut ht,

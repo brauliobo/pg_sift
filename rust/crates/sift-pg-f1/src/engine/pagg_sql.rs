@@ -74,7 +74,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
     unsafe {
         let (cb, def) = (&*cbs, &*(*sc).cols.add(leaf as usize));
         let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
-        let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+        let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit)? {
             let Some((seg, u)) = unit_stored_seg(&unit) else {
                 let mut v = [0usize; 11];
@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
                 put_row(rsi, v, nl)?;
                 continue;
             };
-            let mut a: SiftCAggC = MaybeUninit::zeroed().assume_init();
+            let mut a = SiftCAggC::default();
             (sift_rs_cseg_agg(seg, leaf, u, &mut a))?;
             let mut exact = false;
             (sift_rs_pagg_unit_preagg_ok(&unit, &mut exact))?;
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     } else {
         None
     };
-    let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut unit = SiftColUnitC::default();
     while next_unit(src, &mut unit)? {
         let Some((seg, u)) = unit_stored_seg(&unit) else {
             continue;

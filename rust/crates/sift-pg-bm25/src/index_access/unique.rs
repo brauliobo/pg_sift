@@ -127,7 +127,7 @@ fn scan_wbuf_candidates(
             )
         })?;
         let res = (|| {
-            let mut doc: CSiftWbufDoc = core::mem::zeroed();
+            let mut doc = CSiftWbufDoc::default();
             while guarded_call(|| sift_wbuf_next(r, &mut doc))? {
                 check_interrupts()?;
                 if doc.deleted {

@@ -521,10 +521,10 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
                         super::op_dispatch_scan::sort(run)?;
                     }
                     let parts_buf = pg_list_ptrs::<CSiftStorePart>(run)?;
-                    let mut b = MaybeUninit::<CScanBatchView>::zeroed();
+                    let mut b = CScanBatchView::default();
                     for p in parts_buf {
-                        while store_part_next_impl(p, b.as_mut_ptr())? {
-                            pg_invoke_sink(sink, sink_arg, b.as_ptr())?;
+                        while store_part_next_impl(p, &raw mut b)? {
+                            pg_invoke_sink(sink, sink_arg, &raw const b)?;
                         }
                     }
                 }
@@ -606,14 +606,14 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
                 let g0 = rref.g_base + first;
                 let g1 = g0 + n;
                 super::op_dispatch_scan::prefetch_morsel(p.cast(), g0, g1)?;
-                let mut b = MaybeUninit::<CScanBatchView>::zeroed();
+                let mut b = CScanBatchView::default();
                 for g in g0..g1 {
                     pg_check_interrupts()?;
                     if !((*p).remote_pf.is_null()) {
                         super::op_dispatch_scan::prefetch_advance(p.cast(), g)?;
                     }
-                    if granule_load(p, g)? && granule_batch(p, b.as_mut_ptr())? {
-                        pg_invoke_sink(sink, arg, b.as_ptr())?;
+                    if granule_load(p, g)? && granule_batch(p, &raw mut b)? {
+                        pg_invoke_sink(sink, arg, &raw const b)?;
                     }
                     part_release_granule(p);
                 }

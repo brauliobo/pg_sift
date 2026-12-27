@@ -131,7 +131,7 @@ pub fn pg_alloc_cx(
     align: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) };
     if ptr.is_null() {
@@ -141,7 +141,7 @@ pub fn pg_alloc_cx(
 }
 #[inline]
 pub fn pg_realloc(ptr: *mut c_void, new_bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let out = unsafe { sift_host_realloc(ptr, ptr::null_mut(), new_bytes.max(1), &mut eb) };
     if out.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));

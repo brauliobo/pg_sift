@@ -29,7 +29,7 @@ fn rb_alloc(
     zero: bool,
     huge: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_r3_rb_alloc(cx, bytes, zero, huge, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -38,7 +38,7 @@ fn rb_alloc(
 }
 #[inline]
 fn rb_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let q = unsafe { sift_r3_rb_repalloc_huge(p, bytes, &mut eb) };
     if q.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -129,7 +129,7 @@ pub(super) fn rowbuf_new_named_impl(
     name: *const c_char,
 ) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_rb_ctx_create_exact(name, &mut eb);
         if cx.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));

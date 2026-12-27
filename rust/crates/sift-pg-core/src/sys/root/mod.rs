@@ -22,7 +22,7 @@ pub unsafe fn host_alloc_in(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
 #[inline]
@@ -40,7 +40,7 @@ pub unsafe fn host_grow_copy(
 ) -> *mut c_void {
     unsafe {
         if cx.is_null() && !old_ptr.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             return sift_host_realloc(old_ptr, ptr::null_mut(), new_bytes.max(1), &mut eb);
         }
         let dst = host_alloc_in(cx, new_bytes, align, false);

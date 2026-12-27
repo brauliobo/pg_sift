@@ -19,7 +19,7 @@ use crate::segment::{
 };
 use crate::{SiftBm25, SiftSegEntry};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -180,11 +180,11 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     sel: *mut SiftSegEntry,
 ) -> c_int {
-    let mut q = MaybeUninit::<SiftMergeQueue>::zeroed();
+    let mut q = SiftMergeQueue::default();
     let mut picked: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        let qp = q.as_mut_ptr();
+        let qp = &raw mut q;
         let st1 = merge_immutables(snap, &*(pol), qp, &mut eb);
         if st1 != SiftStatus::Ok {
             st1
@@ -212,15 +212,15 @@ pub unsafe extern "C" fn sift_merge_pick(
     force: bool,
     sel: *mut SiftSegEntry,
 ) -> c_int {
-    let mut local = MaybeUninit::<SiftMergeQueue>::zeroed();
+    let mut local = SiftMergeQueue::default();
     let mut picked: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         pg_merge_phase(2);
         let q = if !(*pol).queue.is_null() {
             (*pol).queue
         } else {
-            local.as_mut_ptr()
+            (&raw mut local)
         };
         let mut st = SiftStatus::Ok;
         if (*q).order.is_null() {

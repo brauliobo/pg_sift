@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_scope_fill_expand(
         let m = &mut st.maps[scope as usize];
         let max_entries = sift_host_limit_get(c"scope_batch_entries".as_ptr(), 1i64 << 31) as u32;
         let mut n = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut push_pair = |r: u32, k: i64| -> Result<(), SiftError> {
             let mut cap = *cap_io;
             if n == cap {

@@ -826,11 +826,9 @@ pub unsafe fn exists_quals(p: *mut c_void, b: &mut TestBuilt) -> Result<bool, Si
                 ri.ptrs[0]
             } else {
                 let mut st = SiftStatus::Ok;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let res = bind_case_cb(ri.ptrs[0], b.cand.cast_mut().cast(), &mut st, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(crate::guard::err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 res
             };
             if exists_has_subplan_param_inner(clause, cand.sp)? {

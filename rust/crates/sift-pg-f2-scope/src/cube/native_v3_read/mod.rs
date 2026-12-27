@@ -1,6 +1,6 @@
 use crate::f2::cube::abi::{
     SIFT_PCONTRIB_FLAG_BOUNDS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH, ScopeKeyPartEntryC,
-    ScopeKeyPartRouteHdrC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC,
+    ScopeKeyPartRouteHdrC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC,
     SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopePartContribBlobHdrC,
     SiftScopePartContribBoundsC, SiftScopePartContribEntryC, SiftScopePartContribHdrC,
     SiftScopeShapeC, sift_f2a_bytes_view, sift_f2a_fold_node_days, sift_f2a_scope_node_at,
@@ -18,7 +18,7 @@ use crate::f2::cube::native_v3::{
     query_v3_info, v3_route_key_range_inner, v3_route_read_hdr_inner,
 };
 use crate::f2::cube::part_contrib_codec::{
-    pcontrib_hdr_size, pcontrib_key_range_inner, pcontrib_load_cold_inner, pcontrib_read_hdr_inner,
+    pcontrib_hdr_size, pcontrib_key_range_inner, pcontrib_read_hdr_inner,
 };
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
@@ -103,7 +103,7 @@ pub(super) unsafe fn with_v3_months_slice<T>(
     }
 }
 pub(crate) mod query;
-pub use query::{sift_rs_f2a_v3_contrib_entry_at, sift_rs_f2a_v3_load_cold};
+pub use query::sift_rs_f2a_v3_contrib_entry_at;
 pub(crate) use query::{v3_contrib_entry_at_inner, v3_contrib_span_inner};
 unsafe fn v3_merge_cube_acc(
     dst: *mut SiftScopeCubeAccC,
@@ -233,9 +233,7 @@ unsafe fn v3_blob_month_cube(
                 let mut mc = mc.assume_init();
                 let st = v3_merge_cube_acc(out, have, &mc, err);
                 sift_scube_free(&mut mc);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
             Ok(true)
         })
@@ -284,9 +282,7 @@ unsafe fn v3_key_cube_common(
                     let mut c = c.assume_init();
                     let st = v3_merge_cube_acc(out, &mut have, &c, err);
                     sift_scube_free(&mut c);
-                    if !st.is_ok() {
-                        return Err(st);
-                    }
+                    st.into_result()?;
                     return Ok(true);
                 }
                 if bh.months_len == 0 {
@@ -398,21 +394,19 @@ unsafe fn v3_fold_excl_blobs(
                     &mut eb,
                     err,
                 );
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 let mut ea = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-                let mut em = core::mem::MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-                let mut ed = core::mem::MaybeUninit::<SiftScopeDayTableC>::zeroed();
+                let mut em = SiftScopeMonthTableC::default();
+                let mut ed = SiftScopeDayTableC::default();
                 let mp = if months_out.is_null() {
-                    sift_smonth_init(em.as_mut_ptr());
-                    em.as_mut_ptr()
+                    sift_smonth_init(&raw mut em);
+                    (&raw mut em)
                 } else {
                     months_out
                 };
                 let dp = if days_out.is_null() {
-                    sift_sday_init(ed.as_mut_ptr());
-                    ed.as_mut_ptr()
+                    sift_sday_init(&raw mut ed);
+                    (&raw mut ed)
                 } else {
                     days_out
                 };
@@ -421,10 +415,10 @@ unsafe fn v3_fold_excl_blobs(
                     pfree(owned);
                 }
                 if months_out.is_null() {
-                    sift_smonth_free(em.as_mut_ptr());
+                    sift_smonth_free(&raw mut em);
                 }
                 if days_out.is_null() {
-                    sift_sday_free(ed.as_mut_ptr());
+                    sift_sday_free(&raw mut ed);
                 }
                 let ok = fold_res?;
                 if !ok {
@@ -436,9 +430,7 @@ unsafe fn v3_fold_excl_blobs(
                     st = v3_merge_cube_acc(all_out, &mut *have_all, &ea, err);
                 }
                 sift_scube_free(&mut ea);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 Ok(true)
             },
         )

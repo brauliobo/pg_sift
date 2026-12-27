@@ -490,9 +490,7 @@ pub(crate) unsafe fn ensure_parts_cx(
         let rs = unsafe {
             super::pg_leaf::sift_pg_mcxt_create(parent, name.as_ptr(), false, slot.cast(), err)
         };
-        if rs != SiftStatus::Ok {
-            return Err(rs);
-        }
+        rs.into_result()?;
     }
     Ok(unsafe { (*slot).cast() })
 }

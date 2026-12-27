@@ -619,7 +619,7 @@ pub unsafe fn read_summary(
                         err,
                     )?;
                 } else if sp.has_dim_usage {
-                    let mut mt: SiftScopeMonthTableC = core::mem::zeroed();
+                    let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
                     st.kr_mt = &mut mt;
                     for &k in &grp.keys {
@@ -662,9 +662,7 @@ pub unsafe fn read_summary(
                         }
                     }
                     crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
-                    if err_out != SiftStatus::Ok {
-                        return Err(err_out);
-                    }
+                    err_out.into_result()?;
                 } else {
                     let saved = st.merge;
                     let mut km_ptr = ptr::null_mut();

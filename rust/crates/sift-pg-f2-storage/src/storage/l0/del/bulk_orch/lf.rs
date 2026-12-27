@@ -28,7 +28,7 @@ pub(super) unsafe fn lf_attempt(
     unsafe {
         let mut guard = UncommittedGuard::new(rel)?;
         let vac_guard = Some(VacReadGuard::begin(rel)?);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut entry: CSiftPartitionEntry = zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends, mut snap_ok) = (0u64, 0u64, false);

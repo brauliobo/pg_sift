@@ -519,7 +519,7 @@ pub unsafe fn verify_member_cover(
         };
         let cm = css_meta(css);
         if sp.has_cover_probe {
-            let mut pr: CSiftScopeUnionProbe = core::mem::zeroed();
+            let mut pr = CSiftScopeUnionProbe::default();
             let opened = crate::host::sift_agg_scope_union_probe_open(
                 &mut pr,
                 sp.cover_scope_ix,

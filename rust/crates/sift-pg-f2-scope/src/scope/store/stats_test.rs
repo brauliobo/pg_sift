@@ -6,7 +6,7 @@ use std::cell::RefCell;
 thread_local! {
     static TELEMETRY: RefCell<ScopeTestTelemetry> = RefCell::new(ScopeTestTelemetry::default());
 }
-use crate::shared::cstr_to_str as cstr_opt;
+use sift_pg_base::guard::opt_cstr;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScopeBuildStatsIn {
@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
     d_parts: &mut i32,
     d_combined: &mut i32,
 ) {
-    let mode_s = cstr_opt(mode).unwrap_or("none");
+    let mode_s = unsafe { opt_cstr(mode) }.unwrap_or("none");
     let l = unsafe { &*last };
     let snap = BuildStatsSnapshot {
         granules: l.granules,
@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
         em_repair_rows: l.em_repair_rows,
         internal_full_rebuilds: l.internal_full_rebuilds,
     };
-    let ireason = cstr_opt(l.internal_rebuild_reason);
+    let ireason = unsafe { opt_cstr(l.internal_rebuild_reason) };
     let (df, dp, dc) = TELEMETRY.with(|t| t.borrow_mut().note(mode_s, built, &snap, ireason));
     *d_full = df;
     *d_parts = dp;
@@ -80,11 +80,11 @@ pub extern "C" fn sift_f2_scope_note_qual() {
     TELEMETRY.with(|t| t.borrow_mut().qual_calls += 1);
 }
 pub unsafe fn sift_f2_scope_note_fallback_reason(reason: *const c_char) {
-    let r = cstr_opt(reason);
+    let r = unsafe { opt_cstr(reason) };
     TELEMETRY.with(|t| t.borrow_mut().note_fallback_reason(r));
 }
 pub unsafe fn sift_f2_scope_note_full_build(reason: *const c_char) {
-    let r = cstr_opt(reason);
+    let r = unsafe { opt_cstr(reason) };
     TELEMETRY.with(|t| t.borrow_mut().note_full_build(r));
 }
 pub fn sift_f2_scope_note_decoded(part_id: u64, nrows: u64) {

@@ -196,7 +196,7 @@ pub unsafe fn cd_hc_new_on_stack(
     out_hc: *mut *mut c_void,
     out_hz: *mut CSiftColDeltaHorizon,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let hc = unsafe {
         sift_host_alloc(
             ptr::null_mut(),
@@ -250,7 +250,7 @@ pub unsafe fn cd_test_classify_bytes(
             ),
         };
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ =
             sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx, &mut eb);
         let outer = sift_r3_mcxt_switch(cx);
@@ -352,7 +352,7 @@ pub unsafe fn cd_cddir_cov_append_prep(
     unsafe { *h_cm = mask };
 }
 pub unsafe fn cd_invariant_fail(msg: *const c_char) -> ! {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::leaf::sift_f2_pg_cd_op_try(
             2,
@@ -474,7 +474,7 @@ pub unsafe fn sift_col_delta_patch_widened(
         ptr::null()
     };
     unsafe { sift_col_delta_patches_of(&mut it, arg, attnum) };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     loop {
         let at = unsafe { patch_iter_next(&mut it) };
         if at.is_null() {
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn cd_walk_rev_visit_try(
 }
 pub fn cd_fold_idx_alloc_cx() -> *mut c_void {
     let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         sift_f2s3_chk_mcxt_create_try(c"sift column delta fold window".as_ptr(), &mut cx, &mut eb)
     };
@@ -622,7 +622,7 @@ pub fn cd_fold_idx_alloc_cx() -> *mut c_void {
 }
 pub unsafe fn cd_own(p: *mut c_void, drop_fn: unsafe extern "C" fn(*mut c_void)) {
     let cur = unsafe { sift_r3_mcxt_current() };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { crate::types::sift_host_mcxt_register_cb(cur, drop_fn, p, &mut eb) };
 }
 pub unsafe fn cd_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
@@ -705,7 +705,7 @@ pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
 pub unsafe fn cd_foreign_visit_hooks(_pg: *const c_char, _from: u32, _gen: u64, _g: u32) {
     crate::leaf::cache::bump_chain_cache_pages();
     unsafe { sift_f2_pg_point(c"sift-col-delta-foreign-visit".as_ptr()) };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
 }
 pub unsafe fn cd_corrupt_chain(rel: *mut sift_abi::HostRel, part_id: u64) -> ! {

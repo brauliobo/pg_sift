@@ -281,7 +281,7 @@ unsafe fn two_preagg_try_cube(
         };
         return_on_error!(err, false);
         let old = sift_f2pg_two_mcxt_switch(gran_cx);
-        let mut gran: CPreaggGran = core::mem::zeroed();
+        let mut gran = CPreaggGran::default();
         let mut done = false;
         let mut queued = false;
         if !ctx.shared.is_null() {

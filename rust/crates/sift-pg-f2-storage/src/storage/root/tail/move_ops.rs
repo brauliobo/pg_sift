@@ -150,7 +150,7 @@ unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), Sif
     if exts.is_empty() {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     check_eb(
         unsafe { sift_f2s3_tail_fsm_release_try(rel, exts.as_ptr(), exts.len() as c_int, &mut eb) },
         &eb,
@@ -178,7 +178,7 @@ unsafe fn alloc_below_extents(
     ext: &mut [CExtent],
 ) -> Result<c_int, SiftError> {
     let mut n: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_f2s3_tail_fsm_alloc_below_try(
@@ -203,7 +203,7 @@ unsafe fn move_dv(
     unsafe {
         let mut from_ptr = ptr::null_mut();
         let mut nfrom: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_dv_extents(
             rel,
             core::ptr::from_ref(planned).cast(),
@@ -249,9 +249,7 @@ unsafe fn move_dv(
             planned.dv_gen,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(Some(TailDvMove { from, to, stamp }))
     }
 }
@@ -287,7 +285,7 @@ unsafe fn publish_move(
                     if !dv.to.is_empty() {
                         upd.dv_blk = dv.to[0].start;
                     }
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = sift_f2_pg_mf_commit_update_try(
                         rel,
                         part_id,
@@ -299,9 +297,7 @@ unsafe fn publish_move(
                         freed.len() as c_int,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                 }
                 ok
             } else {
@@ -315,16 +311,12 @@ unsafe fn publish_move(
             release_extents(rel, &dv.to)?;
             return Ok(false);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_tail_invalidate(rel, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let is_comp = planned.level > 0;
         let st = sift_tail_request_derived(rel, is_comp, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(true)
     }
 }
@@ -343,7 +335,7 @@ unsafe fn move_pieces_locked(
         {
             return Ok(PIECES_SKIPPED);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut part_ptr = ptr::null_mut();
         let st = sift_f2s3_tail_part_open_desc_try(
             rel,
@@ -352,9 +344,7 @@ unsafe fn move_pieces_locked(
             &mut part_ptr,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let part = &*part_ptr;
         let pexts = opt_slice(part.extents.cast(), part.hdr.total_extents as usize);
         let want = tail_blocks_from(pexts, cut);
@@ -376,9 +366,7 @@ unsafe fn move_pieces_locked(
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
             let mut snap = CTailRelSnap::default();
             let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let extents = 2 * part.hdr.total_extents + (to.len() as u32);
             let inline_ext = ((SIFT_PAGE_PAYLOAD.saturating_sub(
                 (part.hdr.extents_off as usize) + (part.hdr.inline_meta_len as usize),
@@ -424,9 +412,7 @@ unsafe fn move_pieces_locked(
             &mut mv,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let ok = publish_move(rel, it, &planned, &mv, &dv)?;
         Ok(if ok { PIECES_MOVED } else { PIECES_SKIPPED })
     }
@@ -440,7 +426,7 @@ unsafe fn move_scope(
     whole: Option<&Pick>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let stream = opt_slice(part.stream, usize::try_from(part.nstream).unwrap_or(0));
         let want = tail_blocks_from(stream, cut);
         let mut to = Vec::new();
@@ -460,9 +446,7 @@ unsafe fn move_scope(
         if cut != HEADER_ONLY {
             let mut snap = CTailRelSnap::default();
             let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
             let extents = (2 * part.nstream.max(0) as u32) + (to.len() as u32);
             let extra = extents.saturating_sub(it.inline_extents);
@@ -534,9 +518,7 @@ unsafe fn move_scope(
             return Ok(PIECES_SKIPPED);
         }
         let st = sift_tail_invalidate(rel, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(PIECES_MOVED)
     }
 }
@@ -555,7 +537,7 @@ pub(super) unsafe fn tail_move_pieces(
             move_scope(rel, kind, it, part, cut, whole)
         } else {
             let (part_id, mut got) = ((*it.entry).part_id, false);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2s3_tail_compact_lock_try(rel, part_id, &mut got, &mut eb);
             if st != SiftStatus::Ok {
                 Err(err_from_buf(st, &eb))
@@ -590,7 +572,7 @@ pub(super) unsafe fn tail_move_below(
         if n == 0 {
             n = alloc_below_extents(rel, span.blocks, pick.below_cut, &mut ext)?;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if n == 0 {
             return Ok((false, false));
         }
@@ -616,9 +598,7 @@ pub(super) unsafe fn tail_move_below(
             &mut rewritten,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok((true, rewritten))
     }
 }

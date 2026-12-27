@@ -17,8 +17,8 @@ use crate::abi::ws::{
     src_open_pre_try, srcfold_bounds_try, store_ops_register, table_relation_size_try,
 };
 use crate::common::host_out;
+use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::{err_from_buf, invariant_err};
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::reader::f1_idx_open_keys_impl;
@@ -272,12 +272,10 @@ fn with_f1_rel<T>(
         };
         (f1_rel_open_try(relid, is_table, &mut r))?;
         let res = f(&r);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let close_st = f1_rel_close_try(&r, &mut eb);
         let val = res?;
-        if !close_st.is_ok() {
-            return Err(err_from_buf(close_st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(close_st, &eb)?;
         Ok(val)
     }
 }

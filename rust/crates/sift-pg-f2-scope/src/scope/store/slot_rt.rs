@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_f2s_member_owned(p_ptr: *const CScopeParts, member: i6
         }
         let mut has = false;
         pg_rs_call(p.rel, |eb| {
-            let mut it: SiftScopeOwnersC = core::mem::zeroed();
+            let mut it = SiftScopeOwnersC::default();
             crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), member, &mut it, eb));
             let mut ord = 0u32;
             sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has, eb)
@@ -494,7 +494,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                 }
                 have = true;
                 prev = m;
-                let mut it: SiftScopeOwnersC = core::mem::zeroed();
+                let mut it = SiftScopeOwnersC::default();
                 crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), m, &mut it, eb));
                 let orig = it;
                 let mut ok = it.pos < it.end;

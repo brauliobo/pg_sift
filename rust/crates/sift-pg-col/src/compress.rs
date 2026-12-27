@@ -22,12 +22,10 @@ use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
 #[cfg(feature = "host-pg")]
 const LZ4_MAX_INPUT_SIZE: usize = 0x7E00_0000;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
 #[cfg(feature = "host-pg")]
 const SIFT_ZSTD_DICT_MIN_SAMPLES: c_uint = 64;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
 #[cfg(feature = "host-pg")]
 const ZSTD_RESET_SESSION_AND_PARAMETERS: c_int = 3;
@@ -227,7 +225,6 @@ unsafe extern "C" {
     fn gettid() -> c_int;
 }
 #[cfg(all(feature = "host-pg", target_os = "linux"))]
-#[allow(unused_imports)]
 use crate::abi::externs::getpid;
 
 #[cfg(all(feature = "host-pg", target_os = "macos"))]
@@ -282,7 +279,7 @@ fn zstd_cctx_for(need: usize) -> *mut c_void {
             if !st.cctx_work.is_null() {
                 sift_host_free(st.cctx_work);
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             // `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
             let work = {
                 let cx = sift_host_codec_context();
@@ -322,7 +319,7 @@ fn zstd_dctx_get() -> *mut c_void {
         if need == 0 {
             return ptr::null_mut();
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         // (a child of `SiftBackendCacheContext`, matching `zstd_cctx_for`); `sift_host_alloc`
         // uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
         let work = {
@@ -696,7 +693,7 @@ pub unsafe extern "C" fn sift_colz_zstd_create_ddict(
         // SAFETY: allocates static DDict workspace in `cx` and initializes it by reference.
         unsafe {
             let n = ZSTD_estimateDDictSize(dict_len, ZSTD_DLM_BY_REF);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let work = sift_host_alloc(
                 cx.cast::<HostMemCtx>(),
                 ptr::null_mut(),

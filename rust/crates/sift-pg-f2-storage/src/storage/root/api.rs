@@ -73,7 +73,7 @@ pub(crate) unsafe fn wrap_mcxt_handle(
         return ptr::null_mut();
     }
     let mut handle = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { f2e_wrap(rs, drop_cb, &mut handle, &mut eb) };
     check_pg_st(st, &eb);
     handle.cast()
@@ -87,7 +87,7 @@ pub(crate) unsafe fn append_and_free(
     write: bool,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if write && len > 0 {
             append(dst, ptr, len, &mut eb)
         } else {
@@ -101,7 +101,7 @@ pub(crate) unsafe fn append_bytes(dst: *mut c_void, ptr: *const u8, len: usize, 
     if len == 0 && !pad8 {
         return;
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { f2e_append_chunk(dst, ptr, len, pad8, &mut eb) };
     check_pg_st(st, &eb);
 }
@@ -110,7 +110,7 @@ pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) 
         return (ptr::null_mut(), 0);
     }
     let (mut data_out, mut length_out) = (ptr::null_mut(), 0);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { f2e_scope_copy(sec, &mut data_out, &mut length_out, &mut eb) };
     check_pg_st(st, &eb);
     (data_out.cast(), length_out)
@@ -123,7 +123,7 @@ pub unsafe fn sift_cf_cc_filter_live(
 ) -> bool {
     unsafe {
         let (mut tag, mut handled) = (0u8, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cf_cc_filter_live(
                 sift_cc_rs_handle(cc),
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
     unsafe {
         let (mut kind_out, mut integer, mut boolean, mut data_out) = (0, 0, false, ptr::null_mut());
         let (mut length_out, mut number_out) = (0, 0.0);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = f2e_json_value(
             v,
             &mut kind_out,
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_v
     unsafe {
         let (mut data_out, mut length_out) = (ptr::null_mut(), 0);
         f2e_json_bytes(jb, &mut data_out, &mut length_out);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st_i = sift_host_check_interrupts(&mut eb);
         check_pg_st(st_i, &eb);
         let st = crate::guard::run_ffi(&mut eb, || {
@@ -373,7 +373,7 @@ unsafe fn dyn_serialize_common(
             Ok(o) => o,
             Err(e) => {
                 sift_rs_cc_buf_free(ptr, len, cap);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = crate::guard::run_ffi(&mut eb, || Err(e));
                 check_pg_st(st, &eb);
                 unreachable!()

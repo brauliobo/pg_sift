@@ -25,7 +25,6 @@ use sift_plan_ir::{
 };
 use sift_planner::path_cost_at_k;
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
-#[allow(unused_imports)]
 use crate::abi::consts::TIDOID;
 const TID_EQ_OP: u32 = 387;
 const TID_LT_OP: u32 = 2799;

@@ -245,7 +245,7 @@ pub struct SiftCWbufReaderC {
     pub evalcap: usize,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct RawRecC {
     pub tid: CItemPointerData,
     pub deleted: bool,

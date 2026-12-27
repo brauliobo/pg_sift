@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
             err,
         );
         if !st.is_ok() {
-            let mut eb_c = SiftErrBuf::zeroed();
+            let mut eb_c = SiftErrBuf::default();
             let _ = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, &mut eb_c);
             return st;
         }
@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC, err: *mut SiftErrBuf) -> 
         if eor.pools_open {
             eor.pools_open = false;
             let st1 = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, err);
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let st2 = sift_f2a_scpool_close(
                 eor.fences_pool.as_mut_ptr().cast(),
                 false,

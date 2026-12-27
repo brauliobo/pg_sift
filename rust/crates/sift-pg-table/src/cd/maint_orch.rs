@@ -203,8 +203,7 @@ pub unsafe fn mc_build_slot_rs(
                     granule_lo: sg,
                     granule_hi: sg,
                 };
-                let mut r =
-                    core::mem::MaybeUninit::<CSiftColDeltaWatchRead>::zeroed().assume_init();
+                let mut r = CSiftColDeltaWatchRead::default();
                 let mut adv = false;
                 cd_mc_watch_read_try(
                     rel,
@@ -264,7 +263,7 @@ pub unsafe fn mc_build_slot_rs(
                             Ok(()) => {
                                 collector_free_release(n.c);
                                 n.c = ptr::null_mut();
-                                let mut eb = SiftErrBuf::zeroed();
+                                let mut eb = SiftErrBuf::default();
                                 let arr = sift_host_alloc(
                                     ptr::null_mut(),
                                     ptr::null_mut(),
@@ -292,7 +291,7 @@ pub unsafe fn mc_build_slot_rs(
                         }
                     } else if n_gens > 0 {
                         let arr = {
-                            let mut eb = SiftErrBuf::zeroed();
+                            let mut eb = SiftErrBuf::default();
                             sift_host_alloc(
                                 ptr::null_mut(),
                                 ptr::null_mut(),

@@ -45,7 +45,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -56,10 +56,7 @@ use std::ffi::CString;
 const SIFT_CHUNKPLAN_ROWS: usize = 65536;
 use crate::abi::consts::PG_NOTICE;
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    static mut sift_test_col_spool_est_bytes: c_int;
-    static mut sift_test_col_spool_ranges: c_int;
-}
+use sift_pg_col::test::gucs;
 fn emit_notice(msg: &str) -> Result<(), SiftError> {
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe {
@@ -440,7 +437,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                 (*x).keyed = true;
                 (*x).unsorted = true;
             }
-            let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+            let mut row = SiftColRowC::default();
             let mut probe_err = Ok(());
             'outer: for i in 0..(nheld.max(0) as usize) {
                 let src = unsafe { *held.add(i) };
@@ -449,16 +446,16 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                     if unsafe { (*x).nrows } >= urows {
                         break 'outer;
                     }
-                    unsafe { sift_cbatch_row(src, r, row.as_mut_ptr()) };
+                    unsafe { sift_cbatch_row(src, r, &raw mut row) };
                     if let Err(e) =
-                        unsafe { host_result!(sift_rs_cbatch_add_ver(x, row.as_ptr(), 0, 0)) }
+                        unsafe { host_result!(sift_rs_cbatch_add_ver(x, &raw const row, 0, 0)) }
                     {
                         probe_err = Err(e);
                         break 'outer;
                     }
                 }
             }
-            unsafe { sift_cbatch_row_free(row.as_mut_ptr()) };
+            unsafe { sift_cbatch_row_free(&raw mut row) };
             let raw_u = (unsafe { sift_cpg_mcxt_mem_alloc_rec(ocx, true) } as f64)
                 * f64::from(urows)
                 / f64::from(unsafe { (*x).nrows }.max(1));
@@ -665,9 +662,10 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
     }
     unsafe { host_mcxt_reset(heldcxt) }?;
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_test_col_spool_est_bytes = need.min(c_int::MAX as f64) as c_int;
-        sift_test_col_spool_ranges = gn as c_int;
+    {
+        gucs::sift_test_col_spool_est_bytes
+            .store(need.min(c_int::MAX as f64) as c_int, Ordering::Relaxed);
+        gucs::sift_test_col_spool_ranges.store(gn as c_int, Ordering::Relaxed);
     }
     let msg = if !plan.is_null() {
         let layer = unsafe { CStr::from_ptr(sift_rs_chunkplan_layer(plan)) }

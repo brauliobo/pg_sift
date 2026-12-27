@@ -237,7 +237,7 @@ pub(crate) unsafe fn host_alloc_checked(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), req, 8, zero, &mut eb) };
     if ptr.is_null() {

@@ -2,11 +2,11 @@ use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
     sift_f2d_rel_locator, sift_f2d_top_xact_mcxt,
 };
-use crate::f2::storage::common::{err_from_buf, oom_err};
+use crate::f2::storage::common::oom_err;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 struct PreferredState {
     ptr: *mut CExtent,
     n: c_int,
@@ -106,11 +106,9 @@ pub unsafe fn sift_rs_part_release_preferred(
         }
     });
     if let Some((ptr_ext, n)) = held {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2d_fsm_release_try(rel, ptr_ext, n, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
     }
     Ok(())
 }

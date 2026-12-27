@@ -180,7 +180,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
             let stg = &*staged.cast::<CRowBuf>();
             let loop_res = (|| -> Result<(), SiftError> {
                 while *next < stg.n && (*st.rb).mem_bytes < budget {
-                    let mut ieb = SiftErrBuf::zeroed();
+                    let mut ieb = SiftErrBuf::default();
                     if sift_host_check_interrupts(&mut ieb) != SiftStatus::Ok {
                         return Err(err_from_buf(SiftStatus::ErrCanceled, &ieb));
                     }

@@ -8,7 +8,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_range_zone_read_try,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
-use crate::f2::storage::common::err_from_buf;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{
@@ -262,14 +261,12 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         };
         let mut tm = 0u16;
         let mut fl = 0u8;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col, &mut tm, &mut fl, &mut eb);
         if !owned_gdir.is_null() {
             pg_free(owned_gdir.cast::<c_void>());
         }
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let cls = ExcClassEntry {
             tag_mask: tm,
             flags: fl,
@@ -383,12 +380,10 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
         *out_has = false;
         let mut raw = ptr::null_mut();
         let mut len = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             sift_f2d_part_read_sec_try(rel, part, SEC_VARIANT_EXC, &mut len, &mut raw, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if raw.is_null() || len == 0 {
             return Ok(());
         }

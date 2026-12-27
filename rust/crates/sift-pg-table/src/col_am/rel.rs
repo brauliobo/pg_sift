@@ -79,9 +79,8 @@ use sift_pg_col::am::relation_schema::{
     sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
     sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
 };
-unsafe extern "C" {
-    static mut am_leaf_plan: u64;
-}
+#[unsafe(no_mangle)]
+pub static am_leaf_plan: AtomicU64 = AtomicU64::new(0);
 pub unsafe extern "C" fn sift_cschema_same_leaves(
     old: *const SiftColSchema,
     cur: *const SiftColSchema,
@@ -230,28 +229,26 @@ pub extern "C" fn sift_rs_col_plan_memo_reset(_arg: *mut c_void) {
         st.plan_rels_epoch = 0;
         st.rel_cache_in_plan_used = false;
     });
-    unsafe { am_leaf_plan = 0 };
+    am_leaf_plan.store(0, Ordering::Relaxed);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_plan_begin() -> bool {
-    unsafe {
-        if am_leaf_plan != 0 {
-            return false;
-        }
-        PLAN_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
-            st.leaf_plan_seq = st.leaf_plan_seq.wrapping_add(1);
-            am_leaf_plan = st.leaf_plan_seq;
-        });
-        true
+    if am_leaf_plan.load(Ordering::Relaxed) != 0 {
+        return false;
     }
+    PLAN_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.leaf_plan_seq = st.leaf_plan_seq.wrapping_add(1);
+        am_leaf_plan.store(st.leaf_plan_seq, Ordering::Relaxed);
+    });
+    true
 }
 pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !started {
             return Ok(());
         }
-        am_leaf_plan = 0;
+        am_leaf_plan.store(0, Ordering::Relaxed);
         let (cx, dirty_rel_cx) = PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             st.rel_cache_in_plan_used = false;
@@ -278,7 +275,7 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
 }
 fn plan_memo_impl() -> Result<(*mut HostMemCtx, u64), sift_host::SiftError> {
     unsafe {
-        let plan = am_leaf_plan;
+        let plan = am_leaf_plan.load(Ordering::Relaxed);
         if plan == 0 {
             return Ok((ptr::null_mut(), 0));
         }
@@ -379,7 +376,7 @@ pub unsafe fn sift_rs_col_plan_rel(
             (oid, inval, cid)
         };
         let (quar_active, quar_gen) = quarantine_state();
-        let in_plan = am_leaf_plan != 0;
+        let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
         let (hit, need_init, need_reset, can_store) = PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             if quar_active {

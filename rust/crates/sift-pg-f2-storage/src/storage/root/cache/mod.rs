@@ -4,7 +4,7 @@ pub mod views;
 use crate::f2::manifest::ops::sift_rs_mf_leaf_search;
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, pg_rs_call_out};
+use crate::f2::storage::common::{pg_alloc_cur, pg_rs_call_out};
 use crate::f2::storage::meta::plan_cache::{
     CPlanCtxAction, CPlanViewState, SIFT_PLAN_ACT_ADOPT_IN, SIFT_PLAN_ACT_DELETE_CX,
     sift_rs_plan_cache_drain_actions, sift_rs_plan_cache_is_pinned, sift_rs_plan_cache_is_retired,
@@ -37,7 +37,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use std::collections::HashMap;
 const PART_ID_HT_MIN_PARTITIONS: c_int = 16;
@@ -304,24 +304,20 @@ pub(crate) fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError
         (st.cache_cx, st.dir_cx)
     });
     if cx.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2s3_cache_init_cx_try(&mut cx, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         CACHE.with(|c| c.borrow_mut().cache_cx = cx);
     }
     if dir_cx.is_null() {
         let old = unsafe { sift_f2s3_chk_mcxt_switch(cx) };
         let mut dcx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshots".as_ptr(), &mut dcx, &mut eb)
         };
         unsafe { sift_f2s3_chk_mcxt_switch(old) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         CACHE.with(|c| c.borrow_mut().dir_cx = dcx);
     }
     Ok(cx)
@@ -337,11 +333,9 @@ pub(crate) unsafe fn pin_snap(
     }
     unsafe { (*s).used = sift_cache_tick() };
     CACHE.with(|c| c.borrow_mut().touch(s));
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rst = unsafe { sift_host_mcxt_register_cb(mcxt, unpin_cb, s.cast(), &mut eb) };
-    if rst != SiftStatus::Ok {
-        return Err(err_from_buf(rst, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rst, &eb)?;
     Ok(s)
 }
 pub(crate) unsafe fn alloc_in(

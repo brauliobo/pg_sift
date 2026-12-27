@@ -1,12 +1,12 @@
 use super::dv_delta::*;
 use super::*;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 pub unsafe fn sift_r3_dvd_deserialize(
     bytes: *const c_char,
     len: u32,
@@ -276,11 +276,9 @@ pub unsafe fn sift_r3_dv_consolidate(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut total = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_dv_consolidate_try(rel, part_id, key_lo, &mut total, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         *out_total = total;
         Ok(())
     }

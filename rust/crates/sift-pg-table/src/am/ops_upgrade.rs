@@ -3,7 +3,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use std::ffi::CString;
@@ -129,7 +128,7 @@ pub unsafe fn sift_rs_upgrade_table(
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             upg_open_try(relid, output, eb)
         })?;

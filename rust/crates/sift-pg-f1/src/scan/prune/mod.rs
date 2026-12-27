@@ -215,7 +215,7 @@ unsafe fn prune_set_meets(
             if (*def).store != SIFT_COLS_INT || sift_colw_is_wide_pred(def, pi) {
                 continue;
             }
-            let mut t: SiftCTestC = core::mem::zeroed();
+            let mut t = SiftCTestC::default();
             num_test(src, def, preds, i, sig, &mut t)?;
             if t.kind != COL_TEST_SET || t.chain {
                 continue;
@@ -232,7 +232,7 @@ unsafe fn prune_set_meets(
                 if pj.col != pi.col || sift_colw_is_wide_pred(def, pj) {
                     continue;
                 }
-                let mut u: SiftCTestC = core::mem::zeroed();
+                let mut u = SiftCTestC::default();
                 num_test(src, def, preds, j, sig, &mut u)?;
                 if !is_key_test(&u) {
                     continue;
@@ -310,7 +310,7 @@ unsafe fn prune_preds(
                     if (*def).store == SIFT_COLS_STR {
                         continue;
                     }
-                    let mut t: SiftCTestC = core::mem::zeroed();
+                    let mut t = SiftCTestC::default();
                     num_test(src, def, preds, i, sig, &mut t)?;
                     range[i] = t.kind == COL_TEST_RANGE;
                     lo[i] = t.lo;
@@ -342,7 +342,7 @@ unsafe fn prune_preds(
                 {
                     continue;
                 }
-                let mut t: SiftCTestC = core::mem::zeroed();
+                let mut t = SiftCTestC::default();
                 if (*def).store == SIFT_COLS_STR {
                     seg_test_impl(src, seg, def, pi, &mut t)?;
                 } else {
@@ -375,7 +375,7 @@ unsafe fn prune_preds(
             }
             let pi = &*preds.add(i);
             let def = cols.add(pi.col as usize);
-            let mut t: SiftCTestC = core::mem::zeroed();
+            let mut t = SiftCTestC::default();
             if (*def).store == SIFT_COLS_STR {
                 seg_test_impl(src, seg, def, pi, &mut t)?;
             } else {
@@ -407,7 +407,7 @@ unsafe fn prune_preds(
                 break;
             }
             let icol = (*preds.add(i)).col;
-            let mut t: SiftCTestC = core::mem::zeroed();
+            let mut t = SiftCTestC::default();
             t.kind = COL_TEST_RANGE;
             t.lo = lo[i];
             t.hi = hi[i];

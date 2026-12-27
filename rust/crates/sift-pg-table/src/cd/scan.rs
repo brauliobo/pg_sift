@@ -142,7 +142,7 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
         });
         let raw = Box::into_raw(ds_box);
         let (mut par_h, mut pt_h) = (ptr::null_mut(), ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb);
         if st != SiftStatus::Ok {
             drop(Box::from_raw(raw));

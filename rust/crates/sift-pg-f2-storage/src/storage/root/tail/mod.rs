@@ -16,7 +16,7 @@ use self::prims::{
 };
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_horizon_vac_begin_try;
 use crate::f2::storage::root::pg_prims::{
     pace_pay, sift_f2_pg_check_interrupts_try, vac_delay_point,
@@ -30,7 +30,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::tail_pass::rehome::Stats;
 use sift_f2_wire::tail_pass::relocate::{
     self, Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite,
@@ -66,12 +66,10 @@ impl RelocateHost {
     }
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
         let mut out = CTailRelSnap::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             unsafe { sift_f2s3_tail_rel_snap_try(self.rel, self.store, false, &mut out, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(out)
     }
     fn fsm_u64(&self, action: c_int, a: u64, b: u64) -> Result<u64, SiftError> {
@@ -87,11 +85,9 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(self.snap()?.step_spent)
     }
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
     fn pace(&mut self) -> Result<(), SiftError> {
@@ -142,13 +138,11 @@ impl<'t> Host<'t> for RelocateHost {
         unsafe { run_rehome_impl(self.rel) }
     }
     fn open_pass(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass, &mut eb)
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         self.outer = unsafe { sift_f2s3_chk_mcxt_switch(self.pass) };
         Ok(())
     }
@@ -169,18 +163,14 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(())
     }
     fn open_run(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx, &mut eb)
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         self.run_outer = unsafe { sift_f2s3_chk_mcxt_switch(self.move_cx) };
         let st = unsafe { sift_f2_pg_horizon_vac_begin_try(self.rel, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
     fn close_run(&mut self) -> Result<(), SiftError> {
@@ -277,11 +267,9 @@ impl<'t> Host<'t> for RelocateHost {
     fn refresh_scopes(&mut self) -> Result<(), SiftError> {
         let s = self.snap()?;
         if s.scoped && !s.standby_blocks_tail {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe { sift_tail_refresh(self.rel, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         Ok(())
     }
@@ -368,7 +356,7 @@ pub unsafe fn sift_tail_write_below_cut(
                     Vec::new()
                 };
                 let mut n: c_int = 0;
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 if max > 0 {
                     sift_f2s3_tail_fsm_alloc_below_try(
                         rel,
@@ -384,9 +372,7 @@ pub unsafe fn sift_tail_write_below_cut(
                 let st = sift_f2s3_tail_write_pref_cb_try(
                     rel, ext_ptr, n, guard, write_fn, arg, &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 *out = n > 0;
                 Ok(())
             })
@@ -417,11 +403,9 @@ pub unsafe extern "C" fn sift_tail_collect(
                 ptr::copy_nonoverlapping(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
                 let hw = sift_f2s3_tail_meta_hw(meta);
                 let mut snap = CTailRelSnap::default();
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let t = tail_collect(rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
                 ptr::copy_nonoverlapping(k.as_ptr(), key, SIFT_BOUND_BYTES);
                 *out = t;

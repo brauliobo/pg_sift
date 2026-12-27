@@ -24,13 +24,12 @@ use crate::track::{
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_col::settings::sift_catalog_memo_hits;
 const TRACKED_RELATION_SLOTS: usize = 8;
-#[unsafe(no_mangle)]
-pub static sift_catalog_memo_hits: AtomicU64 = AtomicU64::new(0);
 #[derive(Copy, Clone)]
 struct RelationTrackMemo {
     heap: u32,

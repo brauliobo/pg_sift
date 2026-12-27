@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         let mut ri = 0u64;
         let mut status = SiftStatus::Ok;
         for &pid in &live_pids {
-            let mut pl: SiftMpostLayoutC = core::mem::zeroed();
+            let mut pl = SiftMpostLayoutC::default();
             sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut pl);
             let coarse = find_coarse(ar, pid);
             let mut ps = PartBuildState::new(
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         if status.is_ok() && w.nparts > 0 {
             status = sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec, err);
         }
-        let mut eb_close = SiftErrBuf::zeroed();
+        let mut eb_close = SiftErrBuf::default();
         let close_st = sift_rs_f2a_mpost_mw_close(w, &mut eb_close);
         crate::try_status!(status);
         if !close_st.is_ok() && !err.is_null() {

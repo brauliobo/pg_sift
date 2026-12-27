@@ -357,7 +357,7 @@ pub(super) unsafe fn warm_probe(
     du_op_res(10, &mut pr)?;
     let plan = pr.p[1];
     let snap = unsafe { &*plan.cast::<CSiftPlanSnapshot>() };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut sk = UniqueSlabKey {
         k,
         row,
@@ -397,7 +397,7 @@ pub(super) unsafe fn published_plan(
     probe: &PublishedProbe,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*const c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut sk = UniqueSlabKey {
         k,
         row,
@@ -494,7 +494,7 @@ pub unsafe fn sift_r3_uniq_lru_find(
             .with_i32s([9, i32::from(is_parts)])
             .p(0, loc.cast_mut())
             .with_u64s([part_id]);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if du_op(10, &mut r, &mut eb) != SiftStatus::Ok {
             return ptr::null_mut();
         }

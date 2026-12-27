@@ -759,7 +759,7 @@ pub(super) unsafe fn plan_cand_get(
                 }
             }
         }
-        let mut ce = SiftErrBuf::zeroed();
+        let mut ce = SiftErrBuf::default();
         sift_pg_pp_rel_op(
             3,
             0,

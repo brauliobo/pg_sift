@@ -49,7 +49,7 @@ pub(crate) unsafe fn cpg_out<T, U>(
 }
 #[inline]
 pub(crate) unsafe fn b1_close_heap(heap: *mut HostRel) {
-    unsafe { pg::raw::table_close(heap, &mut SiftErrBuf::zeroed()) };
+    unsafe { pg::raw::table_close(heap, &mut SiftErrBuf::default()) };
 }
 #[inline]
 pub(crate) unsafe fn b1_open_rel(

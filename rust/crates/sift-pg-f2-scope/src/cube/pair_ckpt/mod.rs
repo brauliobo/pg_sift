@@ -131,7 +131,7 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
         pfree(blocks);
         pfree(stage_keys);
         pfree(stage_mults);
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         let _ = sift_f2a_scpool_close(pool, false, &mut eb_c);
         status
     }
@@ -551,7 +551,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
         crate::try_status!(sift_rs_f2a_spm_iter_open(pm, &mut it, err));
         let mcxt = sift_host_current_mcxt();
         let st = sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE, err);
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         let _ = sift_f2a_pair_iter_close(it, &mut eb_c);
         st
     }

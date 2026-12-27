@@ -149,7 +149,7 @@ fn raise_pair(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     unsafe { sift_util_raise(ptr::null_mut(), st, eb) };
 }
 fn raise_on_err(f: impl FnOnce(&mut SiftErrBuf) -> Result<(), SiftStatus>) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if let Err(st) = f(&mut eb) {
         raise_pair(st, &eb);
     }
@@ -213,9 +213,7 @@ pub unsafe fn spool_read_try(
         if plan.file_len > 0 {
             if !dst.is_null() {
                 let st = sift_host_buffile_read_exact(sp.file, dst.add(read), plan.file_len, eb);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
             } else {
                 let st = sift_host_buffile_seek(sp.file, 0, plan.file_len as i64, SEEK_CUR, eb);
                 if !st.is_ok() {
@@ -270,7 +268,7 @@ pub unsafe extern "C" fn sift_spool_spilled(sp: *const c_void) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut c_void {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -316,7 +314,7 @@ pub unsafe extern "C" fn sift_spool_shared(
         (*sp).owned = true;
         if !name.is_null() {
             let bytes = CStr::from_ptr(name).to_bytes_with_nul();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let dup = sift_host_alloc(
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -348,7 +346,7 @@ pub unsafe extern "C" fn sift_spool_open(
         (*sp).sref = sref;
         (*sp).block = sref.first;
         if sref.mem < sref.len {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut f: *mut HostBufFile = ptr::null_mut();
             let st = sift_util_buffile_open(fs, name, &mut f, &mut eb);
             if !st.is_ok() {
@@ -364,7 +362,7 @@ pub unsafe fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef {
     unsafe {
         let sref = (*sp_t).sref;
         if !(*sp_t).file.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_util_buffile_export((*sp_t).file, &mut eb);
             if !st.is_ok() {
                 raise_pair(st, &eb);
@@ -383,7 +381,7 @@ pub unsafe extern "C" fn sift_spool_delete(
 ) {
     unsafe {
         if sref.mem < sref.len {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_util_buffile_delete(fs, name, &mut eb);
             if !st.is_ok() {
                 raise_pair(st, &eb);
@@ -424,7 +422,7 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
                 );
                 mem = plan.to_mem;
                 if plan.grow_cap > 0 {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let grown = if !sp.buf.is_null() {
                         sift_host_realloc(sp.buf.cast(), ptr::null_mut(), plan.grow_cap, &mut eb)
                     } else {
@@ -447,7 +445,7 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
             }
         }
         if mem < len {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if sp.file.is_null() {
                 let mut f: *mut HostBufFile = ptr::null_mut();
                 let st = sift_util_buffile_create(sp.mcxt, sp.fs, sp.name, &mut f, &mut eb);
@@ -483,7 +481,7 @@ pub unsafe fn sift_spool_seek(sp: *mut c_void, pos: u64) {
             }
             SeekAction::Noop => {}
             SeekAction::FileSeek(off) => {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, &mut eb);
                 if !st.is_ok() {
                     raise_on_err(|eb| Err(fail_invariant(eb, "sift: could not seek spool bytes")));

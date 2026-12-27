@@ -23,9 +23,7 @@ pub(crate) unsafe fn sparse_merge_day_inner(
         }
         let st = sday_merge_cube_inner(dst, cube.shape, day_id, &cube, err);
         sift_scube_free(&mut cube);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(true)
     }
 }

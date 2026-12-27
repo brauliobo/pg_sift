@@ -261,7 +261,7 @@ pub(crate) fn cc_blob_ints_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let len = blob_len(p, avail, "a codec blob")?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
             sift_rs_cc_open(
                 p.cast::<u8>().add(8),

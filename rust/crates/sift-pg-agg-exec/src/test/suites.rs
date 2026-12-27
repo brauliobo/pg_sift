@@ -274,7 +274,7 @@ pub fn run_ht_text_groups(
     unsafe {
         let (strs, _) = read_text_arr(fcinfo, 0, err)?;
         let collid = fc_oid(fcinfo, 1, err)?;
-        let mut ht: CSiftSaltedHT = core::mem::zeroed();
+        let mut ht = CSiftSaltedHT::default();
         sift_ht_init_str(&mut ht, 1, collid, 0, SIFT_HT_NO_EXT);
         for s in &strs {
             let b = s.as_bytes();

@@ -31,7 +31,7 @@ use sift_pg_base::guard::opt_slice;
 pub use sift_pg_col::host::types::SiftColSchema;
 /// C-ABI mirror of `SiftArrImg` in `src/col/arr_img.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftArrImg {
     pub p: *const u8,
     pub len: u64,
@@ -524,7 +524,6 @@ const ARR_OID_TEXT: u32 = 25;
 const ARR_OID_VARCHAR: u32 = 1043;
 const ARR_OID_INT4: u32 = 23;
 const ARR_OID_INT8: u32 = 20;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 #[inline]
 fn elem_type_ok(kind: u32, oid: u32) -> bool {

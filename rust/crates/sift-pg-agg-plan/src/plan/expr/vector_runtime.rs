@@ -397,9 +397,7 @@ unsafe fn like_pg_fb_row(
             &mut host_err,
             eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !host_err.is_null() {
             record_data_exception(f, host_err);
             return Ok(None);

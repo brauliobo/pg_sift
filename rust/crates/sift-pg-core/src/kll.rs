@@ -56,7 +56,7 @@ pub(crate) fn kll_total_cap(k: u32, nlevels: usize) -> u32 {
     kll_fill_caps(k, nlevels, &mut by_depth)
 }
 pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, false, &mut eb) }
 }
 fn kll_regrow(s: &mut SiftKll, new_cap: u32) {

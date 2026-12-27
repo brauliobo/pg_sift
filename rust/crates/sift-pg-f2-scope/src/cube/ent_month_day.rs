@@ -121,9 +121,7 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
         }
         let mut wlen = 0u16;
         let st = sift_f2a_bytes_read(sec, off, 2, ptr::from_mut(&mut wlen).cast::<c_void>(), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let min_hdr = (size_of::<u16>() + size_of::<u32>() + size_of::<u16>()) as u16;
         if wlen < min_hdr
             || usize::from(wlen) > SIFT_EM_DM_WIRE_BYTES

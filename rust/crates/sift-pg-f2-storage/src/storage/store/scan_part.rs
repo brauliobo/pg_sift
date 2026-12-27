@@ -27,7 +27,7 @@ use crate::storage::store::pg::{
     pg_pin_zones, pg_pin_zones_for_phys, pg_snap_is_mvcc,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_host::SiftError;
 unsafe extern "C" fn table_row_vis(p: *mut CSiftStorePart, r: u16) -> bool {
@@ -478,9 +478,9 @@ unsafe extern "C" fn part_replay_cb(
                 (*p).started = true;
                 (*s).replaying = true;
             }
-            let mut b = MaybeUninit::<CScanBatchView>::zeroed();
-            while store_part_next_impl(p, b.as_mut_ptr())? {
-                pg_invoke_sink((*s).sink, (*s).sink_arg, b.as_ptr())?;
+            let mut b = CScanBatchView::default();
+            while store_part_next_impl(p, &raw mut b)? {
+                pg_invoke_sink((*s).sink, (*s).sink_arg, &raw const b)?;
             }
             (*s).replaying = false;
             part_close(p);

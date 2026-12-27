@@ -495,7 +495,7 @@ pub struct CSiftSourcePage {
     pub parts: [sift_f2_manifest::wire::SiftPartDesc; 16],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStructRead {
     pub rel: *mut HostRel,
     pub meta: i32,

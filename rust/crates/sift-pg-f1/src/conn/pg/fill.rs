@@ -64,7 +64,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
                 fc.one,
                 err,
             );
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = conn_probe_close_rs(&mut s, &mut eb2);
             sift_pg_base::try_status!(st);
         }
@@ -255,7 +255,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                             }
                         }
                     }
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     unsafe { pg::raw::index_close(pindex, &mut eb2) };
                 }
             }
@@ -270,7 +270,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     } else if probing && out_st == SiftStatus::Ok {
         unsafe { (*f).snap = snap.cast() };
     } else {
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { sift_r3_scope_snap_end(snap.cast(), &mut eb2) };
     }
     unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
@@ -480,7 +480,7 @@ pub unsafe fn sift_conn_probe_batch(
                 one,
                 eb,
             );
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = conn_probe_close_rs(&mut s, &mut eb2);
             st
         });

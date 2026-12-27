@@ -26,7 +26,7 @@ pub(crate) unsafe fn walk_entry_parts(
     unsafe {
         let caller = sift_f2s3_tail_mcxt_current();
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_eb(
             sift_f2s3_chk_mcxt_create_try(cx_name.as_ptr(), &mut cx, &mut eb),
             &eb,

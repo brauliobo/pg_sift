@@ -50,11 +50,8 @@ use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_PD_TID_UPDATED;
 #[cfg(feature = "testing")]
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
@@ -133,7 +130,7 @@ fn read_state_inner(
                     (*pin).dv_current = false;
                 }
                 let mut dvg = ptr::null();
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 err_st(
                     crate::guard::run_ffi(&mut eb, || {
                         sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg)
@@ -155,7 +152,7 @@ fn read_state_inner(
                 }
             }
             let mut log = ptr::null();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             err_st(
                 crate::guard::run_ffi(&mut eb, || {
                     sift_rs_pend_del_log(
@@ -365,7 +362,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.i0 = (*io.p0.cast::<CSiftPart>()).hdr.ncols as c_int;
         },
         2 => {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe {
                 sift_r3_part_read_section_bytes(
                     io.p0.cast(),
@@ -419,7 +416,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     ctx.state = crate::row::state::SiftRowStateC::default();
                     ctx.writers = crate::leaf::cd_exec::CSiftColDeltaWriters::default();
                     let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     err_st(
                         crate::guard::run_ffi(&mut eb, || {
                             sift_r3_stage_find_insert(
@@ -547,7 +544,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             let step = crate::f2::leaf_fast::delete_tid(i64::from(io.i0), io.p1)?;
             let tid = step;
             let mut held = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             err_st(
                 unsafe {
                     crate::guard::run_ffi(&mut eb, || {
@@ -594,7 +591,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                     for k in 0..(pl.nparts.max(0) as usize) {
                         let d = &*pl.parts.add(k);
                         let mut part = ptr::null_mut();
-                        let mut eb = SiftErrBuf::zeroed();
+                        let mut eb = SiftErrBuf::default();
                         err_st(
                             sift_r3_part_open(
                                 rel,
@@ -623,7 +620,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                 }
                 Ok(())
             })();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
             let _ = crate::f2::pg::close_relation(rel, 1);
             res?;

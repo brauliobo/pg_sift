@@ -26,9 +26,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_DIR_POLICY_MAX;
 const PG_BLCKSZ_I64: i64 = sift_abi::pg::BLCKSZ as i64;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_SEG_TOMB;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_SEG_VALRUN;
 const DF_CLASS_NAMES: [&CStr; SIFT_DF_CLASSES] = [
     c"1",

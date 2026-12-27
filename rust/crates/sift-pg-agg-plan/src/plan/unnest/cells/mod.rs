@@ -259,11 +259,9 @@ pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let stripped = unsafe { strip_subplans_cb(e.cast_mut(), ptr::null_mut(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(!agg_node_may_raise(stripped)?)
 }
 #[unsafe(no_mangle)]

@@ -127,7 +127,7 @@ pub struct CGranuleStateSec {
 const _: () = assert!(size_of::<CGranuleStateSec>() == 16);
 /// C-ABI mirror of `SiftTransformPreaggCorrs` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CTransformPreaggCorrs {
     pub complete: bool,
     pub _pad0: [u8; 7],
@@ -145,7 +145,7 @@ pub use crate::shared::CCorrRowBuf;
 const _: () = assert!(size_of::<CCorrRowBuf>() == 48);
 /// C-ABI mirror of `SiftMergeLookupSources` (`src/col/f2/preagg/merge_lookup.h`, 48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CMergeLookupSources {
     pub n: c_int,
     pub _pad0: u32,

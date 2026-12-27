@@ -19,23 +19,15 @@ use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const FILTER_SPO_EQ: u32 = 0;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_GT;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NE;
 const FILTER_SPO_GE: u32 = 5;
 use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_F64;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_INT;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_STR;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_IN;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_IS_NULL;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NOT_NULL;
 const SPK_NUM: u32 = 3;
 const SPK_WIDE: u32 = 4;

@@ -1,4 +1,3 @@
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_GROUP_SHIFT;
 pub(crate) use crate::bm25::tails::{
     bmw_minmax_tail, ef_pack_tail, finish_postw_stats, grp_scan_tail, max_off_tail, om_scan_tail,
@@ -8,13 +7,12 @@ use core::ffi::c_int;
 use core::ptr;
 pub use sift_bm25::bitmap::nbits64;
 pub const SIFT_GROUP_PAGES: u64 = 256;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_LIST_BLOCK;
 pub const SIFT_VEC_PRED_AND: c_int = 0;
 pub const SIFT_VEC_PRED_OR: c_int = 1;
 /// C-ABI mirror of `sift_grp` in `src/bm25/query/query.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftGrp {
     pub gid: u32,
     pub w: u32,

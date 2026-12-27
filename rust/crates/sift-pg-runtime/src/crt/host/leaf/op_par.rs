@@ -8,19 +8,20 @@ use crate::crt::host::cb_sql::{
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker,
-    DefineCustomBoolVariable, DefineCustomIntVariable, DefineCustomStringVariable,
-    ExecutorFinish_hook, ExecutorRun_hook, ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE,
-    GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE,
-    GUC_UNIT_KB, GUC_UNIT_MS, IsTransactionState, MAX_KILOBYTES, PGC_S_OVERRIDE, PGC_SIGHUP,
-    PGC_SUSET, PGC_USERSET, ProcessUtility_hook, ROW_EXCLUSIVE_LOCK, RegisterSubXactCallback,
-    RegisterXactCallback, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_MAINT_MAX_WORKERS,
-    SetConfigOption, create_upper_paths_hook, object_access_hook, on_proc_exit, planner_hook,
-    set_join_pathlist_hook, set_rel_pathlist_hook, sift_backend_cache_kb, sift_col_track_init,
-    sift_library_build, sift_log_min_duration, sift_maint_assign_max_workers,
+    DefineCustomIntVariable, DefineCustomStringVariable, ExecutorFinish_hook, ExecutorRun_hook,
+    ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE, GUC_NO_RESET,
+    GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS,
+    IsTransactionState, MAX_KILOBYTES, PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, ROW_EXCLUSIVE_LOCK,
+    RegisterSubXactCallback, RegisterXactCallback, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
+    SIFT_MAINT_MAX_WORKERS, SetConfigOption, create_upper_paths_hook, object_access_hook,
+    planner_hook, set_join_pathlist_hook, set_rel_pathlist_hook, sift_backend_cache_kb,
+    sift_col_track_init, sift_library_build, sift_log_min_duration, sift_maint_assign_max_workers,
     sift_maint_aux_workers, sift_max_maint_workers_val, sift_max_server_memory_usage,
     sift_r3_before_hooks, sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync,
     sift_r3_session_build_val, sift_r3_sift_hooks, sift_shared_cache_kb, table_close,
 };
+#[cfg(feature = "testing")]
+use crate::crt::host::pg_syms::{ProcessUtility_hook, on_proc_exit};
 use crate::f1::ks::rel::sift_keystore_init;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -795,3 +796,6 @@ pub(crate) fn init_shm_budget() {
         );
     }
 }
+
+#[cfg(feature = "testing")]
+use crate::{abi::consts::PGC_USERSET, pg::externs::DefineCustomBoolVariable};

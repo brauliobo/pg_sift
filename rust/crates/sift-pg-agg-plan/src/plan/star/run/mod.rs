@@ -32,7 +32,6 @@ use sift_planner::star_run_plan::{
 const SAGG_EMPTY_ANY: u32 = 3;
 pub use crate::plan::join::pg::{CSiftAggFoundFact, CSiftAggFoundStats};
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
-#[allow(unused_imports)]
 pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
 /// C-ABI mirror of `SiftAggStarRun` (`src/agg/star/ffi.h`).
 #[repr(C)]

@@ -152,7 +152,7 @@ unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
             };
         }
         sift_f2d_gran_part_buf_reset(b);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(sift_r3_saux_part_buf_reserve(b, 1, &mut eb), &eb)
     }
 }
@@ -219,7 +219,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             let nc = (*f).ncols;
             let spec = f2rel_spec(f);
             let g = *w.ngranules();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if !*w.has_kmin() {
                 ptr::copy_nonoverlapping(
                     (*rb).keys.cast::<u8>(),

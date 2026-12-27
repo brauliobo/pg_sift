@@ -193,14 +193,7 @@ pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
     crate::plan::host::pg::ast_check_stack().map(|_| ())
 }
-#[inline]
-pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        None
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_str().ok()
-    }
-}
+pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 struct PlannerWalkContext<'a> {
     f: &'a mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 }

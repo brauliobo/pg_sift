@@ -314,7 +314,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
             }
             Ok(())
         })();
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let close_st = crate::guard::run_ffi(&mut eb2, || sift_r3_keystore_close(ks));
         read_res?;
         check_host_st(close_st, &eb2)?;
@@ -494,7 +494,8 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
         }
         #[cfg(feature = "testing")]
         {
-            crate::seg::sift_cseg_dict_blocks += 1;
+            sift_pg_col::test::gucs::sift_cseg_dict_blocks
+                .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
         if l.kept.is_null() {
             l.kept = host_alloc(

@@ -31,7 +31,7 @@ pub struct SiftScopeBaseBinsC {
     pub bin_meas: SiftMeasMaskC,
     pub bin_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP as usize],
 }
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBuildViewC {
     pub mcxt: *mut HostMemCtx,
     pub out_cx: *mut HostMemCtx,
@@ -418,7 +418,7 @@ impl Default for SiftRouteViewC {
 }
 /// C-ABI mirror of `SiftScopeEdit`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeEditC {
     pub changed: *mut i64,
     pub nchanged: u32,
@@ -436,7 +436,7 @@ pub struct SiftScopeEditC {
 }
 /// C-ABI mirror of `SiftScopeQueryNeeds`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeQueryNeedsC {
     pub minmax: bool,
     pub pad0: [u8; 3],

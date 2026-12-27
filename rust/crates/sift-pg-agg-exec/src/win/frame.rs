@@ -525,9 +525,7 @@ unsafe fn arg_cell_bytes(
             let d = *v.data.cast::<u64>().add(r);
             let mut sz = 0usize;
             let st = sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             return Ok(sz as u64);
         }
         Ok(0)

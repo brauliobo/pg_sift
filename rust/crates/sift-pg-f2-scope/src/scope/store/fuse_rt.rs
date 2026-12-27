@@ -103,7 +103,7 @@ unsafe extern "C" fn close_bf_normal(f: *mut *mut HostBufFile) {
     }
 }
 unsafe extern "C" fn close_bf_unwind(f: *mut *mut HostBufFile) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_pg_buffile_close(f, true, &mut eb) };
 }
 #[allow(clippy::too_many_arguments)]
@@ -302,10 +302,10 @@ unsafe fn fuse_run_scopes(
             break;
         }
         let prev = unsafe { sift_pg_mcxt_switch(scx) };
-        let mut srcs: CFuseParSrcs = unsafe { core::mem::zeroed() };
+        let mut srcs = CFuseParSrcs::default();
         let mut pk = 0u64;
         let mut spec = fs.spec;
-        let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
+        let mut pm = SiftScopePairMapC::default();
         status =
             unsafe { sift_pg_fuse_pm_view(h_ptr.cast(), fs as *const CFuseScope, &mut pm, err) };
         if status == SiftStatus::Ok {
@@ -506,9 +506,9 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                                 break;
                             }
                         };
-                    let mut srcs: CFuseParSrcs = core::mem::zeroed();
+                    let mut srcs = CFuseParSrcs::default();
                     let mut spec = fs.spec;
-                    let mut pm: SiftScopePairMapC = core::mem::zeroed();
+                    let mut pm = SiftScopePairMapC::default();
                     status =
                         sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm, err);
                     if status == SiftStatus::Ok {

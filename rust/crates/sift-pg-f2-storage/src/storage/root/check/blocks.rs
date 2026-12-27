@@ -3,11 +3,11 @@ use super::prims::{
     sift_f2s3_chk_blocks_unlock, sift_f2s3_chk_test_bump,
 };
 use crate::f2::manifest::core_io::sift_f2_block_label;
-use crate::f2::storage::common::{check_eb, corrupt_err, err_from_buf, pg_rs_call};
+use crate::f2::storage::common::{check_eb, corrupt_err, pg_rs_call};
 use crate::guard::run_ffi;
 use crate::host::sift_mem_trim_os;
 use core::ffi::{CStr, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 struct BlocksLockGuard {
     rel: *mut HostRel,
@@ -57,13 +57,11 @@ fn block_label(kind: i32) -> &'static str {
 }
 unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut held = false;
         let mut skip: c_int = 0;
         let st = sift_f2s3_chk_blocks_lock_try(rel, &mut held, &mut skip, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if skip != 0 {
             let why = match skip {
                 1 => c"the server is a standby, whose replay writes the relation",

@@ -5,7 +5,6 @@ const PERIODIC_MAX_WINDOWS: i64 = 256;
 const PERIODIC_SHARE: f64 = 8.0;
 use sift_abi::pg::{USECS_PER_DAY, USECS_PER_HOUR};
 use sift_pg_base::abi::consts::END_TIMESTAMP;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::MIN_TIMESTAMP;
 use sift_pg_base::abi::consts::USECS_PER_MINUTE;
 /// C-ABI mirror of `SiftAggBound` in `src/agg/vexpr.h`.

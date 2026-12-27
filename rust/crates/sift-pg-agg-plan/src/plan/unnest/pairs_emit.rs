@@ -497,11 +497,9 @@ unsafe extern "C" fn pair_buf_flush_cb(
             ptr::copy_nonoverlapping(eidx, (*c.em).eidx, m as usize);
             emit_pairs_inner(c.em, c.fact, ev, m)?;
             if !(*c.buf).str_cx.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = crate::hooks::sift_host_pg_mcxt_reset((*c.buf).str_cx, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(crate::guard::err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             Ok(())
         };
@@ -602,11 +600,9 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
         r.arg0 = (*buf).own;
         r.execute()?;
         if !(*buf).str_cx.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = crate::hooks::sift_host_pg_mcxt_delete((*buf).str_cx, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         *buf = CSiftUnPairBuf {
             rs: ptr::null_mut(),

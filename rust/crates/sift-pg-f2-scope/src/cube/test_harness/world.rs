@@ -188,7 +188,7 @@ unsafe extern "C" fn synth_head(arg: *mut c_void, gidx: u32, out: *mut SiftScope
     unsafe {
         let w = &*arg.cast::<SynthWorld>();
         let g = &w.grans[gidx as usize];
-        let mut h: SiftScopeGranHeadC = MaybeUninit::zeroed().assume_init();
+        let mut h = SiftScopeGranHeadC::default();
         h.nrows = g.member.len() as u32;
         h.member = SiftScopeZoneC {
             min: g.m_min,
@@ -235,13 +235,13 @@ fn build_and_verify(
     flags: u32,
 ) -> (u64, u64, u64, u64, u32) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let n = w.pairs.len();
         let pg_pairs = palloc(n * core::mem::size_of::<SiftScopeMemberKeyC>(), false)
             .cast::<SiftScopeMemberKeyC>();
         ptr::copy_nonoverlapping(w.pairs.as_ptr(), pg_pairs, n);
         let pm = crate::f2::cube::pairmap::sift_spm_build(pg_pairs, n as u64, false);
-        let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
+        let mut shape = SiftScopeShapeC::default();
         shape.nmeas = 1;
         shape.ndims = 1;
         let mut out_buf = stringinfo_new(4096);
@@ -287,7 +287,7 @@ fn build_and_verify(
             t.chk(st_o == SiftStatus::Ok && ok_open, "world meta open");
             if ok_open {
                 for (k, exp_cnt, exp_sum) in w.key_totals() {
-                    let mut root: SiftScopeL2RootC = MaybeUninit::zeroed().assume_init();
+                    let mut root = SiftScopeL2RootC::default();
                     let mut ptr_out = ptr::null();
                     let st_f = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
                         &meta,
@@ -302,7 +302,7 @@ fn build_and_verify(
                         "world l2_find",
                     );
                     if !ptr_out.is_null() {
-                        let mut acc: SiftScopeCubeAccC = MaybeUninit::zeroed().assume_init();
+                        let mut acc = SiftScopeCubeAccC::default();
                         let mut ok_c = false;
                         let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
                             &meta,
@@ -435,11 +435,11 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
         return;
     }
     if scenario == "compact_em" {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut w = SynthWorld::generate(t, 30, 6, 3, 4);
         unsafe {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
-            let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
+            let mut shape = SiftScopeShapeC::default();
             shape.nmeas = 1;
             let mut em_acc = ptr::null_mut();
             let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(

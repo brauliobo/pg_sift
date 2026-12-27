@@ -209,12 +209,10 @@ unsafe fn build_tid_index(
     let np = usize::try_from(v.npartitions).unwrap_or(0);
     let mut partitions = Vec::with_capacity(np);
     let mut raw = Vec::new();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     for i in 0..np {
         let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let e = unsafe { &*v.partitions.add(i) };
         partitions.push((e.part_id, e.manifest_gen));
         let pl = unsafe { &*v.partlists.add(i) };
@@ -311,7 +309,7 @@ pub(super) unsafe fn acquire_tid_index(
             ix.tick = sift_cache_tick();
             ix.visits += 1;
             TIDS.with(|c| c.borrow_mut().touch(p));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st =
                 unsafe { sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb) };
             if st != SiftStatus::Ok {
@@ -349,7 +347,7 @@ pub(super) unsafe fn acquire_tid_index(
         st.by_loc.insert(key, p);
         st.touch(p);
     });
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb) };
     if st != SiftStatus::Ok {
         unsafe { (*p).visits -= 1 };
@@ -374,7 +372,7 @@ pub unsafe fn locate_checked_packed_res(
     version: *mut u64,
 ) -> Result<bool, SiftError> {
     let mut pins = ptr::null_mut();
-    let mut ceb = SiftErrBuf::zeroed();
+    let mut ceb = SiftErrBuf::default();
     crate::f2::storage::common::check_eb(
         unsafe { sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb) },
         &ceb,

@@ -36,7 +36,7 @@ pub(crate) unsafe fn stage_reduce_impl(
     rd: &mut CStageReduce,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut pass = 0usize;
         while k > fanin {
             let rslot = pass & 1;
@@ -193,7 +193,7 @@ pub(super) unsafe fn read_runs(
             return Ok(n);
         }
         let mut k: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while n > 0 {
             let mut inputs = [CStageSlice::default(); SIFT_STAGE_FANIN_CAP];
             let take = (n as u64).min(span) as c_int;
@@ -428,7 +428,7 @@ pub(crate) unsafe fn stage_merge_partition_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let caller = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut merge_cx = ptr::null_mut();
         check_host(
             sift_r3_bs_allocset_create_try(

@@ -195,9 +195,7 @@ pub unsafe fn sv_cmp(
                 &mut c,
                 err,
             );
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             return Ok(i32::from(c > 0) - i32::from(c < 0));
         }
         let m = a.len.min(b.len) as usize;
@@ -252,9 +250,7 @@ pub unsafe fn cell_cmp(
                 let p = c.data.cast::<u64>();
                 let mut r = 0i32;
                 let st = sift_r3_ps_datum_cmp(c.cmp_fn, collid, *p.add(i), *p.add(j), &mut r, err);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 Ok(i32::from(r > 0) - i32::from(r < 0))
             }
             _ => {

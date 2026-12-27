@@ -25,7 +25,7 @@ pub const RUNS_OFF_CAP: u64 = 1u64 << 62;
 pub const RUNS_AUX: u8 = 0x40;
 /// C-ABI mirror of `SiftCSet` in `src/col/f1/ffi.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCSetC {
     pub kind: u8,
     pub aux: u8,

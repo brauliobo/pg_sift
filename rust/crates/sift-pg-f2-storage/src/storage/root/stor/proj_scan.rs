@@ -564,7 +564,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(gcx);
             let r = (|| -> Result<(), SiftError> {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let rec = sift_f2d_alloc_huge(gcx, gd.data_len as usize, false, &mut eb);
                 if rec.is_null() {
                     return Err(crate::f2::storage::common::err_from_buf(

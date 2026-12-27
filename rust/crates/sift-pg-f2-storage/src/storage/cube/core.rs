@@ -209,7 +209,7 @@ pub struct SiftScopeDayEntryC {
 
 /// C-ABI mirror of `SiftScopeDayTable`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeDayTableC {
     pub n: u32,
     pub cap: u32,

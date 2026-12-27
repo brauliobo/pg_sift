@@ -90,7 +90,7 @@ pub struct CMapPreaggIndexSpec {
     pub _pad4: [u8; 5512],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CMapPreaggCubeStats {
     pub bytes: u64,
     pub est_cells: f64,

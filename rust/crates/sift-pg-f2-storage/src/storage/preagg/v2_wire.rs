@@ -75,7 +75,7 @@ pub struct CPreaggPart {
 const _: () = assert!(size_of::<CPreaggPart>() == 13512);
 /// C-ABI mirror of `SiftPreaggGran` (96 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggGran {
     pub ncells: u32,
     pub granule: u32,

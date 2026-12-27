@@ -219,9 +219,7 @@ unsafe fn drop_cond_lock_rel(
             eb,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     if lc == 0 {
         *out_flag = false;
         return Ok(false);
@@ -268,7 +266,7 @@ pub(crate) unsafe fn sift_r3_drop_clean_heap_orphans(
             out_st = pg::raw::command_counter_increment(eb).0;
         }
         if pushed {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = pg::raw::pop_active_snapshot(&mut eb2).0;
         }
         if out_st == SiftStatus::Ok {

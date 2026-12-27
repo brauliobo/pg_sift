@@ -13,6 +13,10 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     }
 }
 #[inline]
+pub fn check_status(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
+    st.into_result().map_err(|err| err_from_buf(err, eb))
+}
+#[inline]
 pub fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
@@ -20,13 +24,9 @@ pub fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftE
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = f(&mut eb);
-        if st == SiftStatus::Ok {
-            Ok(())
-        } else {
-            Err(err_from_buf(st, &eb))
-        }
+        check_status(st, &eb)
     }
 }
 #[inline]

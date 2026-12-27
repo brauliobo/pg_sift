@@ -14,12 +14,12 @@ pub(crate) unsafe fn host_alloc_in(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
 #[inline]
 pub(crate) unsafe fn host_realloc_ptr(ptr_arg: *mut c_void, new_bytes: usize) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb) }
 }
 #[inline]

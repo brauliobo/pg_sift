@@ -279,9 +279,7 @@ unsafe fn range_part_marks<'a>(
             }
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(part_cx);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             r.range[idx].loaded = true;
         }
         let km = &r.range[idx].marks;
@@ -503,7 +501,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_quiet(
     nout: c_int,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_compact_release_outputs_try(rel, part_id, out, nout, &mut eb);
         if st != SiftStatus::Ok {
             let mut loc = crate::f2::storage::abi::base::CRelFileLocator::default();

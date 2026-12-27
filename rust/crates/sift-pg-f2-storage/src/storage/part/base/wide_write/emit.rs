@@ -31,12 +31,10 @@ pub(crate) fn wide_write_impl(
             mem: Vec::new(),
             mem_limit: SIFT_WIDE_MEM_SPOOL_BYTES.min(budget),
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0 {
             let rc = crate::c::sift_host_buffile_create_temp(false, (&raw mut spool.file), &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024).max(crate::c::sift_host_colz_bound(
             SIFT_CC_ALG_LZ4,
@@ -106,9 +104,7 @@ pub(crate) fn wide_write_impl(
             let gran_sec_off = (*dir.add(gran_idx)).off;
             for g in 0..ng {
                 let rc = sift_host_check_interrupts(&mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let gd = gdir.add(g as usize);
                 let doff = *gd.cast::<u64>();
                 let dlen = gd_data_len(gd);
@@ -322,9 +318,7 @@ pub(crate) fn wide_write_impl(
                 &mut pre_extended,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             ninline = ninline.min(*next_out as u32);
             *ninline_out = ninline;
             if (ninline as c_int) < *next_out {
@@ -338,9 +332,7 @@ pub(crate) fn wide_write_impl(
                     extlist_out,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             let rc = sift_r3_pf_bulk_open_try(
                 rel,
@@ -352,9 +344,7 @@ pub(crate) fn wide_write_impl(
                 &mut run,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut wpe = WidePageEmitter {
                 part_gen: pin.part_gen,
                 part_id: pin.part_id,

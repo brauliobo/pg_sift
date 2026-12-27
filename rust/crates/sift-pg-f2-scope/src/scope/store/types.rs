@@ -159,7 +159,7 @@ pub(crate) struct CScopePartMapEntry {
 }
 /// Exact C ABI mirror of `SiftGenMap` (24 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CGenMap {
     pub gen_arr: *mut u64,
     pub val_arr: *mut u32,

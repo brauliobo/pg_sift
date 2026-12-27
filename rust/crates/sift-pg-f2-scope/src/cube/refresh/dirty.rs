@@ -206,16 +206,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if status.is_ok() {
             sift_f2a_rjob_flush_stats(job, stats);
         }
-        let mut eb_c = SiftErrBuf::zeroed();
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
+        let mut eb_c = SiftErrBuf::default();
+        let mut snap = SiftRefreshJobSnapC::default();
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
         pfree(pass);
         sift_f2a_rjob_set_plans(job, plans, ndirty);
         let _ = sift_rs_f2a_refresh_free_plans(job, &mut eb_c);
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        let sn = snap.assume_init();
+        sift_f2a_rjob_get(job, &raw mut snap);
+        let sn = snap;
         pfree(parts);
         pfree(part_ids);
         pfree(part_phys_first);
@@ -345,7 +345,7 @@ pub(super) unsafe fn keys_touched(
             hit: hit.as_mut_ptr(),
             nkeys: pmr.nkeys,
             status: SiftStatus::Ok,
-            err: SiftErrBuf::zeroed(),
+            err: SiftErrBuf::default(),
         };
         let st = sift_f2a_refresh_walk_touched(
             pm,

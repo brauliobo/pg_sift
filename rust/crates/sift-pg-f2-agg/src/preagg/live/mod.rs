@@ -122,14 +122,14 @@ pub struct CLiveGranMap {
     pub under: *const CLiveGranMap,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CLivePartBuf {
     pub data: *mut u8,
     pub len: u64,
     pub cap: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CLiveGran {
     pub ncells: u32,
     pub _pad0: u32,

@@ -28,7 +28,7 @@ const _: () = assert!(size_of::<DHashNode>() == 32);
 pub use sift_pg_f2_storage::host::CDHashPin;
 pub use sift_pg_table::types::CDHashLocal;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDHashShardView {
     pub lock: *mut c_void,
     pub buckets_dp: *mut u64,
@@ -36,7 +36,7 @@ pub struct CDHashShardView {
     pub entries: *mut u32,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDHashCtrlView {
     pub key_size: u32,
     pub val_size: u32,
@@ -77,17 +77,17 @@ fn bucket_idx(hash: u64, nbuckets: u32) -> usize {
     ((hash >> 6) as usize) & ((nbuckets as usize) - 1)
 }
 unsafe fn ctrl_view(ctrl: *mut c_void) -> CDHashCtrlView {
-    let mut cv = core::mem::MaybeUninit::<CDHashCtrlView>::zeroed();
+    let mut cv = CDHashCtrlView::default();
     unsafe {
-        sift_shm_host_dhash_ctrl_view(ctrl, cv.as_mut_ptr());
-        cv.assume_init()
+        sift_shm_host_dhash_ctrl_view(ctrl, &raw mut cv);
+        cv
     }
 }
 unsafe fn shard_view(ctrl: *mut c_void, s: usize) -> CDHashShardView {
-    let mut sv = core::mem::MaybeUninit::<CDHashShardView>::zeroed();
+    let mut sv = CDHashShardView::default();
     unsafe {
-        sift_shm_host_dhash_shard_view(ctrl, s as u32, sv.as_mut_ptr());
-        sv.assume_init()
+        sift_shm_host_dhash_shard_view(ctrl, s as u32, &raw mut sv);
+        sv
     }
 }
 unsafe fn node_decref(area: *mut c_void, dp: u64, n: &mut DHashNode) {

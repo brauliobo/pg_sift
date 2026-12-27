@@ -314,10 +314,10 @@ unsafe fn em_merge_sections_impl(
                 break;
             }
         } else {
-            let mut acc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut acc = SiftScopeCubeAccC::default();
             let mut dm_acc = MaybeUninit::<SiftEmDayMasksC>::zeroed();
             let dm_acc = unsafe { dm_acc.assume_init_mut() };
-            let mut have = match read_cube_and_dm(&cur[s0], &e0, acc.as_mut_ptr(), dm_acc) {
+            let mut have = match read_cube_and_dm(&cur[s0], &e0, &raw mut acc, dm_acc) {
                 Ok(v) => v,
                 Err(st) => {
                     status = st;
@@ -327,10 +327,10 @@ unsafe fn em_merge_sections_impl(
             while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                 let sr = heap[0];
                 let er = cur[sr].cur;
-                let mut cb = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut cb = SiftScopeCubeAccC::default();
                 let mut dm_r = MaybeUninit::<SiftEmDayMasksC>::zeroed();
                 let dm_r = unsafe { dm_r.assume_init_mut() };
-                let cok = match read_cube_and_dm(&cur[sr], &er, cb.as_mut_ptr(), dm_r) {
+                let cok = match read_cube_and_dm(&cur[sr], &er, &raw mut cb, dm_r) {
                     Ok(v) => v,
                     Err(st) => {
                         status = st;
@@ -339,13 +339,11 @@ unsafe fn em_merge_sections_impl(
                 };
                 if cok {
                     if !have {
-                        unsafe {
-                            *acc.as_mut_ptr() = cb.assume_init();
-                        }
+                        acc = cb;
                         *dm_acc = *dm_r;
                         have = true;
                     } else {
-                        status = unsafe { em_merge_cube(acc.as_mut_ptr(), cb.as_mut_ptr(), err) };
+                        status = unsafe { em_merge_cube(&raw mut acc, &raw mut cb, err) };
                         if !status.is_ok() {
                             break;
                         }
@@ -359,14 +357,14 @@ unsafe fn em_merge_sections_impl(
             }
             if !status.is_ok() {
                 if have {
-                    unsafe { sift_scube_free(acc.as_mut_ptr()) };
+                    unsafe { sift_scube_free(&raw mut acc) };
                 }
                 break;
             }
             if have {
                 status =
-                    unsafe { sift_rs_f2a_em_out_emit_cube(eo, &best, acc.as_ptr(), dm_acc, err) };
-                unsafe { sift_scube_free(acc.as_mut_ptr()) };
+                    unsafe { sift_rs_f2a_em_out_emit_cube(eo, &best, &raw const acc, dm_acc, err) };
+                unsafe { sift_scube_free(&raw mut acc) };
                 if !status.is_ok() {
                     break;
                 }
@@ -376,7 +374,7 @@ unsafe fn em_merge_sections_impl(
     if status.is_ok() {
         status = unsafe { sift_rs_f2a_em_out_finish(eo, err) };
     }
-    let mut eb_f = SiftErrBuf::zeroed();
+    let mut eb_f = SiftErrBuf::default();
     let st_f = unsafe { sift_rs_f2a_em_out_free(eo, if status.is_ok() { err } else { &mut eb_f }) };
     crate::try_status!(status);
     st_f

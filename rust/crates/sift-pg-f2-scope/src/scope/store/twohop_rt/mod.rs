@@ -46,7 +46,7 @@ pub(crate) struct CMemberRead {
     pub _tail: [u8; 16],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct CConnKeysFull {
     pub keys: *mut i64,
     pub kept: *mut u8,

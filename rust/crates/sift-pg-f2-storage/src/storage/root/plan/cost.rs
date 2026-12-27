@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
-use crate::f2::storage::common::{err_from_buf, pg_rs_call};
+use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::cache::{CPlanPartStats, sift_plan_cache_nparts};
 use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk};
 use crate::guard::{opt_slice, run_ffi};
@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::cost_est::{
     AmCostOut, AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost,
     const_in_runs, estimate_parts_surv, is_integer_leaf, native_order_cols_match,
@@ -95,11 +95,9 @@ unsafe fn cost_part_count(
         if !sift_plan_cache_nparts(rel, version, &mut ps) {
             let mut ents = ptr::null_mut();
             let mut nents: c_int = 0;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2s3_cost_count_parts_try(rel, &mut ents, &mut nents, &mut ps, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if nents > 0 && !ents.is_null() {
                 for e in opt_slice(ents, nents as usize) {
                     let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
@@ -150,7 +148,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let mut inp = CAmCostPgInput::default();
                 let mut in_arg: CScatteredInArg = zeroed();
                 let mut rel = ptr::null_mut();
@@ -162,9 +160,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     &mut rel,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let cres = (|| -> Result<(), sift_host::SiftError> {
                     let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
                     let ps = cost_part_count(rel, inp.locator, inp.manifest_version)?;
@@ -313,7 +309,7 @@ pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bo
                 let mut cols: [NativeOrderCol; 3] = [zeroed(); 3];
                 let mut nk: c_int = 0;
                 let mut elig = false;
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_cost_native_order_cols_try(
                     index,
                     cols.as_mut_ptr(),
@@ -321,9 +317,7 @@ pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bo
                     &mut elig,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let n = usize::try_from(nk).unwrap_or(0).min(cols.len());
                 *out = elig && native_order_cols_match(&cols[..n]);
                 Ok(())

@@ -48,9 +48,7 @@ use crate::f2::storage::abi::consts::{F2T_VEC_LEN, F2T_VEC_PAD};
 struct CKeyModeHdr {
     mode: u8,
 }
-unsafe extern "C" {
-    static mut sift_test_fsst_len_decoded: u64;
-}
+use crate::storage::granule::fsst::sift_test_fsst_len_decoded;
 use crate::storage::test_sql::enc::*;
 fn validity_label(r: &CChunkRef) -> &'static str {
     if (r.flags & F2T_CHUNK_ALL_NULL) != 0 {
@@ -430,13 +428,12 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
 }
 pub fn sql_f2_fsst_len_decoded(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
-    let val = unsafe {
-        let v = sift_test_fsst_len_decoded as i64;
-        if reset {
-            sift_test_fsst_len_decoded = 0;
-        }
-        v
-    };
+    use core::sync::atomic::Ordering;
+    let val = if reset {
+        sift_test_fsst_len_decoded.swap(0, Ordering::Relaxed)
+    } else {
+        sift_test_fsst_len_decoded.load(Ordering::Relaxed)
+    } as i64;
     Ok(SqlRet::i64(val))
 }
 pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

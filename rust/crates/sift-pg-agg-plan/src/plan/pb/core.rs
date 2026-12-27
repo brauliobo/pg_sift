@@ -26,7 +26,6 @@ use sift_pg_col::scope_options::{
     sift_rs_scope_parsed_drop, sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
 };
 const SCP_SCOPE_IN: c_int = 8;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::plan::consts::{
     RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
@@ -394,7 +393,7 @@ pub fn scope_parse_rs(
     err_out: *mut *const c_char,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let mut parsed = ptr::null_mut();
         let st = sift_rs_scope_parse(text, &raw mut parsed, &raw mut eb);
         if st != sift_abi::SiftStatus::Ok || parsed.is_null() {

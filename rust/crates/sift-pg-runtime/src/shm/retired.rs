@@ -26,7 +26,7 @@ pub struct CRetiredPool {
 }
 const _: () = assert!(size_of::<CRetiredPool>() == 148);
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CRetiredPoolsView {
     pub count: *mut AtomicU32,
     pub overflow_count: *mut AtomicU32,
@@ -65,10 +65,10 @@ unsafe fn retired_slot_at(slots: *mut CRetiredPool, h: u32, p: usize) -> *mut CR
     unsafe { slots.add(sh * SIFT_RETIRED_PER_SHARD + off) }
 }
 unsafe fn pools_view(pools: *mut c_void) -> CRetiredPoolsView {
-    let mut v = core::mem::MaybeUninit::<CRetiredPoolsView>::zeroed();
+    let mut v = CRetiredPoolsView::default();
     unsafe {
-        sift_shm_host_retired_view(pools, v.as_mut_ptr());
-        v.assume_init()
+        sift_shm_host_retired_view(pools, &raw mut v);
+        v
     }
 }
 unsafe extern "C" fn retired_ovf_put_cb(val: *mut c_void, created: bool, arg: *mut c_void) {

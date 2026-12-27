@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             if let Some(nd) = new_dir
                 && new_n > 0
             {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 new_blks = sift_host_alloc(
                     ptr::null_mut(),
                     ptr::null_mut(),

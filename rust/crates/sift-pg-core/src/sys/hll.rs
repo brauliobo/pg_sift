@@ -60,7 +60,7 @@ unsafe fn hll_alloc_in(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
 fn compact(h: &mut SiftHll) {

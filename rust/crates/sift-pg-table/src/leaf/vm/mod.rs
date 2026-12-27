@@ -65,11 +65,8 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_KNOWN;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_ANCHOR_MAGIC;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_ANCHOR_VER;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_shm::RelFileLocator;
@@ -317,7 +314,7 @@ unsafe extern "C" fn vm_orphan_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) -> *mut c_void {
     let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if which == 0 {
         let name = c"sift_vblk_recycle_2".as_ptr();
         raw = crate::leaf::dsm_attach_or_create(
@@ -567,7 +564,7 @@ pub unsafe extern "C" fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *
     unsafe {
         let c = &mut *arg.cast::<VmClearRangesCtx>();
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2_pg_vm_op_try(
             c.rel,
             5,
@@ -593,7 +590,7 @@ pub unsafe fn vmc_clear_ranges_end(arg: *mut c_void) {
         }
         let mut c = Box::from_raw(arg.cast::<VmClearRangesCtx>());
         if c.vmbuf != 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_f2_pg_vm_op_try(
                 c.rel,
                 6,

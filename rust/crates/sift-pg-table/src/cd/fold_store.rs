@@ -27,7 +27,7 @@ impl PgFoldSpill {
     fn ensure_file(&mut self) -> Result<*mut HostBufFile, SiftError> {
         if self.file.is_null() {
             let mut f = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe { sift_host_buffile_create_temp(false, &mut f, &mut eb) };
             if st != SiftStatus::Ok || f.is_null() {
                 return Err(host_err(st, &eb));

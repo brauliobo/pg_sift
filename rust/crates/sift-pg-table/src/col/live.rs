@@ -9,7 +9,6 @@ use sift_bm25::SIFT_MAX_FIELDS;
 use sift_f1_store::live::{SIFT_LIVE2_BOUNDS_MAGIC, SIFT_LIVE2_BOUNDS_MAX};
 use sift_pg_base::abi::consts::SIFT_SEG_SCOPE;
 pub const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_SEG_TOMB;
 pub use sift_pg_base::abi::engine::{SiftLive2BoundsHdrC, SiftLive2HeaderDataC};
 pub use sift_pg_col::host::types::SiftSegEntryC;

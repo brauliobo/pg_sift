@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::common::{
-    err_from_buf, limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
+    limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
 };
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::del::delete::{
@@ -20,7 +20,7 @@ use crate::f2::storage::l0::delvec::{
 use crate::f2::storage::part::base::sift_r3_part_open_desc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::del_route::{
     count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
 };
@@ -138,16 +138,12 @@ pub unsafe fn sift_rs_del_locate_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut part = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_part_open_desc(rel, d, part_id as u32, &mut part, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut dir = ptr::null_mut();
         let st2 = sift_r3_part_granule_dir(rel, part, &mut dir, &mut eb);
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st2, &eb)?;
         let ng = *part.byte_add(48).cast::<u32>();
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
         let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
@@ -189,11 +185,9 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
     nupdated: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_dv_write_delta(rel, d, append, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
         {
             let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);

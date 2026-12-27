@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_approx_quantile(
     mode_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let ps_slice = if np == 0 {
             &[][..]
         } else {

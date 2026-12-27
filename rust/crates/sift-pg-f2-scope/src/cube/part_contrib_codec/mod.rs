@@ -4,8 +4,8 @@ use crate::f2::cube::abi::{
     SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePartContribBlobHdrC,
     SiftScopePartContribBoundsC, SiftScopePartContribEntryC, SiftScopePartContribHdrC,
     SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_l2_month_dir_off, sift_f2a_meta_pcontrib_info,
-    sift_f2a_pcontrib_fold_cold_l1, sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube,
-    sift_f2a_scope_node_at, sift_f2a_scope_node_part_id, sift_f2a_section_len,
+    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_at,
+    sift_f2a_scope_node_part_id, sift_f2a_section_len,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_free,
@@ -26,8 +26,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod decode;
 pub(crate) use decode::*;
 pub use decode::{
-    sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_key_range, sift_rs_f2a_pcontrib_load_cold,
-    sift_rs_f2a_pcontrib_read_hdr,
+    sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_key_range, sift_rs_f2a_pcontrib_read_hdr,
 };
 #[inline]
 pub(crate) fn pcontrib_hdr_size(bh: &SiftScopePartContribBlobHdrC) -> u32 {
@@ -41,13 +40,6 @@ pub(crate) fn pcontrib_hdr_size(bh: &SiftScopePartContribBlobHdrC) -> u32 {
 #[inline]
 fn shape_needs_pcontrib(shape: &SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
-}
-fn u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
-    if n == 0 || v.is_null() {
-        return false;
-    }
-    let sl = unsafe { slice::from_raw_parts(v, n as usize) };
-    sl.binary_search(&x).is_ok()
 }
 fn fill_bounds(
     months: *const SiftScopeMonthTableC,
@@ -92,23 +84,6 @@ fn fill_bounds(
     }
     have_m || have_d
 }
-unsafe fn pcontrib_ensure_excl(
-    ex: *mut *mut SiftKeyExclC,
-    shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if !(*ex).is_null() {
-            return SiftStatus::Ok;
-        }
-        let ptr_ex = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
-        *ex = ptr_ex;
-        crate::try_status!(scube_init_inner(&mut (*ptr_ex).all, shape, err));
-        sift_smonth_init(&mut (*ptr_ex).months);
-        sift_sday_init(&mut (*ptr_ex).days);
-        SiftStatus::Ok
-    }
-}
 pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
     if ex.is_null() {
         return;
@@ -148,36 +123,38 @@ pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
         sift_f2a_scope_node_part_id(m, &nd, out, err)
     }
 }
-unsafe fn pcontrib_init_kept(
-    shape: SiftScopeShapeC,
-    has_time: bool,
-    all: *mut *mut SiftScopeCubeAccC,
-    months: *mut *mut SiftScopeMonthTableC,
-    days: *mut *mut SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if !unsafe { (*all).is_null() } {
-        return SiftStatus::Ok;
-    }
-    let ap = unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
-    let st = unsafe { scube_init_inner(ap, shape, err) };
-    if !st.is_ok() {
-        unsafe { pfree(ap) };
-        return st;
-    }
-    unsafe { *all = ap };
-    if has_time {
-        unsafe {
-            let mp =
-                palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
-            sift_smonth_init(mp);
-            *months = mp;
-            let dp = palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
-            sift_sday_init(dp);
-            *days = dp;
+impl ColdTables {
+    pub(crate) unsafe fn ensure(
+        &mut self,
+        shape: SiftScopeShapeC,
+        has_time: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus {
+        if !self.all.is_null() {
+            return SiftStatus::Ok;
         }
+        let ap =
+            unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
+        let st = unsafe { scube_init_inner(ap, shape, err) };
+        if !st.is_ok() {
+            unsafe { pfree(ap) };
+            return st;
+        }
+        self.all = ap;
+        if has_time {
+            unsafe {
+                let mp =
+                    palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
+                sift_smonth_init(mp);
+                self.months = mp;
+                let dp =
+                    palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
+                sift_sday_init(dp);
+                self.days = dp;
+            }
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_pcontrib_encode(
@@ -322,6 +299,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
         st
     }
 }
+#[derive(Default)]
 pub(super) struct MetaPcontribInfo {
     pub(super) is_part_aligned: bool,
     pub(super) has_time: bool,
@@ -332,7 +310,7 @@ pub(super) struct MetaPcontribInfo {
 pub(super) unsafe fn meta_pcontrib_info(
     m: *const crate::cube::abi::SiftScopeMetaC,
 ) -> MetaPcontribInfo {
-    let mut info: MetaPcontribInfo = unsafe { core::mem::zeroed() };
+    let mut info = MetaPcontribInfo::default();
     let MetaPcontribInfo {
         is_part_aligned,
         has_time,
@@ -463,9 +441,7 @@ unsafe fn fold_months_blob(
                 st = sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc, ptr::null(), err);
             }
             sift_scube_free(&mut mc);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             Ok(true)
         })
     }

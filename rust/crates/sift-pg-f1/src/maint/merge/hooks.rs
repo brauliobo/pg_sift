@@ -208,11 +208,11 @@ pub(crate) unsafe fn view_open_rs(
         })
     };
     if !conn.is_null() {
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { conn_stale_end_rs(conn, &mut eb2) };
     }
     if !scope.is_null() {
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { pg::raw::scope_stale_end(scope, &mut eb2).0 };
     }
     if st == SiftStatus::Ok {
@@ -257,7 +257,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
     idx: *mut c_void,
 ) -> bool {
     let c;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         ({
             let (status, value) = pg::raw::cschema_same_leaves(
@@ -278,7 +278,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_wbuf_decoded_cb(
     seg_gen: u64,
 ) -> u64 {
     let c;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if unsafe {
         ({
             let (status, value) =
@@ -296,7 +296,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_spans_cb(
     seg: *mut SiftColSegmentC,
     out: *mut SbSpansC,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { seg_spans_rs(seg, out, &mut eb) };
 }
 pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_tier_cb(
@@ -311,7 +311,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_mostly_dead_cb(
     e: *const SiftSegEntry,
 ) -> bool {
     let mut o = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { mrg_mostly_dead_rs(idx.cast(), e, &mut o, &mut eb) };
     o
 }

@@ -35,7 +35,7 @@ const CHAIN_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + 16;
 const ROOT_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF;
 #[inline]
 fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     let p = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb) };
     if p.is_null() {
@@ -45,7 +45,7 @@ fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
 }
 #[inline]
 unsafe fn repalloc_cur(ptr_in: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     let p = unsafe { sift_host_realloc(ptr_in.cast::<c_void>(), ptr::null_mut(), sz, &mut eb) };
     if p.is_null() {

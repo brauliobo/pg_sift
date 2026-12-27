@@ -82,7 +82,7 @@ fn call_doc_out<T: Default>(
     f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<T, SiftError> {
     let mut out = T::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = f(&mut out, &mut eb);
     if st != SiftStatus::Ok {
         return Err(SiftError::from_err_buf(st, &eb));

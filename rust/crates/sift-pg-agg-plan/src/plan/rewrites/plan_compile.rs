@@ -768,7 +768,7 @@ fn compile_bin(p: *mut CAggPlan, e: u64, k: *mut CSiftAggCol) -> Result<bool, Si
     }
     let stride = list_nth(f[3], 0)?;
     let origin = list_nth(f[3], 2)?;
-    let mut shape: SiftDateBinShape = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut shape = SiftDateBinShape::default();
     shape.stride_const = tag_of(stride) == TAG_CONST;
     shape.origin_const = tag_of(origin) == TAG_CONST;
     if shape.stride_const && shape.origin_const {
@@ -791,14 +791,14 @@ fn compile_bin(p: *mut CAggPlan, e: u64, k: *mut CSiftAggCol) -> Result<bool, Si
         shape.source_ok =
             col_ok && (kt == TIMESTAMPOID || kt == TIMESTAMPTZOID) && ok_c[0] as u32 == kt;
     }
-    let mut bin: SiftDateBin = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut bin = SiftDateBin::default();
     let verdict = unsafe { sift_shape_datebin(&raw const shape, &raw mut bin) };
     // SSV_OK=0, SSV_DATEBIN_MONTHS=5, SSV_DATEBIN_STRIDE=6, SSV_DATEBIN_ORIGIN=7
     if !matches!(verdict, 0 | 5 | 6 | 7) {
         return Ok(false);
     }
     let (stride_us, origin, status) = if verdict == 6 {
-        let mut cbin: CSiftDateBin = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut cbin = CSiftDateBin::default();
         let stride = CSiftInterval16 {
             time: shape.stride.time,
             day: shape.stride.day,

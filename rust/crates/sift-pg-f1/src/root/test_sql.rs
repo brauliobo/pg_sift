@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         0 => {
                             let (mut lo, mut hi) = (i64::MAX, i64::MIN);
                             for u in 0..sg.nsb {
-                                let mut z: SiftCZoneC = MaybeUninit::zeroed().assume_init();
+                                let mut z = SiftCZoneC::default();
                                 sift_rs_cseg_zone(seg, sg.cut[0], u, &mut z)?;
                                 if z.nvals == z.nnull {
                                     continue;
@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             )?;
                         }
                         4 => {
-                            let mut cval: SiftColValueC = MaybeUninit::zeroed().assume_init();
+                            let mut cval = SiftColValueC::default();
                             cval.v = s_ptr as usize;
                             cval.len = s_len;
                             let (mut rows, mut counted) = (0u64, false);

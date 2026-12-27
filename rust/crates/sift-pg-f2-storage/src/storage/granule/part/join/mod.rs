@@ -47,11 +47,9 @@ fn read_sec(
     len: &mut u64,
 ) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_gpw_part_read_section_try(rel, p, tag, len, &mut out, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(out)
 }
 fn join_section(
@@ -154,41 +152,31 @@ fn join_tid_hash(
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
         let mut b = core::mem::zeroed::<CTidHashBuild>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         for (i, &p) in sift_pg_base::guard::opt_slice(src, n as usize)
             .iter()
             .enumerate()
         {
             let mut pdir = ptr::null_mut();
             let rc = sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let png = part_ngranules(p);
             for g in 0..png {
                 let mut tids = ptr::null_mut();
                 let rc = sift_r3_gpw_part_read_tids_try(rel, p, pdir, g, &mut tids, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let nr = gd_nrows(dir.add((*first.add(i) + g) as usize));
                 let rc = sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr, &mut eb);
                 scope_free(tids);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             scope_free(pdir);
         }
         let mut out = ptr::null_mut();
         let rc = sift_r3_gpw_tid_hash_end_try(&mut b, dir, ng, &mut out, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         Ok(out)
     }
 }
@@ -292,7 +280,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                 f.at = 0;
                 f.part_idx = 0;
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             while n > 0 {
                 while f.at + 1 < f.ng {
                     let d_at = f.dir.add(f.at as usize);
@@ -328,9 +316,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                             &mut f.rec,
                             &mut eb,
                         );
-                        if rc != SiftStatus::Ok {
-                            return Err(err_from_buf(rc, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(rc, &eb)?;
                         f.held_max = f.held_max.max(gd_data_len(&gd) as u64);
                     }
                     ptr::copy_nonoverlapping(

@@ -68,11 +68,9 @@ impl DerivedPageHost for CPageHost {
                 msg: "missing read_page callback".to_owned(),
             });
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { f(self.0.ctx, blk, out.as_mut_ptr(), &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(())
     }
     fn alloc_meta(&mut self) -> Result<u32, SiftError> {
@@ -82,11 +80,9 @@ impl DerivedPageHost for CPageHost {
             });
         };
         let mut blk = u32::MAX;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { f(self.0.ctx, &mut blk, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(blk)
     }
     fn write_pages(&mut self, blks: &[u32], images: &[[u8; BLCKSZ]]) -> Result<(), SiftError> {
@@ -95,7 +91,7 @@ impl DerivedPageHost for CPageHost {
                 msg: "missing write_pages callback".to_owned(),
             });
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe {
             f(
                 self.0.ctx,
@@ -105,9 +101,7 @@ impl DerivedPageHost for CPageHost {
                 &mut eb,
             )
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(())
     }
 }
@@ -118,11 +112,9 @@ pub(crate) struct CRecReader {
 impl DerivedRecReader for CRecReader {
     fn get_raw(&mut self, idx: usize) -> Result<[u8; 384], SiftError> {
         let mut buf = [0u8; 384];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.get_fn)(self.ctx, idx as c_int, buf.as_mut_ptr(), &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(buf)
     }
 }
@@ -134,11 +126,9 @@ impl DerivedRecStream for CRecStream {
     fn next_raw(&mut self) -> Result<Option<[u8; 384]>, SiftError> {
         let mut buf = [0u8; 384];
         let mut found = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.next_fn)(self.ctx, buf.as_mut_ptr(), &mut found, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(found.then_some(buf))
     }
 }

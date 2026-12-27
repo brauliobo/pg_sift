@@ -113,7 +113,7 @@ pub(super) unsafe fn node_inspect(node: *mut sift_abi::PgNode) -> pg::NodeInfo {
 fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError> {
     unsafe {
         let (mut plan, mut cx) = (0u64, ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb);
         check_host_st(st, &eb)?;
         let ra = pg::datum_get_array_type_p(const_datum, false)?;
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             let mut index_sel = rgc.1;
             let num_sa_scans = rgc.2;
             let mut handed = 0.0f64;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_handed_sel(root.cast(), path, false, &mut handed, &mut eb);
             check_host_st(st, &eb)?;
             if index_sel > 0.0 {

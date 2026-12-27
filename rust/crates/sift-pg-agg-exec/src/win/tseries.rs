@@ -10,7 +10,7 @@ use sift_vec::VEC_LEN;
 use sift_vec::winvar::{winvar_f64_add, winvar_f64_final, winvar_int_add, winvar_int_final};
 /// C-ABI mirror of `SiftDateBin` in `src/agg/engine.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDateBin {
     pub stride_us: i64,
     pub origin: i64,

@@ -338,7 +338,7 @@ pub fn sql_f2_seal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     host_call(99, &mut sc)?;
     let sealed = sc.b[0];
     if sealed {
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let st2 = unsafe {
             sift_f2_pg_mf_commit_update_try(
                 rel.raw(),
@@ -413,7 +413,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let guard_ptr = vc.p[1];
         let vis_ptr = vc.p[2];
         let heap_pages_off = vc.u[1] as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_vis_begin(
             vis_ptr.cast(),
             heap.raw(),
@@ -435,7 +435,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
                             let rows = dir_rows_vec(rel.raw(), part)?;
                             let (mut dv_out, mut slen) = (ptr::null_mut(), 0u32);
-                            let mut deb = SiftErrBuf::zeroed();
+                            let mut deb = SiftErrBuf::default();
                             let dst = crate::guard::run_ffi(&mut deb, || {
                                 sift_r3_dv_read_stream(
                                     rel.raw(),
@@ -477,7 +477,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             if !dg.is_null() {
                                 let mut dead = [0u64; F2T_DV_MASK_WORDS];
                                 let mut nd = 0u16;
-                                let mut meb = SiftErrBuf::zeroed();
+                                let mut meb = SiftErrBuf::default();
                                 let mst = sift_r3_dv_mask64(
                                     dg,
                                     snap,

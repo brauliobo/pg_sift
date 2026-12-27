@@ -35,11 +35,9 @@ impl DerivedRecSink for CRecSink {
     fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError> {
         unsafe {
             if let Some(f) = self.put_fn {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let rc = f(self.ctx, raw.as_ptr(), &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
             } else if !self.records_ptr.is_null() {
                 ptr::copy_nonoverlapping(
                     raw.as_ptr(),
@@ -378,7 +376,7 @@ struct CRetireSink {
 }
 impl RetireDiffSink for CRetireSink {
     fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe {
             (self.put)(
                 self.ctx,
@@ -388,9 +386,7 @@ impl RetireDiffSink for CRetireSink {
                 &mut eb,
             )
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(())
     }
     fn put_retired_part(
@@ -398,11 +394,9 @@ impl RetireDiffSink for CRetireSink {
         derived_gen: u64,
         part_raw: &[u8; 312],
     ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.put)(self.ctx, derived_gen, part_raw.as_ptr(), 312, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(())
     }
 }

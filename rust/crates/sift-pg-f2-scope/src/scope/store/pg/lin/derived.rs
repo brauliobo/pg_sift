@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
         sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
             crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix, eb)
         });
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = host_try_copy(&mut eb, || {
             let stg = CScopeStorageFull {
                 base: c.base,

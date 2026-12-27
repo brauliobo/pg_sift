@@ -8,10 +8,11 @@ use crate::crt::host::pg;
 use crate::crt::host::prog_sql::{explain_resource_inner, resource_identity_inner};
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, sift_par_host_pfree};
 use crate::crt::memcensus_limits::{
-    CCtxSum, CLimitRow, sift_rs_r3_census_at_exit, sift_rs_r3_census_stmt_abort,
-    sift_rs_r3_census_stmt_begin, sift_rs_r3_census_stmt_end, sift_rs_r3_limits_assign,
-    sift_rs_r3_limits_parse,
+    CCtxSum, sift_rs_r3_census_at_exit, sift_rs_r3_census_stmt_abort, sift_rs_r3_census_stmt_begin,
+    sift_rs_r3_census_stmt_end,
 };
+#[cfg(feature = "testing")]
+use crate::crt::memcensus_limits::{CLimitRow, sift_rs_r3_limits_assign, sift_rs_r3_limits_parse};
 use crate::crt::pg_rs_call;
 use crate::crt::small::{
     sift_rs_r3_build_guard_check, sift_rs_r3_collation_ascii_lower,

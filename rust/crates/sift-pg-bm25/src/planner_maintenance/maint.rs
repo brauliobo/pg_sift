@@ -31,7 +31,6 @@ use crate::consts::{
     MAX_MERGE_FANIN, MAX_RANGES, RANGES_PER_PARTICIPANT, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN,
 };
 pub(crate) use sift_abi::engine::{SIFT_GOAL_BACKGROUND, SIFT_GOAL_VACUUM};
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SIFT_GOAL_ANY;
 pub const SIFT_JOB_PROMOTE: i32 = 1;
 const SIFT_WK_BM25_MAINT: i32 = 0;

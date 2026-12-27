@@ -138,7 +138,7 @@ unsafe fn src_filter_key_impl(
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0)?;
             let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits).try_run()?;
             let known = rft.b1;
-            let mut v: SiftSrcVecC = MaybeUninit::zeroed().assume_init();
+            let mut v = SiftSrcVecC::default();
             if !known {
                 ptr::write_bytes(bits, 0, nw);
             } else if !t.rootless {
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                     }
                     continue;
                 }
-                let mut v: SiftSrcVecC = MaybeUninit::zeroed().assume_init();
+                let mut v = SiftSrcVecC::default();
                 let mut rrd = ParallelPlanner {
                     p3: ptr::from_mut(&mut v).cast(),
                     ..leaf_request(17)

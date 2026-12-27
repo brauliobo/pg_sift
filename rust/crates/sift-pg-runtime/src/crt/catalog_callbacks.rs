@@ -1,5 +1,7 @@
 use crate::crt::cachebudget_ops::{sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash};
 #[cfg(feature = "testing")]
+use crate::crt::entry::PgReloptParseElt;
+#[cfg(feature = "testing")]
 use crate::crt::entry::sift_col_test_reloptions;
 #[cfg(feature = "testing")]
 use crate::crt::entry::sift_preagg_test_reloptions;
@@ -11,21 +13,22 @@ use crate::crt::entry::sysconf;
 use crate::crt::entry::{
     CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
     DetermineTimeZoneOffset, ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp,
-    PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgReloptParseElt, PgTm, RELOPT_SAID, core_ereport,
-    core_limits, get_rel_name, get_rel_relam, get_rel_relkind, j2date, pg_get_timezone_offset,
-    pg_init_core, pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str,
-    sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok,
+    PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgTm, RELOPT_SAID, core_ereport, core_limits,
+    get_rel_name, get_rel_relam, get_rel_relkind, j2date, pg_get_timezone_offset, pg_init_core,
+    pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived,
+    sift_analyze_validate_stemmer, sift_catalog_write_ok,
 };
 use crate::crt::host::pg_syms::sift_catalog_state;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+#[cfg(feature = "testing")]
+use sift_pg_agg_abi::sys::crt_entry::EntryResultSet;
 use sift_pg_agg_abi::sys::crt_entry::{
     EntryCatalog, EntryCatalogDelete, EntryCatalogInsert, EntryCatalogUpdate, EntryCreateHeap,
     EntryCreateTrigger, EntryDefineIndex, EntryDeleteDependency, EntryDeleteObject,
     EntryExpressionDependency, EntryHash, EntryIndexState, EntryOptionName, EntryOwner, EntryQuote,
-    EntryRecordDependency, EntryReloptions, EntryResultSet, EntrySnapshot, EntryStats,
-    EntryVacuumError,
+    EntryRecordDependency, EntryReloptions, EntrySnapshot, EntryStats, EntryVacuumError,
 };
 use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
@@ -513,7 +516,7 @@ pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits
         quiet(next8)
     };
     let mut r = EntryStats::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = op;
     r.u64s_0 = prev;
     r.u64s_1 = next8;
@@ -528,7 +531,7 @@ pub(crate) unsafe fn pg_snap_read(
     out: &mut crate::root::vis_snapkey::PgSnapFields,
 ) {
     let mut r = EntrySnapshot::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.p0 = snap.cast_mut().cast();
     let _ = unsafe { r.call(&mut eb) };
     (*out).mvcc = r.b0;
@@ -601,12 +604,12 @@ pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
 }
 pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_rs_r3_cache_create_context(name, &mut out, &mut eb) };
     out
 }
 pub(crate) unsafe fn cache_destroy_hash(htab: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab, &mut eb) };
 }
 pub(crate) unsafe fn hash_create(
@@ -617,7 +620,7 @@ pub(crate) unsafe fn hash_create(
     hcxt: *mut HostMemCtx,
 ) -> *mut c_void {
     let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 0;
     r.p0 = name.cast_mut().cast();
     r.p1 = hcxt.cast();
@@ -634,7 +637,7 @@ pub(crate) unsafe fn hash_search(
     found: *mut bool,
 ) -> *mut c_void {
     let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 1;
     r.i32s_1 = action;
     r.p0 = htab;
@@ -654,7 +657,7 @@ pub unsafe fn mcxt_register_cb(
         (*cb).arg = arg;
         (*cb).next = ptr::null_mut();
         let mut r = EntryHash::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         r.i32s_0 = 2;
         r.p0 = cx.cast();
         r.p1 = cb.cast();

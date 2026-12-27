@@ -18,7 +18,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         let row_str = cursor_row_str_bytes(cur, r);
         let mut need_flush = false;
         let grows = sift_r3_bs_granule_rows();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for gi in 0..rb.ngroups as usize {
             let g = *rb.groups.add(gi) as usize;
             let e0 = *(*cur.cols.add(g)).estart.add(r) as u64;

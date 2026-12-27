@@ -58,7 +58,7 @@ pub struct SiftMStatsJoint {
 }
 /// C-ABI mirror of `SiftMStats` in `src/col/f2/portable.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftMStatsC {
     pub base: *const u8,
     pub len: u64,

@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         );
                         return_on_error!(err, rows);
                         let has_ll = pg_rel_info(idx.cast(), false, err).has_list_lookup;
-                        let mut ce = SiftErrBuf::zeroed();
+                        let mut ce = SiftErrBuf::default();
                         sift_pg_pp_rel_op(
                             3,
                             0,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 )
             };
             if has_err(err) {
-                let mut ce = SiftErrBuf::zeroed();
+                let mut ce = SiftErrBuf::default();
                 sift_pg_pp_rel_op(
                     3,
                     0,
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 matched = !has_err(err) && cost.cube >= 0;
                             }
                         }
-                        let mut ce = SiftErrBuf::zeroed();
+                        let mut ce = SiftErrBuf::default();
                         sift_pg_pp_rel_op(
                             3,
                             0,
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 true,
                                 err,
                             );
-                            let mut ce = SiftErrBuf::zeroed();
+                            let mut ce = SiftErrBuf::default();
                             sift_pg_pp_rel_op(
                                 3,
                                 0,
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     )
                 };
                 pg_mcxt_switch(old_cx);
-                let mut ce = SiftErrBuf::zeroed();
+                let mut ce = SiftErrBuf::default();
                 sift_pg_pp_rel_op(
                     3,
                     0,
@@ -670,7 +670,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 }
             }
             if !scratch.is_null() {
-                let mut de = SiftErrBuf::zeroed();
+                let mut de = SiftErrBuf::default();
                 sift_host_pg_mcxt_delete(scratch, &mut de);
             }
             if !has_err(err) && elem_unnest && !env.agg_force {
@@ -691,7 +691,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     sr.derived_preagg = m_oid;
                 }
             }
-            let mut ce = SiftErrBuf::zeroed();
+            let mut ce = SiftErrBuf::default();
             if base != heap {
                 sift_pg_pp_rel_op(
                     3,

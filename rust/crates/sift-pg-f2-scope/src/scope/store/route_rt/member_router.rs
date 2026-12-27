@@ -79,7 +79,7 @@ pub(super) unsafe fn router_of(
         });
         let r = &mut *r_ptr;
         for e in 0..m.hdr.nparts {
-            let mut pe: SiftScopePartMapEntryC = core::mem::zeroed();
+            let mut pe = SiftScopePartMapEntryC::default();
             let pp = sift_scope_part_at(m, e, &mut pe);
             if (*pp).part_gen != 0 {
                 let idx = r.nparts as usize;
@@ -135,7 +135,7 @@ pub(super) unsafe fn build_router_with(
             mcxt,
             c"sift scope router",
             |st, store, plan, meta| {
-                let mut mask: SiftScopeReadMaskC = core::mem::zeroed();
+                let mut mask = SiftScopeReadMaskC::default();
                 if mask_fn(st, store, plan, meta, &mut mask) {
                     let bytes = (u64::from(mask.n).div_ceil(64).max(1) as usize) * 8;
                     let _ = sift_pg_mcxt_switch(mcxt);
@@ -291,7 +291,7 @@ pub(super) unsafe extern "C" fn route_edited_owns_cb(
 ) -> SiftStatus {
     unsafe {
         let rc = &*ctx.cast::<RouteProbeCtx>();
-        let mut it: SiftScopeOwnersC = core::mem::zeroed();
+        let mut it = SiftScopeOwnersC::default();
         crate::try_status!(sift_rs_f2a_spm_owners(rc.edits, mem, &mut it, err));
         *hit_out = false;
         loop {
@@ -405,7 +405,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                         return;
                     }
                 }
-                let mut pcur: CSiftScopePck2Cursor = core::mem::zeroed();
+                let mut pcur = CSiftScopePck2Cursor::default();
                 sift_scope_pck2_cursor_open(&mut pcur, (&raw const (*m).pair_ckpt_v2).cast());
                 let mut rctx = RouteProbeCtx {
                     edits,
@@ -427,7 +427,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                 });
                 sift_scope_pck2_cursor_close(&mut pcur);
                 if !edits.is_null() {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let _ = sift_rs_f2a_spm_free(edits, &mut eb);
                 }
                 ok = true;

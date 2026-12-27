@@ -13,7 +13,7 @@ use sift_abi::format::SIFT_BOUND_PAYLOAD;
 use sift_f1_store::wire::SiftBound;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColSelC {
     pub n: u32,
     pub nwords: u32,
@@ -22,7 +22,7 @@ pub struct SiftColSelC {
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColUnitC {
     pub src: *mut c_void,
     pub sb: u32,
@@ -34,7 +34,7 @@ pub struct SiftColUnitC {
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColVecC {
     pub store: c_int,
     pub n: u32,
@@ -51,7 +51,7 @@ pub struct SiftColVecC {
 }
 #[repr(C)]
 #[cfg(feature = "host-pg")]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColWTestC {
     pub verdict: c_int,
     pub pred: SiftColPredC,
@@ -94,7 +94,7 @@ pub struct SiftConnTagsC {
 }
 /// C-ABI mirror of `SiftColPred` in `src/col/api/source.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColPredC {
     pub col: c_int,
     pub op: c_int,
@@ -556,7 +556,7 @@ pub struct SiftCStrSetC {
 }
 /// C-ABI mirror of `SiftCTest` in `src/col/api/predicate.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCTestC {
     pub kind: u32,
     pub lo: i64,

@@ -438,7 +438,7 @@ static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
     calls: 0,
 });
 fn dispatch_bridge_hook(n0: i32, en: i32, a: &mut SiftTestPgArgs) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.n0 = n0;
     a.n1 = en;
     let _ = pg_op(14, a, &mut eb);

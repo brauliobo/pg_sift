@@ -1,4 +1,4 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use crate::plan::host::client::list_ptr;
 use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::scope::run::*;

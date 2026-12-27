@@ -172,7 +172,7 @@ unsafe extern "C" fn scan_verify_cb(
         let ss = &mut *(arg.cast::<CScanState>());
         let (mut blk, mut off) = read_pg_tid(tid_ptr);
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = cscan_verify_leaf_rs(
             ss.pg_handles,
             &mut blk,
@@ -506,7 +506,7 @@ fn epq_next_impl(ss: &mut CScanState) -> Result<*mut sift_abi::HostSlot, SiftErr
 unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
     unsafe {
         let ss = &mut *(arg.cast::<CScanState>());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut out = ptr::null_mut();
         let st = status_from_err(&mut eb, || {
             out = scan_next_impl(ss)?;
@@ -521,7 +521,7 @@ unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
 unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     unsafe {
         let ss = &mut *(arg.cast::<CScanState>());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut out = ptr::null_mut();
         let st = status_from_err(&mut eb, || {
             out = epq_next_impl(ss)?.cast();

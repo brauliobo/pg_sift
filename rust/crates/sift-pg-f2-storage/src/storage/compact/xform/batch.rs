@@ -101,7 +101,7 @@ fn parse_event_into_view(
             corrupt_err(msg)
         })?;
         {
-            let mut hdr: CSiftTransformEvent = core::mem::zeroed();
+            let mut hdr = CSiftTransformEvent::default();
             ptr::copy_nonoverlapping(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
             *out = CSiftTransformEventView {
                 hdr,

@@ -629,7 +629,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
         let mut st = SIFT_TIER_OK;
         let mut inflight: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for (i, slot) in xfers.iter_mut().enumerate() {
             let req = requests.add(i);
             let s = crate::guard::run_ffi(&mut eb, || {

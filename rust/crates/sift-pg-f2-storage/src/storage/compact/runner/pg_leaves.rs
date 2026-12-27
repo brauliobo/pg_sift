@@ -334,7 +334,7 @@ unsafe fn register_cleanup<T>(
             .ok()?
             .cast::<T>();
         p.write(data);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
             cx,
             callback,

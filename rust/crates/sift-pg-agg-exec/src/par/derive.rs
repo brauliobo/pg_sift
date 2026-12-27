@@ -39,7 +39,7 @@ pub struct ParColView {
 }
 /// C-ABI mirror of `ParLoad` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CParLoad {
     pub n: u32,
     pub nact: u32,

@@ -284,7 +284,7 @@ pub(crate) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
         } else {
             arg_i64(fcinfo, 3, 2) as i32
         };
-        let mut q: SiftScopeQueryNeedsC = core::mem::zeroed();
+        let mut q = SiftScopeQueryNeedsC::default();
         q.month = month;
         if sc.is_null() {
             err_no_summary(rel.cast(), ord);

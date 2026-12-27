@@ -53,9 +53,7 @@ unsafe fn expr_of(
     io.p[0] = spec.ord_expr;
     io.i[0] = idx as i64;
     let st = unsafe { vector_leaf(VexprHostOp::ListNth as u32, &mut io, eb) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(io.p[1])
 }
 unsafe fn sort_begin(o: &mut SiftAggOrder, eb: *mut SiftErrBuf) -> SiftStatus {
@@ -328,7 +326,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             ) {
                 return SiftStatus::Ok;
             }
-            let mut lead: CSiftAggSweepLead = core::mem::zeroed();
+            let mut lead = CSiftAggSweepLead::default();
             let key_ptr = sp.key.add(first.pos.max(0) as usize);
             if !sift_agg_sweep_lead_col(spec.cast(), key_ptr.cast(), first.pos, &mut lead) {
                 return SiftStatus::Ok;

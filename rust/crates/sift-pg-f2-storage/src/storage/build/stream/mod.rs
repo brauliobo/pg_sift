@@ -476,7 +476,7 @@ fn km_save_prev(
             };
             let pbuf = w.prev_km_buf();
             sift_f2d_gran_part_buf_reset(pbuf);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_saux_part_buf_reserve(pbuf, total, &mut eb);
             let res: Result<(), SiftError> = if st != SiftStatus::Ok {
                 Err(err_from_buf(st, &eb))
@@ -558,11 +558,9 @@ fn stream_km_add_impl(
         let rel = w.rel();
         if !rel.is_null() {
             let mut minor = 0u32;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_saux_meta_minor(rel.cast(), &mut minor, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 sift_f2_marks_add_granule_sub(
                     w.km_builder(),

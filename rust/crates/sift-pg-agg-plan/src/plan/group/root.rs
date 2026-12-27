@@ -1,6 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use sift_agg_vexpr::agg_root::{
     BuiltinProcCache, BuiltinProcEntry, RollupMissTable, build_batch_sel_mask, mask_has_nan_overlap,
 };
@@ -10,13 +10,7 @@ thread_local! {
     static BUILTIN_PROC_CACHE: RefCell<BuiltinProcCache> = RefCell::new(BuiltinProcCache::new());
     static ROLLUP_MISS_TABLE: RefCell<RollupMissTable> = RefCell::new(RollupMissTable::new());
 }
-#[inline]
-pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 pub fn builtin_cache_lookup(fid: u32, epoch: u64) -> Result<BuiltinProcEntry, usize> {
     BUILTIN_PROC_CACHE.with(|cell| cell.borrow().lookup(fid, epoch))
 }

@@ -257,9 +257,7 @@ unsafe fn collect_depend_edges(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((edges, count))
 }
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
@@ -273,9 +271,7 @@ unsafe fn collect_index_oids(
 ) -> Result<(*mut u32, usize), SiftStatus> {
     let (mut oids, mut count) = (ptr::null_mut(), 0);
     let st = unsafe { sift_jrnl_index_oids(heap, &mut oids, &mut count, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((oids, count))
 }
 pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(

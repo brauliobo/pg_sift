@@ -234,7 +234,7 @@ pub unsafe fn lrow_drop_overflow_try(
         };
         let mut si = t1_stripe_of(&k);
         let grow = t1_grow_lock(sift_tbl_rowlock_map(), si);
-        let mut members: CSiftMxMembers = core::mem::zeroed();
+        let mut members = CSiftMxMembers::default();
         sift_shm_host_lwlock_acq(grow, true);
         let run = (|| -> Result<(), SiftError> {
             let mut mx = 0u32;
@@ -504,7 +504,7 @@ pub fn t1_xact_xmin() -> u32 {
 pub fn t1_oldest_needed() -> u64 {
     unsafe {
         let mut old = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_f2_pg_vm_op_try(
             ptr::null_mut(),
             14,
@@ -526,7 +526,7 @@ pub fn t1_oldest_needed() -> u64 {
 pub unsafe fn t1_spin_backoff(spins: *mut u32) {
     unsafe {
         let n = *spins;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_f2_pg_check_interrupts_try(&mut eb);
         sift_shm_host_backoff_no_cfi(spins);
         if n >= 10 {
@@ -544,7 +544,7 @@ pub fn t1_point_prepare_rows() {
 pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut c_void {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let name = c"sift_rowlock".as_ptr();
         if create {
             let _ = sift_rs_dsm_try(

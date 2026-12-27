@@ -363,9 +363,7 @@ pub struct Timespec {
 pub const RTLD_NOW: c_int = 2;
 pub const RTLD_LOCAL: c_int = 0;
 pub const CLOCK_MONOTONIC: c_int = 1;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIG_BLOCK;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIG_SETMASK;
 unsafe extern "C" {
     #[link_name = "dlsym"]
@@ -375,9 +373,7 @@ unsafe extern "C" {
     pub fn clock_gettime(clk_id: c_int, tp: *mut Timespec) -> c_int;
     pub fn sift_vk_spv_shader(idx: c_int, bytes_out: *mut usize) -> *const u32;
 }
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::externs::dlclose;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::externs::dlopen;
 #[inline]
 pub unsafe fn sigfillset(set: *mut SigSet) -> c_int {

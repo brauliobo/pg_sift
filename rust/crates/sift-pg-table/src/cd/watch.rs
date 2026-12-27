@@ -22,7 +22,7 @@ use sift_table_f2::col_delta::{
 };
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaWatchRead {
     pub manifest_blk: u32,
     pub manifest_gen: u64,
@@ -230,7 +230,7 @@ impl WatchReadHost for PgWatchReadHost {
         let mut ndir: c_int = 0;
         let mut ents = ptr::null_mut();
         let mut why = ptr::null();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cddir_read_dir_chain(

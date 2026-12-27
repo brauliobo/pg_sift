@@ -51,7 +51,6 @@ pub use sift_abi::agg::{
     CELL_YEAR as SIFT_AGG_CELL_YEAR,
 };
 pub const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
-#[allow(unused_imports)]
 pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 /* ---- 1. PG path disabled comparators ---- */
 pub unsafe extern "C" fn sift_pg_path_more_disabled(a: *const c_void, b: *const c_void) -> bool {
@@ -444,7 +443,7 @@ pub fn extract_query_ir_impl(
                     } else {
                         ptr::null()
                     };
-                    let mut desc: SiftRsRelDesc = core::mem::zeroed();
+                    let mut desc = SiftRsRelDesc::default();
                     desc.rti = rti;
                     desc.rte_kind = (ri[0] as u8).min(8);
                     desc.rel_oid = if ri[0] == RTE_RELATION {

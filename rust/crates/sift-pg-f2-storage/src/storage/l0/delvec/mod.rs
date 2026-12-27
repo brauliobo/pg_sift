@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::c::sift_host_buf_read(
             rel,
             blk,

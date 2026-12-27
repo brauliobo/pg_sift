@@ -45,7 +45,7 @@ pub struct CScopeItem {
     pub max_multiplicity: f64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CListLookupItem {
     pub list_path: *const c_char,
     pub fk: *const c_char,
@@ -99,7 +99,7 @@ fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
             return core::ptr::null_mut();
         };
         let bytes = text.as_bytes();
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let dst = sift_host_alloc(
             mcxt,
             core::ptr::null_mut(),

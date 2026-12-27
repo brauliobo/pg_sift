@@ -394,7 +394,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
         let (mut pages, mut npages) = (ptr::null_mut(), 0);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let mut ext_ign = ptr::null_mut();
             let _ = crate::guard::run_ffi(&mut eb, || {
@@ -448,7 +448,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     part_gen: u64,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut part = ptr::null_mut();
         if crate::f2::storage::part::base::sift_r3_part_open(
             rel,

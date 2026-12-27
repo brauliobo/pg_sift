@@ -24,7 +24,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub(super) fn verify_live(w: &mut Walk) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(seg);
@@ -117,7 +117,7 @@ pub(super) fn verify_live(w: &mut Walk) {
     }
 }
 pub(super) fn verify_live2(w: &mut Walk) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = (*w).seg;
         let l = seg_live_of(seg);
@@ -282,7 +282,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
     }
 }
 pub(super) fn verify_dead2(w: &mut Walk) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(seg);

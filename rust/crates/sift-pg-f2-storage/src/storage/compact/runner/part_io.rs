@@ -24,11 +24,9 @@ pub unsafe fn sift_rs_compact_open_input(
     cx: *mut *mut sift_abi::HostMemCtx,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx, part_out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub unsafe fn sift_compact_adopt_part_dicts(

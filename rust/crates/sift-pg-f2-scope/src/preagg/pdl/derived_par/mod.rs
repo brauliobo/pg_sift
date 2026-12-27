@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                 let (rows, n) = (a.2, a.0 as usize);
                 let recs = a.1.cast::<SiftDerivedRecord>();
                 (*build).base_rows_rescanned += rows;
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let guard_ptr = build
                     .byte_add(size_of::<SiftDerivedBuildPrefix>())
                     .cast::<c_void>();
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                         let rec = recs.add(j);
                         sift_derived_append(build.cast(), rec);
                         if (*rec).link.derived_gen != 0 {
-                            let mut teb = sift_abi::SiftErrBuf::zeroed();
+                            let mut teb = sift_abi::SiftErrBuf::default();
                             let _ = crate::host::sift_rs_uncommitted_guard_track_part(
                                 guard_ptr.cast(),
                                 (&raw const (*rec).part).cast(),
@@ -145,9 +145,7 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                 if !recs.is_null() {
                     let _ = pfree_pg(recs.cast());
                 }
-                if st != SiftStatus::Ok {
-                    return Err(crate::guard::err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             Ok(())
         });
@@ -241,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
             sift_pdl_pg_uncommitted_guard_init(guard_ptr, w_index)?;
             let lv_bytes = (*sh).lookup_view_bytes;
             if lv_bytes > 0 {
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let lv = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     sift_derived_list_view_unpack(
                         sh.byte_add(sh_sz).cast(),
@@ -262,18 +260,16 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                 let part_res = (|| -> Result<(), SiftError> {
                     if (*sh).has_patched {
                         let gcx = guard_cx_of(build);
-                        let mut eb = sift_abi::SiftErrBuf::zeroed();
+                        let mut eb = sift_abi::SiftErrBuf::default();
                         let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             let mut wplan =
                                 crate::host::sift_plan_cache_get(base.rel, gcx).cast::<c_void>();
                             crate::host::sift_plan_ensure_hydrated(base.rel, &raw mut wplan, gcx);
                             (*build).plan = wplan;
                         });
-                        if st != SiftStatus::Ok {
-                            return Err(crate::guard::err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                     }
-                    let mut eb = sift_abi::SiftErrBuf::zeroed();
+                    let mut eb = sift_abi::SiftErrBuf::default();
                     let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                         sift_rs_derived_par_worker_exec(
                             sh,
@@ -284,9 +280,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                             build,
                         );
                     });
-                    if st != SiftStatus::Ok {
-                        return Err(crate::guard::err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     Ok(())
                 })();
                 if !(*build).lookup_view.is_null() {
@@ -297,13 +291,11 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                     let _ = sift_pdl_pg_pop_active_snapshot();
                 }
                 part_res?;
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                     sift_rs_derived_par_worker_finish(sh, build);
                 });
-                if st != SiftStatus::Ok {
-                    return Err(crate::guard::err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 sift_pdl_pg_uncommitted_guard_disarm(guard_ptr)
             })();
             if let Err(_e) = body_res {
@@ -497,7 +489,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     live = par_launch_workers(ldr, index, nworkers)?;
                     entered = live;
                     if live {
-                        let mut eb = sift_abi::SiftErrBuf::zeroed();
+                        let mut eb = sift_abi::SiftErrBuf::default();
                         let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             if shape.nranges > 0 {
                                 sift_rs_derived_par_leader_range(
@@ -516,9 +508,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                                 );
                             }
                         });
-                        if st != SiftStatus::Ok {
-                            return Err(crate::guard::err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                         let _ = sift_pdl_pg_par_wait(ldr)?;
                         sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
                         let launched = lf[4] as i32;
@@ -534,9 +524,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                                 );
                             }
                         });
-                        if st2 != SiftStatus::Ok {
-                            return Err(crate::guard::err_from_buf(st2, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st2, &eb)?;
                         #[cfg(feature = "testing")]
                         crate::host::sift_f2_build_set_derived_workers(launched);
                     }

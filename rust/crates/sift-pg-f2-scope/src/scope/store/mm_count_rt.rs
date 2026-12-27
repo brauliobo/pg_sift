@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     c"sift map count granule".as_ptr(),
                     err,
                     |g, want, eb| {
-                        let mut gd: CSiftGranuleDesc = core::mem::zeroed();
+                        let mut gd = CSiftGranuleDesc::default();
                         let mut gv: CGranuleView = core::mem::zeroed();
                         crate::check_status(sift_pg_granule_read_open(
                             p.rel,
@@ -172,9 +172,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                         let mut lnl = vec![false; nr.max(1)];
                         let rs =
                             sift_pg_granule_ints(&gv, ppp, ln.as_mut_ptr(), lnl.as_mut_ptr(), eb);
-                        if rs != SiftStatus::Ok {
-                            return Err(rs);
-                        }
+                        rs.into_result()?;
                         let ne: u32 = (0..nr).map(|r| if lnl[r] { 0 } else { ln[r] as u32 }).sum();
                         if ne > 0 {
                             let mut cds = vec![0u32; ne as usize];

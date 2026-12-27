@@ -20,7 +20,6 @@ use crate::seg::maint_exports::sift_rs_cseg_stale_ovf;
 use crate::seg::net_exports::{sift_rs_cseg_net_has, sift_rs_cseg_net_uncovered};
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -108,7 +107,7 @@ pub(crate) unsafe fn sift_rs_maint_seg_key_range(
         let nsb = (*seg).nsb;
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
         for u in 0..nsb {
-            let mut z: SiftCZoneC = MaybeUninit::zeroed().assume_init();
+            let mut z = SiftCZoneC::default();
             (sift_rs_cseg_zone(seg, leaf, u, &mut z))?;
             if z.nvals != 0 {
                 lo = lo.min(z.min);
@@ -225,7 +224,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             let nsb = (*seg).nsb;
             out_ev.units += u64::from(nsb);
             for u in 0..nsb {
-                let mut z: SiftCZoneC = MaybeUninit::zeroed().assume_init();
+                let mut z = SiftCZoneC::default();
                 sift_rs_cseg_zone(seg, cut_leaf, u, &mut z)?;
                 if z.nvals != 0 {
                     sp.push(KeySpanC {

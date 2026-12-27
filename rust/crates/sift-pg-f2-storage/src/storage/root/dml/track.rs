@@ -1,12 +1,12 @@
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_STALE};
 use crate::f2::storage::abi::base::CRelFileLocator;
-use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{check_eb, pg_rs_call, pg_rs_call_out};
 use crate::guard::run_ffi;
 use crate::host::pg_hash::PgHash;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
 const SIFT_SCOPE_TRACKING_UNSEALED: c_int = 3;
 use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
@@ -209,12 +209,10 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 let (mut w0, mut w1) = (0u32, 0u32);
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st =
                     sift_f2s3_trk_swap_witness_try(heap, index, &mut w0, &mut w1, out, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if !witness.is_null() {
                     *witness = w0;
                     *witness.add(1) = w1;
@@ -263,12 +261,10 @@ unsafe fn trigger_state(
             return Ok(res);
         }
         let (mut witness, mut whole) = (CTrackWitness::default(), false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st =
             sift_f2s3_trk_trigger_whole_try(heap, index, true, &mut witness, &mut whole, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if sift_f2s3_trk_catmemo_valid(g) {
             TRACK.with(|c| {
                 let mut st = c.borrow_mut();
@@ -292,7 +288,7 @@ unsafe fn trigger_state(
 unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let (mut idx_oid, mut now, mut nap_us, mut eligible) = (0u32, 0i64, 0i64, false);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_trk_seal_ask_try(
             index,
             heap,
@@ -303,9 +299,7 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
             false,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if !eligible {
             return Ok(());
         }
@@ -332,9 +326,7 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
             true,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }
@@ -447,7 +439,7 @@ unsafe fn read_track_state(
 ) -> Result<(*mut c_void, bool, u32, u32), SiftError> {
     let (mut heap, mut valid, mut state_flags) = (ptr::null_mut(), false, 0u32);
     let mut track_witness = 0u32;
-    let mut ceb = SiftErrBuf::zeroed();
+    let mut ceb = SiftErrBuf::default();
     let st = unsafe {
         sift_f2s3_trk_state_try(
             index,

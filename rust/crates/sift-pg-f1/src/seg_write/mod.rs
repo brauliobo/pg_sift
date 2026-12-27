@@ -188,7 +188,7 @@ fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
 fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         let ncols = (*w.schema).ncols as usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for (c, &seg_d) in sift_pg_base::guard::opt_slice(w.dict, ncols)
             .iter()
             .enumerate()

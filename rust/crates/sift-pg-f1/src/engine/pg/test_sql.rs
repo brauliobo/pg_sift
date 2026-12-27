@@ -41,7 +41,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg_leaf;
 fn active_snap() -> Result<*mut c_void, SiftError> {
     let mut snap = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cpg_active_snap(&mut snap, &mut eb) };
     crate::common::check_host_st(st, &eb)?;
     Ok(snap)
@@ -512,7 +512,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
         ;
             let src = rso.p2;
             let loop_res = (|| -> Result<(), SiftError> {
-                let mut b: SiftAggBatchC = MaybeUninit::zeroed().assume_init();
+                let mut b = SiftAggBatchC::default();
                 loop {
                     let rnx =
                     pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: ptr::from_mut(&mut b), b0: true).try_run()?
@@ -585,7 +585,7 @@ unsafe fn put_row<const N: usize>(
     vals: &[usize; N],
     nulls: &[bool; N],
 ) -> Result<(), SiftError> {
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let st = unsafe {
         crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), &mut eb2)
     };

@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_fold_open_scan(
                 why_out,
                 || {
                     let mut dummy_leaf: c_int = -1;
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = hook_fn(hook_ctx, true, ptr::null(), 0, &mut dummy_leaf, &mut eb);
                     if st != SiftStatus::Ok {
                         Err(host_err(st, &eb))
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_fold_open_scan(
                     let gidx = sess.gen_index(h.part_gen) as c_int;
                     sift_rs_fold_idx_add(idx, gidx, i, seq, h.part_gen, h.granule_id, h.ncols);
                     let mut p = rec_ptr.add(size_of::<SiftColDeltaEntryHdr>());
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     for _ in 0..h.ncols {
                         let mut pt = sift_pg_base::abi::sift_types::CSiftColDeltaPatch::default();
                         p = sift_col_delta_decode_col(p, end, &mut pt);
@@ -317,7 +317,7 @@ struct PgGcHost {
 impl PgGcHost {
     #[inline]
     fn call(&self, op: c_int, arg: &mut CGcOpArg) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { (self.op_fn)(self.ctx, op, arg, &mut eb) };
         if st == SiftStatus::Ok {
             Ok(())

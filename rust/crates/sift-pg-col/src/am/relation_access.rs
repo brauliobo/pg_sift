@@ -128,9 +128,7 @@ pub unsafe fn cm_pstrdup(
             &mut dst,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         ptr::copy_nonoverlapping(s.cast::<u8>(), dst.cast::<u8>(), len + 1);
         Ok(dst.cast())
     }

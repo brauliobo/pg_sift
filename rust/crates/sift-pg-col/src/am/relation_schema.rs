@@ -59,9 +59,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
         let (infer_paths, mut mlc_res) = (format_flags.infer_paths, 0i64);
         let st = access::sift_cm_max_leaves(ops as *mut c_void, &mut mlc_res, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let max_leaves = mlc_res as c_int;
         let defs: *mut SiftColDef = (alloc_arr(mcxt.cast(), max_leaves as usize, true, err))?;
         r.hdr_ops = ops;
@@ -90,9 +88,7 @@ pub(super) unsafe fn build_rel_with_inner(
             &mut shred_out,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         r.shred = shred_out.cast();
         let (_, arrlen_mode) = cm_opt_str_raw(index, 27);
         let mut n = 0i32;
@@ -107,8 +103,7 @@ pub(super) unsafe fn build_rel_with_inner(
             } else {
                 0
             };
-            let mut lanes =
-                [core::mem::MaybeUninit::<SiftColDef>::zeroed().assume_init(); SIFT_COL_MAX_LANES];
+            let mut lanes = [SiftColDef::default(); SIFT_COL_MAX_LANES];
             let mut k0 = 0i32;
             if !isjson {
                 let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(r.shred.cast(), a);
@@ -159,9 +154,7 @@ pub(super) unsafe fn build_rel_with_inner(
             }
             let mut bc_res = 0u64;
             let st = access::sift_cm_base_type(atttypid as u64, &mut bc_res, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             r.paths_pending |= pending;
             *r.first.add(a as usize) = n;
             *r.attlen.add(a as usize) = aq.len;
@@ -198,9 +191,7 @@ pub(super) unsafe fn build_rel_with_inner(
             &mut dlc_res,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         n = dlc_res as c_int;
         r.scope_first = n;
         let mut n_after_scope = n;
@@ -215,9 +206,7 @@ pub(super) unsafe fn build_rel_with_inner(
             &mut n_after_scope,
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         n = n_after_scope;
         let (ret_opt_p, _) = cm_opt_str_raw(index, 17);
         let ret_opt = if ret_opt_p.is_null() {
@@ -227,9 +216,7 @@ pub(super) unsafe fn build_rel_with_inner(
         };
         let mut rerr = ptr::null();
         let st = sift_rs_col_am_return_walk(ret_opt, r_ptr.cast(), desc, &mut rerr, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !rerr.is_null() {
             return Err(sift_rs_col_option_error(
                 c"return_columns".as_ptr(),
@@ -285,9 +272,7 @@ pub(super) unsafe fn build_rel_with_inner(
             names.cast(),
             err,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if sift_col_row_key_on(index) {
             let (rk_p, _) = cm_opt_str_raw(index, 21);
             let rk = if rk_p.is_null() {

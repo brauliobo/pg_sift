@@ -1,9 +1,8 @@
-#![allow(unused_imports)]
 pub use crate::abi::consts::{
     MAX_BLOCK_NUMBER, SIFT_COL_MAX_COLS, SIFT_LANES, SIFT_PAGE_DATA_OFFSET, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SIFT_SEG_SCOPE,
 };
-use core::ffi::{c_char, c_int, c_uint};
+use core::ffi::c_int;
 pub use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 pub use sift_abi::pg::{BLCKSZ, BLCKSZ as SIFT_BLCKSZ};
 pub use sift_f1_store::wire::SIFT_MAX_EXTENTS;
@@ -42,6 +41,7 @@ pub const BT_GREATER: c_int = 5;
 pub const BT_LESS: c_int = 1;
 pub const MONEY_TYPE_OID: u32 = 790;
 pub use crate::abi::consts_shared::INDEX_MAX_KEYS;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::table::col::dict_ser::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 pub use MONEY_TYPE_OID as CASHOID;
 pub use sift_pg_table::types::MAX_GENERIC_XLOG_PAGES;
@@ -74,8 +74,11 @@ pub const SIFT_COL_FORMAT_TAGS: c_int = 4;
 pub const SIFT_COL_IDXPAD: usize = 16;
 pub const SIFT_COL_META_FLAG: u32 = 65536;
 pub use crate::abi::consts_shared::SIFT_CONN_OK;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::table::col::gorder::seek::SIFT_CPOINT_TID_MAXOFF;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::table::col::point::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::table::col::runs::{SIFT_CRUN_HDR, SIFT_CRUN_ORD};
 pub const COL_TEST_IS_NULL: u32 = sift_col_api::ColTestKind::IsNull as u32;
 pub const COL_TEST_LUT: u32 = sift_col_api::ColTestKind::Lut as u32;
@@ -115,6 +118,7 @@ pub const SIFT_SRC_CAL: c_int = 128;
 pub const SIFT_SRC_MAX_MEAS: usize = 8;
 pub const SIFT_SRC_MAX_RDIMS: usize = 6;
 pub const SIFT_SRC_PAD: usize = 64;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::bm25::consts::SIFT_STEP_IDLE;
 pub const SIFT_SUPER_MAX_FAN: usize = 256;
 pub const SIFT_SUPER_MIN_FAN: u32 = 2;

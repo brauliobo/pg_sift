@@ -59,7 +59,7 @@ pub struct CCombOps {
     pub apply_unlocked: bool,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CCombQueueView {
     pub lock: *mut c_void,
     pub wait_head: *mut AtomicU32,
@@ -100,10 +100,10 @@ thread_local! {
 }
 #[inline]
 unsafe fn qview(q: *mut c_void) -> CCombQueueView {
-    let mut v = core::mem::MaybeUninit::<CCombQueueView>::zeroed();
+    let mut v = CCombQueueView::default();
     unsafe {
-        sift_shm_host_comb_qview(q, v.as_mut_ptr());
-        v.assume_init()
+        sift_shm_host_comb_qview(q, &raw mut v);
+        v
     }
 }
 #[inline]

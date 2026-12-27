@@ -281,7 +281,7 @@ pub(crate) unsafe fn member_col(
         u.ncols += 1;
         let ileaf = !length && map_id == 0 && (*sch.cols.add(leaf as usize)).store == UN_COLS_INT;
         {
-            let mut uc: CUnCol = core::mem::zeroed();
+            let mut uc = CUnCol::default();
             uc.leaf = leaf;
             uc.cls = crate::host::agg_class_of_oid(c.typid);
             uc.json = true;

@@ -56,7 +56,7 @@ fn stream_slot_of(stream_id: u32) -> usize {
     }
 }
 fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -271,11 +271,9 @@ fn read_stream_span(
         }
         let loc = *wp.streams.add(slot);
         while len > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st_i = sift_host_check_interrupts(&mut eb);
-            if st_i != SiftStatus::Ok {
-                return Err(err_from_buf(st_i, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st_i, &eb)?;
             let bidx = (raw_off / bs) as u32;
             let boff = (raw_off % bs) as u32;
             let take = len.min(bs - boff as u64) as u32;
@@ -303,9 +301,7 @@ fn read_stream_span(
             if let Some(e) = ctx.err.take() {
                 return Err(e);
             }
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             raw_off += take as u64;
             dst = dst.add(take as usize);
             len -= take as u64;
@@ -364,11 +360,9 @@ fn wide_read_one(
         if gi.virt_off >= end {
             break;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
-        if st_i != SiftStatus::Ok {
-            return Err(err_from_buf(st_i, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st_i, &eb)?;
         let g_lo = off.max(gi.virt_off);
         let g_hi = end.min(gi.virt_off + gi.data_len as u64);
         if g_lo >= g_hi {

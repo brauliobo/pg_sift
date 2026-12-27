@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_part_stream_finish(
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(*w.cx());
         let res = (|| -> Result<CPartDesc, SiftError> {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut secs = [CSecInput::default(); 27];
             let mut dir = [CSecDirEntry::default(); 27];
             let mut nsec: c_int = 0;

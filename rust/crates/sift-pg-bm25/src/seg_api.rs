@@ -163,7 +163,7 @@ pub unsafe fn sift_segw_range_entry(
 ) -> c_int {
     unsafe {
         let mut len: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_segw_range_entry(ent, term.cast::<u8>(), info, &mut len, &mut eb);
         check_r3(st, &eb);
         len

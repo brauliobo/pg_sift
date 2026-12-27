@@ -377,7 +377,7 @@ pub struct CSiftMorselQueue {
 }
 /// C-ABI mirror of `SiftMorselLanePlan` (`src/core/scan_types.h`, size 168).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftMorselLanePlan {
     pub n_lanes: u32,
     pub total: u32,

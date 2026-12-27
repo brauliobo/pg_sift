@@ -94,7 +94,7 @@ unsafe fn bind_cubes_rs(
         } else {
             ptr::null_mut()
         };
-        let mut eb: CMapElemBind = core::mem::zeroed();
+        let mut eb = CMapElemBind::default();
         if !sift_pg_map_vqual_bind(
             &mut eb,
             spec,
@@ -120,7 +120,7 @@ unsafe fn bind_cubes_rs(
         let npred_alloc = u.ps.npred.max(1) as usize;
         for k in 0..ncubes {
             let cd = ptr::addr_of!((*cubes).cube[k]);
-            let mut st: CMapPreaggCubeStats = core::mem::zeroed();
+            let mut st = CMapPreaggCubeStats::default();
             sift_pg_map_part_cube_stats(cubes.cast(), k as c_int, &mut st);
             if st.bytes == 0 {
                 continue;

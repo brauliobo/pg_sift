@@ -67,7 +67,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
         let snap = read_desc_snap(d);
         let (mut cx, mut dv, mut len) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         if snap.dv_blk != INVALID_BLOCK_NUMBER {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             cx = {
                 let cur_cx = sift_r3_mcxt_current();
                 sift_r3_gb_cache_create_cx_in(
@@ -262,7 +262,7 @@ fn pin_dv_cov_clean(
             let (st, eb, ok, slen) = {
                 let old = sift_r3_mcxt_switch(pin.cx().cast());
                 let (mut bits, mut nwords, mut slen, mut ok) = (ptr::null_mut(), 0u32, 0u32, false);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_r3_dv_read_coverage(
                     rel,
                     d,
@@ -287,9 +287,7 @@ fn pin_dv_cov_clean(
                 }
                 (st, eb, ok, slen)
             };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if ok {
                 *have_slen = true;
                 *slen_out = slen;

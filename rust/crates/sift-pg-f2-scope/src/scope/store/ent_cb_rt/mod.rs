@@ -526,7 +526,7 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
         }
         let mut owners = 0u32;
         pg_rs_call((*p_ptr).rel, |eb| {
-            let mut it: SiftScopeOwnersC = core::mem::zeroed();
+            let mut it = SiftScopeOwnersC::default();
             crate::try_status!(sift_rs_f2a_spm_owners(pm_ptr, member, &mut it, eb));
             if it.end - it.pos <= u64::from(nkeys) {
                 while !(semi && owners > 0) {

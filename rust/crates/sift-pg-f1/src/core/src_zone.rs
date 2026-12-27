@@ -13,7 +13,7 @@ use sift_abi::HostMemCtx;
 pub use sift_pg_col::host::types::SiftColPruneC;
 /// C-ABI mirror of `SiftSrcPrune` in `src/col/f1/ffi.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcPruneC {
     pub leaf: c_int,
     pub lo: i64,

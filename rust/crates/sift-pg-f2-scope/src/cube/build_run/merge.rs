@@ -70,14 +70,14 @@ unsafe fn run_write(
                 n += 1;
             }
             sift_f2a_mcxt_switch(flush_cx);
-            let mut extra = MaybeUninit::<NodeRecC>::zeroed();
+            let mut extra = NodeRecC::default();
             let mut has_extra = false;
             if (*k).nrefs > 0 {
                 let mut blk = StringInfoDataC::default();
                 *v.evictions += 1;
-                status = sift_rs_f2a_sbld_encode_l1_node(b, k, extra.as_mut_ptr(), &mut blk, err);
+                status = sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra, &mut blk, err);
                 if status.is_ok() {
-                    let ex = extra.assume_init_mut();
+                    let ex = &mut extra;
                     ex.block_off = (*v.l1pool).len;
                     status = sift_rs_f2a_scpool_append(
                         v.l1pool,
@@ -121,7 +121,7 @@ unsafe fn run_write(
                     nodes_ptr,
                     (n - first) as u32,
                     if has_extra {
-                        extra.as_ptr()
+                        (&raw const extra)
                     } else {
                         ptr::null()
                     },

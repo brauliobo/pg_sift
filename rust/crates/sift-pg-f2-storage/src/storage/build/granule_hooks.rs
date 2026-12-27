@@ -395,9 +395,7 @@ unsafe fn open_l0_granule_batch(
                 v_out,
             )
         });
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let vnrows = u32::from((*v_out.hdr).nrows);
         if vnrows != hdr.nrows {
             return Err(set_err_msg(

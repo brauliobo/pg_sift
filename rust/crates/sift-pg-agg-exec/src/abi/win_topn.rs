@@ -12,7 +12,7 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 /// C-ABI mirror of `SiftAggScanSrc` (`src/agg/ffi.h`, size 112).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub struct CSiftAggScanSrc {
     pub spec: *const CSiftAggSpec,
     pub heap: *mut HostRel,
@@ -33,7 +33,7 @@ pub struct CSiftAggScanSrc {
 }
 /// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`, size 64).
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct CSiftStoreSchema {
     pub natts: c_int,
     pub is_table: bool,

@@ -149,7 +149,7 @@ impl DictSpool {
     }
     unsafe fn flush(mut self, sw: *mut c_void) -> Result<(), SiftError> {
         unsafe {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if !self.file.is_null() {
                 let st = sift_r3_sw_write_file(sw, self.file, self.total, &mut eb);
                 let f = self.file;

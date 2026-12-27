@@ -2,6 +2,9 @@ use crate::host::f1::{sift_rs_col_read_lanes, sift_rs_test_parse_query};
 pub(super) use crate::host::sys::sift_shred_spec_parse;
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
 use crate::leaves::{pg_leaf, testing};
+use crate::settings::{
+    sift_catalog_memo_hits, sift_col_dead_segments, sift_col_fold_counts, sift_col_hf_block_hits,
+};
 pub use crate::test::store::dispatch_extra_test;
 use crate::{
     host::f1::sift_col_counters, host::f1::sift_col_def, host::f1::sift_col_ncols,
@@ -85,7 +88,6 @@ pub(super) use crate::abi::consts::SIFT_SB_PAGES;
 pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
 pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as c_int;
 unsafe extern "C" {
-    pub(super) static mut sift_test_eq_sel_cnt: i64;
     pub(super) static mut sift_col_vet_offsets: i64;
     pub(super) static mut sift_col_gorder_decoded: i64;
     pub(super) static mut sift_col_gorder_answered: i64;
@@ -94,15 +96,11 @@ unsafe extern "C" {
     pub(super) static mut sift_col_hf_taken: i64;
     pub(super) static mut sift_col_hf_asked: i64;
     pub(super) static mut sift_col_segments_opened: i64;
-    pub(super) static mut sift_col_dead_segments: i64;
     pub(super) static mut sift_col_probe_dead: i64;
-    pub(super) static mut sift_col_hf_block_hits: i64;
-    pub(super) static mut sift_catalog_memo_hits: u64;
     pub(super) static mut sift_test_cut_probes: i64;
     pub(super) static mut sift_test_cut_sort_rows: i64;
     pub(super) static mut sift_test_cut_sort_disk_kb: i64;
     pub(super) static mut sift_test_cut_sort_cut: i64;
-    pub(super) static mut sift_col_fold_counts: i64;
     pub(super) static mut sift_col_mem_encodes: u64;
     pub(super) static mut sift_cdict_cache_stats: CdictCacheStatsC;
     pub(super) static mut sift_stream_dict_stats: StreamDictStatsC;
@@ -258,36 +256,42 @@ pub(super) fn res_row(
 }
 pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
     unsafe {
-        let ptrs: [*mut i64; 12] = [
-            &raw mut sift_test_eq_sel_cnt,
-            &raw mut sift_col_vet_offsets,
-            &raw mut sift_col_gorder_decoded,
-            &raw mut sift_col_gorder_answered,
-            &raw mut sift_col_key_sorts,
-            (&raw mut sift_test_col_log_hidden_count).cast(),
-            &raw mut sift_col_hf_taken,
-            &raw mut sift_col_hf_asked,
-            &raw mut sift_col_segments_opened,
-            &raw mut sift_col_dead_segments,
-            &raw mut sift_col_probe_dead,
-            &raw mut sift_col_hf_block_hits,
-        ];
-        if (0..12).contains(&id) {
-            let v = *ptrs[id as usize];
-            if reset {
-                *ptrs[id as usize] = 0;
-            }
-            return v;
+        let counter = match id {
+            0 => Some(&super::gucs::sift_test_eq_sel_cnt),
+            9 => Some(&sift_col_dead_segments),
+            11 => Some(&sift_col_hf_block_hits),
+            _ => None,
+        };
+        if let Some(counter) = counter {
+            return if reset {
+                counter.swap(0, Ordering::Relaxed)
+            } else {
+                counter.load(Ordering::Relaxed)
+            };
         }
-        match id {
-            12 => sift_catalog_memo_hits as i64,
-            13 => sift_test_cut_probes,
-            14 => sift_test_cut_sort_rows,
-            15 => sift_test_cut_sort_disk_kb,
-            16 => sift_test_cut_sort_cut,
-            17 => sift_col_fold_counts,
-            _ => sift_col_mem_encodes as i64,
+        let ptr: *mut i64 = match id {
+            1 => &raw mut sift_col_vet_offsets,
+            2 => &raw mut sift_col_gorder_decoded,
+            3 => &raw mut sift_col_gorder_answered,
+            4 => &raw mut sift_col_key_sorts,
+            5 => (&raw mut sift_test_col_log_hidden_count).cast(),
+            6 => &raw mut sift_col_hf_taken,
+            7 => &raw mut sift_col_hf_asked,
+            8 => &raw mut sift_col_segments_opened,
+            10 => &raw mut sift_col_probe_dead,
+            12 => return sift_catalog_memo_hits.load(Ordering::Relaxed) as i64,
+            13 => return sift_test_cut_probes,
+            14 => return sift_test_cut_sort_rows,
+            15 => return sift_test_cut_sort_disk_kb,
+            16 => return sift_test_cut_sort_cut,
+            17 => return sift_col_fold_counts.load(Ordering::Relaxed),
+            _ => return sift_col_mem_encodes as i64,
+        };
+        let value = *ptr;
+        if reset {
+            *ptr = 0;
         }
+        value
     }
 }
 pub(super) fn open_test_scan(
@@ -496,13 +500,13 @@ pub(super) fn run_col_read_or_counters(
             pg_leaf!(sift_cpg_srf_init, fcinfo, &mut rsi)?;
         }
         let (ts, _, _, _, _, _) = open_test_scan(oid, preds, flags, false)?;
-        let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
-        let mut sel = MaybeUninit::<SiftColSelC>::zeroed();
+        let mut unit = SiftColUnitC::default();
+        let mut sel = SiftColSelC::default();
         let mut rows = 0i64;
         let res = (|| -> Result<usize, SiftError> {
-            while next_unit(&ts, unit.assume_init_mut())? {
-                let uref = unit.assume_init_ref();
-                let sref = sel.assume_init_mut();
+            while next_unit(&ts, &mut unit)? {
+                let uref = &unit;
+                let sref = &mut sel;
                 if !select_unit(&ts, uref, flags, sref)? {
                     continue;
                 }

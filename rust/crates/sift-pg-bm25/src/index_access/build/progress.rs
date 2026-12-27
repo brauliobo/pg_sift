@@ -105,7 +105,7 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new(()).uints([datum]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_doc(6, &mut a, &mut eb), &eb);
             let arr = a.p[0];
             let et = a.u[1] as u32;
@@ -151,7 +151,7 @@ pub(crate) unsafe fn extract_buffile_read_at_rs(
         guarded_status(err, || {
             let rc = BufFileSeek(bf, 0, off, 0);
             if rc != 0 {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(
                     bm25a_ereport_try(
                         0,
@@ -246,7 +246,7 @@ pub(crate) fn build_progress_phase_rs(phase: c_int, is_worker: bool) -> Result<(
             #[cfg(feature = "testing")]
             {
                 let mut a = Bm25aCall::new(()).ints([i64::from(phase)]);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
             }
         })
@@ -300,7 +300,7 @@ pub(crate) unsafe fn build_progress_merge_rs(
             if (done == PROGRESS_DOCS && done < total) || done == total {
                 let mut a = Bm25aCall::default();
                 a.i[0] = if done == total { 102 } else { 101 };
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
             }
         })
@@ -348,7 +348,7 @@ pub(crate) unsafe fn build_progress_write_rs(
             #[cfg(feature = "testing")]
             if !is_init && step_docs == PROGRESS_DOCS {
                 let mut a = Bm25aCall::new(()).ints([103]);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
             }
         })
@@ -405,7 +405,7 @@ pub(crate) unsafe fn build_home_init_rs(
             let mut a = Bm25aCall::new((cxt, shared))
                 .ints([i64::from(worker)])
                 .uints([resident_budget as u64]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_build(28, &mut a, &mut eb), &eb);
             if shared.is_null() {
                 let fs = a.p[3];

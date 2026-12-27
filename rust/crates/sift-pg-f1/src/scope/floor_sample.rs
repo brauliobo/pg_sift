@@ -185,7 +185,7 @@ pub(crate) fn with_switched_mcxt<T>(
         let old = sift_r3_mcxt_switch(cx);
         let res = f(cx);
         sift_r3_mcxt_switch(old);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb);
         res
     }
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_scope_precheck(
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (nscopes, nblocks): (c_int, _) = host_out((0, 0u32), |(nscopes, nblocks), eb| {
             sift_r3_scope_precheck_info(heap, index, nscopes, nblocks, eb)
         })?;

@@ -60,7 +60,7 @@ pub unsafe fn sift_r3_bs_dsa_get_address(dsa: *mut PgDsaArea, dp: u64) -> *mut c
         .with_i32s([6, 4])
         .p(0, dsa)
         .with_u64s([dp]);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if unsafe { bl_op(1, &mut r, &mut eb) } == SiftStatus::Ok {
         r.p[1]
     } else {

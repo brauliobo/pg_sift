@@ -462,7 +462,7 @@ pub(crate) fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
     unsafe { TimestampDifferenceExceeds(start, stop, ms as i32) }
 }
 pub(crate) fn shm_log_grow_refused() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { pg::raw::arena_failure(&mut eb).0 };
 }
 pub(crate) unsafe fn arena_slot_alive_try(

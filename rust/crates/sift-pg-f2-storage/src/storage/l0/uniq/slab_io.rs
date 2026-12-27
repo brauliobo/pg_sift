@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, write_opt};
+use crate::f2::storage::common::{corrupt_err, scope_alloc, write_opt};
 use crate::f2::storage::l0::batch_codec::sift_rs_l0_decode_batch_cols;
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
 use crate::f2::storage::l0::ops::sift_r3_l0_rowbuf_free;
@@ -11,7 +11,7 @@ use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC,
     SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
@@ -159,17 +159,13 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         write_opt(skip_out, false);
         write_opt(matched_out, false);
         let (mut spec, mut snap) = (ptr::null(), ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st0 = sift_r3_uniq_rel_spec_snap_try(index, !rev, &mut spec, &mut snap, &mut eb);
-        if st0 != SiftStatus::Ok {
-            return Err(err_from_buf(st0, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st0, &eb)?;
         let mut rb_ptr = ptr::null_mut();
         let st_rb =
             sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb);
-        if st_rb != SiftStatus::Ok {
-            return Err(err_from_buf(st_rb, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st_rb, &eb)?;
         let _rb_guard = UniqRowBufGuard(rb_ptr);
         let mut from_row = 0u32;
         if rev {

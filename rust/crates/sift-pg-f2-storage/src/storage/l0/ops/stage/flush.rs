@@ -110,7 +110,7 @@ pub unsafe fn sift_r3_stage_conflict_in(
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..n as usize {
             let rc = sift_r3_sf_conflict_in_page_try(rel, *pages.add(i), &mut eb);
             if rc != SiftStatus::Ok {
@@ -136,7 +136,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
         if ndels <= 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let sc = sift_r3_dv_alloc_scratch_cx(
             sift_r3_uniq_top_xact_cx(),
             c"sift stage deletes".as_ptr(),
@@ -160,9 +160,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let mut top_xid = 0u32;
             let rc_p =
                 sift_r3_sf_del_flush_aux(if at_end { 1 } else { 0 }, st, 0, &mut top_xid, &mut eb);
-            if rc_p != SiftStatus::Ok {
-                return Err(err_from_buf(rc_p, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc_p, &eb)?;
             let spec = st_spec(st);
             let mut i: c_int = 0;
             while i < ndels {
@@ -210,9 +208,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                         &mut eb,
                     );
                     scope_free(recs);
-                    if rc_d != SiftStatus::Ok {
-                        return Err(err_from_buf(rc_d, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc_d, &eb)?;
                     if ok {
                         let _ = sift_r3_sf_del_flush_aux(
                             3,
@@ -247,9 +243,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                         e_buf.as_mut_ptr().cast(),
                         &mut eb,
                     );
-                    if rc_lp != SiftStatus::Ok {
-                        return Err(err_from_buf(rc_lp, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc_lp, &eb)?;
                 }
                 let ep = e_buf.as_ptr().cast::<u8>();
                 let (e_pid, e_lo, e_hi) = (*ep.cast::<u64>(), ep.add(8), ep.add(48));
@@ -276,9 +270,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                 });
                 sift_r3_l0_part_lock_release(rel, e_pid, PART_LOCK_CHANGE);
                 scope_free(recs);
-                if rc_dr != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_dr, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc_dr, &eb)?;
                 sift_r3_del_route_finish(rel, e_pid, e_lo, spec, bslab)?;
                 let _ = sift_r3_sf_del_flush_aux(3, st, (to2 - i) as u64, ptr::null_mut(), &mut eb);
                 i = to2;
@@ -301,11 +293,9 @@ pub unsafe fn sift_r3_stage_bulk_check(
     st: *mut sift_abi::HostTransactionStage,
     p: *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_sf_bulk_check_try(rel, st, p, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(())
 }
 pub unsafe fn sift_r3_stage_flush_rows(
@@ -313,11 +303,9 @@ pub unsafe fn sift_r3_stage_flush_rows(
     st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_sf_flush_rows_try(rel, st, at_end, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_stage_sort_dels(

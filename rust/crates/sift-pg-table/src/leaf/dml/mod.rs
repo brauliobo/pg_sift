@@ -67,7 +67,6 @@ const SIFT_F2_GATE_BULK_INSERT: c_int = 17;
 const SIFT_F2_GATE_LOCKED_FETCH: c_int = 33;
 use crate::common::SIFT_CD_OK;
 use sift_pg_base::abi::consts::TABLE_INSERT_FROZEN;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_BATCH_DIRECT;
 pub const SIFT_TBL_ACT_INSERT: u32 = 0;
 pub const SIFT_TBL_ACT_DELETE: u32 = 2;
@@ -159,7 +158,7 @@ fn alloc_cx(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));

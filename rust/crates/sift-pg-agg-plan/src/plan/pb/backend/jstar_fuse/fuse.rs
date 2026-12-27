@@ -1,6 +1,5 @@
-#![allow(unused_imports)]
 use super::*;
-use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{inspect, invoke, operations, pg};
 #[derive(Default)]
 pub(crate) struct FuseArm {

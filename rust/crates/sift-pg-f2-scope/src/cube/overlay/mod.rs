@@ -431,9 +431,7 @@ unsafe fn nodes_cube(
                             scube_merge_inner(out, &c, ptr::null(), err)
                         };
                         sift_scube_free(&mut c);
-                        if !mst.is_ok() {
-                            return Err(mst);
-                        }
+                        mst.into_result()?;
                     }
                 }
             }
@@ -450,9 +448,7 @@ unsafe fn nodes_cube(
                 return Err(st);
             }
             let mst = merge_and_free_cubes(out, all, &has, err);
-            if !mst.is_ok() {
-                return Err(mst);
-            }
+            mst.into_result()?;
         }
         Ok(true)
     }

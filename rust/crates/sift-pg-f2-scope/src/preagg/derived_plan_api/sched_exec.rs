@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             let claim = &mut (*w).claims[i as usize];
             let src = &raw const claim.source;
             let old = MemoryContextSwitchTo((*p).cx);
-            let mut out = MaybeUninit::<CDerivedOutput>::zeroed().assume_init();
+            let mut out = CDerivedOutput::default();
             let mut b_storage = [0u64; 240]; // 1920 bytes = sizeof(SiftDerivedBuild)
             let b = b_storage.as_mut_ptr().cast::<SiftDerivedBuildPrefix>();
             (*b).budget = (*w).budget as u64;

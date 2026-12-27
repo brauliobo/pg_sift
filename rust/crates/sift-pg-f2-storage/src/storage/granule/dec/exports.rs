@@ -211,7 +211,7 @@ where
             prev: ptr::null_mut(),
             jmp: ptr::null_mut(),
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_arena_enter(&mut sc, a, err);
         let st = f(&mut eb);
         if st == SiftStatus::Ok && rewind {

@@ -16,9 +16,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 const SAGG_EMPTY_UNKNOWN: u32 = 4;
-#[allow(unused_imports)]
 use crate::abi::consts::BMS_MULTIPLE;
-#[allow(unused_imports)]
 use crate::abi::consts::JOIN_FULL;
 use sift_pg_base::abi::sift_types::CSiftAggKey;
 #[derive(Copy, Clone, Default)]

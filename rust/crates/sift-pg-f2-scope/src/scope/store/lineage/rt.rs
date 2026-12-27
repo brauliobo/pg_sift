@@ -305,7 +305,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
             *out = res;
             return SiftStatus::Ok;
         }
-        let mut log: CSiftLineageLog = core::mem::zeroed();
+        let mut log = CSiftLineageLog::default();
         let mut got = false;
         crate::try_status!(crate::guard::run_ffi(err, || sift_rs_f2b_lineage_read(
             rel, &mut log, &mut got
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
                 }
             }
         }
-        let mut log: CSiftLineageLog = core::mem::zeroed();
+        let mut log = CSiftLineageLog::default();
         let mut got_log = false;
         crate::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_f2b_lineage_read(rel, &mut log, &mut got_log)
@@ -559,7 +559,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(
             Err(st) => return st,
         };
         let mut locked = false;
-        let mut log: CSiftLineageLog = core::mem::zeroed();
+        let mut log = CSiftLineageLog::default();
         let status = lineage_prune_in_cx(rel, &oref, &mut locked, &mut log, err);
         {
             sift_f2s_lineage_free(&mut log);

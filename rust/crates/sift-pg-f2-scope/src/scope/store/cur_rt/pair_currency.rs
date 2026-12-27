@@ -137,7 +137,7 @@ pub(super) unsafe fn delta_park(
                 if !(*prev).ckpt.cx.is_null() {
                     sift_f2s_checkpoint_diff_free((&raw mut (*prev).ckpt).cast());
                 }
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let _ = sift_host_pg_mcxt_delete((*prev).cx, &mut eb);
             }
         }
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;
             if !d.journal_cx.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let _ = sift_host_pg_mcxt_delete(d.journal_cx, &mut eb);
             }
             pg_rs_call(rel, |eb| {
@@ -363,7 +363,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
             });
             old_cx = sift_pg_mcxt_switch(d.journal_cx).cast();
         }
-        let mut changed: CConnKeysFull = core::mem::zeroed();
+        let mut changed = CConnKeysFull::default();
         let (mut edits, mut fb) = (ptr::null_mut::<SiftScopePairMapC>(), ptr::null::<c_char>());
         let (mut why, mut nraw) = (0i32, 0u32);
         let ok = refresh_edits_read(
@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
             return current;
         }
         if !edits.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_rs_f2a_spm_free(edits, &mut eb);
         }
         sift_pg_w5b_conn_keys_free(&mut changed);
@@ -528,7 +528,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
         )) {
             return false;
         }
-        let mut probe: CConnKeysFull = core::mem::zeroed();
+        let mut probe = CConnKeysFull::default();
         let mut why = 0i32;
         {
             pg_rs_call(owner.cast(), |eb| {

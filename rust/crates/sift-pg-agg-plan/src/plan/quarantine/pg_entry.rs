@@ -398,7 +398,7 @@ pub unsafe fn quar_host_worker_subject(index: *mut HostRel) -> *const c_char {
 }
 pub unsafe fn rel_fields(index: *mut HostRel) -> EntryLocator {
     let mut r = EntryLocator::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.p0 = index.cast();
     let _ = unsafe { r.call(&mut eb) };
     r

@@ -294,10 +294,7 @@ pub(super) unsafe fn tagatt(
     }
 }
 pub(super) fn memo_hit() {
-    unsafe extern "C" {
-        static mut sift_catalog_memo_hits: u64;
-    }
-    unsafe { sift_catalog_memo_hits += 1 };
+    crate::settings::sift_catalog_memo_hits.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
 pub(super) unsafe fn step_err(arg_steps: i64, eb: *mut SiftErrBuf) -> SiftStatus {
     let msg = CString::new(format!(
@@ -618,13 +615,9 @@ pub(super) unsafe fn journal_alter_check(
         let (un, qun) = match (|| -> Result<(*mut c_char, *const c_char), SiftStatus> {
             let (mut un, mut qun) = (ptr::null_mut(), ptr::null());
             let st = sift_r3_lock_rel_name_try(user, &mut un, eb);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let st = sift_r3_proj_quote_ident(un, &mut qun, eb);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             Ok((un, qun))
         })() {
             Ok(v) => v,

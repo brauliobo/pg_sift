@@ -606,7 +606,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             sift_scpool_close(em_pool);
         }
     } else {
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         unsafe {
             sift_emit_stream_abort(st_ptr);
             if mp_inited {

@@ -387,9 +387,7 @@ unsafe fn jrnl_meta_blk(index: *mut HostRel, err: *mut SiftErrBuf) -> Result<u32
     let st = unsafe {
         crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(m.jrnl_blk)
 }
 pub unsafe fn sift_f2s3_jrnl_write_hdr_try(

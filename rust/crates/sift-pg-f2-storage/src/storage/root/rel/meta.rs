@@ -1,7 +1,5 @@
 use crate::abi::{XACT_EVENT_ABORT, XACT_EVENT_PRE_COMMIT};
-use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
-};
+use crate::f2::storage::common::{corrupt_err, pg_rs_call, pg_rs_call_out, unsupported_err};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -164,11 +162,9 @@ pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
                 let mut m: SiftColMetaPageData = core::mem::zeroed();
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_meta_read_direct_try(rel, &mut m, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 *out = (m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
                 Ok(())
             })
@@ -222,11 +218,9 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
                 let (mut elig, mut minor) = (false, 0u16);
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_meta_maybe_24_info_try(rel, &mut elig, &mut minor, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if elig && minor >= SIFT_F2_FMT_2_1 && minor < SIFT_F2_FMT_2_4 {
                     sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
                 }

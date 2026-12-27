@@ -99,9 +99,7 @@ unsafe fn cow_span_part(
                 sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15);
             }
             let _ = sift_pg_mcxt_switch(prev);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             *slot = opened;
         }
         Ok(*slot)
@@ -746,7 +744,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: 
             let _ = sift_pg_mcxt_switch(prev);
         }
         if !cx.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
         }
     }

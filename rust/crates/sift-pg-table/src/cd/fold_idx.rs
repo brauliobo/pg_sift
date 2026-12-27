@@ -448,7 +448,7 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                     };
                     let part_gen = idx.inner.part_gen(gen_idx as usize);
                     let mut c = ptr::null_mut();
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     host_call(|eb| {
                         sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
                     })?;

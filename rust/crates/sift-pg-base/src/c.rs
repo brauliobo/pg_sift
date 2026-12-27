@@ -165,7 +165,7 @@ unsafe extern "C" {
 }
 #[inline]
 fn c_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     if st.is_ok() {
         Ok(())
@@ -210,7 +210,7 @@ impl Host for CAbiHost {
     ) -> Result<(), SiftError> {
         unsafe {
             let mut buf = HostBuf::INVALID;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st =
                 sift_host_buf_read(rel.as_raw(), blkno, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
             if !st.is_ok() {
@@ -274,7 +274,7 @@ impl Host for CAbiHost {
     }
     fn xlog_start(&self, rel: RelHandle) -> Result<XlogHandle, SiftError> {
         let mut hx: *mut HostXlog = core::ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_host_xlog_start(rel.as_raw(), &mut hx, &mut eb) };
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -313,7 +313,7 @@ impl Host for CAbiHost {
                 ));
             }
             let mut buf = HostBuf::INVALID;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_host_buf_read(
                 rel.as_raw(),
                 blkno.as_u32(),
@@ -354,7 +354,7 @@ impl Host for CAbiHost {
                 });
             }
             let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_host_xlog_finish(tx.xlog, &mut eb);
             sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
             if st.is_ok() {

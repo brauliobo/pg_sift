@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_chunk_tids_head_try, sift_f2d_gran_part_dict_load_fn,
     sift_f2d_gran_part_dicts_of, sift_f2d_gran_xid_to_fxid, sift_f2d_scope_alloc,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
@@ -256,16 +256,14 @@ pub unsafe fn sift_rs_granule_tids_head(
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, &raw mut c)?;
+        let cr = &mut c;
         let nrows = c_int::from((*(*v).hdr).nrows);
-        let mut teb = SiftErrBuf::zeroed();
+        let mut teb = SiftErrBuf::default();
         let tst = sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out, &mut teb);
         sift_chunk_close(cr);
-        if tst != SiftStatus::Ok {
-            return Err(err_from_buf(tst, &teb));
-        }
+        sift_pg_base::pg::error::check_status(tst, &teb)?;
         Ok(())
     }
 }
@@ -276,9 +274,9 @@ pub unsafe fn sift_rs_granule_ints(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let mut k = cr.nnonnull as usize;
         let ist = sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out);
         if ist.is_ok() {
@@ -329,9 +327,9 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
     sel_fn: unsafe fn(*const CChunk, *const u32, c_int, *mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let nr = usize::from(nrows);
         let res = if nr == 1 {
             let (row, nul) = {
@@ -430,9 +428,9 @@ pub unsafe fn sift_rs_granule_f8(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let mut vals = vec![0.0f64; (cr.nnonnull as usize).max(1)];
         let res = sift_f2d_gran_chunk_f8_try(cr, 0, cr.nnonnull, vals.as_mut_ptr());
         if res.is_ok() {

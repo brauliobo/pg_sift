@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
 };
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
 use core::ffi::{c_char, c_int, c_void};
@@ -259,18 +259,13 @@ pub unsafe fn sift_str_arena_free(a: *mut CStrArena) {
         };
     }
 }
-/* ---- 3. key_sig.c ---- */
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct KeyCol {
-    attnum: i16,
-    flags: u8,
-    pad: u8,
+fn key_column(attnum: i16, flags: u8) -> [u8; 4] {
+    let [first, second] = attnum.to_ne_bytes();
+    [first, second, flags, 0]
 }
-fn compute_key_sig(cols: &[KeyCol]) -> u32 {
-    let h =
-        unsafe { sift_f2d_hash_bytes_u32(cols.as_ptr().cast::<u8>(), (cols.len() * 4) as c_int) };
-    if h != 0 { h } else { 1 }
+fn compute_key_sig(cols: &[[u8; 4]]) -> u32 {
+    let bytes = cols.as_flattened();
+    unsafe { sift_f2d_hash_bytes_u32(bytes.as_ptr(), bytes.len() as c_int) }.max(1)
 }
 pub unsafe extern "C" fn sift_f2_spec_key_sig(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -286,7 +281,7 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(
         }
         let nsort = sp.nsort.max(0) as usize;
         let (sort_cols, sort_flags) = (sp.sort_cols, sp.sort_flags);
-        let mut cols = [KeyCol::default(); SIFT_KEY_ORDER_MAX];
+        let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
         for (k, slot) in cols
             .iter_mut()
             .enumerate()
@@ -295,11 +290,7 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(
             let sc = usize::from(*sort_cols.add(k));
             let attnum = ptr::read_unaligned(col_ids.add(sc * 8).cast::<i16>());
             let flags = sort_flags[k];
-            *slot = KeyCol {
-                attnum,
-                flags,
-                pad: 0,
-            };
+            *slot = key_column(attnum, flags);
         }
         compute_key_sig(&cols[..nsort.min(SIFT_KEY_ORDER_MAX)])
     }
@@ -325,12 +316,10 @@ pub unsafe fn sift_rs_f2_part_key_sig(
             let _f = || {
                 *sig_out = 0;
                 let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st =
                     sift_f2d_part_read_sec_try(rel, part, SEC_SCHEMA, &mut len, &mut raw, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 if raw.is_null() {
                     return Ok(());
                 }
@@ -360,7 +349,7 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                     }
                     let sort_off = (4 + usize::from(h0) + 1) & !1usize;
                     let sort = schema.add(sort_off);
-                    let mut cols = [KeyCol::default(); SIFT_KEY_ORDER_MAX];
+                    let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
                     for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
                         let c = ptr::read_unaligned(sort.add(k * 2).cast::<u16>()) as usize;
                         if c >= nids as usize {
@@ -372,11 +361,7 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                             ptr::read_unaligned(ids.byte_add(c * 8)),
                             *sort.add(nsort * 2 + k),
                         );
-                        *slot = KeyCol {
-                            attnum,
-                            flags,
-                            pad: 0,
-                        };
+                        *slot = key_column(attnum, flags);
                     }
                     Ok(compute_key_sig(&cols[..nsort]))
                 })();
@@ -403,11 +388,9 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(
             return Ok(());
         }
         let (mut active_hash, mut change_gen) = (0u32, 0u64);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let out = if active_hash == 0 {
             0
         } else if active_hash == sig {
@@ -578,12 +561,10 @@ pub unsafe fn sift_rs_f2_check_section_sums(
             let mut off = 0u64;
             while off < s.len {
                 let n = (SUM_WINDOW as u64).min(s.len - off);
-                let mut ieb = SiftErrBuf::zeroed();
+                let mut ieb = SiftErrBuf::default();
                 let ist = sift_host_check_interrupts(&mut ieb);
-                if ist != SiftStatus::Ok {
-                    return Err(err_from_buf(ist, &ieb));
-                }
-                let mut reb = SiftErrBuf::zeroed();
+                sift_pg_base::pg::error::check_status(ist, &ieb)?;
+                let mut reb = SiftErrBuf::default();
                 let rst = sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
@@ -593,9 +574,7 @@ pub unsafe fn sift_rs_f2_check_section_sums(
                     buf.as_mut_ptr().cast::<c_void>(),
                     &mut reb,
                 );
-                if rst != SiftStatus::Ok {
-                    return Err(err_from_buf(rst, &reb));
-                }
+                sift_pg_base::pg::error::check_status(rst, &reb)?;
                 h.update(&buf[..n as usize]);
                 off += n;
             }

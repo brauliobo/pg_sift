@@ -72,7 +72,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     });
     let rs = unsafe { sift_rs_f2b_mem_hold(mem.cast(), err) };
     if rs != SiftStatus::Ok {
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb2) };
         return rs;
     }
@@ -140,14 +140,14 @@ pub(crate) unsafe fn member_mask_probe_rust(
             }
         }
         let _ = unsafe { sift_pg_mcxt_switch(cx.cast()) };
-        let mut eb_r = SiftErrBuf::zeroed();
+        let mut eb_r = SiftErrBuf::default();
         let _ =
             unsafe { crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(batch, &mut eb_r) };
         at += chunk;
     }
-    let mut eb_rel = SiftErrBuf::zeroed();
+    let mut eb_rel = SiftErrBuf::default();
     let _ = unsafe { sift_rs_f2b_mem_release(mem.cast(), &mut eb_rel) };
-    let mut eb_del = SiftErrBuf::zeroed();
+    let mut eb_del = SiftErrBuf::default();
     let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
     status
 }

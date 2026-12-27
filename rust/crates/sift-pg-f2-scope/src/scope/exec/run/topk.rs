@@ -173,9 +173,7 @@ unsafe fn excl_time_never_null(
             let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
                 sv.meta, key_ord, &mut em, &mut nem, err,
             );
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let mut in_m = 0u64;
             for i in 0..(nem as usize) {
                 if in_m >= ex_rows {
@@ -649,7 +647,7 @@ unsafe fn topn_collect_key(
         } else {
             i64::MIN
         };
-        let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
+        let mut ed = SiftScopeEditC::default();
         crate::check_status(unsafe {
             crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
                 sv.meta,

@@ -408,9 +408,7 @@ pub fn quote_ident_str(
         let mut a = pg_leaf!(StoreReport; p0: rel);
         a.n0 = if qualified { 6 } else { 5 };
         let st = a.call(err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         if a.p1.is_null() {
             return Ok(String::new());
         }
@@ -645,9 +643,7 @@ pub(crate) fn tbl_refresh_dir_op(
         ra.p0 = rel.cast();
         ra.p1 = st_rel;
         let st = ra.call(err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: st_rel);
         da.read();
         Ok(da.p1)

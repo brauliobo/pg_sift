@@ -293,9 +293,7 @@ unsafe fn sub_cube_proj(
     proj.dset = [ptr::null_mut(); 4];
     let st =
         unsafe { sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(mask)
 }
 unsafe fn sub_month_table(

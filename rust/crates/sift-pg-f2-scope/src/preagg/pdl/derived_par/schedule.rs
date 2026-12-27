@@ -124,13 +124,11 @@ pub(super) fn run_schedule(
                 sift_pdl_pg_spool_arena_init(lf[1] as *mut c_void, CLAIM_BYTES as u64)?;
             }
             participant_begin(p)?;
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 sift_rs_derived_sched_dispatch(s, walk.cast(), rp.use_sort);
             });
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !ldr.is_null() {
                 sift_pdl_pg_par_wait(ldr)?;
             }
@@ -240,7 +238,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     read_buf.as_mut_ptr().cast(),
                     walk_buf.as_mut_ptr().cast(),
                 )?;
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 let more = match sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     crate::host::sift_manifest_walk_partitions(
                         walk_buf.as_ptr().cast(),

@@ -3,7 +3,6 @@ use crate::host::sift_col_delta_batch_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_H_COMMITTED_OLD;
 use sift_pg_base::host_result;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -21,11 +20,8 @@ use crate::common::{
     SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES,
 };
 use sift_pg_base::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::FIRST_NORMAL_TRANSACTION_ID;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::FROZEN_TRANSACTION_ID;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDENT_FLAG_SUBXID;
 const FIRST_COMMAND_ID: u32 = 0;
 /// C-ABI mirror of `SiftColDeltaEntryHdr` (32 bytes).
@@ -59,7 +55,7 @@ pub struct CSiftColDeltaHorizon {
 }
 /// C-ABI mirror of `SiftColDeltaCompactPlan`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaCompactPlan {
     pub fate: *mut c_void,
     pub want: *mut c_void,
@@ -87,10 +83,8 @@ pub struct CSiftColDeltaRemap {
     pub locate: unsafe extern "C" fn(*mut c_void, u64, *mut u64, *mut u32, *mut u16) -> bool,
 }
 /// C-ABI mirror of `SiftColDeltaBatch`.
-#[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaBatch;
 /// C-ABI mirror of `SiftColDeltaChain`.
-#[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaChain;
 #[derive(Debug)]
 pub struct SiftColDeltaPassRs {
@@ -566,7 +560,7 @@ pub unsafe fn sift_rs_col_delta_carry_end(
             return Err(e);
         }
         if c.page.nentries > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, &mut eb);
             if st != SiftStatus::Ok {
                 sift_col_delta_carry_free(c_ptr);

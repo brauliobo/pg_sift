@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         let mut line = [0; SIFT_UX_LINE];
         let mut chosen = [0; QUANTITY_BUFFER_BYTES];
         let extra_p = sift_f2_ux_build_extra(extra.as_mut_ptr(), extra.len(), &census);
-        let mut op: SiftUxOp = core::mem::zeroed();
+        let mut op = SiftUxOp::default();
         op.am = c"sift_col".as_ptr();
         op.name = irf.p2.cast();
         op.extra = extra_p;
@@ -399,7 +399,7 @@ pub unsafe fn sift_f2_say_vacuum(
         let tr = &*t;
         pg_call_res(tr.index, || {
             let v = index_facts(tr, tuples_removed as u64, shrink_deferred)?;
-            let mut op: SiftUxOp = core::mem::zeroed();
+            let mut op = SiftUxOp::default();
             let mut line = [0; SIFT_UX_LINE];
             sift_f2_ux_vacuum_op(&mut op, &v);
             let s = sift_ux_vacuum_line(line.as_mut_ptr(), line.len(), (&raw const op));
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
             if !client && !server {
                 return Ok(());
             }
-            let mut op: SiftUxOp = core::mem::zeroed();
+            let mut op = SiftUxOp::default();
             let mut line = [0; SIFT_UX_LINE];
             sift_f2_ux_maintain_op(&mut op, &v);
             let _ = sift_ux_maintain_line(line.as_mut_ptr(), line.len(), (&raw const op));

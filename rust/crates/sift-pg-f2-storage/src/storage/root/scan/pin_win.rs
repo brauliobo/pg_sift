@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_pin_win_new(
                     slots,
                 }));
                 let mut cx = ptr::null_mut();
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st =
                     sift_f2s3_pin_win_init_cx_try(raw.cast(), pin_win_drop_cb, &mut cx, &mut ceb);
                 if st != SiftStatus::Ok {
@@ -249,7 +249,7 @@ unsafe fn list_granule(
             nnull: 0,
             flags: SIFT_ZONE_NONE,
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_f2s3_pin_win_check_gran_try(
             rel,
             schema,
@@ -283,9 +283,7 @@ unsafe fn list_granule(
             &mut pp_cf,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let part_idx = if let Some(last) = w.parts.last()
             && last.pp_cf == pp_cf
             && last.host == host
@@ -366,7 +364,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
                 let (mut ok, mut preds) = (false, ptr::null());
                 let mut npreds: c_int = 0;
                 let mut tids_unneeded = false;
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_pin_win_take_check_try(
                     s,
                     pin,
@@ -382,9 +380,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
                     &mut tids_unneeded,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if !ok {
                     return Ok(());
                 }

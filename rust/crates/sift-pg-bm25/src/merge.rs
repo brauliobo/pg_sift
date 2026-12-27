@@ -9,7 +9,7 @@ use sift_bm25::merge_policy::{
 };
 /// C-ABI mirror of `SiftMergeQueue` in `src/bm25/merge/merge.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftMergeQueue {
     pub order: *mut *const SiftSegEntry,
     pub n: c_int,

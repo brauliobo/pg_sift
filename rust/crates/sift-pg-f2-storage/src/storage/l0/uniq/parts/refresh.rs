@@ -86,7 +86,7 @@ pub(super) fn refresh(
             }
             scope_free(f.covered);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cbuf = sift_r3_rb_alloc(
             f.cx,
             now.len().max(1) * core::mem::size_of::<Covered>(),
@@ -116,7 +116,7 @@ pub(super) fn shallow_snapshot(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let out = sift_r3_rb_alloc(cx, SIZEOF_PLAN_SNAPSHOT, false, false, &mut eb);
         if out.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -294,7 +294,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             .cast::<PartsFilter>();
         if f_ptr.is_null() && allow_cover && sift_r3_uniq_cache_room(8192) {
             let nf = filter_make()?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let rc = sift_r3_uniq_parts_lru_enter_try(
                 &loc,
                 part_key,
@@ -303,9 +303,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                 &mut used,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             f_ptr = nf;
         }
         let lists = if f_ptr.is_null() {

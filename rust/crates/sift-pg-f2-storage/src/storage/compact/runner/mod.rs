@@ -26,7 +26,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftCompactIn, CSiftEpochSink, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -234,11 +234,9 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     pruning: bool,
     out_ov: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_compact_ranges_overlap_try(ranges, a, b, pruning, out_ov, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     let _ = SIFT_PART_EXT_KEY_MARKS;
     Ok(())
 }

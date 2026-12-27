@@ -34,7 +34,7 @@ unsafe fn range_reserve(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         if need > *cap {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut bytes = 0usize;
             check_host(
                 sift_r3_bs_alloc_grow_try(*cap, need, &mut bytes, &mut eb),
@@ -90,7 +90,7 @@ unsafe fn range_parts(out: *const CBuildRangeOut, dsa: *mut PgDsaArea) -> *const
 }
 unsafe fn range_free(out: *mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (*out).parts_cap != 0 {
             if !dsa.is_null() {
                 check_host(sift_r3_bs_dsa_free_try(dsa, (*out).parts_ref, &mut eb), &eb)?;
@@ -131,7 +131,7 @@ pub unsafe fn sift_r3_f2_build_refresh_budget(
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut sort = false;
         check_host(
             sift_r3_bs_needs_unique_sort_try(bs, &mut sort, &mut eb),
@@ -202,7 +202,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
                 let bytes = (*b.ranges() as usize) * core::mem::size_of::<CBuildRangeOut>();
                 *b.range_out() = scope_alloc(bytes, true)?.cast::<CBuildRangeOut>();
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut st = ptr::null_mut();
             check_host(
                 sift_r3_bs_stage_begin_try(
@@ -257,7 +257,7 @@ pub unsafe fn sift_r3_f2_build_stage_plan_claims(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = *CBuildPtr(bs.cast_mut().cast()).stage();
         check_host(sift_r3_bs_stage_plan_claims_try(st, claims, &mut eb), &eb)
     })
@@ -273,7 +273,7 @@ pub unsafe fn sift_r3_f2_build_stage_merge(
         if st.is_null() {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(sift_r3_bs_stage_merge_try(st, bs, claims, &mut eb), &eb)?;
         let fuse = *b.fuse();
         if !fuse.is_null() {
@@ -287,7 +287,7 @@ pub unsafe fn sift_r3_f2_build_stage_end(bs: *mut HostF2Build, err: &mut SiftErr
         let b = CBuildPtr(bs.cast());
         let st = *b.stage();
         *b.stage() = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host(sift_r3_bs_stage_end_try(st, false, &mut eb), &eb)
     })
 }
@@ -312,7 +312,7 @@ pub unsafe fn sift_r3_f2_build_record_part(
         let b = CBuildPtr(bs.cast());
         let out = (*b.range_out()).add(range as usize);
         let dsa = sift_r3_bs_stage_dsa(*b.stage());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let fuse = *b.fuse();
         if !fuse.is_null() {
             let pid = (*(*b.splits()).add(range as usize)).id;
@@ -372,7 +372,7 @@ pub unsafe fn sift_r3_f2_build_fuse_begin(
         if !(*b.fuse()).is_null() {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut can = false;
         check_host(
             sift_r3_bs_fuse_can_begin_try(b.index().cast(), &mut can, &mut eb),
@@ -408,7 +408,7 @@ pub unsafe fn sift_r3_f2_build_fuse_decide(
         let b = CBuildPtr(bs.cast());
         let fz = *b.fuse();
         if !fz.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut ok = false;
             check_host(
                 sift_r3_bs_fuse_decide_try(fz, sc, nparticipants, &mut ok, &mut eb),
@@ -432,7 +432,7 @@ pub unsafe fn sift_r3_f2_build_fuse_attach(
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut fz = ptr::null_mut();
         check_host(
             sift_r3_bs_fuse_attach_try(
@@ -462,7 +462,7 @@ pub unsafe fn sift_r3_f2_build_fuse_end(
         if fz.is_null() {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if leader {
             let mode = if concurrent {
                 SIFT_SCOPEREF_PREBUILT as i32
@@ -492,7 +492,7 @@ pub unsafe fn sift_r3_f2_build_drop(
         let st = *b.stage();
         *b.fuse() = ptr::null_mut();
         *b.stage() = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !fz.is_null() {
             check_host(sift_r3_bs_fuse_end_try(fz, unwind, &mut eb), &eb)?;
         }
@@ -559,7 +559,7 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(
             e.nadd = (*out).nparts;
             nedits += 1;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if nedits > 0 {
             let st = sift_r3_bs_manifest_commit_many_try(b.index().cast(), edits, nedits, &mut eb);
             if st != SiftStatus::Ok {

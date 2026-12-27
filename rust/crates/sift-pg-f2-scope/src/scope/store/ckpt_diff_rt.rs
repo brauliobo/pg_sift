@@ -56,7 +56,7 @@ const _: () = {
 };
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
     let d = unsafe { &mut *d_ptr };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         if !d.live.is_null() {
             let _ = sift_rs_f2a_spm_free(d.live, &mut eb);

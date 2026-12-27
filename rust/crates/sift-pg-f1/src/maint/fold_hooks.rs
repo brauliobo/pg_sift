@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
         }
         let (st, lc) = pg::raw::col_log_header(false, index.cast(), eb);
         if st != SiftStatus::Ok {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = sift_cpg_maint_unlock(index, &mut eb2);
             return st;
         }
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(
                 let st = crate::guard::run_ffi(eb, || {
                     sift_rs_cseg_clear_keys(seg, f.keys, f.n, &mut rem)
                 });
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let _ = sift_rs_cseg_close(seg, &mut eb2);
                 if st != SiftStatus::Ok {
                     out_st = st;
@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(
                 }
             }
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(scx, &mut eb2);
         sift_cpg_dir_free(snap);
         out_st
@@ -517,10 +517,10 @@ pub(crate) unsafe fn sift_r3_fold_end(
             );
         }
         if !f.spill.is_null() {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = sift_cpg_buffile_close(f.spill, &mut eb2);
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(f.cxt, &mut eb2);
         sift_cpg_maint_unlock(index, eb)
     }

@@ -118,7 +118,7 @@ fn ensure_spill_bucket(
         if (*slot).is_null() {
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(st.cx);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut bf = ptr::null_mut();
             let st_rc = if st.parallel {
                 let name = format_bucket_name(bucket_id as c_int, st.worker_id);

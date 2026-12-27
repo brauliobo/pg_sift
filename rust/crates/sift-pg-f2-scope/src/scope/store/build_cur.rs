@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
                     return (0, 0);
                 }
                 let (mut ng, mut rows) = (0u32, 0u64);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = shape_cb(cb_arg, slot_idx, &mut ng, &mut rows, &mut eb);
                 if let Err(e) = crate::scope::store::status_to_err(st, &eb) {
                     *first_err.borrow_mut() = Some(e);
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
                     return 0;
                 }
                 let mut rows = 0u64;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = gran_cb(cb_arg, slot_idx, g, &mut rows, &mut eb);
                 if let Err(e) = crate::scope::store::status_to_err(st, &eb) {
                     *first_err.borrow_mut() = Some(e);

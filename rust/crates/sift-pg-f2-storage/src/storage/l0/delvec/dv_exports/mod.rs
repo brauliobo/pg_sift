@@ -182,12 +182,10 @@ pub unsafe fn sift_r3_dv_row_deleted(
             true
         } else {
             let mut seen = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let xv = *x;
             let st = sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             seen
         };
         *out = res;
@@ -322,11 +320,9 @@ pub unsafe fn sift_r3_dv_settle(
                 let mut x = *g.xmax.add(r);
                 if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
                     let mut hst = 0;
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     let st2 = sift_r3_dv_horizon_status_try(&mut hc, x.xmax, &mut hst, &mut eb2);
-                    if st2 != SiftStatus::Ok {
-                        return Err(err_from_buf(st2, &eb2));
-                    }
+                    sift_pg_base::pg::error::check_status(st2, &eb2)?;
                     if hst == SIFT_H_COMMITTED_OLD {
                         let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
                         if !fxid_is_valid(strip) || fxid_follows(f, strip) {
@@ -360,11 +356,9 @@ pub unsafe fn sift_r3_dv_write(
     out_ext: &mut CExtent,
 ) -> Result<(), sift_host::SiftError> {
     let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
     let stream = CDvStream {
         bytes,
@@ -373,14 +367,12 @@ pub unsafe fn sift_r3_dv_write(
         dv_gen: unsafe { (*dv).dv_gen },
     };
     let mut dp = desc;
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     let st2 = unsafe {
         sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut(), &mut eb2)
     };
     unsafe { scope_free(bytes) };
-    if st2 != SiftStatus::Ok {
-        return Err(err_from_buf(st2, &eb2));
-    }
+    sift_pg_base::pg::error::check_status(st2, &eb2)?;
     unsafe {
         *out_ext = CExtent {
             start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),

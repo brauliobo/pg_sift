@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
     unsafe {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for &tp in &trigs {
             let relid = (*tp).relid;
             if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
         {
             let _f = || {
                 if is_pre_commit && has_xid {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     host_result!(sift_r3_th_cci())?;
                     let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
                     let (mut keep, mut idx) = (Vec::new(), 0usize);

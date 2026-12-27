@@ -23,7 +23,6 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
@@ -92,7 +91,7 @@ unsafe extern "C" {
     fn sift_explain_devices(node: *mut c_void, es: *mut PgExplainState, found: *const c_void);
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct ExplainStateSnap {
     pub spec: *const CSiftAggSpec,
     pub stats: *const CSiftAggScanStats,
@@ -275,9 +274,9 @@ pub unsafe extern "C" fn exec_agg_explain(
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
     pg_run_void(|| unsafe {
-        let mut snap = MaybeUninit::<ExplainStateSnap>::zeroed();
-        sift_explain_snapshot(node, es, snap.as_mut_ptr());
-        let s = snap.assume_init();
+        let mut snap = ExplainStateSnap::default();
+        sift_explain_snapshot(node, es, &raw mut snap);
+        let s = snap;
         if !s.fallback.is_null() && (s.analyze || (s.eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0) {
             return explain_text(es, c"Aggregate Source", c"PostgreSQL".as_ptr());
         }

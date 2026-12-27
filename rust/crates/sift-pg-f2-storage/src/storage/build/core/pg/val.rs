@@ -216,7 +216,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                     break;
                 }
                 rblk = nr.u32s[0];
-                let mut ieb = SiftErrBuf::zeroed();
+                let mut ieb = SiftErrBuf::default();
                 if sift_host_check_interrupts(&mut ieb) != SiftStatus::Ok {
                     return Err(crate::f2::storage::common::err_from_buf(
                         SiftStatus::ErrCanceled,
@@ -448,7 +448,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
             let hsl = br.p[3];
             let ft = br.p[4];
             loop {
-                let mut ieb = SiftErrBuf::zeroed();
+                let mut ieb = SiftErrBuf::default();
                 if sift_host_check_interrupts(&mut ieb) != SiftStatus::Ok {
                     return Err(crate::f2::storage::common::err_from_buf(
                         SiftStatus::ErrCanceled,

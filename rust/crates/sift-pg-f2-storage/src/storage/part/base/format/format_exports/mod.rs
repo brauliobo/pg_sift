@@ -160,11 +160,9 @@ pub unsafe fn sift_r3_part_write_cost(
     ninline: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_pf_part_write_cost_try(rel, pages, ninline, out, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(())
 }
 pub unsafe fn sift_r3_part_admission_accept(
@@ -173,11 +171,9 @@ pub unsafe fn sift_r3_part_admission_accept(
     bytes: u64,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(())
 }
 pub unsafe fn sift_r3_part_write(
@@ -199,13 +195,11 @@ pub unsafe fn sift_r3_part_write(
         if dyn_part_build_sec_impl(rel, &pin, secs.as_mut_ptr(), &mut nsec, hdr_ver)? {
             fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if !fits_header_page(&secs[..nsec as usize]) {
             let rc =
                 sift_r3_pf_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let mut req_compat = 0u64;
         let mut compressed = ptr::null_mut();
@@ -218,9 +212,7 @@ pub unsafe fn sift_r3_part_write(
             &mut compressed,
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let inline_stream = fits_header_page(&secs[..nsec as usize]);
         if !inline_stream {
             let resv = extent_reserve(&secs[..nsec as usize]);
@@ -338,9 +330,7 @@ pub unsafe fn sift_r3_part_write(
                 if admitted {
                     let rc =
                         sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb);
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
             } else {
                 let rc = sift_r3_pf_part_alloc_try(
@@ -354,9 +344,7 @@ pub unsafe fn sift_r3_part_write(
                     &mut pre_extended,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 ninline = ninline.min(next as u32);
                 if (ninline as c_int) < next {
                     let rc = sift_r3_pf_extlist_write_try(
@@ -369,14 +357,10 @@ pub unsafe fn sift_r3_part_write(
                         &mut extlist,
                         &mut eb,
                     );
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
                 let rc = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if npages > 0 {
                     write_stream_impl(
                         rel,

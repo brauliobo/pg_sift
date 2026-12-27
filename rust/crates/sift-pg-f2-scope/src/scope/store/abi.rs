@@ -100,7 +100,7 @@ pub(crate) fn with_refreshes<R>(f: impl FnOnce(&mut CScopeRefreshes) -> R) -> R 
 pub use crate::f2::preagg::api::abi::CDerivedBase;
 /// C ABI mirror of `SiftDerivedLinkHeader` (48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedLinkHeader {
     pub _head: [u8; 16],
     pub derived_state: u8,
@@ -161,7 +161,7 @@ pub struct CDerivedBuild {
 }
 /// C ABI mirror of `SiftScopeOptions` (56 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeOptions {
     pub member: i16,
     pub time: i16,
@@ -295,7 +295,7 @@ pub struct CScopeBuildSpec {
 }
 /// C ABI mirror of `SiftF2PartDiff` (112 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CF2PartDiff {
     pub retired: *mut u64,
     pub nretired: u32,
@@ -390,7 +390,7 @@ pub struct CFuseScope {
 pub use sift_pg_f2_storage::host::{CF2ScopeFuse, CFuseBuilder, CFuseHdr};
 /// C ABI mirror of `FuseParSrcs` (56 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CFuseParSrcs {
     pub files: *mut *mut sift_abi::HostBufFile,
     pub readers: *mut CLz4Reader,

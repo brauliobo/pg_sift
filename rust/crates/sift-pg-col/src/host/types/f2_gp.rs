@@ -32,7 +32,7 @@ pub struct CArenaScope {
 }
 /// C-ABI mirror of `SiftArrayLayout` (32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CArrayLayout {
     pub n_parents: u32,
     pub n_elems: u32,

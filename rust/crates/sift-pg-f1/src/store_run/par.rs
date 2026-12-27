@@ -209,12 +209,12 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
             uz.exact = true;
             rd_begin_try(rd, src, sb, sb + 1, ptr::null(), 0)?;
             loop {
-                let mut unit: SiftSrcUnitC = core::mem::zeroed();
+                let mut unit = SiftSrcUnitC::default();
                 let has = rd_next_try(rd, src, &mut unit)?;
                 if !has {
                     break;
                 }
-                let mut z: SiftSrcZoneC = core::mem::zeroed();
+                let mut z = SiftSrcZoneC::default();
                 host_result!(rd_zone_try(rd, src, &unit, leaf, &mut z))?;
                 uz.exact &= !z.inexact;
                 if z.nvals > z.nnull {

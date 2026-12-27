@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
     };
     unsafe {
         run_pg_ret(ptr::null_mut(), empty, |err| {
-            let mut parts: CSiftAggBaseParts = core::mem::zeroed();
+            let mut parts = CSiftAggBaseParts::default();
             let host_s = super::abi::CSiftAggProjHost::for_base(
                 if heap != base.cast() {
                     heap
@@ -443,7 +443,7 @@ pub(crate) unsafe fn stored_open_inner(
             err,
         ) || has_err(err)
         {
-            let mut close_eb = SiftErrBuf::zeroed();
+            let mut close_eb = SiftErrBuf::default();
             sift_pg_pp_rel_op(
                 3,
                 0,
@@ -471,7 +471,7 @@ pub(crate) unsafe fn stored_open_inner(
         );
         let ri = pg_rel_info(derived.cast(), true, err);
         if has_err(err) {
-            let mut close_eb = SiftErrBuf::zeroed();
+            let mut close_eb = SiftErrBuf::default();
             sift_pg_pp_rel_op(
                 3,
                 0,
@@ -560,14 +560,14 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                     let ok =
                         stored_open_inner(stored, heap, base, oid, fact_quals, group_leaf, err);
                     if has_err(err) {
-                        let mut ce = SiftErrBuf::zeroed();
+                        let mut ce = SiftErrBuf::default();
                         stored_close_list_inner(out, &mut ce);
                         return ptr::null_mut();
                     }
                     if ok {
                         out = pg_list_append_ptr(out.cast(), stored.cast(), err).cast();
                         if has_err(err) {
-                            let mut ce = SiftErrBuf::zeroed();
+                            let mut ce = SiftErrBuf::default();
                             stored_close_inner(stored, &mut ce);
                             stored_close_list_inner(out, &mut ce);
                             return ptr::null_mut();

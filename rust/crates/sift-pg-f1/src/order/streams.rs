@@ -221,7 +221,7 @@ pub unsafe fn sift_rs_colk_streams(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let probe_cx = host_out(ptr::null_mut(), |probe_cx, eb| {
             sift_r3_mcxt_create(cx, c"sift_col order probe".as_ptr(), false, probe_cx, eb)
         })?;
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_colk_recorded(
     unsafe {
         let _f = || {
             let mut cut = [0; SIFT_COL_CUT_MAX];
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let ncut = sift_r3_ord_index_cut(index, cut.as_mut_ptr())?;
             let cur = sift_r3_mcxt_current();
             let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {

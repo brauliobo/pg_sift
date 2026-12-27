@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
             lo: 0,
             hi: 0,
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_pg_base::host_result!(sift_r3_conn_scan_keys(
             parent,
             key,
@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_probe_seen_new(
     unsafe {
         let _f = || {
             let map = Box::into_raw(Box::new(HashMap::<i64, bool>::with_capacity(1024)));
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_conn_register_drop(cx, map.cast(), drop_probe_seen, &mut eb);
             if st != SiftStatus::Ok {
                 drop(Box::from_raw(map));

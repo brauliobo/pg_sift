@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                 hi_open: false,
                 pad: [0; 6],
             };
-            let none: SiftScopeReadMaskC = core::mem::zeroed();
+            let none = SiftScopeReadMaskC::default();
             let pm_mask = if p.nfkeys != 0 {
                 sift_f2s_keys_mask(p_ptr, &all_sp).cast()
             } else {

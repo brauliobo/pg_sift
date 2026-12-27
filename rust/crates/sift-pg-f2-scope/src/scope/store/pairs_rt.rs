@@ -368,7 +368,7 @@ unsafe fn object_pairs_in_rdr(
                 }
                 let mut nw: Vec<SiftScopeMemberKeyC> = Vec::new();
                 for &m in sift_pg_base::guard::opt_slice(p.pair_changed, p.npair_changed as usize) {
-                    let mut it: SiftScopeOwnersC = core::mem::zeroed();
+                    let mut it = SiftScopeOwnersC::default();
                     crate::try_status!(sift_rs_f2a_spm_owners(lv, m, &mut it, err));
                     loop {
                         let (mut o, mut has) = (0u32, false);

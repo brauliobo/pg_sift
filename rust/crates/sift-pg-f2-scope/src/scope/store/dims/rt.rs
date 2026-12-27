@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_f2b_dim_seen_begin(
 pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
     unsafe {
         let r = &mut *r_ptr;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(r.seen_cx, &mut eb);
     }
 }
@@ -644,7 +644,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
             });
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
             if (!sift_f2s_dims_finalize(
                 raw.as_mut_ptr(),
@@ -712,7 +712,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
         phys: -1,
         pphys: -1,
     };
-    let mut vec: CSiftDimStrVec = unsafe { core::mem::zeroed() };
+    let mut vec = CSiftDimStrVec::default();
     let mut ok = false;
     unsafe {
         sift_f2s_dim_vec_init(
@@ -732,7 +732,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
                 &mut ok,
             )
         });
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
         if ok {
             let n = vec.n.max(1) as usize;

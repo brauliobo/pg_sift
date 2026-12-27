@@ -111,9 +111,7 @@ unsafe fn same_partition(
                     let b = *c.data.cast::<u64>();
                     let mut cmp = 0i32;
                     let res = sift_r3_ps_datum_cmp(c.cmp_fn, c.collid, a, b, &mut cmp, err);
-                    if !res.is_ok() {
-                        return Err(res);
-                    }
+                    res.into_result()?;
                     if cmp != 0 {
                         return Ok(false);
                     }

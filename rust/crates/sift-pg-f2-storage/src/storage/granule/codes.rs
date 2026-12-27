@@ -114,11 +114,9 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
                     ));
                 }
                 sift_f2d_gran_dict_stat_code_u32();
-                let mut deb = SiftErrBuf::zeroed();
+                let mut deb = SiftErrBuf::default();
                 let dst = sift_f2d_gran_cc_decode_u32_try(cc, out, &mut deb);
-                if dst != SiftStatus::Ok {
-                    return Err(err_from_buf(dst, &deb));
-                }
+                sift_pg_base::pg::error::check_status(dst, &deb)?;
                 let decoded = slice::from_raw_parts(out, nvals as usize);
                 if decoded.iter().copied().max().unwrap_or(0) >= max_val {
                     return Err(corrupt_err(
@@ -255,7 +253,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                     return Ok(());
                 }
                 let mut cc = ptr::null_mut();
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let cst = sift_f2d_gran_cc_blob_open_try(
                     blob,
                     blob_len,
@@ -291,7 +289,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                         while at < end {
                             let cnt = 1024u32.min(end - at);
                             if cr.nnonnull == cr.nrows {
-                                let mut reb = SiftErrBuf::zeroed();
+                                let mut reb = SiftErrBuf::default();
                                 let rst = sift_f2d_gran_cc_decode_range_try(
                                     cc,
                                     at,
@@ -299,9 +297,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                     tmp.as_mut_ptr(),
                                     &mut reb,
                                 );
-                                if rst != SiftStatus::Ok {
-                                    return Err(err_from_buf(rst, &reb));
-                                }
+                                sift_pg_base::pg::error::check_status(rst, &reb)?;
                                 for (i, &val) in tmp.iter().enumerate().take(cnt as usize) {
                                     if val < 0 || val >= i64::from(dn) {
                                         return Err(corrupt_err(
@@ -326,7 +322,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                     (at + cnt) as c_int,
                                 );
                                 if k1 > k0 {
-                                    let mut reb = SiftErrBuf::zeroed();
+                                    let mut reb = SiftErrBuf::default();
                                     let rst = sift_f2d_gran_cc_decode_range_try(
                                         cc,
                                         k0 as u32,
@@ -334,9 +330,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                         tmp.as_mut_ptr(),
                                         &mut reb,
                                     );
-                                    if rst != SiftStatus::Ok {
-                                        return Err(err_from_buf(rst, &reb));
-                                    }
+                                    sift_pg_base::pg::error::check_status(rst, &reb)?;
                                     let mut j = 0usize;
                                     for i in 0..(cnt as usize) {
                                         let pos = (at as usize) + i;
@@ -379,13 +373,13 @@ pub unsafe fn sift_rs_granule_point_str(
     valid_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let valid = chunk_row_valid(cr, c_int::from(row));
         let res = if valid {
             let rank = sift_chunk_rank(cr, c_int::from(row));
-            let mut seb = SiftErrBuf::zeroed();
+            let mut seb = SiftErrBuf::default();
             let sst = sift_f2d_gran_chunk_str_one_try(cr, rank, p, len, &mut seb);
             if sst != SiftStatus::Ok {
                 Err(err_from_buf(sst, &seb))
@@ -410,9 +404,9 @@ pub unsafe fn sift_rs_granule_point_strs(
     out: *mut CStrCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let nr = usize::from(nrows);
         let mut k = Vec::with_capacity(nr);
         let res = (|| -> Result<(), sift_host::SiftError> {
@@ -444,7 +438,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                 };
                 let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
                 let mut l_arr: Vec<u32> = vec![0u32; span];
-                let mut seb = SiftErrBuf::zeroed();
+                let mut seb = SiftErrBuf::default();
                 let sst = if sparse && cr.enc == SIFT_CENC_STR_FSST {
                     sift_pg_base::guard::run_ffi(&mut seb, || {
                         sift_rs_fsst_chunk_select(
@@ -485,9 +479,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                         &mut seb,
                     )
                 };
-                if sst != SiftStatus::Ok {
-                    return Err(err_from_buf(sst, &seb));
-                }
+                sift_pg_base::pg::error::check_status(sst, &seb)?;
                 let mut i = 0usize;
                 for j in 0..nr {
                     let cell = &mut *out.add(j);
@@ -547,7 +539,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                     cr.nnonnull as u32,
                     &mut cc
                 ))?;
-                let mut deb = SiftErrBuf::zeroed();
+                let mut deb = SiftErrBuf::default();
                 let dst = sift_f2d_gran_cc_decode_sel_try(
                     cc,
                     k.as_ptr(),
@@ -556,9 +548,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                     &mut deb,
                 );
                 sift_cc_close(cc);
-                if dst != SiftStatus::Ok {
-                    return Err(err_from_buf(dst, &deb));
-                }
+                sift_pg_base::pg::error::check_status(dst, &deb)?;
             }
             let (dn, mut i) = ((*dict).n, 0usize);
             for (j, &nul) in sift_pg_base::guard::opt_slice(isnull, nr)
@@ -594,9 +584,9 @@ pub unsafe fn sift_rs_granule_frame_ref(
     framed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
         if framed {
             let k = sift_chunk_rank(cr, c_int::from(row)) as u32;
@@ -621,17 +611,15 @@ pub unsafe fn sift_rs_granule_frame_str(
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
-        let mut feb = SiftErrBuf::zeroed();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
+        let mut feb = SiftErrBuf::default();
         let fst = sift_pg_base::guard::run_ffi(&mut feb, || {
             sift_rs_frame_strs(cr, frame, off, bytes, n_out)
         });
         sift_chunk_release_strs(cr);
-        if fst != SiftStatus::Ok {
-            return Err(err_from_buf(fst, &feb));
-        }
+        sift_pg_base::pg::error::check_status(fst, &feb)?;
         Ok(())
     }
 }
@@ -642,17 +630,15 @@ pub unsafe fn sift_rs_granule_frame_f8(
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
-        let cr = c.assume_init_mut();
+        let mut c = CChunk::default();
+        sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
+        let cr = &mut c;
         let k0 = (frame * GRANULE_FRAME_ROWS) as c_int;
         let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as c_int).min(cr.nnonnull);
-        let mut feb = SiftErrBuf::zeroed();
+        let mut feb = SiftErrBuf::default();
         let fst = sift_pg_base::guard::run_ffi(&mut feb, || sift_rs_frames_f8(cr, k0, k1, out));
         sift_chunk_release_strs(cr);
-        if fst != SiftStatus::Ok {
-            return Err(err_from_buf(fst, &feb));
-        }
+        sift_pg_base::pg::error::check_status(fst, &feb)?;
         Ok(())
     }
 }

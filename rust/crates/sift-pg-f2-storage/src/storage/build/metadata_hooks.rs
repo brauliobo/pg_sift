@@ -283,7 +283,7 @@ pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut c_void) {
     unsafe {
         let p = &*pin.cast::<CSiftF2PartPin>();
         if !p.uncached {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = crate::host::sift_rs_r3_cache_resync_context(p.cx, &mut eb);
             let mut ok = false;
             let st = crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb);
@@ -298,7 +298,7 @@ pub unsafe fn sift_f2d_cache_adopt_and_commit(
     parent: *mut HostMemCtx,
 ) -> bool {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = crate::host::sift_rs_r3_cache_adopt_in(dcx, parent, &mut eb);
         let mut ok = false;
         let st = crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb);
@@ -609,7 +609,7 @@ pub unsafe fn sift_f2d_cfilt_compile(
     pred: *const crate::f2::storage::abi::base::CColPred,
 ) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::f2::storage::granule::filter::sift_r3_cfilt_compile(
             cf.cast(),

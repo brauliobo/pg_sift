@@ -215,9 +215,7 @@ unsafe fn w4b_mixed_time_nulls(
         }
         let (mut zlen, mut zptr) = (0u64, ptr::null_mut());
         let st = sift_f2d_part_read_sec_try(rel, part, SEC_ZONES, &mut zlen, &mut zptr, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if zptr.is_null() {
             return Ok(true);
         }

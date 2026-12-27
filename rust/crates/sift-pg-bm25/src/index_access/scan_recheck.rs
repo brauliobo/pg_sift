@@ -121,7 +121,7 @@ pub(crate) unsafe fn cscan_explain_rs(
             let mut a = Bm25aCall::default();
             a.p[..4].copy_from_slice(&[node, pg_handles, ancestors, es.cast()]);
             a.i[0] = i64::from(mode);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_cscan(3, &mut a, &mut eb), &eb);
             let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) = (
                 a.p[0],
@@ -303,7 +303,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((pg_handles,)).ints([i64::from(semi_idx)]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_fb(19, &mut a, &mut eb), &eb);
             let (roid, col, att) = (a.u[0] as u32, a.i[1] as c_int, a.i[2] as i16);
             let (es, snap, qcxt, qs, key) =
@@ -400,7 +400,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
         guarded_call(|| {
             *ok_out = false;
             let mut a = Bm25aCall::new((pg_handles,)).ints([i64::from(idx)]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_fb(25, &mut a, &mut eb), &eb);
             if a.b[0] {
                 return;
@@ -509,7 +509,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
         guarded_status(err, || {
             *ok_out = false;
             *ptr_out = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if op == 3 {
                 let mut a = Bm25aCall::new((pg_handles,));
                 a.i = [3, i64::from(idx), 0, 0, 0, 0];
@@ -559,7 +559,7 @@ pub(crate) unsafe fn fb_plan_build_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let (mut sec, mut pln, mut cuts, mut ds, mut qs, mut any_l, mut ixs) = (
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -665,7 +665,7 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
             *pass_out = false;
             *slot_out = ptr::null_mut();
             if sift_vis_fetch(h.vis_ptr.cast(), (&raw mut tid).cast(), h.heapslot) {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let mut ok = true;
                 if need_recheck {
                     let old = pg_mcxt_switch(h.tmpcx);
@@ -705,7 +705,7 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
                 let mut q = Bm25aCall::new((pg_handles,)).ints([1]);
                 q.f = [f64::from(score), f64::from(max_score), 0.0, 0.0];
                 q.b[0] = late;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(bm25a_leaf_cscan(10, &mut q, &mut eb), &eb);
                 *kept_out = q.b[1];
                 *slot_out = q.p[1].cast();
@@ -733,7 +733,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             let h = &*pg_handles.cast::<CScanHead>();
             let blk = *blk_io;
             let mut tid = CItemPointerData::new(blk, *off_io);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut doc = ptr::null_mut();
             let ok = if late && !wd && !sift_plan_recheck_possible(h.plan) {
                 true
@@ -804,7 +804,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
         let at = palloc((h.nattr as usize) * core::mem::size_of::<CSiftAttrTest>())
             .cast::<CSiftAttrTest>();
         let mut m = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..(h.nattr as usize) {
             let mut t = *src.add(i);
             if (i as c_int) < h.nattr_base {

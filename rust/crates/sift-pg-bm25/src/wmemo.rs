@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 /// C-ABI mirror of `SiftWideMemo` in `src/bm25/wmemo.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftWideMemo {
     pub df_blend: f64,
     pub nterms: u64,

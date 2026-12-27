@@ -2,7 +2,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_shm::RelFileLocator;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CQSetView {
     pub raw: *mut c_void,
     pub spin_lock: *mut c_void,

@@ -44,9 +44,7 @@ unsafe fn enough_groups(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let sample = SIFT_POINT_SAMPLE as f64;
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }

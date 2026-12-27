@@ -31,9 +31,7 @@ use sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS;
 const SIFT_COLD_BAD_FLAGS: u32 = (1 << 0) | (1 << 1);
 const GSEL_EMPTY: u32 = 0;
 const GSEL_SPARSE_SEL: u32 = 2;
-#[allow(unused_imports)]
 use crate::abi::consts::INT4ARRAYOID;
-#[allow(unused_imports)]
 use crate::abi::consts::INT8ARRAYOID;
 use crate::plan::consts::SELF_ITEM_POINTER_ATTNO_INT as SELF_ITEM_POINTER_ATTNO;
 fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {

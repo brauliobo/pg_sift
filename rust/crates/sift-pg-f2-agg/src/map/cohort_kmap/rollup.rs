@@ -136,7 +136,7 @@ unsafe fn verify_null_sub_with_bins(
             (*offer.desc.cast::<CSiftPartDesc>()).part_gen
         };
         let read_slot = stored_slot(ctx.pb.record, offer.g);
-        let mut rgran: CPreaggGran = core::mem::zeroed();
+        let mut rgran = CPreaggGran::default();
         if !ctx.shared.is_null() && !subtract {
             two_preagg_shared_read_gran(
                 ctx.shared,

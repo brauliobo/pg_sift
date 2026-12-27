@@ -1,77 +1,44 @@
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 mod rewrite_ast;
 use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::cte::fold::{OwnRaisesCxRs, folded_query_cached_rs};
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMP, F_GENERATE_SERIES_INT4_INT4, F_GENERATE_SERIES_INT4_INT4_INT4,
     F_GENERATE_SERIES_INT8_INT8, F_GENERATE_SERIES_INT8_INT8_INT8,
     F_GENERATE_SERIES_NUMERIC_NUMERIC, F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC,
     F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL,
-    F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, FD_CONST_ISNULL, FD_CONST_TYPE,
-    FD_CONST_VAL, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_CTEST_COLL,
-    FD_CTEST_TYPID, FD_CTEST_TYPMOD, FD_FE_ARGS, FD_FE_COLLID, FD_FE_FUNCID, FD_FE_RETSET,
+    F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC,
+    FD_CTE_REFCOUNT, FD_CTEST_COLL, FD_CTEST_TYPID, FD_CTEST_TYPMOD, FD_FE_COLLID, FD_FE_RETSET,
     FD_FE_RETTYPE, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_ALIAS, FD_JOIN_LARG, FD_JOIN_QUALS,
     FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE, FD_JOIN_USING, FD_NTEST_ARG, FD_NTEST_ISROW,
-    FD_NTEST_TYPE, FD_OPER_ARGS, FD_OPER_NO, FD_OPER_RETSET, FD_Q_CMD_TYPE, FD_Q_CTES,
-    FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GSETS, FD_Q_HAS_AGGS, FD_Q_HAS_MOD_CTE, FD_Q_HAS_RLS,
-    FD_Q_HAS_SRFS, FD_Q_HAS_SUBLINKS, FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
-    FD_Q_LIMIT_OFF, FD_Q_LIMIT_OPT, FD_Q_ROWMARKS, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS,
-    FD_Q_TLIST, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_KIND,
-    FD_RTE_LATERAL, FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY,
-    FD_RTE_TABLEFUNC, FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_RTR_RTI,
-    FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG,
-    FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR, FD_TE_RESJUNK, FD_TE_RESNO,
-    FD_TE_SGREF, FD_VAR_ATTNO, FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_NULLING, NK_CONST, NK_DISTINCT,
-    NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLTEST, NK_OP, NK_PARAM, NK_QUERY, NK_RELABEL, NK_RTE,
-    NK_RTR, NK_SETOP, NK_SUBLINK, NK_SUBPLAN, NK_VAR, PG_CMD_SELECT, PG_JOIN_FULL, PG_JOIN_INNER,
-    PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL,
-    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES,
-    PG_SET_COMBINE_UNION, PG_SL_EXISTS, PL_FIRST_NORMAL_OID, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, fd_set, node_tags,
-    p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
-    p_list_append_unique_ptr, p_list_free, p_list_len, p_list_make5, p_list_member_ptr, p_list_nth,
-    p_list_nth_int, p_list_nth_oid, p_list_vec, p_ptrs_to_list, pg_is_18_plus, pred,
+    FD_NTEST_TYPE, FD_OPER_RETSET, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_SCLAUSE,
+    FD_Q_SETOPS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_LATERAL,
+    FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTE_VALUES,
+    FD_RTF_EXPR, FD_RTR_RTI, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP,
+    FD_SET_COMBINE_RARG, FD_TE_SGREF, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST,
+    NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR,
+    PG_CMD_SELECT, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT,
+    PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP,
+    PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID,
+    fd_get, fd_set, node_tags, p_bms_add, p_bms_free, p_bms_member, p_bms_members, p_lappend,
+    p_list_append_unique_ptr, p_list_free, p_list_len, p_list_member_ptr, p_list_nth,
+    p_list_nth_int, p_list_nth_oid, p_ptrs_to_list, pg_is_18_plus, pred,
 };
 use crate::plan::cte::tree::{
-    WalkCtrl, child_cols_read, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
-    series_subst_mutator, unwrap_relabel, walk_expr, walk_query,
+    WalkCtrl, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
+    series_subst_mutator, unwrap_relabel, walk_expr,
 };
 use crate::plan::host::client::read;
 use crate::plan::host::{cte, pg};
-use core::cell::RefCell;
 use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
-use sift_plan_ir::cte::barrier_driver::{run_mat_barrier_props, run_query_mat_barrier};
-use sift_plan_ir::cte::body_driver::{
-    ColReachParams, run_check_body, run_col_reaches_rel, run_from_covers_uncond,
-    run_grouped_bounds_ok, run_lhs_rels, run_reader_covers_cols, run_reader_takes_cols,
-    run_ref_in_reading, run_setop_props, run_sub_quals_ok,
-};
-use sift_plan_ir::cte::fold_driver::{run_fold_consts, run_query_own_raises};
-use sift_plan_ir::cte::hoist_driver::{
-    run_find_ancestors, run_parents_top_first, run_resolve_uncond_reach_ctes,
-};
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::props_driver::{
     SPINE_NONEMPTY, run_rel_unnullable_in_from, run_series_eval_fn, run_series_nonempty_ex,
-    run_series_query_safe,
 };
-use sift_plan_ir::cte::read_eval_driver::{
-    run_cte_inlined, run_cte_union_all, run_drops_rows, run_from_has_full_join,
-    run_full_join_leaves, run_full_join_merged_nonnull_ok, run_full_join_reads_both,
-    run_note_exact_reader, run_postagg_mat_dep_ok, run_quiet_own_raises_ok, run_reader_conds,
-    run_record_lat_fence,
-};
-use sift_plan_ir::cte::window_driver::run_window_subquery_props;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
 use sift_plan_ir::pg_ast::PgPtr;
-use sift_vec::cte_plan::left_engine::{
-    run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond,
-    run_lat_subq_after_body, run_left_nonempty_walk, run_left_spine_ok, run_projection_source,
-    run_quals_ec_safe, run_rte_subquery,
-};
 use sift_vec::cte_plan::pg::PgAstHost;
-use sift_vec::cte_plan::read_engine::ReadEngine;
 use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok,
     run_values_query_inspect,

@@ -131,9 +131,7 @@ unsafe fn estimate_part_local(
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 let mut nr = 0u32;
                 let st = sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr, err);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 for &gref in refs.iter().take(nd.nrefs as usize) {
                     if !gran_in_ranges(retired, gref.global_granule_idx) {
                         part_live += 1;

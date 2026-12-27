@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-#![allow(dead_code)]
 pub use crate::hooks::group_int_datum;
 pub use crate::hooks::sift_col_rel;
 pub use crate::pg::externs::IndexGetRelation;

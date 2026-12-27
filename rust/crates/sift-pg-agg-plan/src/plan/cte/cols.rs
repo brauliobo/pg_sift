@@ -3,49 +3,37 @@
 //! replacing `src/host_pg/agg_plan_pl_cols.c`.
 
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
 use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
-    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
-use sift_planner::plan_rewrites::PlanHost;
 
-use crate::plan::rewrites::planner::{add_derive_rs, remap_parent_schema_rs};
+use crate::plan::rewrites::planner::add_derive_rs;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 
 use crate::plan::bridge::pg_ast::pg_equal;
 
 use crate::plan::cte::leaf::{
-    FD_AGG_ARGS, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_FNOID, FD_AGG_KIND,
-    FD_AGG_ORDER, FD_AP_COLREL, FD_AP_DERIVE_RAISES, FD_AP_ELEM_REL, FD_AP_GEN, FD_AP_GEN_LOADED,
-    FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_MEMBERS, FD_AP_NUM_PATHS, FD_AP_OPS, FD_AP_PAIR_DOC,
-    FD_AP_PG_DERIVE, FD_AP_REL, FD_AP_RELID, FD_AP_ROOT, FD_AP_SCH, FD_AP_SPEC, FD_AP_TAB_ATT,
-    FD_AP_UNMATCHED_NULL, FD_AP_WHY, FD_AP_WHY_AT, FD_AP_XSEED, FD_COL_ATTNO, FD_COL_JLEAF,
-    FD_COL_JMEMBER, FD_COL_JSONB_CAST, FD_COL_TYPID, FD_COLREL_FIRST, FD_COLREL_JSON,
-    FD_COLREL_NLEAVES, FD_COLREL_SCHEMA, FD_COLREL_STALE, FD_EXT_DIM, FD_EXT_ELEM_ATTNO,
-    FD_EXT_ELEM_FN, FD_EXT_ELEM_KEY, FD_EXT_ELEM_LEFT, FD_EXT_ELEM_SEMI, FD_EXT_JEXPR,
-    FD_EXT_KEXPR, FD_EXT_NDIMS, FD_EXT_ON, FD_EXT_RESID, FD_EXT_SERIES_LO, FD_EXT_UNNEST,
-    FD_FE_ARGS, FD_FE_FUNCID, FD_IDXOPT_KEYS, FD_IDXOPT_NCOLS, FD_IDXOPT_OPFAM, FD_IDXOPT_PRS,
-    FD_NTEST_ARG, FD_NTEST_ISROW, FD_REL_MAXATT, FD_REL_NOTNULL, FD_REL_RELID, FD_REL_RELIDS,
-    FD_SCH_ATT_FIRST, FD_SCH_ATT_NLEAVES, FD_SCH_ATT_OPFAM, FD_SCH_ATTS, FD_SCH_LEAVES,
-    FD_SCH_NATTS, FD_SPEC_GEN_WRITTEN, FD_SPEC_GENREF, FD_SPEC_JMEMBERS, FD_VAR_ATTNO,
-    FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_TYPE, FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED,
-    NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL, PL_IXPR_VATT,
-    PL_JMEMBER_VATT, PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_MAX_TUPLE_ATTR, PL_SAGG_E_EACH,
-    PL_SCALE_DATUM, PL_SVD_NUM_EXPR, arr_get, arr_set, fd_addr, fd_get, fd_set, node_tags,
-    p_bms_add, p_bms_members, p_lappend, p_list_len, p_list_make2, p_list_make3, p_list_nth,
-    p_list_vec, pred, pred_full, with_cstr,
+    FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_ORDER, FD_AP_COLREL,
+    FD_AP_DERIVE_RAISES, FD_AP_ELEM_REL, FD_AP_GEN, FD_AP_GEN_LOADED, FD_AP_INDEX, FD_AP_IS_TABLE,
+    FD_AP_MEMBERS, FD_AP_PG_DERIVE, FD_AP_REL, FD_AP_RELID, FD_AP_ROOT, FD_AP_SCH, FD_AP_SPEC,
+    FD_AP_TAB_ATT, FD_AP_UNMATCHED_NULL, FD_AP_WHY, FD_AP_WHY_AT, FD_AP_XSEED, FD_COL_ATTNO,
+    FD_COL_JLEAF, FD_COL_JMEMBER, FD_COL_JSONB_CAST, FD_COL_TYPID, FD_COLREL_JSON, FD_EXT_DIM,
+    FD_EXT_ELEM_FN, FD_EXT_JEXPR, FD_EXT_KEXPR, FD_EXT_NDIMS, FD_EXT_ON, FD_EXT_RESID,
+    FD_EXT_SERIES_LO, FD_EXT_UNNEST, FD_IDXOPT_KEYS, FD_IDXOPT_NCOLS, FD_IDXOPT_PRS, FD_NTEST_ARG,
+    FD_NTEST_ISROW, FD_REL_MAXATT, FD_REL_RELID, FD_REL_RELIDS, FD_SCH_NATTS, FD_SPEC_GEN_WRITTEN,
+    FD_SPEC_GENREF, FD_SPEC_JMEMBERS, FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED, NK_CONST,
+    NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL, PL_IXPR_VATT, PL_JMEMBER_VATT,
+    PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_SAGG_E_EACH, PL_SCALE_DATUM, PL_SVD_NUM_EXPR, arr_get,
+    arr_set, fd_addr, fd_get, fd_set, node_tags, p_bms_members, p_lappend, p_list_len,
+    p_list_make2, p_list_make3, p_list_nth, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{WalkCtrl, make_var, mutate_expr, walk_expr};
 

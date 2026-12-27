@@ -91,7 +91,7 @@ fn ft_new(
         delta: ptr::null_mut(),
         frames: vec![ptr::null_mut(); natts],
     }));
-    let mut ceb = SiftErrBuf::zeroed();
+    let mut ceb = SiftErrBuf::default();
     let st = unsafe {
         sift_host_mcxt_register_cb(par.cast::<HostMemCtx>(), ft_drop_cb, rs.cast(), &mut ceb)
     };

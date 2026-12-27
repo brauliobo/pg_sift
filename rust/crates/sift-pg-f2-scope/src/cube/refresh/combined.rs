@@ -287,7 +287,7 @@ unsafe fn finish_part_swap_job(
                 }
             }
         }
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }

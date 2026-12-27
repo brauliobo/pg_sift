@@ -50,7 +50,7 @@ pub(crate) unsafe fn pg_spool_rewind(s: *mut c_void, err: *mut SiftErrBuf) -> Si
 #[inline]
 pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
     if !s.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_close(s)) };
     }
 }
@@ -66,7 +66,7 @@ pub(crate) unsafe fn pg_spool_shared_named(
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut c_void, limit: usize) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_limit_resident(sp, limit)) };
 }
 #[inline]
@@ -87,7 +87,7 @@ pub(crate) unsafe fn pg_spool_delete(
     name: *const c_char,
     storage: CSiftSpoolRef,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
             sift_spool_delete(arena, fileset, name, storage)

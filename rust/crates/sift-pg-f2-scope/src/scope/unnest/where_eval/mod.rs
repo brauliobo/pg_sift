@@ -373,7 +373,7 @@ pub(crate) unsafe fn where_preds_inner(
                 err,
             ));
             let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
-            let mut q: CSiftStoreQuals = core::mem::zeroed();
+            let mut q = CSiftStoreQuals::default();
             let (x_where, jsonqual) = ((*u.x).r#where, (*u.spec).jsonqual);
             crate::try_status!(sift_r3_rs_f2_store_compile_quals(
                 u.host.cast(),

@@ -145,9 +145,7 @@ unsafe fn sift_del_bulk(
 fn check_interrupts() -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_host_check_interrupts(&mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 unsafe fn gran_bits_slice<'a>(

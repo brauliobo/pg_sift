@@ -105,16 +105,16 @@ pub(super) unsafe fn check_part_lineage(
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
         let tmp = sift_mem_allocset_create(old.cast(), c"sift derived plan lineage".as_ptr());
         MemoryContextSwitchTo(tmp.cast());
-        let mut lin = MaybeUninit::<CSiftCompactLineageView>::zeroed();
+        let mut lin = CSiftCompactLineageView::default();
         let mut has = sift_compact_lineage_read_desc(
             base_rel.cast(),
             &(*s).part,
             (*s).part_id,
             previous,
-            lin.as_mut_ptr(),
+            &raw mut lin,
         );
         if has {
-            let lv = lin.assume_init_ref();
+            let lv = &lin;
             if lv.hdr.out_nrows != (*s).part.nrows {
                 has = false;
             } else if by_granule

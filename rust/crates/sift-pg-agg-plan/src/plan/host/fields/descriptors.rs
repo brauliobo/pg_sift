@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 pub const FD_SORT_NULLSFIRST: u16 = 781;
 pub const FD_UNIQUE_NUMCOLS: u16 = 782;
 pub const FD_UNIQUE_UNIQCOLIDX: u16 = 783;

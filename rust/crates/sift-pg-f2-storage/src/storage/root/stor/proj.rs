@@ -57,7 +57,7 @@ pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
             let mut r = SiftF2StorReq::default()
                 .with_i32s([6, 0])
                 .with_u32s([typid, collid]);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             return st_op(7, &mut r, &mut eb) == SiftStatus::Ok && r.i32s[2] != 0;
         }
         res != 0

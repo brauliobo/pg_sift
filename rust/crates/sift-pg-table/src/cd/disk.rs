@@ -138,7 +138,7 @@ impl PgDiskDirHost {
     }
     #[inline]
     fn call_op(&self, op: c_int, arg: &mut CDiskOpArg) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { (self.op_fn)(self.ctx, op, arg, &mut eb) };
         self.check(st, &eb)
     }
@@ -150,7 +150,7 @@ impl PgDiskDirHost {
     ) -> Result<(*mut CSiftCdCoverage, u32), SiftError> {
         let mut cov = ptr::null_mut();
         let mut ncov = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cddir_cov_batches_extract(
@@ -189,7 +189,7 @@ impl PgDiskDirHost {
 }
 impl DiskDirHost for PgDiskDirHost {
     fn index_pages(&mut self, head_blk: u32, n: usize) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_rs_col_delta_index_pages(self.rel, self.part_id, head_blk, n as c_int, &mut eb)
         };
@@ -330,7 +330,7 @@ impl DiskDirHost for PgDiskDirHost {
         let mut cov = ptr::null_mut();
         let mut ncov = 0u32;
         let mut tk: c_int = 1;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             let (blks, parts) = (self.blks.add(at), self.parts.add(at));
             let s = sift_rs_cddir_cov_chunk_take(

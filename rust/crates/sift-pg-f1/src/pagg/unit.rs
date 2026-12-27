@@ -328,26 +328,26 @@ pub unsafe fn col_unit_src_presence(
             *out = false;
             return Ok(());
         }
-        let mut a = MaybeUninit::<SiftCAggC>::zeroed();
+        let mut a = SiftCAggC::default();
         let mut agg_ok = false;
-        sift_rs_col_unit_agg(unit, col, a.as_mut_ptr(), &mut agg_ok)?;
+        sift_rs_col_unit_agg(unit, col, &raw mut a, &mut agg_ok)?;
         if !agg_ok || !sift_col_unit_stored(unit, &mut seg_raw, &mut u) {
             *out = false;
             return Ok(());
         }
         let seg = seg_raw;
-        let mut cp = MaybeUninit::<SiftCPresenceC>::zeroed();
+        let mut cp = SiftCPresenceC::default();
         let mut has = false;
         let old = sift_cpg_mcxt_switch(mcxt);
         let res = seg_try(seg, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_cseg_presence(seg, col, u, cp.as_mut_ptr(), &mut has)
+                sift_rs_cseg_presence(seg, col, u, &raw mut cp, &mut has)
             })
         });
         let _ = sift_cpg_mcxt_switch(old);
         res?;
         if has {
-            let c = cp.assume_init();
+            let c = cp;
             *p = SiftSrcPresenceC {
                 wbase: c.wbase,
                 nwords: c.nwords,

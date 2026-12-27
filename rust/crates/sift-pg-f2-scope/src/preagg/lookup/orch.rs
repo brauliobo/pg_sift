@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
         let stored = schema_ncols_override(&*((*source).schema), ncols);
         let mut binding = *source;
         binding.schema = &stored;
-        let mut r = MaybeUninit::<CListLookupResolved>::zeroed().assume_init();
+        let mut r = CListLookupResolved::default();
         let old = MemoryContextSwitchTo(cx);
         let journals = (*view).stamps_raw.as_ptr().cast::<u32>();
         if sift_list_lookup_resolve(&binding, &mut r, false, journals) != SIFT_LOOKUP_OK {
@@ -575,7 +575,7 @@ unsafe fn prepare_view(
         } else {
             sift_list_lookup_source(index)
         };
-        let mut r = MaybeUninit::<CListLookupResolved>::zeroed().assume_init();
+        let mut r = CListLookupResolved::default();
         view.status = sift_list_lookup_resolve(&source, &mut r, false, ptr::null());
         if view.status == SIFT_LOOKUP_OK {
             view = sift_derived_cache_prepare_view(&r, parent.cast());

@@ -204,7 +204,7 @@ pub(super) fn amcost_est(
         if !out && ii_inf.nkeys > 1 {
             let mut have = SiftAnalyzerConfig::zeroed();
             let mut dflt = SiftAnalyzerConfig::zeroed();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_st(pg_analyzer_cfg_from_index(idx, &mut have, &mut eb), &eb);
             sift_analyzer_config_set_synthetic(
                 &mut have,

@@ -389,7 +389,7 @@ unsafe fn ensure_chunk_buf(
             sift_r3_mcxt_switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
             let new_cap = need.max(1024).max(cap.saturating_mul(2));
             let res = if !buf.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let q =
                     sift_host_realloc((*buf).cast(), ptr::null_mut(), new_cap as usize, &mut eb);
                 if q.is_null() {

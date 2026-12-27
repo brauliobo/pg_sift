@@ -1,5 +1,4 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
@@ -11,7 +10,7 @@ pub(crate) mod prelude {
         f1lt_lane_iter_copy_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs,
         f1lt_read_next_blk_rs, f1lt_seal_open_rs, lane_copy_page_rs, lane_read_header_rs,
     };
-    pub(crate) use crate::store::freelist::CFreePageView;
+
     pub(crate) use crate::store::freelist_ops::{
         sift_rs_f1_recycle, sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate,
     };
@@ -64,13 +63,9 @@ pub(crate) mod prelude {
         f1s_run_move_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs,
         f1s_test_space_error_rs,
     };
-    pub(crate) use crate::store::types::{
-        CSiftChainRef, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
-    };
-    pub(crate) use crate::tomb::abi::{
-        CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur, CTombSortRunSet,
-    };
-    pub(crate) use crate::tomb::journal::CPjdirPageSnapshot;
+    pub(crate) use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
+    pub(crate) use crate::tomb::abi::CTombSortRunSet;
+
     pub(crate) use crate::tomb::ops::{
         f1lt_hotm_enter_rs, f1lt_hotm_spill_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note,
         f1lt_read_tomb_hdr_rs, f1lt_read_tomb_page_rs, f1lt_srun_add_rs, f1lt_srun_cur_chunk_rs,
@@ -80,13 +75,11 @@ pub(crate) mod prelude {
         f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
     };
     pub(crate) use crate::tomb::tomb::CSiftTomb;
-    pub(crate) use crate::tomb::write::{
-        CPairJournalPageSummaryV1, CRewriteState, TombKeepDvFn, TombKeepFn,
-    };
+
     pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
     pub(crate) use core::ptr;
-    pub(crate) use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::ffi::CRelFileLocator;
+    pub(crate) use sift_abi::pg::INVALID_BUFFER;
     pub(crate) use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 }
 pub(crate) use self::prelude::*;

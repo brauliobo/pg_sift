@@ -105,7 +105,7 @@ fn tab_to_bloom(f: &mut SlabFilter) {
             f.full = true;
             return;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let bloom = sift_r3_rb_alloc(
             f.cx,
             (bblocks as usize) * SLAB_BLOOM_WORDS * 8,
@@ -140,7 +140,7 @@ fn tab_grow(f: &mut SlabFilter) {
             tab_to_bloom(f);
             return;
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let tab = sift_r3_rb_alloc(f.cx, (nslots as usize) * 8, true, false, &mut eb).cast::<u64>();
         if tab.is_null() {
             tab_to_bloom(f);
@@ -205,7 +205,7 @@ fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
             if !f.tab.is_null() {
                 scope_free(f.tab);
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let tab = sift_r3_rb_alloc(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true, false, &mut eb)
                 .cast::<u64>();
             if tab.is_null() {
@@ -245,7 +245,7 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         if !sift_r3_uniq_cache_room(8192) {
             return Ok(ptr::null_mut());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (cx, f) =
             super::parts::uniq_cache_alloc_ctx::<SlabFilter>(c"sift cache unique slab hashes")?;
         let tab: *mut u64 = crate::f2::storage::l0::ops::stage::rb_alloc_typed(
@@ -259,9 +259,7 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         (*f).part_id = part_id;
         (*f).draining_blk = INVALID_BLOCK_NUMBER;
         let rc = sift_r3_uniq_slab_lru_enter_try(&loc, part_id, f.cast(), &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         Ok(f)
     }
 }
@@ -283,7 +281,7 @@ fn filter_fold(
             return Ok(());
         }
         let mut dummy = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_uniq_fold_tids_try(
             heap,
             tids,
@@ -295,9 +293,7 @@ fn filter_fold(
             &mut dummy,
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         Ok(())
     }
 }
@@ -333,13 +329,11 @@ fn refresh_refs(
             f.shard[s_idx.1]
         };
         let mut blk = tail;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         loop {
             let mut go = false;
             let rc = sift_r3_uniq_walk_on_try(walk.as_mut_ptr().cast(), blk, &mut go, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if !go {
                 break;
             }
@@ -689,12 +683,10 @@ pub unsafe fn sift_r3_uniq_slab_prune(
     out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if plan_tails(plan).is_null() {
             let rc = sift_r3_uniq_plan_hydrated_get_try(index, cx, &mut plan, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let npart = plan_npartitions(plan);
         let first = sift_r3_uniq_first_reaching(plan, lo);

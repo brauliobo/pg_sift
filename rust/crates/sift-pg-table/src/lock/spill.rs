@@ -176,7 +176,7 @@ impl SpillCursor {
         let want = self.rem.min(SIFT_SPILL_READ_BUF as u32);
         let mut raw = [crate::common::CSiftTouched::default(); SIFT_SPILL_READ_BUF];
         let mut got = 0u32;
-        let mut local_eb = SiftErrBuf::zeroed();
+        let mut local_eb = SiftErrBuf::default();
         let st = unsafe {
             (host.read_recs)(
                 self.file,
@@ -217,7 +217,7 @@ fn init_cursors(
     let mut cursors: Vec<SpillCursor> = runs.iter().copied().map(SpillCursor::new).collect();
     for c in &mut cursors {
         let mut seek_ok = false;
-        let mut local_eb = SiftErrBuf::zeroed();
+        let mut local_eb = SiftErrBuf::default();
         let st = unsafe { (host.seek_start)(c.file, aborting, &mut seek_ok, &mut local_eb) };
         if st != SiftStatus::Ok {
             return if aborting {
@@ -263,7 +263,7 @@ fn dispatch_batch(
     if batch.is_empty() {
         return Ok(true);
     }
-    let mut local_eb = SiftErrBuf::zeroed();
+    let mut local_eb = SiftErrBuf::default();
     let st = unsafe {
         (host.invoke_batch)(
             fn_ptr,

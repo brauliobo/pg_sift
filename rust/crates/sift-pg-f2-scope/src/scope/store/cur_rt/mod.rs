@@ -490,7 +490,7 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
         } else {
             p.rel.cast()
         };
-        let mut ch: CConnKeysFull = core::mem::zeroed();
+        let mut ch = CConnKeysFull::default();
         if pair_changes(
             rel.cast(),
             sc.ord,
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_f2s_pair_edits(
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
-        let mut ch: CConnKeysFull = core::mem::zeroed();
+        let mut ch = CConnKeysFull::default();
         let why = pair_changes(
             rel,
             ord,
@@ -594,7 +594,7 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
 ) -> bool {
     let mut loc = CRelFileLocator::default();
     let mut stamp = [0u8; 48];
-    let mut ch: CConnKeysFull = unsafe { core::mem::zeroed() };
+    let mut ch = CConnKeysFull::default();
     let mut why = 0i32;
     unsafe {
         sift_pg_rel_locator_copy(rel, &mut loc);

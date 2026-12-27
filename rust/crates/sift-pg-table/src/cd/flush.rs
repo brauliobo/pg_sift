@@ -1,4 +1,4 @@
-use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, err_from_buf, raise_pg_err};
+use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     next: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut ord = ptr::null_mut();
         let mut nlive: c_int = 0;
         let mut pages = ptr::null_mut();
@@ -87,9 +87,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             );
             REENCODES.fetch_add(reenc, Ordering::Relaxed);
             PARTLIST_READS.fetch_add(preads, Ordering::Relaxed);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if moved == 0 {
                 lo = hi;
                 continue;

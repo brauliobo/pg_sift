@@ -159,7 +159,7 @@ pub(crate) unsafe fn requeue_draining_flush(
             Ordering::Relaxed,
         );
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true, &mut eb) };
 }
 unsafe fn flush_if_wanted(

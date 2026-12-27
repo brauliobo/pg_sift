@@ -50,16 +50,16 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     }
                     return st;
                 }
-                let mut ea = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-                let mut em = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-                let mut ed = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+                let mut ea = SiftScopeCubeAccC::default();
+                let mut em = SiftScopeMonthTableC::default();
+                let mut ed = SiftScopeDayTableC::default();
                 let mut ok = false;
                 let st = sift_rs_f2a_l1_excl_read(
                     bytes,
                     nr.excl_len,
-                    ea.as_mut_ptr(),
-                    em.as_mut_ptr(),
-                    ed.as_mut_ptr(),
+                    &raw mut ea,
+                    &raw mut em,
+                    &raw mut ed,
                     &mut ok,
                     err,
                 );
@@ -72,9 +72,9 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 }
                 if ok {
                     let ex = if qr.month == SIFT_SCOPE_NO_MONTH {
-                        ea.as_ptr()
+                        (&raw const ea)
                     } else {
-                        sift_smonth_find(em.as_ptr(), qr.month)
+                        sift_smonth_find(&raw const em, qr.month)
                     };
                     let mut mst = SiftStatus::Ok;
                     if !ex.is_null() {
@@ -87,9 +87,9 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                             }
                         }
                     }
-                    sift_scube_free(ea.as_mut_ptr());
-                    sift_smonth_free(em.as_mut_ptr());
-                    sift_sday_free(ed.as_mut_ptr());
+                    sift_scube_free(&raw mut ea);
+                    sift_smonth_free(&raw mut em);
+                    sift_sday_free(&raw mut ed);
                     if !mst.is_ok() {
                         if have {
                             sift_scube_free(out);
@@ -128,14 +128,14 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 return st;
             }
             if ord != u32::MAX {
-                let mut ex = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut ex = SiftScopeCubeAccC::default();
                 let mut ex_ok = false;
                 let st = sift_f2a_scope_excl_cube_mask(
                     m,
                     ord,
                     qr.month,
                     need,
-                    ex.as_mut_ptr(),
+                    &raw mut ex,
                     &mut ex_ok,
                     err,
                 );
@@ -147,14 +147,14 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 }
                 if ex_ok {
                     if have {
-                        let st = scube_merge_inner(out, ex.as_ptr(), ptr::null(), err);
-                        sift_scube_free(ex.as_mut_ptr());
+                        let st = scube_merge_inner(out, &raw const ex, ptr::null(), err);
+                        sift_scube_free(&raw mut ex);
                         if !st.is_ok() {
                             sift_scube_free(out);
                             return st;
                         }
                     } else {
-                        *out = ex.assume_init();
+                        *out = ex;
                         have = true;
                     }
                 }
@@ -200,8 +200,8 @@ unsafe fn node_live(
         }
         if !ok {
             let shape = (*out).shape;
-            let mut rebuilt = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            let st = scube_init_inner(rebuilt.as_mut_ptr(), shape, err);
+            let mut rebuilt = SiftScopeCubeAccC::default();
+            let st = scube_init_inner(&raw mut rebuilt, shape, err);
             if !st.is_ok() {
                 sift_scube_free(out);
                 return Err(st);
@@ -216,19 +216,19 @@ unsafe fn node_live(
                         q,
                         e,
                         shape,
-                        rebuilt.as_mut_ptr(),
+                        &raw mut rebuilt,
                         st_out,
                         err,
                     );
                     if !st.is_ok() {
-                        sift_scube_free(rebuilt.as_mut_ptr());
+                        sift_scube_free(&raw mut rebuilt);
                         sift_scube_free(out);
                         return Err(st);
                     }
                 }
             }
             sift_scube_free(out);
-            *out = rebuilt.assume_init();
+            *out = rebuilt;
         }
         if (*out).row_count > 0 {
             return Ok(true);
@@ -295,14 +295,14 @@ unsafe fn sum_nodes(
                 true,
                 nd_dead <= SIFT_SCOPE_DELTA_NODE_MAX,
             );
-            let mut nc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut nc = SiftScopeCubeAccC::default();
             let got = if ncov == SIFT_COV_DIRECT {
                 let mut ok = false;
                 crate::try_status!(sift_rs_f2a_scope_node_gross_cube(
                     m,
                     &nd,
                     q,
-                    nc.as_mut_ptr(),
+                    &raw mut nc,
                     &mut ok,
                     err
                 ));
@@ -319,7 +319,7 @@ unsafe fn sum_nodes(
                     nd_dead,
                     q,
                     e,
-                    nc.as_mut_ptr(),
+                    &raw mut nc,
                     st_out,
                     err,
                 ) {
@@ -329,11 +329,11 @@ unsafe fn sum_nodes(
             };
             if got {
                 let mst = if l1_meas {
-                    sift_rs_f2a_scube_merge_leaves(sum, nc.as_ptr(), err)
+                    sift_rs_f2a_scube_merge_leaves(sum, &raw const nc, err)
                 } else {
-                    scube_merge_inner(sum, nc.as_ptr(), ptr::null(), err)
+                    scube_merge_inner(sum, &raw const nc, ptr::null(), err)
                 };
-                sift_scube_free(nc.as_mut_ptr());
+                sift_scube_free(&raw mut nc);
                 crate::try_status!(mst);
             }
             if nd_dead > 0 {
@@ -354,13 +354,13 @@ unsafe fn gone_taken_out(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut gone = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut gone = SiftScopeCubeAccC::default();
         let mut what = 0u32;
         crate::check_status(sift_f2a_ent_gone_cube(
             e,
             r.scope_key,
             q.month,
-            gone.as_mut_ptr(),
+            &raw mut gone,
             &mut what,
             err,
         ))?;
@@ -371,12 +371,10 @@ unsafe fn gone_taken_out(
         if what == SIFT_GONE_ROWS as u32 {
             {
                 let mut ok = false;
-                let st = sift_rs_f2a_scope_cube_take_out(out, gone.as_ptr(), q, &mut ok, err);
-                st_out.dead_total = (*gone.as_ptr()).row_count;
-                sift_scube_free(gone.as_mut_ptr());
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                let st = sift_rs_f2a_scope_cube_take_out(out, &raw const gone, q, &mut ok, err);
+                st_out.dead_total = gone.row_count;
+                sift_scube_free(&raw mut gone);
+                st.into_result()?;
                 if ok {
                     return Ok(true);
                 }
@@ -566,8 +564,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         }
         if total > SIFT_SCOPE_DELTA_ROOT_MAX || !ok {
             let shape = (*out).shape;
-            let mut sum = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            let st = scube_init_inner(sum.as_mut_ptr(), shape, err);
+            let mut sum = SiftScopeCubeAccC::default();
+            let st = scube_init_inner(&raw mut sum, shape, err);
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
@@ -586,15 +584,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                 &nr,
                 qr,
                 e,
-                sum.as_mut_ptr(),
+                &raw mut sum,
                 str_mut,
                 err,
             );
             if !st.is_ok() {
-                sift_scube_free(sum.as_mut_ptr());
+                sift_scube_free(&raw mut sum);
                 return st;
             }
-            *out = sum.assume_init();
+            *out = sum;
         }
         *has_out = (*out).row_count > 0;
         SiftStatus::Ok

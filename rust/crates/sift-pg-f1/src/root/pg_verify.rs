@@ -540,12 +540,12 @@ pub(super) unsafe fn vfy_heap_cb(
                 return pg_corrupt(cv.index, &msg);
             }
         };
-        let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-        let _r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index, p1: cv.rel, p2: tid_p, p3: values, p4: isnull, p5: row.as_mut_ptr(), p6: hc.tmp).try_run()?;
+        let mut row = SiftColRowC::default();
+        let _r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index, p1: cv.rel, p2: tid_p, p3: values, p4: isnull, p5: &raw mut row, p6: hc.tmp).try_run()?;
         let mut heap_rh = RowHashC::default();
         vfy_row_hash_impl(
             cv.schema,
-            row.as_ptr().cast(),
+            (&raw const row).cast(),
             key,
             ptr::null(),
             &mut heap_rh,

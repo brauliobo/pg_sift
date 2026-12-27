@@ -298,9 +298,7 @@ pub(crate) unsafe fn scube_read_header_inner(
         }
         let mut flags = 0u16;
         let st = sift_f2a_bytes_read(s, off, 2, ptr::from_mut(&mut flags).cast::<c_void>(), err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         if (flags & SIFT_SCUBE_COMPACT) != 0 {
             if (flags & !SIFT_SCUBE_KNOWN) != 0 || (flags & SIFT_SCUBE_LZ4) != 0 {
                 return Ok(false);

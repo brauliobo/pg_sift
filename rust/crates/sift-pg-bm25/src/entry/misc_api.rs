@@ -22,23 +22,14 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_AND;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_FUZZY;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_NOT;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_OR;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_PHRASE;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_PREFIX;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_REGEX;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_TERM;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_WILDCARD;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -76,7 +67,7 @@ unsafe fn pg_index_key_info(
     attnames_cap: c_int,
 ) -> c_int {
     let mut a = crate::index_access::host::system::Bm25aCall::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     a.i[0] = 4;
     a.i[1] = i64::from(attnames_cap);
     a.p[0] = index.cast();
@@ -210,7 +201,7 @@ pub unsafe fn sift_estimate_cached_src(
         let mut key_copy: *mut u8 = ptr::null_mut();
         if let Some(k) = key_opt {
             let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = pg_alloc(
                 pg_mcxt_current(),
                 key_len.max(1),
@@ -285,7 +276,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
                 let rname = core::ffi::CStr::from_ptr(relname)
                     .to_str()
                     .unwrap_or("sift");
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 eb.status = SiftStatus::ErrHostPropagate as u32;
                 eb.arg0 = 0x0308_0082; // ERRCODE_INVALID_PARAMETER_VALUE (22023)
                 let msg = format!(

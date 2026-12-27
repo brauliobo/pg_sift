@@ -169,12 +169,12 @@ unsafe fn colw_ovf_rows_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         ptr::write_bytes(out, 0, sel.nwords as usize);
-        let mut z: SiftColZoneC = core::mem::zeroed();
+        let mut z = SiftColZoneC::default();
         host_result!(sift_rs_col_zone(unit, col, &mut z))?;
         if !z.has_ovf {
             return Ok(());
         }
-        let mut v: SiftColVecC = core::mem::zeroed();
+        let mut v = SiftColVecC::default();
         host_result!(sift_rs_col_read(unit, col, ptr::null(), &mut v))?;
         if !v.ovf.is_null() {
             for w in 0..(sel.nwords as usize) {
@@ -350,7 +350,7 @@ unsafe fn colw_prune_impl(
         let mut nsb: u32 = 0;
         cseg_meta(seg, &mut schema, &mut nsb);
         let prune = |pred: &SiftColPredC, bits: *mut u64| {
-            let mut test: SiftCTestC = core::mem::zeroed();
+            let mut test = SiftCTestC::default();
             let col = (*schema).cols.add(pred.col as usize);
             host_result!(ctest_make_try(col, ptr::null_mut(), pred, &mut test))?;
             host_result!(cseg_prune_try(seg, pred.col, &test, bits, 0, nsb))

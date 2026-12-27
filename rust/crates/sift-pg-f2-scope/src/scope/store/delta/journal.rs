@@ -62,7 +62,7 @@ fn decode_dj_payload_palloc(
         let raw_len = hdr.raw_len as usize;
         let raw_ptr = host_palloc(raw_len, false)?.cast::<u8>();
         let hdr_sz = size_of::<CScopeDeltaJournalHdr>() as u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (hdr.flags & (SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
             let is_zstd = (hdr.flags & SIFT_SCOPE_DJ_ZSTD) != 0;
             let alg = if is_zstd {
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         let raw_slice = slice::from_raw_parts(raw, raw_len as usize);
         let mut comp_vec: Vec<u8> = Vec::new();
         let mut comp_flag = 0u16;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let has_zstd = sift_host_colz_available(SIFT_CC_ALG_ZSTD);
         let has_lz4 = !has_zstd && sift_host_colz_available(SIFT_CC_ALG_LZ4);
         if has_zstd || has_lz4 {

@@ -153,7 +153,7 @@ pub fn store_update_rs(
         };
         let mut edir: *mut u8 = ptr::null_mut();
         let mut eold: *mut CSiftSegEntry = ptr::null_mut();
-        let mut echain: CSiftDirChain = core::mem::zeroed();
+        let mut echain = CSiftDirChain::default();
         let mut erel: *mut CSiftExtent = ptr::null_mut();
         let cleanup_scratch = |parts: &mut CSiftDirParts,
                                edir: *mut u8,

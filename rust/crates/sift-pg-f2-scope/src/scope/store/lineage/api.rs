@@ -25,7 +25,6 @@ use crate::scope::store::refresh::parts::{
     sift_rs_f2b_refresh_parts,
 };
 use core::ffi::{c_char, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
@@ -214,12 +213,12 @@ pub(crate) unsafe fn sift_f2s_validate_one(
     mr: *const c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
-    let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
+    let mut ret_val = CSiftManifestScopeRef::default();
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_validate_one(heap, rel, store, base, mr, snap, ret_val.as_mut_ptr(), eb)
+            sift_rs_f2b_validate_one(heap, rel, store, base, mr, snap, &raw mut ret_val, eb)
         });
-        ret_val.assume_init()
+        ret_val
     }
 }
 pub unsafe fn sift_f2s_lineage_fold_add(

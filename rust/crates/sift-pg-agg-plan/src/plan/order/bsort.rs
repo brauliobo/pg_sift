@@ -3,7 +3,6 @@ use super::bsort_merge::{
     bsort_try_prune_bound,
 };
 use super::bsort_sort::bsort_sort_in_memory;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 use crate::c::sift_host_buffile_close;
 use crate::hooks::check_status;

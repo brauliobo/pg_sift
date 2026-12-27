@@ -17,7 +17,7 @@ pub(super) unsafe fn build_summary_parts(
         let mut maps: CScopeMapMeasures = core::mem::zeroed();
         let mut lists: CSiftScopeListMeasures = core::mem::zeroed();
         let mut spec: CScopeBuildSpec = core::mem::zeroed();
-        let mut dim_plan: CScopeDimPlan = core::mem::zeroed();
+        let mut dim_plan = CScopeDimPlan::default();
         let mut out = [0u64; 185];
         let started = sift_pg_w6a_maint_step_bytes();
         if !sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started) {
@@ -145,7 +145,7 @@ pub(super) unsafe fn build_summary_parts(
             return core::mem::zeroed();
         }
         let mut rbudget: CScopeRefreshBudget = core::mem::zeroed();
-        let mut output: SiftScopeWriteC = core::mem::zeroed();
+        let mut output = SiftScopeWriteC::default();
         output.append = sift_f2s_obj_append as *const c_void;
         output.arg = out.as_mut_ptr().cast();
         output.borrow = copy_handoff as *const c_void;
@@ -225,7 +225,7 @@ pub(super) unsafe fn build_storage_summary(
         scan.store = store.cast();
         scan.cfg = core::ptr::from_mut(cfg).cast();
         scan.snap = snap;
-        let mut envelope: CMemTracker = core::mem::zeroed();
+        let mut envelope = CMemTracker::default();
         let load_pairs = pairs.is_null();
         let cur = sift_host_current_mcxt();
         pg_rs_call(storage.base.cast(), |eb| {
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
     unsafe {
         let storage = &*storage_ptr;
         let (cx, old) = mcxt_create_switch(storage.summaries.cast(), c"sift scope summary", false);
-        let mut mem: CMemTracker = core::mem::zeroed();
+        let mut mem = CMemTracker::default();
         let mut cfg: CScopeCfgFull = ptr::read(base);
         let prog = !sift_pg_w6b_progress_in_build();
         sift_pg_w6b_mem_init_maint(&mut mem, c"scope_build".as_ptr(), cx.cast());

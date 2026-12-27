@@ -198,7 +198,7 @@ pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64)
         if !bs.scanned || bs.is_worker {
             return;
         }
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = build_progress_write_rs(
             bs.scanned,
             bs.is_worker,
@@ -219,7 +219,7 @@ unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
         if total == 0 {
             return;
         }
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = build_progress_merge_rs(done, total, false, &mut eb);
         if st != sift_abi::SiftStatus::Ok {
             crate::host::pg_raise_err(st, &eb);

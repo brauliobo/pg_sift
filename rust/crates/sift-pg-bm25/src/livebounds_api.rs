@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
             return false;
         }
         let mut l2 = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_live2(seg, &mut l2, &mut eb);
         check_r3(st, &eb);
         if !(*l2).bounds_loaded {
@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_seg_apply_live_bounds(
             return false;
         }
         let mut l2 = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_live2(seg, &mut l2, &mut eb);
         check_r3(st, &eb);
         sift_rs_live2_apply_bounds(
@@ -510,7 +510,7 @@ unsafe extern "C" fn bound_term_cb(
         (*bs).pc = seg_post_open_local((*bs).seg, info, (*bs).termcx);
         (*bs).gb = sift_post_bounds((*bs).pc, &raw mut (*bs).ngb);
         (*bs).cur = sift_post_cursor((*bs).pc);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_lb_term(
                 (*bs).sess,
@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         let mut h = CSiftLive2HeaderData::default();
         let mut bh = CSiftLive2BoundsHdr::default();
         let mut has_bh = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
         check_r3(
             pg_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),

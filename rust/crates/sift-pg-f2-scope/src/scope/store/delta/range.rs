@@ -46,7 +46,7 @@ fn range_fill_dsets(
         };
         let mut cand = CubeBuf::zeroed();
         let mut have_cand = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let months = distinct_candidate_months(w_dlo, w_dhi);
         for &mo in &months {
             let mut c = CubeBuf::zeroed();

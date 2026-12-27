@@ -104,9 +104,7 @@ unsafe fn spill_next_rec(
 ) -> Result<Option<(u64, u32)>, SiftStatus> {
     let (mut hash, mut len, mut got) = (0u64, 0u32, false);
     let st = unsafe { sift_r3_th_spill_get(sp, p, &mut hash, buf, cap, &mut len, &mut got, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(got.then_some((hash, len)))
 }
 #[allow(clippy::too_many_arguments)]

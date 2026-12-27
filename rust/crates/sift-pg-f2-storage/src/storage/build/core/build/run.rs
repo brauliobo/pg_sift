@@ -121,7 +121,7 @@ pub(super) fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError>
         if *b_nended(b) == *b_capended(b) {
             let cap = (*b_capended(b) * 2).max(256);
             let bytes = (cap as usize) * core::mem::size_of::<CPendDelRec>();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = if !(*b_ended(b)).is_null() {
                 let q = sift_host_realloc((*b_ended(b)).cast(), ptr::null_mut(), bytes, &mut eb);
                 if q.is_null() {
@@ -258,7 +258,7 @@ pub(super) unsafe fn build_ranges(
             return Ok(());
         }
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let sample_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_bs_allocset_create_try(b.cx(), c"sift f2 build sample".as_ptr(), output, eb)
         })?;
@@ -376,7 +376,7 @@ pub(super) unsafe fn build_ranges(
                 })?;
                 let old_sz = core::mem::size_of::<CBuildRange>();
                 let new_sz = (*b.ranges() as usize) * old_sz;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let new_splits = sift_host_realloc(
                     (*b.splits()).cast_mut().cast(),
                     ptr::null_mut(),
@@ -411,7 +411,7 @@ pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
             if unwind {
                 sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_r3_f2_build_abort_ranged(b_raw.cast(), &mut eb);
             let _ = sift_r3_f2_build_drop(b_raw.cast(), unwind, &mut eb);
         }

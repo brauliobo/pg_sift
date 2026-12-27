@@ -230,7 +230,7 @@ fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
         let (count, mut run) = (set.written, set.width as u64);
         while run < count {
             let (src, mut new_fd) = (set.file, -1i32);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_ks_drop_file_open_try(&mut new_fd, &mut eb);
             if st != SiftStatus::Ok {
                 sift_ks_drop_file_close(src);
@@ -292,7 +292,7 @@ fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
                 last = heapoid;
                 sift_drop_stats.unique_heaps.fetch_add(1, Ordering::Relaxed);
                 let mut cleaned = false;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_ks_drop_unused_for_heap_try(heapoid, &mut cleaned, &mut eb);
                 if st != SiftStatus::Ok {
                     set.close_file();

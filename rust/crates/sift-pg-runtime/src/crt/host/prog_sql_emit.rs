@@ -551,9 +551,7 @@ unsafe fn row_visible(
         let st = super::return_value(&mut ok, |result| {
             pg::sift_crt_pg_row_visible(u64::from(r.rel), u64::from(r.file), result, err)
         });
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         if !ok {
             return Ok(false);
         }

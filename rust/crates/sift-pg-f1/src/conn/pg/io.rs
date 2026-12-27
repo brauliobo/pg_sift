@@ -181,7 +181,7 @@ pub(crate) unsafe fn journal_make(
     unsafe {
         let mut log_p = col_log_impl(index, true)?;
         if log_p.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_host_st(sift_rs_col_log_create(index, &mut eb), &eb)?;
             log_p = col_log_impl(index, true)?;
         }
@@ -220,7 +220,7 @@ pub(crate) unsafe fn journal_make(
         } else {
             SIFT_COL_FORMAT_V43
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_host_st(tomb_set_format_rs(index, fmt, &mut eb), &eb)?;
         let _rinv =
             pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 3, p0: index).try_run()?;
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_conn_build_children(
             let mut v = conn_children_vec(origin)?;
             if v.is_empty() {
                 let mut swap = 0u32;
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 check_host_st(
                     sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2),
                     &eb2,
@@ -722,7 +722,7 @@ pub(crate) unsafe fn peek_keys(
     let mut k = CSiftTombKeys::default();
     let mut n = 0u64;
     let mut cov = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k, &mut n, &mut cov, &mut eb) };
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap) };

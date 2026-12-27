@@ -40,7 +40,7 @@ pub(super) fn build_str_codec(
                 pad: 0,
             };
             sb_init(&mut table)?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_fsst_put_table_try(&mut table, t, &mut eb);
             if st != SiftStatus::Ok {
                 sb_free(&mut table);
@@ -86,7 +86,7 @@ pub(super) fn build_str_codec(
             if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
                 let mut cb = ptr::null_mut();
                 let mut cdict = ptr::null_mut();
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st =
                     sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen, &mut cb, &mut cdict, &mut eb);
                 if st != SiftStatus::Ok {
@@ -157,7 +157,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
     n: c_int,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let old = sift_r3_mcxt_current();
         let (tmp, sc_cx) = crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
             old,
@@ -411,9 +411,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     &mut eb,
                 );
                 drop(sdicts_owned);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 sc.has_preagg_plan = has_plan;
             }
             build_dictsec(sc, f, tier)?;

@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         let saved = sift_f2c_current_mem_ctx().cast::<c_void>();
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg certified lookup".as_ptr());
         MemoryContextSwitchTo(cx.cast());
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
+        let mut hdr = CDerivedListHdr::default();
         let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
         let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
@@ -485,7 +485,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let saved = sift_f2c_current_mem_ctx().cast::<c_void>();
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg lookup stamp".as_ptr());
         MemoryContextSwitchTo(cx.cast());
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
+        let mut hdr = CDerivedListHdr::default();
         let mut part = ptr::null_mut();
         let where_str = read_list_hdr(index, &(*old).part, &mut hdr, &mut part);
         let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();

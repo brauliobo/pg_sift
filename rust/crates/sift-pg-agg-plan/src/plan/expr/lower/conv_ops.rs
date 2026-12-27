@@ -1,8 +1,6 @@
 use super::conv::ConvCtx;
 use super::string_lowering::value_type_of;
-use super::{
-    CVxArgs, VXO_DATE_COERCED, VXO_TEXT_CONST, VXO_UNWRAP_CONST, VXO_ZONE_RESOLVE, cstr_opt, vx_op,
-};
+use super::{ExprArgs, VexprHostOp, cstr_opt, vx_op};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::vexpr_plan::{
@@ -13,10 +11,10 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 use sift_pg_agg_exec::vexpr::types::SVX_IN;
 impl ConvCtx {
-    pub fn op_node(
+    pub(super) fn op_node(
         &mut self,
         _e: *const c_void,
-        info: &CVxArgs,
+        info: &ExprArgs,
         distinct: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         unsafe {
@@ -49,19 +47,19 @@ impl ConvCtx {
                     BinaryPlan::Reject => false,
                 };
                 if is_num && { (*a).r#type == SVEC_DATUM || (*b).r#type == SVEC_DATUM } {
-                    let mut ul = CVxArgs {
+                    let mut ul = ExprArgs {
                         ptr_a: l.cast_mut(),
-                        ..CVxArgs::default()
+                        ..ExprArgs::default()
                     };
-                    vx_op(VXO_UNWRAP_CONST, &mut ul)?;
+                    vx_op(VexprHostOp::UnwrapConst, &mut ul)?;
                     if ul.flag_a {
                         a = self.numeric_datum(ul.u64_a, ul.flag_b)?;
                     }
-                    let mut ur = CVxArgs {
+                    let mut ur = ExprArgs {
                         ptr_a: r.cast_mut(),
-                        ..CVxArgs::default()
+                        ..ExprArgs::default()
                     };
-                    vx_op(VXO_UNWRAP_CONST, &mut ur)?;
+                    vx_op(VexprHostOp::UnwrapConst, &mut ur)?;
                     if ur.flag_a {
                         b = self.numeric_datum(ur.u64_a, ur.flag_b)?;
                     }
@@ -120,34 +118,24 @@ impl ConvCtx {
             return Ok(ptr::null_mut());
         }
         let wnode = self.list_nth(args, 0)?;
-        let mut wk = CVxArgs {
-            ptr_a: wnode.cast_mut(),
-            ..CVxArgs::default()
-        };
-        vx_op(VXO_TEXT_CONST, &mut wk)?;
-        if !wk.flag_a {
+        let Some(word_ptr) = super::text_const(wnode)? else {
             return Ok(ptr::null_mut());
-        }
+        };
         let mut exp_zone = ptr::null_mut();
         let mut utc = false;
         let has_tz = trunc && nargs == 3;
         if has_tz {
             let tznode = self.list_nth(args, 2)?;
-            let mut tk = CVxArgs {
-                ptr_a: tznode.cast_mut(),
-                ..CVxArgs::default()
-            };
-            vx_op(VXO_TEXT_CONST, &mut tk)?;
-            if !tk.flag_a {
+            let Some(zone) = super::text_const(tznode)? else {
                 return Ok(ptr::null_mut());
-            }
-            let mut za = CVxArgs {
-                ptr_a: self.keep.cast(),
-                str_a: tk.str_a,
-                flag_a: true,
-                ..CVxArgs::default()
             };
-            vx_op(VXO_ZONE_RESOLVE, &mut za)?;
+            let mut za = ExprArgs {
+                ptr_a: self.keep.cast(),
+                str_a: zone,
+                flag_a: true,
+                ..ExprArgs::default()
+            };
+            vx_op(VexprHostOp::ZoneResolve, &mut za)?;
             if !za.flag_b {
                 return Ok(ptr::null_mut());
             }
@@ -155,13 +143,13 @@ impl ConvCtx {
             exp_zone = za.ptr_b;
         }
         let arg1 = self.list_nth(args, 1)?;
-        let mut dc = CVxArgs {
+        let mut dc = ExprArgs {
             ptr_a: arg1.cast_mut(),
             flag_a: trunc && !has_tz,
-            ..CVxArgs::default()
+            ..ExprArgs::default()
         };
-        vx_op(VXO_DATE_COERCED, &mut dc)?;
-        let word = unsafe { cstr_opt(wk.str_a) }.unwrap_or("");
+        vx_op(VexprHostOp::DateCoerced, &mut dc)?;
+        let word = unsafe { cstr_opt(word_ptr) }.unwrap_or("");
         let Some(plan) = plan_calendar(word, trunc, dc.u32_a, !exp_zone.is_null(), utc) else {
             return Ok(ptr::null_mut());
         };
@@ -185,22 +173,22 @@ impl ConvCtx {
             nr.flags |= VEXPR_FLAG_EXPLICIT_TZ;
         } else if plan.use_session_zone {
             if self.zone.is_null() {
-                let mut za = CVxArgs {
+                let mut za = ExprArgs {
                     ptr_a: self.keep.cast(),
                     flag_a: false,
-                    ..CVxArgs::default()
+                    ..ExprArgs::default()
                 };
-                vx_op(VXO_ZONE_RESOLVE, &mut za)?;
+                vx_op(VexprHostOp::ZoneResolve, &mut za)?;
                 self.zone = za.ptr_b;
             }
             nr.zone = self.zone;
         }
         Ok(n)
     }
-    pub fn any_node(
+    pub(super) fn any_node(
         &mut self,
         e: *const c_void,
-        info: &CVxArgs,
+        info: &ExprArgs,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         let Some(op_name) = (unsafe { cstr_opt(info.str_a) }) else {
             return Ok(ptr::null_mut());
@@ -230,10 +218,10 @@ impl ConvCtx {
         }
         Ok(out)
     }
-    pub fn func_node(
+    pub(super) fn func_node(
         &mut self,
         e: *const c_void,
-        info: &CVxArgs,
+        info: &ExprArgs,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         unsafe {
             let Some(name) = cstr_opt(info.str_a) else {

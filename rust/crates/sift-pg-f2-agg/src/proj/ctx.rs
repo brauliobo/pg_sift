@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_pg_proj_ctx_choose_env(
         let store = (*h).store;
         let ce = cbs_ext();
         let mut icr = SiftF2AsPgReq::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_f2as_index_cost(&mut icr, &mut eb);
         {
             cost_out.seq_page = ce.f64s[0];

@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
 }
 pub(crate) unsafe extern "C" fn sift_cpg_mnt_repair_gate_cb(g: c_int) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { pg::raw::repair_gate(i64::from(g), &mut eb).0 };
 }
 pub(crate) unsafe extern "C" fn sift_cpg_mnt_leaves_unit_cb(
@@ -562,7 +562,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_leaves_unit_cb(
     for c_idx in 0..ncols {
         let mut cc = unsafe { core::mem::zeroed() };
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if unsafe {
             sift_rs_cunit_chunk(&v, c_idx as c_int, &mut cc, &mut ok, &mut eb) == SiftStatus::Ok
                 && ok

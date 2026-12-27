@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
         let rlen_u = rlen as usize;
         let bound = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen_u).max(rlen_u);
         let (e, cap_ref, buf_ref) = (&mut *ent, &mut *comp_cap, &mut *comp_buf);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         crate::scope::store::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, bound)?;
         let mut clen = 0usize;
         let zst =

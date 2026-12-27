@@ -26,7 +26,7 @@ use crate::f2::storage::build::scan::{
 };
 use crate::f2::storage::col_delta::srv_scan::{sift_cdi_map_granule, sift_cdi_map_patch};
 use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, scope_free};
+use crate::f2::storage::common::{pg_alloc_cur, scope_free};
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_is_dir;
 use crate::f2::storage::l0::ops::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
@@ -36,7 +36,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::scan_algo::{
     active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask,
     extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
@@ -467,13 +467,11 @@ pub(crate) unsafe fn load_decode_payload(
         if !gm.is_null() {
             if defer {
                 if payload_tids {
-                    let mut reb = SiftErrBuf::zeroed();
+                    let mut reb = SiftErrBuf::default();
                     let st = crate::guard::run_ffi(&mut reb, || {
                         sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)
                     });
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &reb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &reb)?;
                 }
                 hit = gran_remaps(gm) && !px.is_null();
             } else {

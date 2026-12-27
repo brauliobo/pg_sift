@@ -1,9 +1,9 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
 use crate::f2::storage::abi::structs::CSiftL0Flush;
-use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
@@ -101,11 +101,9 @@ pub unsafe fn sift_rs_l0_dir_release(
     anchor: u32,
     follow_draining: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_l0_dir_release_try(io, anchor, follow_draining, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
@@ -118,20 +116,16 @@ pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::S
         let old_dir = fl.old_dir;
         let active_dir = fl.active_dir;
         let repl = fl.replacement;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_l0_dir_release_try(io, old_dir, true, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        let mut eb2 = SiftErrBuf::zeroed();
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let mut eb2 = SiftErrBuf::default();
         let st2 = if repl == INVALID_BLOCK_NUMBER {
             sift_f2d_l0_dir_release_try(io, active_dir, false, &mut eb2)
         } else {
             sift_f2d_l0_io_release_one_try(io, active_dir, &mut eb2)
         };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb2));
-        }
+        sift_pg_base::pg::error::check_status(st2, &eb2)?;
         Ok(())
     }
 }
@@ -228,11 +222,9 @@ pub unsafe fn sift_rs_uniq_filter_begin(
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub unsafe fn sift_rs_uniq_filter_add_cols(
@@ -244,11 +236,9 @@ pub unsafe fn sift_rs_uniq_filter_add_cols(
     if b.is_null() || nrows == 0 {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2d_uniq_filter_add_cols_try(b, cols, ncols, nrows, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 #[unsafe(no_mangle)]

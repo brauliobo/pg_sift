@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_granule_encode_buf(
     inp: *const c_void,
 ) -> CGranuleDesc {
     unsafe {
-        let init = MaybeUninit::<CGranuleDesc>::zeroed().assume_init();
+        let init = CGranuleDesc::default();
         gran_ret(ptr::null_mut(), init, |go, eb| {
             sift_rs_granule_encode_buf(o.cast(), inp.cast(), go, eb)
         })

@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                     sift_rs_f2b_handoff_rewrite_mpost(sw, old_ptr, plan_ptr, err)
                 }
                 SEC_SCOPE_ABSORBED => {
-                    let mut a: SiftScopeAbsorbedC = core::mem::zeroed();
+                    let mut a = SiftScopeAbsorbedC::default();
                     let mut r1 =
                         sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut a, err);
                     if r1 == SiftStatus::Ok {
@@ -685,7 +685,7 @@ unsafe fn rewrite_topk_section(
                 for item in e.iter_mut().take(ne as usize) {
                     item.gidx = *plan.remap.add(item.gidx as usize);
                 }
-                let mut h: SiftTopKHeapC = core::mem::zeroed();
+                let mut h = SiftTopKHeapC::default();
                 h.n = ne;
                 h.e = e.as_mut_ptr();
                 let mut written = 0u32;

@@ -45,19 +45,19 @@ pub(super) unsafe fn collect_granule_contrib(
         let outr = &mut *out;
         if !outr.dual_excl && sliced {
             let mut sl_ok = false;
-            let mut sl_cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut sl_cube = SiftScopeCubeAccC::default();
             crate::check_status(sift_f2a_scope_slice_cube_needs(
                 old,
                 gref.slice_id,
                 true,
                 true,
-                sl_cube.as_mut_ptr(),
+                &raw mut sl_cube,
                 &mut sl_ok,
                 err,
             ))?;
             if sl_ok {
                 sift_scube_free(&mut outr.all);
-                outr.all = sl_cube.assume_init();
+                outr.all = sl_cube;
                 if !outr.has_time || !outr.all.has_time {
                     return Ok(true);
                 }
@@ -123,9 +123,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 mst = sift_rs_f2a_smonth_from_days(&mut outr.months, outr.shape, gc.days, err);
             }
             sift_f2a_mcxt_delete(gran_cx);
-            if !mst.is_ok() {
-                return Err(mst);
-            }
+            mst.into_result()?;
             return Ok(true);
         }
         if !has_rows_cb {
@@ -226,9 +224,7 @@ pub(super) unsafe fn collect_granule_contrib(
             }
         }
         sift_f2a_mcxt_delete(gran_cx);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        status.into_result()?;
         Ok(ok)
     }
 }

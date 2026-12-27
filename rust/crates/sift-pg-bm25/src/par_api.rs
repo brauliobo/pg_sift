@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
     unsafe {
         let slot = par_attach_raw(par);
         if slot >= par_nslots((*par).sh) {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = set_err(
                 &mut eb,
                 SiftStatus::ErrInvariant,
@@ -182,7 +182,7 @@ pub unsafe fn sift_par_claim_wbuf(par: *mut CSiftPar) -> bool {
     unsafe { par_claim_wbuf_raw(par) }
 }
 pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         let sbbytes = ((*f).nsb as usize) * size_of::<CSiftFilterSB>();
         let rowbytes = ((*f).nrow as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
@@ -230,7 +230,7 @@ pub unsafe fn sift_par_filter_attach(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftFilter {
     let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         check_r3(
             pg_alloc(
@@ -263,7 +263,7 @@ pub unsafe fn sift_par_filter_attach(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSiftParHit, n: i64) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if (*par).slot == LATE {
             SiftStatus::Ok
         } else {
@@ -412,9 +412,7 @@ unsafe fn par_src_refill(
                 &mut n,
                 eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             src.n = i64::from(n);
             src.buf = self_buf;
             src.pos = 0;

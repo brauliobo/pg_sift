@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 err,
             );
         }
-        let mut eb_close = SiftErrBuf::zeroed();
+        let mut eb_close = SiftErrBuf::default();
         let _ = sift_rs_f2a_mpost_close(acc, &mut eb_close);
         free_job_tmp(srcs, metas);
         crate::try_status!(status);
@@ -427,7 +427,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                     Err(st) => status = st,
                                 }
                             }
-                            let mut eb_tp = SiftErrBuf::zeroed();
+                            let mut eb_tp = SiftErrBuf::default();
                             let _ = sift_f2a_scpool_close(
                                 tmp_pool.as_mut_ptr().cast(),
                                 false,
@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                             );
                         }
                     }
-                    let mut eb_ac = SiftErrBuf::zeroed();
+                    let mut eb_ac = SiftErrBuf::default();
                     let _ = sift_rs_f2a_mpost_close(acc, &mut eb_ac);
                 }
             }
@@ -444,7 +444,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         if status.is_ok() && ok && w.nparts > 0 {
             status = sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec, err);
         }
-        let mut eb_close = SiftErrBuf::zeroed();
+        let mut eb_close = SiftErrBuf::default();
         let _ = sift_rs_f2a_mpost_mw_close(w, &mut eb_close);
         crate::try_status!(status);
         *ok_out = ok;

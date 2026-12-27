@@ -1,6 +1,6 @@
 /// C-ABI mirror of `SiftTermInfo` in `src/bm25/dict/dict.h` (80 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftTermInfo {
     pub df: u32,
     pub ldf: u32,
@@ -46,11 +46,9 @@ pub struct SiftBm25 {
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_codec::kernels::bits_of;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_LIST_BLOCK;
 use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels};
 pub const SIFT_LIST_SLICE: u32 = 16;
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
 pub use sift_pg_core::bm25::simd::SIFT_GROUP_PAGES;
 pub const SIFT_LIST_OB_MAX: u32 = 9;

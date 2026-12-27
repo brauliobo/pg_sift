@@ -671,13 +671,13 @@ pub unsafe fn sift_derived_list_refs_match(
         } else {
             0
         };
-        let mut it = MaybeUninit::<SiftDepsRefIter>::zeroed();
+        let mut it = SiftDepsRefIter::default();
         if !(*dlp).deps_v2_slots.is_null() {
             let pooled = !(*dlp).deps_v2_hdr.is_null()
                 && ((*(*dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
             let sl = &*(*dlp).deps_v2_slots.add(g as usize);
             sift_deps_ref_iter_init(
-                it.as_mut_ptr(),
+                &raw mut it,
                 (*dlp).deps_v2_data.add(sl.refs_off as usize).cast(),
                 sl.refs_len,
                 pooled,
@@ -689,7 +689,7 @@ pub unsafe fn sift_derived_list_refs_match(
         } else {
             let sp = *(*dlp).refs.add(g as usize);
             sift_deps_ref_iter_init(
-                it.as_mut_ptr(),
+                &raw mut it,
                 (*dlp)
                     .ref_data
                     .add((sp.off as usize) + (refs_off as usize))
@@ -702,7 +702,7 @@ pub unsafe fn sift_derived_list_refs_match(
                 ptr::null(),
             );
         }
-        let itr = it.assume_init_mut();
+        let itr = &mut it;
         if sift_host_lookup_cache_has_entity_idx(cache.cast()) {
             let (fks_pg, nfks, pref_corrupt) = {
                 let rlen = (itr.end as usize).saturating_sub(itr.ptr as usize);
@@ -739,9 +739,9 @@ pub unsafe fn sift_derived_list_refs_match(
             }
             sift_pg_base::guard::free_opt(fks_pg);
         }
-        let mut rec = MaybeUninit::<SiftDepsRefRec>::zeroed();
-        while sift_deps_ref_iter_next(itr, rec.as_mut_ptr(), &mut corrupt) {
-            let rr = rec.assume_init_ref();
+        let mut rec = SiftDepsRefRec::default();
+        while sift_deps_ref_iter_next(itr, &raw mut rec, &mut corrupt) {
+            let rr = &rec;
             if rr.key_len[0] == u32::MAX
                 || ((rr.key_len[1] == u32::MAX) != (dh.lk_key_attnum[1] == 0))
             {
@@ -768,7 +768,7 @@ pub unsafe fn sift_derived_list_refs_match(
             if !sift_derived_cache_entity(cache, rr.fk, (&raw mut attr).cast()) {
                 return false;
             }
-            let mut scratch = MaybeUninit::<CDerivedLookupEntry>::zeroed();
+            let mut scratch = CDerivedLookupEntry::default();
             let mut entry: *mut CDerivedLookupEntry = ptr::null_mut();
             if !attr.is_null() {
                 key.p[0] = attr.add(1).cast::<c_char>();
@@ -779,7 +779,7 @@ pub unsafe fn sift_derived_list_refs_match(
                         continue;
                     }
                 }
-                entry = sift_derived_cache_probe(cache, &key, scratch.as_mut_ptr());
+                entry = sift_derived_cache_probe(cache, &key, &raw mut scratch);
                 if !entry.is_null() && (*entry).invalid {
                     return false;
                 }

@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
         let (nseg, seg_arr, mut pstream) = ((*sp).nseg, (*sp).seg, (*sp).pstream);
         let mut n = 0u32;
         let mut buf = [0u64; 128];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while n < max && pstream < nseg {
             let c = &mut *seg_arr.add(pstream as usize);
             if c.ps.is_null() {

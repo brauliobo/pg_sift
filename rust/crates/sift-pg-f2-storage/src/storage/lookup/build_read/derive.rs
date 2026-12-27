@@ -15,7 +15,7 @@ use crate::guard::opt_slice;
 use crate::host::{SiftColIn, SiftDictEnc};
 use crate::host::{sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash};
 use core::ffi::{c_char, c_int};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
@@ -171,7 +171,7 @@ pub(super) unsafe fn derive_granule(
             let alloc_n = (n as usize).max(1);
             code_arr[i] = host_alloc_bytes(alloc_n * size_of::<u32>(), true).cast::<u32>();
             null_arr[i] = host_alloc_bytes(alloc_n, false).cast::<bool>();
-            let mut col = MaybeUninit::<SiftColIn>::zeroed().assume_init();
+            let mut col = SiftColIn::default();
             col.kind = SIFT_CELL_STR;
             col.group1 = (*b).h.list_group1 as u16;
             col.dcode = code_arr[i];
@@ -238,13 +238,13 @@ pub(super) unsafe fn derive_granule(
                         &mut key.len[i + 1],
                     );
                 }
-                let mut scratch = MaybeUninit::<CDerivedLookupEntry>::zeroed();
+                let mut scratch = CDerivedLookupEntry::default();
                 let mut entry: *mut CDerivedLookupEntry = ptr::null_mut();
                 if !key.p[0].is_null()
                     && !key.p[1].is_null()
                     && (!meta.has_key1 || !key.p[2].is_null())
                 {
-                    entry = sift_derived_cache_probe(c, &key, scratch.as_mut_ptr());
+                    entry = sift_derived_cache_probe(c, &key, &raw mut scratch);
                 }
                 if !entry.is_null() && (*entry).invalid {
                     return false;
@@ -257,7 +257,7 @@ pub(super) unsafe fn derive_granule(
                 {
                     remember_ref(b, g, refs, *(*fk).i.add(row), &key, entry);
                 }
-                if !bypass && !entry.is_null() && entry != scratch.as_mut_ptr() {
+                if !bypass && !entry.is_null() && entry != (&raw mut scratch) {
                     if (*entry).dict_gen != (*b).part_id {
                         for i in 0..n_out {
                             let o = (*entry).out[i];

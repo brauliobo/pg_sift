@@ -47,7 +47,7 @@ pub struct CHearWant {
 }
 /// C-ABI mirror of `HearPlan` in `src/col/ffi.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CHearPlan {
     pub make: *mut c_void,
     pub enable: *mut c_void,
@@ -459,7 +459,7 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
             let iname = CStr::from_ptr(sift_r3_th_rel_name(index)).to_string_lossy();
             let what_s = CStr::from_ptr(what).to_string_lossy();
             let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st =
             sift_r3_th_lock_not_avail(
                     msg.as_ptr().cast(),

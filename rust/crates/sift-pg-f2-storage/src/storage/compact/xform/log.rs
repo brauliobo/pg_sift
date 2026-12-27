@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
     CCrcSecInput, CExtent, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_meta_upgrade_minor_try,
 };
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
-use crate::f2::storage::common::{compact_visit, err_from_buf, invalid_err};
+use crate::f2::storage::common::{compact_visit, invalid_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
     note_full_sort, note_root_read, note_root_write, open_part_try, part_blocks_raw_try,
@@ -25,7 +25,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft::{
     draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
@@ -516,9 +516,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 SIFT_F23_TRANSFORM_LOG,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if any_col_lineage {
                 let st = sift_f2d_meta_upgrade_minor_try(
                     rel,
@@ -526,9 +524,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     SIFT_F25_COL_LINEAGE_DIGEST,
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             let new_out_c: Vec<CSiftTransformOutEntry> = new_out_r
                 .iter()

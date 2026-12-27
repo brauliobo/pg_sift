@@ -319,7 +319,7 @@ pub unsafe fn sift_daymask_open(
                 ptr::null()
             }
             Err(e) => {
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut eb = sift_abi::SiftErrBuf::default();
                 e.write_to_buf(&mut eb);
                 daymask_err_cstr(eb.msg_str())
             }
@@ -334,7 +334,7 @@ pub unsafe fn sift_daymask_verify(blob: *const c_void, len: u64, ngranules: u32)
     match Daymask::verify(bytes, ngranules) {
         Ok(_) => ptr::null(),
         Err(e) => {
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let mut eb = sift_abi::SiftErrBuf::default();
             e.write_to_buf(&mut eb);
             daymask_err_cstr(eb.msg_str())
         }

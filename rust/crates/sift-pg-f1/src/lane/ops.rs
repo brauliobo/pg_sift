@@ -1,10 +1,9 @@
 pub(crate) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::host::sift_warn_due;
     pub(crate) use crate::lane::lane::{
         CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page, sift_lane_npages,
-        sift_lane_swap_active, sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains,
+        sift_lane_swap_active, sift_rs_f1_lane_blocks,
     };
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_alloc_page};
     pub(crate) use crate::store::host::{

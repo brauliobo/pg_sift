@@ -6,7 +6,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_LIST,
     sift_r3_mcxt_current, sift_r3_mcxt_switch,
 };
-use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::granule::core::{
     exc_payload_one, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes, sift_rs_granule_f8,
     sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tags,
@@ -40,7 +40,7 @@ fn decode_column(
 ) -> Result<DecodedCol, SiftError> {
     unsafe {
         let mut len: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_rs_granule_chunk_len(v, pc, &mut len)?;
         let lcap = len.max(1) as usize;
         let mut d = DecodedCol {
@@ -64,9 +64,7 @@ fn decode_column(
             let st = sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_rs_granule_ints(v, pc, iv.as_mut_ptr(), d.nv.as_mut_ptr())
             });
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let m = (to - from).max(1) as usize;
             d.sv = vec![
                 CStrCell {
@@ -121,17 +119,13 @@ fn decode_column(
                     sift_rs_granule_ints(v, pc, d.iv.as_mut_ptr(), d.nv.as_mut_ptr())
                 })
             };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         } else if kind == SIFT_CELL_F8 as c_int {
             d.fv = vec![0.0; lcap];
             let st = sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_rs_granule_f8(v, pc, d.fv.as_mut_ptr(), d.nv.as_mut_ptr())
             });
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         } else {
             let m = (to - from).max(1) as usize;
             d.sv = vec![

@@ -44,7 +44,7 @@ pub(super) use crate::f2::preagg::common::{
 };
 /// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`, 48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedOutput {
     pub records: *mut c_void,
     pub sort: *mut c_void,

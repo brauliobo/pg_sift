@@ -517,7 +517,7 @@ unsafe fn fill_granule(
         }
         let old = sift_r3_pg_mcxt_switch(tmp_cx);
         let pin_ref = &*pin.cast::<CSiftF2PartPin>();
-        let mut lg: CSiftLazyGranule = core::mem::zeroed();
+        let mut lg = CSiftLazyGranule::default();
         let mut gv = [0u8; 64];
         sift_f2as_pg_lazy_gran_open(
             rel,

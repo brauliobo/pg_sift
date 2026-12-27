@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
         let mut has_pred = false;
         if !h.derived.is_null() {
             let mut r = SiftF2AsPgReq::default();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             r.i32s[0] = 3;
             r.p[0] = h.derived;
             let _ = f2_op_err(2, &mut r, &mut eb);

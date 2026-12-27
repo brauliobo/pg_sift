@@ -144,11 +144,9 @@ fn ensure_remap_inited() -> Result<(), SiftError> {
         return Ok(());
     }
     let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cd_pg_remap_init_try(&mut cx, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     CD_REMAPS_CX.with(|c| c.set(cx as usize));
     CD_REMAPS_INITED.with(|c| c.set(true));
     Ok(())
@@ -293,13 +291,11 @@ fn point_lookup_raw(
     target: &mut CSiftColDeltaTarget,
     ops: &CCdOps,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut(), &mut eb)
     };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
@@ -325,11 +321,9 @@ fn read_tail_captured(
     ver: u64,
     out: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cd_pg_part_tail_read_captured_try(rel, entry, ver, out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 fn store_empty_remap(
@@ -436,18 +430,16 @@ unsafe fn cd_remap_build(
     }
     let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
     let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_r3_host_alloc_exact_cx(cur, c"sift partition TID remaps".as_ptr(), &mut cx, &mut eb)
     };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     let slot = pg_alloc_in(cx, core::mem::size_of::<*mut RemapWriters>(), true)?
         .cast::<*mut RemapWriters>();
     let w_raw = Box::into_raw(Box::new(RemapWriters::new()));
     unsafe { *slot = w_raw };
-    let mut cb_eb = SiftErrBuf::zeroed();
+    let mut cb_eb = SiftErrBuf::default();
     let cst = unsafe { sift_host_mcxt_register_cb(cx, writers_abort_cb, slot.cast(), &mut cb_eb) };
     if cst != SiftStatus::Ok {
         unsafe {
@@ -605,7 +597,7 @@ pub(crate) unsafe fn remap_is_current_impl(
             };
             let mut ops: CCdOps = zeroed();
             sift_col_delta_ops_make(&mut ops, ptr::null_mut(), committed_or_current_cb);
-            let mut peb = SiftErrBuf::zeroed();
+            let mut peb = SiftErrBuf::default();
             let pst = sift_cd_pg_col_delta_point_try(
                 rel,
                 e.part_id,
@@ -616,9 +608,7 @@ pub(crate) unsafe fn remap_is_current_impl(
                 ptr::null_mut(),
                 &mut peb,
             );
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
+            sift_pg_base::pg::error::check_status(pst, &peb)?;
             let current = target.tid == 0 || target.tid == raw_tid;
             if current && !tail_out.is_null() {
                 *tail_out = tv;

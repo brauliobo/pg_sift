@@ -103,7 +103,7 @@ struct PgVacHost {
 }
 impl PgVacHost {
     fn io(&mut self, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { vac_io_try(self.ctx, op, io, &mut eb) };
         if st == SiftStatus::Ok {
             Ok(())

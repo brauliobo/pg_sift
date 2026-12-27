@@ -66,7 +66,7 @@ pub struct CSiftVkJob {
 }
 /// C-ABI mirror of `SiftVkTimes` (`src/agg/vk/vk.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftVkTimes {
     pub stage_ms: f64,
     pub decode_ms: f64,
@@ -77,7 +77,7 @@ pub struct CSiftVkTimes {
 }
 /// C-ABI mirror of `SiftVkResult` (`src/agg/vk/vk.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftVkResult {
     pub acc: *const i64,
     pub acc_words: u32,

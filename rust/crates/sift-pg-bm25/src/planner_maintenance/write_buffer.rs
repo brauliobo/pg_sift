@@ -1,7 +1,6 @@
 use crate::planner_maintenance::host;
 use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
-use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
 
@@ -314,7 +313,7 @@ pub(super) fn prepare_insert(
                 }
                 let hint = &mut *rd_amcache.cast::<RsWbufHint>();
                 let mut cfg = SiftAnalyzerConfig::zeroed();
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
                 let st_raw = MemoryContextAllocZero(ii_cxt, size_of::<RsInsertState>());
                 host::set_insert_cache(ii, st_raw);
@@ -479,14 +478,14 @@ pub(super) fn blob_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<BlobStat
             let args = host::walk_args(fcinfo);
             let raw_ptr = args.data.cast::<u8>();
             let len = args.len as usize;
-            let mut info = MaybeUninit::<SiftTermInfo>::zeroed().assume_init();
+            let mut info = SiftTermInfo::default();
             info.flags = args.a as u8;
             info.df = args.b as u32;
             info.codec_len = args.c as u64;
             info.nnib = args.d as u32;
             info.post_len = len as u64;
             let mcxt = pg_mcxt_current();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let (mut blob_raw, mut tf_raw) = (ptr::null_mut(), ptr::null_mut());
             check_st(
                 pg_alloc_aligned(

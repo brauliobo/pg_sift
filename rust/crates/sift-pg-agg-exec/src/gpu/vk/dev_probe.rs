@@ -1,5 +1,4 @@
 use crate::gpu::vk::abi;
-#[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::mem::{cstr_to_str, sigs_block, sigs_restore, write_cstr, write_cstr_ptr};
 use core::ffi::{CStr, c_char, c_int, c_void};

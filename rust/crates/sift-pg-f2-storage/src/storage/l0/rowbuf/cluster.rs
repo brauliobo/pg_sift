@@ -4,7 +4,7 @@ use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_UUID, SIFT_TIER_WARM_L1,
 };
-use crate::f2::storage::common::{col_f8_key, err_from_buf};
+use crate::f2::storage::common::col_f8_key;
 use crate::f2::storage::granule::enc::{chunk_put_impl, sb_free, sb_init};
 use crate::f2::storage::l0::rowbuf::{
     CPartSpec, CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group,
@@ -15,7 +15,7 @@ use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 pub(super) const SIFT_CLUSTER_MIN_ROWS: c_int = 256;
 pub(super) const SIFT_CLUSTER_SAMPLE: usize = 1024;
@@ -632,7 +632,7 @@ pub(super) fn measure_cols(
                 *slot = *rb.tid.add(r);
             }
             let mut rf = CChunkRef::default();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_rb_chunk_put_tids_try(
                 &mut s,
                 tid.as_ptr(),
@@ -641,9 +641,7 @@ pub(super) fn measure_cols(
                 &opt,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let mut iv = vec![0i64; n];
             let mut fv = vec![0.0f64; n];
             let mut sv = vec![ptr::null::<c_char>(); n];

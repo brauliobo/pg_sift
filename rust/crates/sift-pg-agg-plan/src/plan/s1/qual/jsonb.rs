@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 use super::*;
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::{pack, read_fields};

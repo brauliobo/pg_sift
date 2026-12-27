@@ -7,7 +7,7 @@ use sift_abi::ffi::CRelFileLocator;
 use std::collections::{HashMap, VecDeque};
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
+    let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == sift_abi::SiftStatus::Ok && ok
 }

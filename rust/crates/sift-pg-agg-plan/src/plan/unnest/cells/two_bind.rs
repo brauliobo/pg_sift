@@ -122,11 +122,9 @@ unsafe extern "C" fn resolve_ios_vars_cb(
 }
 fn resolve_ios_vars(qual: *mut c_void, indextlist: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let out = unsafe { resolve_ios_vars_cb(qual, indextlist, &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(out)
 }
 fn foreign_qual(expr: *const c_void, rel: u32) -> Result<bool, SiftError> {

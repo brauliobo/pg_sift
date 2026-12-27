@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         for s in 0..nscopes {
             let (scx, prev) = open_temp_mcxt(fz.index, c"sift scope fused check".as_ptr());
             let mut cfg: CScopeCfgFull = core::mem::zeroed();
-            let mut pm: SiftScopePairMapC = core::mem::zeroed();
+            let mut pm = SiftScopePairMapC::default();
             if mr.n > 0 {
                 let p = manifest_parts(fz, store.cast(), &mr, s, flags, &mut cfg, &mut pm);
                 if sift_f2s_fuse_holds(fz_ptr, store.cast(), s, p, &mut pm) {
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 sift_pg_mcxt_switch(scx)
             };
             let mut cfg: CScopeCfgFull = core::mem::zeroed();
-            let mut pm: SiftScopePairMapC = core::mem::zeroed();
+            let mut pm = SiftScopePairMapC::default();
             let p = manifest_parts(fz, store.cast(), &mr, s, flags, &mut cfg, &mut pm);
             if !refs.is_empty() {
                 pg_rs_call(fz.index, |eb| sift_pg_w6b_gate(0, eb));
@@ -493,9 +493,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 mask: 0,
                 _pad: 0,
             };
-            let mut srcs: CFuseParSrcs = core::mem::zeroed();
+            let mut srcs = CFuseParSrcs::default();
             let mut out = [0u64; 185];
-            let mut output: SiftScopeWriteC = core::mem::zeroed();
+            let mut output = SiftScopeWriteC::default();
             output.append = sift_f2s_obj_append as *const c_void;
             output.arg = out.as_mut_ptr().cast();
             let mut spec = fs.spec;
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 false,
             );
             let mut peak = 0u64;
-            let mut job: SiftScopeMergeJobC = core::mem::zeroed();
+            let mut job = SiftScopeMergeJobC::default();
             job.spec = (&raw mut spec).cast();
             job.pm = &mut pm;
             job.parts = parts.as_ptr();

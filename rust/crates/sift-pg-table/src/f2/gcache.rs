@@ -34,7 +34,6 @@ pub struct BKey {
     pub header_blk: u32,
     pub blk: u32,
 }
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftStrCell as CStrCell;
 #[inline]
 pub(super) fn to_loc(loc: RelFileLocator) -> CacheRelLocator {

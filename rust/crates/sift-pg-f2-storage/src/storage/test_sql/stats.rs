@@ -296,7 +296,7 @@ pub fn sql_partition_lock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let second = arg_i64(fcinfo, 2)? as u64;
     if second == 0 {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_rs_r3_part_lock_acquire(
                 rel.raw(),
@@ -536,7 +536,7 @@ pub fn sql_pend_loop(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         xc.i[0] = 1;
         xc.b[0] = true;
         host_call(24, &mut xc)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_cache_discard_all(&mut eb);
         check_st(st, &eb)?;
         Ok(SqlRet::i32(pages))
@@ -561,7 +561,7 @@ pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         );
         pin.finish(true, true, None, false)?;
         drop(rel);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_cache_discard_all(&mut eb);
         check_st(st, &eb)?;
         Ok(SqlRet::Void)

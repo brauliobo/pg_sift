@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::{
     SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max,
 };
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
     SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
@@ -11,7 +10,7 @@ use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{S3Config, S3RequestBuilder, retryable_http_status, validate_range_fields};
 use sift_f2_tier::sigv4::{SigHeader, SigV4Input, sigv4_sign, uri_encode};
@@ -360,7 +359,7 @@ fn s3_send(
     };
     prep.apply_to(r);
     let mut rc = SIFT_TIER_OK;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         curl_perform_status(
             b.curl.cast(),
@@ -373,9 +372,7 @@ fn s3_send(
     r.headers = ptr::null();
     r.nheaders = 0;
     r.url = ptr::null();
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(rc)
 }
 #[allow(clippy::too_many_arguments)]
@@ -661,7 +658,7 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
             p.apply_to(&mut reqs[i]);
         }
         let mut rc = SIFT_TIER_OK;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = curl_perform_batch_status(
             b.curl.cast(),
             reqs.as_mut_ptr().cast(),
@@ -671,9 +668,7 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
             &mut eb,
         );
         drop(preps);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if rc != SIFT_TIER_OK {
             rc_out.write(rc);
             return Ok(());

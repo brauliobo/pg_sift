@@ -271,7 +271,7 @@ pub(crate) fn dict_pred_prepare_impl(
                                     let c = ((w as u32) << 6) + mb.trailing_zeros();
                                     let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
                                     let mut hit = false;
-                                    let mut eb = SiftErrBuf::zeroed();
+                                    let mut eb = SiftErrBuf::default();
                                     let st = sift_r3_f2_icontains_utf8_try(
                                         p.collid,
                                         &nd,

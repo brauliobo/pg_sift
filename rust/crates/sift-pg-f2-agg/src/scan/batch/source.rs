@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                     let mut meta = CF2ScanRelMeta::default();
                     let _ = sift_pg_scan_rel_meta(rel.cast(), true, &mut meta, err);
                     let (_qcx, snap) = pg_estate_info(estate, err);
-                    let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
+                    let mut opts = CSiftStoreScanOpts::default();
                     opts.rel = rel.cast();
                     opts.store = meta.store;
                     opts.snap = snap;

@@ -7,22 +7,17 @@ pub(crate) fn l0_scan_impl(
     follow_draining: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut walked = 0u32;
-        let mut blk = anchor;
-        let mut eb = SiftErrBuf::zeroed();
+        let (mut walked, mut blk) = (0u32, anchor);
+        let mut eb = SiftErrBuf::default();
         while blk != INVALID_BLOCK_NUMBER {
             let mut pg = ptr::null();
             let rc = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if !sift_l0_page_is_dir(pg) {
                 if v.slab.is_some() {
                     sift_r3_l0h_io_rdunlock(io, blk);
                     let rc = sift_r3_l0s_visit_slab_try(v, blk, &mut eb);
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                 } else {
                     let _ = scan_slab_chain(io, blk, v, pg)?;
                 }
@@ -55,9 +50,7 @@ pub(crate) fn l0_scan_impl(
                         &mut spg,
                         &mut eb,
                     );
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                     let has_rows = *sift_r3_pf_page_data(spg.cast_mut())
                         .byte_add(20)
                         .cast::<u32>()
@@ -65,9 +58,7 @@ pub(crate) fn l0_scan_impl(
                     sift_r3_l0h_io_rdunlock(io, d.slab_tail[s]);
                     if has_rows {
                         let rc = sift_r3_l0s_visit_slab_try(v, d.slab_tail[s], &mut eb);
-                        if rc != SiftStatus::Ok {
-                            return Err(err_from_buf(rc, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(rc, &eb)?;
                     }
                 } else {
                     if !scan_slab_chain(io, d.slab_tail[s], v, ptr::null())? || visit_stop(v)? {
@@ -238,11 +229,9 @@ pub unsafe fn sift_r3_l0_dir_create(
 ) -> Result<(), sift_host::SiftError> {
     let mut d = dir_fresh(nshards, dir_gen, draining, dir_flags);
     let mut dir_blk = INVALID_BLOCK_NUMBER;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut dir_blk, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
     alloc_shards(
         io,
         &mut d,
@@ -263,11 +252,9 @@ pub unsafe fn sift_r3_l0_dir_promote(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut dir_blk = INVALID_BLOCK_NUMBER;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_l0h_io_alloc_try(io, &mut dir_blk, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let mut d = CL0ShardDirData::default();
         let mut min_xid = floor;
         let mut href = false;
@@ -455,19 +442,15 @@ pub unsafe fn sift_r3_l0_flush_publish(
         }
         let mut live = dir_read_impl(fr.io, fr.active_dir)?;
         let mut totals = CL0Totals::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc =
             sift_r3_l0s_dir_totals_try(fr.io, fr.active_dir, live, false, &mut totals, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let cold = totals.rows == 0 && totals.pd_pages == 0; // _pad is pd_pages at offset 12
         let mut v2 = INVALID_BLOCK_NUMBER;
         if !cold {
             let rc = sift_r3_l0h_io_alloc_try(fr.io, &mut v2, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             fr.replacement = v2;
             live.draining_slab_blk = INVALID_BLOCK_NUMBER;
             live.dir_gen += 1;
@@ -475,9 +458,7 @@ pub unsafe fn sift_r3_l0_flush_publish(
         }
         let pub_tot = if cold { CL0Totals::default() } else { totals };
         let rc = sift_r3_l0s_call_anchor_try(publish, pctx, v2, pub_tot, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if !fr.shm.is_null() {
             let shm = &*fr.shm;
             shm.flush_wanted

@@ -48,9 +48,7 @@ pub(super) fn hash_group_datums(
         } else {
             let mut hv = 0u32;
             let st = unsafe { pg_scope_ext_group_hash(ext, i as i32, vals[i], &mut hv, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             hv
         };
         hash = mix_hash_component(
@@ -209,9 +207,7 @@ pub(super) fn for_each_ent_month_cube(
         let mut scratch_cx = ptr::null_mut();
         let mut old_cx = ptr::null_mut();
         let st = pg_scope_scratch_enter(scratch_name.as_ptr(), &mut scratch_cx, &mut old_cx, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let mut ret_st = SiftStatus::Ok;
         for (ei, &id) in ids.iter().enumerate() {
             if *inexact {
@@ -249,9 +245,7 @@ pub(super) fn for_each_ent_month_cube(
             }
         }
         pg_scope_scratch_leave(scratch_cx, old_cx.cast());
-        if ret_st != SiftStatus::Ok {
-            return Err(ret_st);
-        }
+        ret_st.into_result()?;
         Ok(!*inexact)
     }
 }

@@ -409,7 +409,7 @@ fn locate_via_tid_hash(
         };
         let mut res = Ok(());
         for &(_, ord_idx) in &targets {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let st_i = sift_host_check_interrupts(&mut eb2);
             if st_i != SiftStatus::Ok {
                 res = Err(err_from_buf(st_i, &eb2));
@@ -608,7 +608,7 @@ pub unsafe fn sift_r3_del_locate(
             *marks_out = ptr::null_mut();
             *out_n = 0;
         } else {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let cx = sift_r3_mcxt_current();
             let bytes = mk.len() * core::mem::size_of::<CDvMark>();
             let dst = sift_r3_rb_alloc(cx, bytes, false, true, &mut eb);
@@ -666,7 +666,7 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut hc = CXidHorizonCacheBuf([0; 528]);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
         let mut out = 0usize;
         for i in 0..n.max(0) as usize {
@@ -674,9 +674,7 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
             let hst = if xid_is_normal(rec.xmax) {
                 let mut h = 0;
                 let st2 = sift_r3_dv_horizon_status_try(&mut hc, rec.xmax, &mut h, &mut eb);
-                if st2 != SiftStatus::Ok {
-                    return Err(err_from_buf(st2, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st2, &eb)?;
                 h
             } else {
                 SIFT_H_COMMITTED_OLD

@@ -15,9 +15,7 @@ unsafe fn sub_months_dsets_exact(
             };
             let me = &mut *months.e.add(i);
             let st = sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml, err);
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             rem |= ml.dsets;
         }
         Ok(rem)
@@ -179,9 +177,7 @@ unsafe fn psub_find_or_load(
                 &mut cube_len,
                 err,
             );
-            if !st.is_ok() {
-                return Err(st);
-            }
+            st.into_result()?;
             if ep != pid {
                 continue;
             }
@@ -236,9 +232,7 @@ unsafe fn psub_find_or_load(
             pfree(owned);
             if !st.is_ok() || !ok {
                 sift_scope_sub_state_free(&mut entry.st);
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
                 return Ok(None);
             }
             entry.loaded = true;

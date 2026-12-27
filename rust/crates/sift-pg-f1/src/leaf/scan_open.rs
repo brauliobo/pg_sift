@@ -454,7 +454,7 @@ pub(crate) unsafe fn vis_stream_try(
 }
 #[inline]
 pub(crate) unsafe fn vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i64) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { pg::raw::counters(v.cast_mut().cast(), hp.cast(), &mut eb).0 };
 }
 unsafe fn col_source_alloc_rs(
@@ -475,9 +475,7 @@ unsafe fn col_source_alloc_rs(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(c as usize as *mut SiftColSourceC)
 }
 #[allow(clippy::too_many_arguments)]
@@ -717,7 +715,7 @@ pub(crate) unsafe fn paranoid_report(
     blk: u32,
     off: u16,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
         pg::raw::paranoid_read(
             src,

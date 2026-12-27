@@ -372,7 +372,7 @@ pub(crate) fn sql_test_blob_op(
                         continue;
                     }
                     let seg = open_seg_rs(index, e, cxt, false)?;
-                    let mut info = MaybeUninit::<SiftTermInfo>::zeroed().assume_init();
+                    let mut info = SiftTermInfo::default();
                     let mut found = false;
                     let lr = host_status!(
                         sift_rs_r3_seg_lookup,

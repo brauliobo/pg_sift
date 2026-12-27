@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             spent: 0,
             exhausted: false,
         };
-        let mut lctx = MaybeUninit::<CLookupPlanCtx>::zeroed().assume_init();
+        let mut lctx = CLookupPlanCtx::default();
         ptr::write_bytes(out, 0, 1);
         #[cfg(feature = "testing")]
         {

@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_rank_begin(
 ) -> *mut RankHandle {
     unsafe {
         let mut rs = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_r3_rank_begin(plan, k, verify, arg, &mut rs, &mut eb);
         check_r3(st, &eb);
         let mut raw = ptr::null_mut();

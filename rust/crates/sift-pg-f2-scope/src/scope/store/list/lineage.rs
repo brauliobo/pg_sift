@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
         gran_rows,
         |i| {
             let mut v = -1i64;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
             crate::scope::store::status_to_err(st, &eb)?;
             Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })

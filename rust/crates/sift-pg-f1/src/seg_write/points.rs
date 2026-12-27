@@ -36,24 +36,9 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_point_unpacked: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_point_unrooted: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_gorder_unpacked: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_gorder_strings: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_dict_unpacked: AtomicBool = AtomicBool::new(false);
 const BLOB_COPY: usize = 65_536;
 use crate::abi::consts::SEEK_SET;
 #[inline]
@@ -539,7 +524,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
     }
 }
 unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     if b.head.len > 0 {
         unsafe { sift_r3_sw_write(sw, b.head.data.cast(), b.head.len as usize) }?;
     }
@@ -701,3 +686,9 @@ pub(crate) fn segw_write_points(
         Ok(())
     }
 }
+
+#[cfg(feature = "testing")]
+pub use sift_pg_col::test::gucs::{
+    sift_test_col_dict_unpacked, sift_test_col_gorder_strings, sift_test_col_gorder_unpacked,
+    sift_test_col_point_unpacked, sift_test_col_point_unrooted,
+};

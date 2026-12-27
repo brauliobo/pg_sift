@@ -91,7 +91,7 @@ pub(super) unsafe fn decode_node_block(
             if !block_fits(rel_base, blk_len, off, len) {
                 return Err(set_err(err, SiftStatus::ErrInvariant, msg));
             }
-            let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut c = SiftScopeCubeAccC::default();
             let mut ok = false;
             crate::check_status(sift_rs_f2a_scube_read_ext(
                 meta,
@@ -99,14 +99,14 @@ pub(super) unsafe fn decode_node_block(
                 u64::from(off - rel_base),
                 len,
                 need_all(),
-                c.as_mut_ptr(),
+                &raw mut c,
                 &mut ok,
                 err,
             ))?;
             if !ok {
                 return Err(set_err(err, SiftStatus::ErrInvariant, msg));
             }
-            Ok(c.assume_init())
+            Ok(c)
         };
         let mut c = match read_blk_cube(
             nd.all_cube_off,
@@ -198,11 +198,11 @@ pub(super) unsafe fn decode_node_block(
                     );
                 }
             } else {
-                let mut td = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-                sift_sday_init(td.as_mut_ptr());
+                let mut td = SiftScopeDayTableC::default();
+                sift_sday_init(&raw mut td);
                 let mut dok = false;
                 let mut st =
-                    sift_rs_f2a_l1_days_read(dbytes, nd.day_len, td.as_mut_ptr(), &mut dok, err);
+                    sift_rs_f2a_l1_days_read(dbytes, nd.day_len, &raw mut td, &mut dok, err);
                 if st.is_ok() && !dok {
                     st = set_err(
                         err,
@@ -211,21 +211,21 @@ pub(super) unsafe fn decode_node_block(
                     );
                 }
                 if st.is_ok() && need_mo && !months.is_null() {
-                    st = sift_rs_f2a_smonth_from_days(months, spec_shape, td.as_ptr(), err);
+                    st = sift_rs_f2a_smonth_from_days(months, spec_shape, &raw const td, err);
                 }
                 if st.is_ok() && !days.is_null() {
-                    st = sift_rs_f2a_sday_merge(days, spec_shape, td.as_ptr(), ptr::null(), err);
+                    st = sift_rs_f2a_sday_merge(days, spec_shape, &raw const td, ptr::null(), err);
                 }
                 let st2 = if st.is_ok() {
                     merge_and_free_days(
-                        td.as_mut_ptr(),
+                        &raw mut td,
                         c_shape,
                         if need_mo { c_months } else { ptr::null_mut() },
                         c_days,
                         err,
                     )
                 } else {
-                    sift_sday_free(td.as_mut_ptr());
+                    sift_sday_free(&raw mut td);
                     st
                 };
                 crate::try_status!(st2);
@@ -242,16 +242,16 @@ pub(super) unsafe fn decode_node_block(
                     "scope join: damaged L1 excl block",
                 );
             }
-            let mut ea = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            let mut em = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-            let mut ed = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+            let mut ea = SiftScopeCubeAccC::default();
+            let mut em = SiftScopeMonthTableC::default();
+            let mut ed = SiftScopeDayTableC::default();
             let mut eok = false;
             let mut st = sift_rs_f2a_l1_excl_read(
                 blk.add((nd.excl_off - base) as usize),
                 nd.excl_len,
-                ea.as_mut_ptr(),
-                em.as_mut_ptr(),
-                ed.as_mut_ptr(),
+                &raw mut ea,
+                &raw mut em,
+                &raw mut ed,
                 &mut eok,
                 err,
             );
@@ -263,15 +263,29 @@ pub(super) unsafe fn decode_node_block(
                 );
             }
             if st.is_ok() && !excl.is_null() {
-                st = merge_excl_into(spec_shape, excl, ea.as_ptr(), em.as_ptr(), ed.as_ptr(), err);
+                st = merge_excl_into(
+                    spec_shape,
+                    excl,
+                    &raw const ea,
+                    &raw const em,
+                    &raw const ed,
+                    err,
+                );
             }
             if st.is_ok() && !c_excl.is_null() {
-                st = merge_excl_into(c_shape, c_excl, ea.as_ptr(), em.as_ptr(), ed.as_ptr(), err);
+                st = merge_excl_into(
+                    c_shape,
+                    c_excl,
+                    &raw const ea,
+                    &raw const em,
+                    &raw const ed,
+                    err,
+                );
             }
             if eok {
-                sift_scube_free(ea.as_mut_ptr());
-                sift_smonth_free(em.as_mut_ptr());
-                sift_sday_free(ed.as_mut_ptr());
+                sift_scube_free(&raw mut ea);
+                sift_smonth_free(&raw mut em);
+                sift_sday_free(&raw mut ed);
             }
             crate::try_status!(st);
         }

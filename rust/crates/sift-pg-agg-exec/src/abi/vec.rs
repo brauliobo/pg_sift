@@ -95,7 +95,7 @@ pub unsafe fn host_alloc_in(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
 const _: () = {
@@ -117,7 +117,6 @@ pub const SIFT_HT_NO_EXT: u32 = u32::MAX;
 pub const SIFT_HT_EXT_ALIGN: usize = 64;
 pub use crate::consts::{SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`).
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 /// C-ABI mirror of `SiftBytes` (`src/agg/planning.h`).
 #[repr(C)]
@@ -140,7 +139,7 @@ pub struct CSiftAggSlot64 {
 }
 /// C-ABI mirror of `SiftSaltedHT` (`src/agg/planning.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSaltedHT {
     pub ctrl: *mut u8,
     pub slots: *mut CSiftAggSlot64,
@@ -182,7 +181,7 @@ pub struct CSiftDistSet {
 }
 /// C-ABI mirror of `SiftRadixShape` (`src/agg/planning.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftRadixShape {
     pub wide_key: bool,
     pub inline_ext: bool,
@@ -258,7 +257,6 @@ pub unsafe fn sift_host_alloc_huge(
 #[cfg(feature = "host-pg")]
 pub use crate::abi::handles::sift_host_realloc_huge;
 #[cfg(not(feature = "host-pg"))]
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::externs::{sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(feature = "host-pg")]
 pub fn write_err_buf(

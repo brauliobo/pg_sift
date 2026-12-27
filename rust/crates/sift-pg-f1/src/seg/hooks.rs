@@ -63,8 +63,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub static mut sift_test_seg_flip_at: u64;
     #[cfg(feature = "testing")]
-    pub static mut sift_cseg_dict_blocks: u64;
-    #[cfg(feature = "testing")]
     pub static mut sift_col_gorder_decoded: i64;
     pub fn sift_r3_seg_note_corrupt_rel(seg: *const SiftColSegmentC);
 }

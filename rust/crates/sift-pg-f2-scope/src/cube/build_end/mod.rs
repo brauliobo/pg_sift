@@ -270,17 +270,15 @@ unsafe fn view_read_cube_from_block(
     unsafe {
         let (owned, bytes) =
             crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)?;
-        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        let st = sift_rs_f2a_scube_read_bytes(bytes, len, c.as_mut_ptr(), true, true, &mut ok, err);
+        let st = sift_rs_f2a_scube_read_bytes(bytes, len, &raw mut c, true, true, &mut ok, err);
         pfree(owned);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         if !ok {
             return Err(set_err(err, SiftStatus::ErrInvariant, err_msg));
         }
-        Ok(c.assume_init())
+        Ok(c)
     }
 }
 unsafe fn view_block(
@@ -364,10 +362,10 @@ unsafe fn decode_end_block(
         }
         if nd.day_len > 0 {
             let from_days = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0;
-            let mut tmp_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+            let mut tmp_days = SiftScopeDayTableC::default();
             let dtgt = if from_days {
-                sift_sday_init(tmp_days.as_mut_ptr());
-                tmp_days.as_mut_ptr()
+                sift_sday_init(&raw mut tmp_days);
+                (&raw mut tmp_days)
             } else {
                 c_days
             };
@@ -375,7 +373,7 @@ unsafe fn decode_end_block(
                 Ok(v) => v,
                 Err(st) => {
                     if from_days {
-                        sift_sday_free(tmp_days.as_mut_ptr());
+                        sift_sday_free(&raw mut tmp_days);
                     }
                     return st;
                 }
@@ -385,7 +383,7 @@ unsafe fn decode_end_block(
             pfree(owned);
             if !st.is_ok() || !ok {
                 if from_days {
-                    sift_sday_free(tmp_days.as_mut_ptr());
+                    sift_sday_free(&raw mut tmp_days);
                 }
                 return if !st.is_ok() {
                     st
@@ -399,7 +397,7 @@ unsafe fn decode_end_block(
             }
             if from_days {
                 crate::try_status!(crate::f2::cube::join::monthmap::merge_and_free_days(
-                    tmp_days.as_mut_ptr(),
+                    &raw mut tmp_days,
                     l1_sh,
                     c_months,
                     c_days,
@@ -413,7 +411,7 @@ unsafe fn decode_end_block(
                 crate::try_status!(scube_init_inner(&mut (*e).all, l1_sh, err));
                 *c_excl = e;
             }
-            let mut ea = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut ea = SiftScopeCubeAccC::default();
             let (owned, bytes) = match view_block(block, nd.excl_off, nd.excl_len, err) {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -423,7 +421,7 @@ unsafe fn decode_end_block(
                 bytes,
                 nd.excl_len,
                 if !c_all.is_null() {
-                    ea.as_mut_ptr()
+                    (&raw mut ea)
                 } else {
                     ptr::null_mut()
                 },
@@ -443,8 +441,9 @@ unsafe fn decode_end_block(
             }
             if !c_all.is_null() {
                 let st = {
-                    let st = sift_rs_f2a_scube_merge(&mut (*ce).all, ea.as_ptr(), ptr::null(), err);
-                    sift_scube_free(ea.as_mut_ptr());
+                    let st =
+                        sift_rs_f2a_scube_merge(&mut (*ce).all, &raw const ea, ptr::null(), err);
+                    sift_scube_free(&raw mut ea);
                     st
                 };
                 crate::try_status!(st);

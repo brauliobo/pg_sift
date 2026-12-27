@@ -360,7 +360,7 @@ pub(super) unsafe fn route_meta_acquire(
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     if !ok {
         unsafe {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
             pg_rs_call(rel, |eb2| {
                 sift_pg_w5a_corrupt(rel, c"The summary of scope is damaged.".as_ptr(), eb2)
@@ -577,7 +577,7 @@ pub(super) unsafe fn with_scope_meta(
             sift_pg_w4_horizon_end(rel.cast());
         }
         let _ = sift_pg_mcxt_switch(old);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(scratch, &mut eb);
     }
 }

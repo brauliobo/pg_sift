@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     let (mut ents, mut cov) = (ptr::null_mut(), ptr::null_mut());
     let mut ncov = 0u32;
     let (mut comp, mut why) = (false, ptr::null());
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe {
         *why_out = ptr::null();
         host_call(|eb| {
@@ -318,7 +318,7 @@ pub unsafe fn sift_rs_mc_collect_page(
                 {
                     let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
                     let used = sift_table_f2::col_delta::watch_page_used(page_bytes);
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     if (*cut_pg_io).is_null() {
                         let mut cut = used;
                         host_call(|eb| {

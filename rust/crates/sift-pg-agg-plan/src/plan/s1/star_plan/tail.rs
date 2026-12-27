@@ -1,7 +1,7 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::list_ptr;
-use crate::plan::host::inlines::{copy_string, pack, read_fields};
+use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::{inspect, invoke, pg};
 fn refuse_single(message: &str) -> Result<(), SiftError> {
     let reason = crate::plan::pb::pg_pstrdup(message)?;

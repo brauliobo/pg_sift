@@ -47,7 +47,7 @@ pub unsafe fn host_regrow_in<T>(
             ncap = ncap.saturating_mul(2);
         }
         let bytes = (ncap as usize) * size_of::<T>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb)
             .cast::<T>();
         if raw.is_null() {

@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_read_bytes_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc};
-use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::runner::CCompactDead;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::meta::aux_budget::{
@@ -21,7 +21,7 @@ use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_co
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::hybrid_codecs::{
     HybColStatsBuilder, PassPartColStat, hyb_granule_codec_bad, splice_key_marks_bytes,
 };
@@ -221,9 +221,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
                 }
                 let mut eb = SiftErrBuf::default();
                 let st = sift_f2d_part_buf_append_try(buf, ptr, len as u64, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 Ok(())
             };
         append_buf(excs_buf, asm.excs.as_ptr().cast(), asm.excs.len() * 16)?;
@@ -462,7 +460,7 @@ unsafe fn splice_col_stats(
             if pass_g[p] == 0 || hin.cs_blob.is_null() || hin.ngranules == 0 {
                 continue;
             }
-            let mut cs: SiftColStatsC = core::mem::zeroed();
+            let mut cs = SiftColStatsC::default();
             if !sift_col_stats_open(hin.cs_blob, hin.cs_len, ncols, hin.ngranules, &mut cs)
                 .is_null()
             {

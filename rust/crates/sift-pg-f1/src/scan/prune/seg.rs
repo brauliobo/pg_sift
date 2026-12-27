@@ -109,7 +109,7 @@ unsafe fn prune_points_once(
                 if cseg_point_count(seg, pi.col) == 0 || sift_colw_is_wide_pred(def, pi) {
                     continue;
                 }
-                let mut t: SiftCTestC = core::mem::zeroed();
+                let mut t = SiftCTestC::default();
                 if (*def).store == SIFT_COLS_STR {
                     seg_test_impl(src, seg, def, pi, &mut t)?;
                 } else {
@@ -132,7 +132,7 @@ unsafe fn prune_points_once(
                     if (*def).store == SIFT_COLS_STR || sift_colw_is_wide_pred(def, pi) {
                         continue;
                     }
-                    let mut t: SiftCTestC = core::mem::zeroed();
+                    let mut t = SiftCTestC::default();
                     num_test(src, def, preds, i, true, &mut t)?;
                     range[i] = t.kind == COL_TEST_RANGE;
                     lo[i] = t.lo;

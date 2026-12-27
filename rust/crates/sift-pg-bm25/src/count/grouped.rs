@@ -571,9 +571,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         };
                         pg_mcxt_switch(old);
                         pg_mcxt_reset(cc.tmpcx);
-                        if st != SiftStatus::Ok {
-                            return Err(st);
-                        }
+                        st.into_result()?;
                         if ok {
                             group_counts_add(gc_ref, &keys[..gcols.len()], nm, err)?;
                             total += 1;

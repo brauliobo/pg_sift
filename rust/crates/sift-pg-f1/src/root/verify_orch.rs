@@ -195,17 +195,17 @@ fn collect_batch(
                 *slot = (*(*b).col.add(c)).nulls;
             }
         }
-        let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+        let mut row = SiftColRowC::default();
         for r in 0..nrows {
-            sift_cbatch_row(b, r, row.as_mut_ptr());
-            check_wide(index, &*(sc), row.as_ptr(), cbs)?;
+            sift_cbatch_row(b, r, &raw mut row);
+            check_wide(index, &*(sc), &raw const row, cbs)?;
             let key = *(*b).keys.add(r as usize);
             if !scope {
                 sift_pg_base::host_result!((cbs.put_key)(cv, key))?;
                 if !hashes {
                     continue;
                 }
-                let rh = entity_hash(sc, nscope, scope_cols, row.as_ptr(), key);
+                let rh = entity_hash(sc, nscope, scope_cols, &raw const row, key);
                 sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
             } else {
                 let leaf = vfy_scope_leaf_of_impl(sc, nulls.as_ptr(), r);
@@ -226,7 +226,13 @@ fn collect_batch(
                     s += 1;
                 }
                 let mut rh = RowHashC::default();
-                vfy_row_hash_impl(sc, row.as_ptr().cast(), key, *scope_cols.add(s), &mut rh);
+                vfy_row_hash_impl(
+                    sc,
+                    (&raw const row).cast(),
+                    key,
+                    *scope_cols.add(s),
+                    &mut rh,
+                );
                 rh.sleaf = leaf;
                 rh.skey = *(*(*b).col.add(leaf as usize)).key.add(r as usize);
                 sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;

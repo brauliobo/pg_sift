@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
     nr: i32,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if release_made_inner(rel, refs, nr, &mut eb) != SiftStatus::Ok {
             sift_pg_fsm_note_orphans(rel);
         }

@@ -397,12 +397,12 @@ pub unsafe extern "C" fn sift_aux_check(
             }
             SEC_TIME_DAYMASK => sift_daymask_verify(sec, len, part.ngranules),
             SEC_COL_STATS => {
-                let mut cs = MaybeUninit::<SiftColStatsC>::zeroed();
-                sift_col_stats_open(sec, len, part.ncols, part.ngranules, cs.as_mut_ptr())
+                let mut cs = SiftColStatsC::default();
+                sift_col_stats_open(sec, len, part.ncols, part.ngranules, &raw mut cs)
             }
             SEC_MERGEABLE_STATS => {
-                let mut ms = MaybeUninit::<SiftMStatsC>::zeroed();
-                sift_mstats_open(sec, len, part.ncols, part.ngranules, ms.as_mut_ptr())
+                let mut ms = SiftMStatsC::default();
+                sift_mstats_open(sec, len, part.ncols, part.ngranules, &raw mut ms)
             }
             SEC_AGG_TOTALS => sift_agg_totals_check(sec, len, part.ngranules, part.ncols),
             SEC_SCHEMA_DEFAULTS => {

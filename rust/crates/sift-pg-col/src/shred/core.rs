@@ -202,7 +202,7 @@ unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Resul
         if n >= sh.limits.max_keys || len > max_kb {
             return Ok(SIFT_SHRED_NO_KEY);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let code = sift_rs_cdict_intern(sh.dict, key, len, &mut eb);
         if !SiftStatus::from_u32(eb.status).is_ok() {
             return Err(SiftError::from_err_buf(

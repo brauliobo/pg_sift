@@ -150,9 +150,7 @@ unsafe fn kc_col_stats_or_none(
         let st = unsafe {
             sift_r3_kc_col_stats(heap, hatt, &mut d, &mut corr, &mut width, &mut ok, err)
         };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
     }
     Ok((d, corr, width, ok))
 }
@@ -469,9 +467,7 @@ unsafe fn int_range_bits(
     err: *mut SiftErrBuf,
 ) -> Result<(i16, f64), SiftStatus> {
     let (st, c) = unsafe { pg::raw::attribute_stats(heap.cast(), i64::from(hatt), err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     let attlen = c.1 as i16;
     let mut bits = f64::from(attlen) * 8.0;
     if c.0 != 0 && c.4 {

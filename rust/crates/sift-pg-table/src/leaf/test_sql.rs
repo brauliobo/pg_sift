@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     unsafe {
         let cap = sift_f2_step_budget();
         let mut old_x = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let _ = sift_f2_pg_vm_op_try(
             rel,
             14,

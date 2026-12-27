@@ -16,6 +16,7 @@ use crate::runtime::pacer::{
     sift_rs_pacer_wal_rel_slot, sift_rs_pacer_worker_budget_bytes, sift_rs_pacer_yield_slot,
 };
 use crate::shm::maint::types::{SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2};
+#[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

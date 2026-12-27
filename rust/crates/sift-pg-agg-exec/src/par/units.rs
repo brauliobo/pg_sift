@@ -427,7 +427,7 @@ pub unsafe fn sift_agg_par_stream_rebalance(h: *mut CSiftAggParDsmHdr, q: *mut C
             let rref = (*u).refs;
             let refs = c_try(|| sift_spool_open(ar, fs, c"refs".as_ptr(), rref))?;
             let stride = (size_of::<UnitRecHdr>() + (*u).width) as u64;
-            let mut pl: CSiftMorselLanePlan = core::mem::zeroed();
+            let mut pl = CSiftMorselLanePlan::default();
             sift_morsel_lane_plan_init(
                 (&raw mut pl).cast(),
                 (*q).n_lanes,

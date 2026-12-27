@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 use super::*;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
 use crate::plan::host::inspect;

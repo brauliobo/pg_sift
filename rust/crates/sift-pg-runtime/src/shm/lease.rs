@@ -23,7 +23,7 @@ const SIFT_LEASE_PROBES: u32 = 32;
 const LEASE_EVICTING: u32 = u32::MAX;
 const SIFT_LEASE_GEN: u32 = 0;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CLeaseSlotView {
     pub raw: *mut c_void,
     pub seq: *mut AtomicU64,
@@ -95,10 +95,10 @@ unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
 }
 #[inline]
 unsafe fn slot_view(slot_raw: *mut c_void) -> CLeaseSlotView {
-    let mut sv = core::mem::MaybeUninit::<CLeaseSlotView>::zeroed();
+    let mut sv = CLeaseSlotView::default();
     unsafe {
-        sift_shm_host_lease_slot_view(slot_raw, sv.as_mut_ptr());
-        sv.assume_init()
+        sift_shm_host_lease_slot_view(slot_raw, &raw mut sv);
+        sv
     }
 }
 #[inline]

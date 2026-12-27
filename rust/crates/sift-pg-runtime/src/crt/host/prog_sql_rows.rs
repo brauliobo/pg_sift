@@ -1,18 +1,23 @@
-use super::cache_prog::{
-    sift_r3_host_phase_visit, sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off,
-};
+use super::cache_prog::sift_r3_host_phase_visit;
+#[cfg(feature = "testing")]
+use super::cache_prog::{sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off};
 use super::pg;
 use super::prog_sql_emit::{LegacyCtx, legacy_visit_cb};
+#[cfg(feature = "testing")]
 use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, set_pg_err};
 use crate::crt::PhaseVisit;
-use crate::crt::progress::{CProgressHandle, PROGRESS_HISTORY, sift_progress_visit};
+use crate::crt::progress::sift_progress_visit;
+#[cfg(feature = "testing")]
+use crate::crt::progress::{CProgressHandle, PROGRESS_HISTORY};
 #[cfg(feature = "testing")]
 use crate::crt::progress_ops::sift_progress_test_state;
+#[cfg(feature = "testing")]
 use crate::crt::progress_ops::{
     sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows,
     sift_progress_detach, sift_progress_end, sift_progress_enter, sift_progress_inputs,
     sift_progress_page, sift_progress_reservation,
 };
+#[cfg(feature = "testing")]
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};

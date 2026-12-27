@@ -74,7 +74,7 @@ unsafe fn load_chain_checked(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut loaded, mut recycled, mut why) = (false, false, ptr::null());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_cd_pg_chain_load_try(
             rel,
             e,
@@ -89,9 +89,7 @@ unsafe fn load_chain_checked(
             &mut why,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if !loaded {
             return Ok(false);
         }
@@ -127,12 +125,10 @@ pub(crate) unsafe fn remap_load_ops_impl(
             return Ok(ptr::null_mut());
         }
         let mut rm = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_cd_remap_build(&chain, ops.cast(), &mut rm, &mut eb);
         sift_col_delta_chain_free(&mut chain);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(rm)
     }
 }
@@ -272,11 +268,9 @@ unsafe fn slot_drop(slot: *mut CSiftCdiMapSlot) -> Result<(), SiftError> {
     unsafe {
         let sl = &mut *slot;
         if !sl.map.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_delta_part_map_free(sl.map, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             sl.map = ptr::null_mut();
         }
         sl.built = false;
@@ -295,16 +289,14 @@ unsafe fn point_row_impl(
         let n = (*(*pin).gdir.add(g as usize)).nrows as usize;
         let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let mut tmp = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_host_alloc_exact_cx(cur, c"sift delta key".as_ptr(), &mut tmp, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut vals = vec![0i64; n];
         let mut nulls = vec![false; n];
         let read_res = {
             let _g = McxtRestoreGuard::switch_to(tmp);
-            let mut reb = SiftErrBuf::zeroed();
+            let mut reb = SiftErrBuf::default();
             let rst = sift_cd_pg_point_row_read_try(
                 rel,
                 pin,
@@ -412,12 +404,10 @@ unsafe fn point_map_impl(
         slot_drop(dst)?;
         let _g = McxtRestoreGuard::switch_to((*dst).cx);
         let mut collector = ptr::null_mut();
-        let mut ceb = SiftErrBuf::zeroed();
+        let mut ceb = SiftErrBuf::default();
         let cst =
             crate::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector));
-        if cst != SiftStatus::Ok {
-            return Err(err_from_buf(cst, &ceb));
-        }
+        sift_pg_base::pg::error::check_status(cst, &ceb)?;
         let (part_gen, ngranules) = ((*pin).part_gen, (*(*pin).part).hdr.ngranules);
         let mut target = CSiftColDeltaTarget {
             part_gen,
@@ -427,7 +417,7 @@ unsafe fn point_map_impl(
         };
         let mut ops: CCdOps = zeroed();
         sift_col_delta_ops_make(&mut ops, (&raw mut (*cd).xc).cast(), snapshot_sees_cb);
-        let mut peb = SiftErrBuf::zeroed();
+        let mut peb = SiftErrBuf::default();
         let pst = sift_cd_pg_col_delta_point_try(
             rel,
             (*e).part_id,
@@ -443,14 +433,12 @@ unsafe fn point_map_impl(
             return Err(err_from_buf(pst, &peb));
         }
         let mut map = ptr::null_mut();
-        let mut teb = SiftErrBuf::zeroed();
+        let mut teb = SiftErrBuf::default();
         let tst = crate::guard::run_ffi(&mut teb, || {
             sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
         });
         sift_col_delta_collector_free(collector);
-        if tst != SiftStatus::Ok {
-            return Err(err_from_buf(tst, &teb));
-        }
+        sift_pg_base::pg::error::check_status(tst, &teb)?;
         (*dst).map = map;
         sift_pg_base::guard::write_opt(map_out, map);
         Ok(true)
@@ -501,7 +489,7 @@ unsafe fn scan_begin_part_impl(
         sl.part_gen = pgen;
         let _g = McxtRestoreGuard::switch_to(sl.cx);
         let mut map_out = ptr::null();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_cd_pg_snapshot_map_try(
             rel,
             e,
@@ -512,9 +500,7 @@ unsafe fn scan_begin_part_impl(
             &mut map_out,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         sl.map = map_out.cast_mut().cast();
         sl.built = true;
         Ok(sl.map)
@@ -695,11 +681,9 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
     run_pg(ptr::null_mut(), || unsafe {
         let gm = sift_cdi_map_granule(map, g);
         if !gm.is_null() {
-            let mut reb = SiftErrBuf::zeroed();
+            let mut reb = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &reb));
-            }
+            sift_pg_base::pg::error::check_status(st, &reb)?;
         }
         Ok(())
     });
@@ -713,19 +697,15 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
 ) -> *mut u64 {
     run_pg_out(rel, ptr::null_mut(), || unsafe {
         let mut tids = ptr::null_mut();
-        let mut teb = SiftErrBuf::zeroed();
+        let mut teb = SiftErrBuf::default();
         let st = sift_r3_part_read_tids(rel, part, dir, g, &mut tids, &mut teb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &teb));
-        }
+        sift_pg_base::pg::error::check_status(st, &teb)?;
         if gran_remaps(gm) {
-            let mut reb = SiftErrBuf::zeroed();
+            let mut reb = SiftErrBuf::default();
             let rst = crate::guard::run_ffi(&mut reb, || {
                 sift_rs_cdi_remap_tids(gm, tids, (*dir.add(g as usize)).nrows as c_int)
             });
-            if rst != SiftStatus::Ok {
-                return Err(err_from_buf(rst, &reb));
-            }
+            sift_pg_base::pg::error::check_status(rst, &reb)?;
         }
         Ok(tids)
     })

@@ -391,9 +391,7 @@ unsafe fn alloc_lane_page_and_hdr(
     unsafe {
         let mut nb = INVALID_BUFFER;
         let st = sift_rs_f1_alloc_page(index, SIFT_PT_WBUFDATA, generation, &mut nb, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let mut hb = INVALID_BUFFER;
         let (mut _hp, mut counted) = (ptr::null_mut(), false);
         let st = if cond_lock {

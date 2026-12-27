@@ -91,7 +91,7 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
         if col_ids.is_null() || ncol_ids <= 0 {
             return ptr::null_mut();
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let types = sift_f2d_scope_alloc(
             (ncol_ids as usize) * core::mem::size_of::<u32>(),
             true,

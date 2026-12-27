@@ -15,7 +15,6 @@ use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_pg_
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::plan::consts::TAG_SUBLINK;
 use crate::plan::consts::{

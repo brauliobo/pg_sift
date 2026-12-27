@@ -43,7 +43,7 @@ pub struct CUnleasedEntry {
 }
 const _: () = assert!(size_of::<CUnleasedEntry>() == 16);
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CTidTableView {
     pub vm_changes: *mut AtomicU64,
     pub vm_changes_stride: usize,
@@ -51,7 +51,7 @@ pub struct CTidTableView {
     pub lease: *mut CShmTidLease,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CTidIdxView {
     pub overflow: *mut AtomicU32,
     pub home_shard: *mut AtomicU32,
@@ -62,7 +62,7 @@ pub struct CTidIdxView {
     pub unleased: *mut CUnleasedEntry,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CTidDynShardView {
     pub grow_lock: *mut c_void,
     pub nchunks: *mut AtomicU32,
@@ -214,10 +214,10 @@ unsafe fn dyn_probe_chunk(
     }
 }
 fn dyn_shard_view(sh: u32) -> CTidDynShardView {
-    let mut sv = core::mem::MaybeUninit::<CTidDynShardView>::zeroed();
+    let mut sv = CTidDynShardView::default();
     unsafe {
-        sift_shm_host_tid_dyn_shard_view(sh, sv.as_mut_ptr());
-        sv.assume_init()
+        sift_shm_host_tid_dyn_shard_view(sh, &raw mut sv);
+        sv
     }
 }
 pub(crate) unsafe fn sift_tid_dyn_acquire(
@@ -363,20 +363,20 @@ pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor
     }
 }
 fn tid_table_view() -> Option<CTidTableView> {
-    let mut tv = core::mem::MaybeUninit::<CTidTableView>::zeroed();
+    let mut tv = CTidTableView::default();
     unsafe {
-        if sift_shm_host_tid_table_view(tv.as_mut_ptr()) {
-            Some(tv.assume_init())
+        if sift_shm_host_tid_table_view(&raw mut tv) {
+            Some(tv)
         } else {
             None
         }
     }
 }
 fn tid_idx_view() -> Option<CTidIdxView> {
-    let mut iv = core::mem::MaybeUninit::<CTidIdxView>::zeroed();
+    let mut iv = CTidIdxView::default();
     unsafe {
-        if sift_shm_host_tid_idx_view(iv.as_mut_ptr()) {
-            Some(iv.assume_init())
+        if sift_shm_host_tid_idx_view(&raw mut iv) {
+            Some(iv)
         } else {
             None
         }

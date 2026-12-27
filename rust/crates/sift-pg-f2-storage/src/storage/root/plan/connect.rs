@@ -2,18 +2,16 @@ use super::prims::{
     sift_f2s3_connect_build_journal_try, sift_f2s3_connect_each_parent_try,
     sift_f2s3_connect_resolve_finish_try, sift_f2s3_connect_resolve_prelude_try,
 };
-use crate::f2::storage::common::{err_from_buf, pg_rs_call};
+use crate::f2::storage::common::pg_rs_call;
 use crate::guard::run_ffi;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut is_ric = false;
         let st = sift_f2s3_connect_resolve_prelude_try(heap, index, &mut is_ric, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if is_ric {
             sift_f2s3_connect_each_parent_try(heap, index, 1)?;
         } else {
@@ -22,9 +20,7 @@ unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
             }
         }
         let st = sift_f2s3_connect_resolve_finish_try(heap, index, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }

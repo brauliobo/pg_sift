@@ -1,5 +1,5 @@
 use super::pin_win::*;
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::granule::filter::sift_granule_filter_compressed_live_a;
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
@@ -8,7 +8,7 @@ use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
     unsafe {
         let wr = &mut *w.cast::<PinWin>();
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
         let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
         pg_rs_call(wr.rel, |eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let old_top = sift_f2s3_chk_mcxt_switch(cx);
                 let mut bcx = ptr::null_mut();
                 let st = sift_f2s3_chk_mcxt_create_try(
@@ -90,9 +90,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                     &mut ceb,
                 );
                 sift_f2s3_chk_mcxt_switch(old_top);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let old = sift_f2s3_chk_mcxt_switch(bcx);
                 let prev_caller = if !wr.scan.is_null() {
                     sift_f2s3_pin_win_scan_cx_swap(wr.scan, old)
@@ -141,9 +139,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                             &mut ceb,
                         );
                         pg_mcxt_reset(bcx);
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &ceb)?;
                         i += n;
                     }
                     Ok(())

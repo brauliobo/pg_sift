@@ -275,13 +275,13 @@ unsafe fn granule_gross(
         let month = q.month;
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
             crate::try_status!(scube_init_inner(out, shape, err));
-            let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut c = SiftScopeCubeAccC::default();
             let (mut map, mut ok) = (ptr::null(), false);
             let st = sift_f2a_ent_granule_cube(
                 e,
                 gref.global_granule_idx,
                 month,
-                c.as_mut_ptr(),
+                &raw mut c,
                 &mut map,
                 &mut ok,
                 err,
@@ -291,8 +291,8 @@ unsafe fn granule_gross(
                 return st;
             }
             if ok {
-                let st = fold_gran_cube(out, c.as_ptr(), map, err);
-                sift_scube_free(c.as_mut_ptr());
+                let st = fold_gran_cube(out, &raw const c, map, err);
+                sift_scube_free(&raw mut c);
                 if !st.is_ok() {
                     sift_scube_free(out);
                     return st;
@@ -341,59 +341,39 @@ unsafe fn replace_granule(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let shape = (*acc).shape;
-        let mut gross = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut live = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        crate::check_status(granule_gross(
-            m,
-            r,
-            gref,
-            q,
-            e,
-            shape,
-            gross.as_mut_ptr(),
-            err,
-        ))?;
-        let st = rows_cube(
-            m,
-            r,
-            gref,
-            q,
-            e,
-            RowMode::Live,
-            shape,
-            live.as_mut_ptr(),
-            err,
-        );
+        let mut gross = SiftScopeCubeAccC::default();
+        let mut live = SiftScopeCubeAccC::default();
+        crate::check_status(granule_gross(m, r, gref, q, e, shape, &raw mut gross, err))?;
+        let st = rows_cube(m, r, gref, q, e, RowMode::Live, shape, &raw mut live, err);
         if !st.is_ok() {
-            sift_scube_free(gross.as_mut_ptr());
+            sift_scube_free(&raw mut gross);
             return Err(st);
         }
-        let mut work = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        sift_scube_copy(work.as_mut_ptr(), acc);
+        let mut work = SiftScopeCubeAccC::default();
+        sift_scube_copy(&raw mut work, acc);
         let mut ok = false;
-        let st =
-            sift_rs_f2a_scope_cube_take_out(work.as_mut_ptr(), gross.as_ptr(), q, &mut ok, err);
+        let st = sift_rs_f2a_scope_cube_take_out(&raw mut work, &raw const gross, q, &mut ok, err);
         if !st.is_ok() {
-            sift_scube_free(work.as_mut_ptr());
-            sift_scube_free(gross.as_mut_ptr());
-            sift_scube_free(live.as_mut_ptr());
+            sift_scube_free(&raw mut work);
+            sift_scube_free(&raw mut gross);
+            sift_scube_free(&raw mut live);
             return Err(st);
         }
         if ok {
-            let st = scube_merge_inner(work.as_mut_ptr(), live.as_ptr(), ptr::null(), err);
+            let st = scube_merge_inner(&raw mut work, &raw const live, ptr::null(), err);
             if !st.is_ok() {
-                sift_scube_free(work.as_mut_ptr());
-                sift_scube_free(gross.as_mut_ptr());
-                sift_scube_free(live.as_mut_ptr());
+                sift_scube_free(&raw mut work);
+                sift_scube_free(&raw mut gross);
+                sift_scube_free(&raw mut live);
                 return Err(st);
             }
             sift_scube_free(acc);
-            *acc = work.assume_init();
+            *acc = work;
         } else {
-            sift_scube_free(work.as_mut_ptr());
+            sift_scube_free(&raw mut work);
         }
-        sift_scube_free(gross.as_mut_ptr());
-        sift_scube_free(live.as_mut_ptr());
+        sift_scube_free(&raw mut gross);
+        sift_scube_free(&raw mut live);
         st_out.surgical += 1;
         Ok(ok)
     }
@@ -426,7 +406,7 @@ unsafe fn apply_dead(
             return replace_granule(acc, m, r, gref, q, e, st_out, err);
         }
         let shape = (*acc).shape;
-        let mut dead = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut dead = SiftScopeCubeAccC::default();
         crate::check_status(rows_cube(
             m,
             r,
@@ -435,19 +415,19 @@ unsafe fn apply_dead(
             e,
             RowMode::Dead,
             shape,
-            dead.as_mut_ptr(),
+            &raw mut dead,
             err,
         ))?;
-        let dead_rc = (*dead.as_ptr()).row_count;
+        let dead_rc = dead.row_count;
         let mut ok = true;
         if dead_rc > 0 {
-            let st = sift_rs_f2a_scope_cube_take_out(acc, dead.as_ptr(), q, &mut ok, err);
+            let st = sift_rs_f2a_scope_cube_take_out(acc, &raw const dead, q, &mut ok, err);
             if !st.is_ok() {
-                sift_scube_free(dead.as_mut_ptr());
+                sift_scube_free(&raw mut dead);
                 return Err(st);
             }
         }
-        sift_scube_free(dead.as_mut_ptr());
+        sift_scube_free(&raw mut dead);
         st_out.subtracted += 1;
         Ok(ok)
     }
@@ -469,13 +449,13 @@ unsafe fn granule_contribution(
         let month = q.month;
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         if ndead == 0 && pure {
-            let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut c = SiftScopeCubeAccC::default();
             let (mut map, mut ok, mut has_cb) = (ptr::null(), false, false);
             crate::try_status!(crate::f2::cube::abi::sift_f2a_ent_granule_cube_opt(
                 e,
                 gref.global_granule_idx,
                 month,
-                c.as_mut_ptr(),
+                &raw mut c,
                 &mut map,
                 &mut has_cb,
                 &mut ok,
@@ -483,8 +463,8 @@ unsafe fn granule_contribution(
             ));
             if has_cb {
                 if ok {
-                    let st = fold_gran_cube(acc, c.as_ptr(), map, err);
-                    sift_scube_free(c.as_mut_ptr());
+                    let st = fold_gran_cube(acc, &raw const c, map, err);
+                    sift_scube_free(&raw mut c);
                     return st;
                 }
                 return SiftStatus::Ok;
@@ -523,7 +503,7 @@ unsafe fn granule_contribution(
                 sift_scube_free(&mut c);
             }
         }
-        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut c = SiftScopeCubeAccC::default();
         crate::try_status!(rows_cube(
             m,
             r,
@@ -532,12 +512,12 @@ unsafe fn granule_contribution(
             e,
             RowMode::Live,
             shape,
-            c.as_mut_ptr(),
+            &raw mut c,
             err
         ));
         st_out.granule_scans += 1;
-        let st = scube_merge_inner(acc, c.as_ptr(), ptr::null(), err);
-        sift_scube_free(c.as_mut_ptr());
+        let st = scube_merge_inner(acc, &raw const c, ptr::null(), err);
+        sift_scube_free(&raw mut c);
         st
     }
 }

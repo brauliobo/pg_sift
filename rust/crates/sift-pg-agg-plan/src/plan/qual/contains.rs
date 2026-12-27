@@ -37,9 +37,7 @@ fn jsonb_const_node(e: u64) -> Result<u64, SiftError> {
         0
     })
 }
-#[allow(unused_imports)]
 use crate::abi::consts::BT_EQUAL_STRATEGY;
-#[allow(unused_imports)]
 use crate::abi::consts::TEXT_EQUAL_OPERATOR;
 use crate::plan::consts::INTEGER_BTREE_FAM_OID;
 fn op_or_func_info(e: u64) -> Result<Option<(u32, u64)>, SiftError> {

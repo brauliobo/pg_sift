@@ -337,7 +337,7 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             let mut fa = pg_leaf!(TestParallel; n1: 9, n0: 7, p0: m.as_mut_ptr());
             crate::crt::test::checked(fa.call(err))
         })();
-        let mut cleanup_eb = SiftErrBuf::zeroed();
+        let mut cleanup_eb = SiftErrBuf::default();
         let mut la = pg_leaf!(TestParallel; n1: 10, n0: 7, p0: m.as_mut_ptr());
         let _ = crate::crt::test::checked(la.call(&mut cleanup_eb));
         if wno == 0 {
@@ -359,7 +359,7 @@ pub(crate) fn layout_probe_init_cb(ptr: *mut c_void) {
     }
 }
 pub(crate) fn release_test_claim_cb(idx: i32) {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut a = pg_leaf!(TestParallel; n1: 7, n0: 9);
     if crate::crt::test::checked(unsafe { a.call(&mut eb) }).is_ok() && !a.p0.is_null() {
         unsafe {
@@ -783,9 +783,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
                     None,
                     err,
                 );
-                if !st.is_ok() {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
             if sc == 4 {
                 barrier_cancel_self(err)?;
@@ -804,7 +802,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
             passed = (*t).passed.load(Ordering::Relaxed);
             Ok(())
         })();
-        let mut cleanup_eb = SiftErrBuf::zeroed();
+        let mut cleanup_eb = SiftErrBuf::default();
         ba.n1 = 10;
         ba.p0 = m.as_mut_ptr().cast();
         let _ = crate::crt::test::checked(ba.call(&mut cleanup_eb));

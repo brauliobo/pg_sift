@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     nb: u32,
     saved_err: *mut *mut PgErrorData,
 ) -> bool {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     match unsafe {
         crate::crt::host::outputs(|(result_ret,)| {
             crate::crt::host::pg::sift_crt_pg_apply_batch(

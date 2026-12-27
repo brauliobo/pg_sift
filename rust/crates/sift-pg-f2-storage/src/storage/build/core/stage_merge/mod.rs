@@ -100,7 +100,7 @@ unsafe fn open_batch_cursors(
     unsafe {
         let own_fd_budget = stage_own_fds_impl(st.budget, k);
         let mut own_fds: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for (i, cursor_slot) in cursors.iter_mut().enumerate().take(k as usize) {
             let s = &*batch.add(i);
             let mut mem_base: *const c_void = ptr::null();
@@ -211,7 +211,7 @@ unsafe fn part_sink_push_row(
     epoch: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if es.writer.is_null() || es.epoch != epoch {
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(es.merge_cx);
@@ -249,7 +249,7 @@ fn part_sink_abort(es: &mut StagePartSink) {
     unsafe {
         if !es.writer.is_null() {
             sift_r3_part_stream_abort(es.writer);
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_r3_part_stream_free(es.writer, &mut eb);
             es.writer = ptr::null_mut();
         }
@@ -283,7 +283,7 @@ unsafe fn stage_merge_batch(
         } else {
             ptr::null_mut()
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let batch_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_bs_allocset_create_try(merge_cx, c"sift f2 stage batch".as_ptr(), output, eb)
         })?;
@@ -505,7 +505,7 @@ unsafe fn reduce_into(
 }
 fn reduce_append(st: &mut CF2Stage, rd: &mut CStageReduce, rslot: usize) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if rd.files[rslot].is_null() {
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(st.cx);

@@ -228,7 +228,7 @@ fn fsst_each_dense(
     };
     let mut any = false;
     let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let lens_rs = unsafe { sift_cc_rs_handle(f.lens) };
     for j in 0..nvals as usize {
         unsafe {

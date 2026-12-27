@@ -634,7 +634,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     if status.is_ok() {
         status = unsafe { sift_rs_f2a_em_out_finish(eo, err) };
     }
-    let mut eb_f = SiftErrBuf::zeroed();
+    let mut eb_f = SiftErrBuf::default();
     let st_f = unsafe { sift_rs_f2a_em_out_free(eo, if status.is_ok() { err } else { &mut eb_f }) };
     crate::try_status!(status);
     st_f

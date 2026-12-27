@@ -126,7 +126,7 @@ pub(crate) unsafe fn host_mcxt_create_checked(
 ) -> *mut HostMemCtx {
     unsafe {
         let mut cx = core::ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_mcxt_create(parent, name.as_ptr(), small, &mut cx, &mut eb);
         if st != SiftStatus::Ok {
             pg_raise_err(st, &eb);
@@ -143,7 +143,7 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
 ) -> *mut T {
     unsafe {
         let mut raw = core::ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let bytes = count.max(1) * core::mem::size_of::<T>();
         let st = pg_alloc(mcxt, bytes, zero, huge, &mut raw, &mut eb);
         if st != SiftStatus::Ok {
@@ -156,7 +156,7 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
 pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut HostMemCtx) -> *mut T {
     unsafe {
         let mut raw = core::ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = pg_alloc(
             mcxt,
             core::mem::size_of::<T>(),
@@ -181,14 +181,10 @@ pub(crate) unsafe fn host_alloc_cur_pair<T>(
     unsafe {
         let mut raw = core::ptr::null_mut();
         let st1 = pg_alloc(cx, core::mem::size_of::<T>(), true, false, &mut raw, eb);
-        if st1 != SiftStatus::Ok {
-            return Err(st1);
-        }
+        st1.into_result()?;
         let mut buf = core::ptr::null_mut();
         let st2 = pg_alloc_aligned(cx, buf_bytes, align, false, &mut buf, eb);
-        if st2 != SiftStatus::Ok {
-            return Err(st2);
-        }
+        st2.into_result()?;
         Ok((raw.cast::<T>(), buf.cast::<u8>()))
     }
 }
@@ -199,7 +195,7 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
     f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> R,
 ) -> R {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut cxt = core::ptr::null_mut();
         let st = pg_mcxt_create(pg_mcxt_current(), name.as_ptr(), small, &mut cxt, &mut eb);
         if st != SiftStatus::Ok {

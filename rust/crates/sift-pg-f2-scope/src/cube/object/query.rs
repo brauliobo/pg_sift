@@ -114,9 +114,7 @@ unsafe fn with_dayblock_view(
         let mut ok = false;
         let st = run(bytes, &mut ok);
         pfree(owned);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok(ok)
     }
 }

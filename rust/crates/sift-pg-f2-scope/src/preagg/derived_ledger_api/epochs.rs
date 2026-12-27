@@ -50,11 +50,11 @@ unsafe fn read_epochs(
         &mut u64,
     ) -> Result<(), sift_host::SiftError>,
 ) -> bool {
-    let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
+    let mut io = SiftDerivedPgIoCtxC::default();
     let mut same = true;
     let mut pages_read = 0u64;
     unsafe {
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
+        let host = sift_derived_io_host_make(&raw mut io, index, ptr::null_mut());
         crate::pg_result(index, || read(&host, &mut same, &mut pages_read));
         #[cfg(feature = "testing")]
         {
@@ -468,8 +468,8 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
                 index, ledger, previous, pgen, guard, blocks, nblocks, below,
             );
         }
-        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard);
+        let mut io = SiftDerivedPgIoCtxC::default();
+        let host = sift_derived_io_host_make(&raw mut io, index, guard);
         let has_old =
             !previous.is_null() && (*previous).keyed && !(*previous).v4 && (*previous).nleaves > 0;
         let old = if has_old {

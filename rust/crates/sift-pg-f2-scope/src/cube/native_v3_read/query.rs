@@ -369,37 +369,3 @@ pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     }
 }
 pub(crate) use self::sift_rs_f2a_v3_contrib_entry_at as v3_contrib_entry_at_inner;
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f2a_v3_load_cold(
-    old: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    old_ord: u32,
-    dirty_parts: *const u64,
-    ndirty_parts: u32,
-    shape: SiftScopeShapeC,
-    kept_all: &mut *mut SiftScopeCubeAccC,
-    kept_months: &mut *mut SiftScopeMonthTableC,
-    kept_days: &mut *mut SiftScopeDayTableC,
-    kept_excl: &mut *mut SiftKeyExclC,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::write_ok_status(
-            pcontrib_load_cold_inner(
-                old,
-                r,
-                old_ord,
-                dirty_parts,
-                ndirty_parts,
-                shape,
-                kept_all,
-                kept_months,
-                kept_days,
-                kept_excl,
-                err,
-            ),
-            ok_out,
-        )
-    }
-}

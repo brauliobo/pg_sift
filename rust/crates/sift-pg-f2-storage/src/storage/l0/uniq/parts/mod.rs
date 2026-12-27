@@ -171,7 +171,7 @@ fn bloom_make(
         if !sift_r3_uniq_cache_room(bytes + extra_bytes) {
             return Ok(None);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let words = sift_r3_rb_alloc(f.cx, bytes, true, false, &mut eb).cast::<u64>();
         if words.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -228,7 +228,7 @@ fn cover(
         let nrows = desc_nrows(d);
         let large = nrows > DIRECT_ROWS_THRESHOLD;
         let loc = sift_r3_uniq_rel_locator(index);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if large || has_sec {
             let (mut bloom, mut nblocks, mut ntags) = (ptr::null_mut(), 0u32, 0u32);
             if uniq_persist_load_impl(&loc, &id, f.cx, &mut bloom, &mut nblocks, &mut ntags)? {
@@ -256,9 +256,7 @@ fn cover(
                 &mut raw,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             if !raw.is_null() {
                 let (mut oom, mut loaded) = (false, false);
                 if let Some((hdr, words)) = parse_filter_sec(raw, raw_len) {
@@ -315,9 +313,7 @@ fn cover(
             &mut ok,
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let tslice = &tags[..ntags as usize];
         if large {
             let made = if ok { bloom_make(f, tslice, 0)? } else { None };
@@ -387,7 +383,7 @@ fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usi
         if f.full {
             return Ok(0);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let ubits = (sift_r3_rb_alloc(f.cx, bytes, true, false, &mut eb)).cast::<u64>();
         if ubits.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -427,7 +423,7 @@ fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, 
 }
 fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if f.rest_cx.is_null() {
             let rc = sift_r3_uniq_cache_create_cx_try(
                 c"sift cache unique part keys rest".as_ptr(),
@@ -435,9 +431,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
                 &mut f.rest_cx,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
         } else {
             sift_r3_rb_ctx_reset(f.rest_cx);
         }

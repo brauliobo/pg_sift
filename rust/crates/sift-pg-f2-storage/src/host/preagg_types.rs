@@ -23,7 +23,7 @@ pub struct CDerivedBase {
 }
 /// C-ABI mirror of `SiftDerivedPredicate` (`src/col/f2/derived/derived.h`, 40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CDerivedPredicate {
     pub estate: *mut sift_abi::PgExecutorState,
     pub context: *mut c_void,
@@ -515,7 +515,7 @@ pub struct CDerivedListCache {
     pub next_part_id: u32,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CListLookupResolved {
     pub heap: [*mut c_void; 2],
     pub journal: [*mut c_void; 2],
@@ -539,7 +539,7 @@ pub struct SiftPlanBudget {
 }
 /// C-ABI mirror of `SiftPartDict` in `src/col/granule/granule.h` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPartDictC {
     pub col: u16,
     pub kind: u8,
@@ -586,7 +586,7 @@ pub struct SiftJournalVerdict {
 }
 /// C-ABI mirror of `SiftColIn` (120 bytes, align 8).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColIn {
     pub kind: u32,
     pub pad0: u32,

@@ -310,7 +310,7 @@ pub(crate) fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: u
     use crate::host::{sift_mem_end, sift_mem_init_sub, sift_memtrack_note, sift_r3_current_mcxt};
     use sift_pg_base::abi::engine::CMemTracker;
     unsafe {
-        let mut tracker: CMemTracker = core::mem::zeroed();
+        let mut tracker = CMemTracker::default();
         sift_mem_init_sub(
             &mut tracker,
             name.as_ptr(),

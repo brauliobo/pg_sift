@@ -37,7 +37,7 @@ pub unsafe fn sift_rs_query_ir_drop(ir: *mut SiftRsQueryIr) {
     unsafe { drop_boxed(ir) };
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRsRelDesc {
     pub rti: u32,
     pub rte_kind: u8,

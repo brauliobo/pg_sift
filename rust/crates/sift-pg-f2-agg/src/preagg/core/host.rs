@@ -471,7 +471,7 @@ pub(crate) unsafe fn pg_rel_oid(rel: *const c_void) -> u32 {
     if rel.is_null() {
         return 0;
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { pg_rel_info(rel.cast_mut().cast(), false, &mut eb).oid }
 }
 #[inline]

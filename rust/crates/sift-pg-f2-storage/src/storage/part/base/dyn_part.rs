@@ -2,7 +2,7 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::sift_r3_bs_allocset_create_try;
-use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::granule::part::write_abi::{
     CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES,
 };
@@ -12,7 +12,7 @@ use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 fn find_sec(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<CSecInput> {
     for &s in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) } {
@@ -57,11 +57,9 @@ pub(crate) fn dyn_part_build_sec_impl(
             return Ok(false);
         }
         let mut probe = CDynProbe::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_dyn_probe_rel_try(rel, pin, secs, *nsec, &mut probe, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if !probe.ok {
             return Ok(false);
         }
@@ -139,9 +137,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                 &mut b,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut gbuf: Vec<u8> = Vec::new();
             let (mut non_empty, mut incomplete) = (0u64, false);
             let loop_res = (|| -> Result<(), SiftError> {
@@ -150,9 +146,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                         break;
                     }
                     let rc = sift_host_check_interrupts(&mut eb);
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                     let gd = gdir.add(g);
                     let doff = *gd.cast::<u64>();
                     let dlen = gd_data_len(gd);
@@ -170,9 +164,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                             &mut eb,
                         );
                         sift_r3_mcxt_switch(scratch);
-                        if rc != SiftStatus::Ok {
-                            return Err(err_from_buf(rc, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(rc, &eb)?;
                         gbuf.as_ptr().cast()
                     } else {
                         gran_sec.data.cast::<c_char>().add(doff as usize)
@@ -193,9 +185,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                         &mut incomplete,
                         &mut eb,
                     );
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
                 if non_empty > 0 && !incomplete {
                     let rc = sift_r3_dyn_builder_finish_serialize_try(
@@ -206,9 +196,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                         &mut wire_len,
                         &mut eb,
                     );
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
                 Ok(())
             })();

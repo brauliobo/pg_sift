@@ -82,7 +82,6 @@ pub struct SiftRowPackRowC {
     pub off: *mut u32,
 }
 /// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h`.
-#[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftStrCell as SiftStrCellC;
 /// C-ABI mirror of `SiftF2Cell` in `src/col/f2/part/ffi.h`.
 #[repr(C)]

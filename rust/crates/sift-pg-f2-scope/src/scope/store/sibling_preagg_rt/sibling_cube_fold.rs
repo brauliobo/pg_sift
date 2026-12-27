@@ -457,7 +457,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                         meas_from_dim: cand.meas_from_dim,
                     };
                     for g in rg0..rg1 {
-                        let mut gran: CPreaggGran = core::mem::zeroed();
+                        let mut gran = CPreaggGran::default();
                         let rs = sift_pg_w4_preagg_gran_read(
                             cand.stored.index,
                             pp_ptr,

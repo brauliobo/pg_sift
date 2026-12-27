@@ -5,7 +5,6 @@ use super::{
     PB_TAG_AGGREF as TAG_AGGREF, list_len, list_nth, node_tag, pg_copy_object, pg_expr_walk,
     pg_lappend, pg_list_make1,
 };
-#[allow(unused_imports)]
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 use crate::plan::consts::{
     AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8,

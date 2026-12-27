@@ -410,9 +410,7 @@ where
         }
         drop(gone);
         drop(added);
-        if ret_st != SiftStatus::Ok {
-            return Err(ret_st);
-        }
+        ret_st.into_result()?;
         if !ok {
             return Ok(false);
         }

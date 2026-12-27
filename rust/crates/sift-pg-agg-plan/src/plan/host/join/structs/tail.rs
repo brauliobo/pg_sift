@@ -1,4 +1,4 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client::read;

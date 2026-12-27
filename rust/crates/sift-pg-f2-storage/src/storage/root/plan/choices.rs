@@ -1,9 +1,7 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::common::{
-    check_eb, err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call,
-};
+use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::root::tail::prims::{
@@ -166,7 +164,7 @@ unsafe fn emit_choice(
     let c2 = cost.map(cstr_bytes);
     let c3 = cstr_bytes(why);
     let c4 = off.map(cstr_bytes);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_f2s3_choices_put_row_try(
             rsi,
@@ -179,9 +177,7 @@ unsafe fn emit_choice(
             &mut eb,
         )
     };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 #[unsafe(no_mangle)]
@@ -194,7 +190,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let mut ncols: c_int = 0;
                 let (mut nblocks, mut state_flags) = (0u32, 0u32);
                 let mut ntier: c_int = 0;
@@ -265,9 +261,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 &mut part_ptr,
                                 &mut ceb,
                             );
-                            if st != SiftStatus::Ok {
-                                return Err(err_from_buf(st, &ceb));
-                            }
+                            sift_pg_base::pg::error::check_status(st, &ceb)?;
                             let part = &*part_ptr;
                             t.granules += u64::from(part.hdr.ngranules);
                             for (si, row) in SECTIONS.iter().enumerate() {
@@ -310,9 +304,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                     }
                                     sift_f2s3_chk_mcxt_switch(old);
                                     pg_mcxt_reset(gcx);
-                                    if st != SiftStatus::Ok {
-                                        return Err(err_from_buf(st, &ceb));
-                                    }
+                                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                                 }
                             }
                         }
@@ -434,9 +426,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             label_buf.len(),
                             &mut ceb,
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &ceb)?;
                         let lbl = CStr::from_ptr(label_buf.as_ptr().cast())
                             .to_string_lossy()
                             .into_owned();

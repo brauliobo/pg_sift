@@ -44,7 +44,7 @@ pub unsafe fn sift_f2_stream_parts_matching(
     unsafe {
         pg_rs_call_out(rel, 0usize, |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_par_stream_parts_try(
                     rel, snap, bytes, min_bytes, emit, arg, match_fn, visit, state, out, &mut ceb,
                 );

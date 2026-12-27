@@ -24,7 +24,7 @@ pub(super) fn sift_f2s3_trk_reg_xact_cbs(
     subxact_cb: unsafe extern "C" fn(u32),
 ) {
     unsafe {
-        let _ = leaf::f2r_register_track(xact_cb, subxact_cb, &mut SiftErrBuf::zeroed());
+        let _ = leaf::f2r_register_track(xact_cb, subxact_cb, &mut SiftErrBuf::default());
     }
 }
 pub(super) unsafe fn sift_f2s3_trk_note_info(
@@ -89,9 +89,7 @@ unsafe fn hear_whole_info(
 ) -> Result<(bool, CTrackWitness, bool, bool), SiftStatus> {
     let mut c = leaf::RootHearInfo::default();
     let st = unsafe { leaf::f2r_hear_info(heap, index.cast(), &mut c, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok((
         c.whole,
         CTrackWitness {
@@ -298,9 +296,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 }
                 let mut rc = 0;
                 let st = leaf::f2r_hear_step(heap, index.cast(), &mut rc, err);
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
                 let step = rc;
                 if step == SIFT_MSTEP_MORE {
                     let st2 = crate::guard::run_ffi(err, || {
@@ -318,22 +314,16 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                         }
                         Ok(())
                     });
-                    if st2 != SiftStatus::Ok {
-                        return Err(st2);
-                    }
+                    st2.into_result()?;
                 }
                 return Ok(step);
             }
             let mut m = SiftColMetaPageData::default();
             let st = sift_f2s3_meta_read_direct_try(index, &mut m, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let mut xc = leaf::RootXidBounds::default();
             let st = leaf::f2r_xid_bounds(heap, &mut xc, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let oldest = xc.oldest;
             let next_fxid = xc.next;
             let next_ep = (next_fxid >> 32) as u32;
@@ -351,13 +341,9 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
             if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && m.track_witness == w.id {
                 if xid_is_normal(m.track_xid) && seal_prec {
                     let st = leaf::f2r_snapshot_conflict(index, seal_fxid, err);
-                    if st != SiftStatus::Ok {
-                        return Err(st);
-                    }
+                    st.into_result()?;
                     let st = trk_set_heard(index, true, w.id, FROZEN_XID, false, err);
-                    if st != SiftStatus::Ok {
-                        return Err(st);
-                    }
+                    st.into_result()?;
                 }
                 return Ok(SIFT_MSTEP_DONE);
             }
@@ -380,23 +366,15 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 }
                 let st =
                     crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap, err);
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
                 let st = trk_set_heard(index, true, w.id, 0, true, err);
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
             } else {
                 let st = trk_set_heard(index, true, w.id, m.track_xid, m.track_xid == 0, err);
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
             }
             let st = leaf::f2r_invalidate(heap, err);
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             Ok(SIFT_MSTEP_DONE)
         })();
         leaf::f2r_close_hear(heap);
@@ -561,9 +539,7 @@ unsafe fn read_meta_direct(
 ) -> Result<SiftColMetaPageData, SiftStatus> {
     let mut m = SiftColMetaPageData::default();
     let st = unsafe { sift_f2s3_meta_read_direct_try(index, &mut m, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    st.into_result()?;
     Ok(m)
 }
 unsafe fn clear_heard_if_set(
@@ -573,9 +549,7 @@ unsafe fn clear_heard_if_set(
 ) -> Result<(), SiftStatus> {
     if (state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED)) != 0 {
         let st = unsafe { trk_set_heard(index, false, 0, 0, false, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
     }
     Ok(())
 }
@@ -615,9 +589,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
     let heap = oc;
     let res = (|| -> Result<(), SiftStatus> {
         let st = unsafe { sift_f2s3_trk_install_try(heap.cast(), index, false, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let m = unsafe { read_meta_direct(index, err)? };
         let (whole, w, deaf, _) = unsafe { hear_whole_info(heap.cast(), index, err)? };
         if !((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0

@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-#![allow(dead_code)]
 use crate::plan::host::client::{
     SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
     struct_size,

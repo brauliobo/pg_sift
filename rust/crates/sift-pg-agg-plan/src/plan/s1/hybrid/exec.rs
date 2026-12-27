@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
-#![allow(unused_imports)]
 use super::*;
-use crate::plan::host::inlines::{host_op, pack, pointer_op};
+use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::{inspect, invoke, operations, pg};
 pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;

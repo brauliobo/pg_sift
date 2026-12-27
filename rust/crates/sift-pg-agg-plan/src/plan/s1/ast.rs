@@ -20,7 +20,6 @@ use core::ptr;
 use sift_host::SiftError;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
-    fn psprintf(fmt: *const core::ffi::c_char, ...) -> *mut c_void;
 }
 fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
     let k = io.i[0];

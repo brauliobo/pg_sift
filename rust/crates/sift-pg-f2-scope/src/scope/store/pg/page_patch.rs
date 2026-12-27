@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         unsafe { storage::sift_f2s_pg_xlog_done(x, err) }
     })();
     if st != SiftStatus::Ok {
-        let mut ign = SiftErrBuf::zeroed();
+        let mut ign = SiftErrBuf::default();
         let _ = unsafe { storage::sift_f2s_pg_xlog_catch_release(x, u64::from(ho), &mut ign) };
     }
     unsafe { sift_host_free(x) };
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             Err(st) => return st,
         };
         let mut cfg: CScopeCfgFull = core::mem::zeroed();
-        let mut pm: SiftScopePairMapC = core::mem::zeroed();
+        let mut pm = SiftScopePairMapC::default();
         let st2 = crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm, err);
         if st2 != SiftStatus::Ok {
             let _ = sift_pg_mcxt_switch(prev);

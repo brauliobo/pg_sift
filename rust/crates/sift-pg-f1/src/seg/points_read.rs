@@ -246,7 +246,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                         i - (hdr[2] as usize)
                     )));
                 }
-                let mut gl: GOrdLeafC = core::mem::zeroed();
+                let mut gl = GOrdLeafC::default();
                 gl.at = sec.off + at;
                 gl.bytes = sz;
                 gl.hdr = SiftCGOrdHdrC {

@@ -19,11 +19,8 @@ use sift_pg_core::{
     kll_wire::sift_kll_sec_build, kll_wire::sift_kll_sec_check, kll_wire::sift_kll_sec_find,
 };
 pub const SIFT_F2_KLL_MAX_COLS: usize = 256;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_KLL_K_DEFAULT;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 /// C-ABI mirror of `SiftF2KllCols` in `src/col/f2/kll/kll.h`.
 #[repr(C)]
@@ -245,7 +242,7 @@ pub unsafe fn sift_rs_f2_kll_begin(
     out: *mut *mut CSiftF2KllBuild,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let b_ptr = sift_host_alloc(
             cxt,
             ptr::null_mut(),
@@ -453,7 +450,7 @@ pub unsafe fn kll_load_impl(
         if !sift_r3_kll_part_has_section(part) {
             return Ok(false);
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (data, len, part_gen) = sift_pg_base::guard::host_out(
             (ptr::null_mut(), 0u64, 0u64),
             |(data, len, part_gen), eb| {

@@ -323,12 +323,10 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
         tlist = lappend(tlist, ter.execute()?.arg0)?;
     }
     let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let probe_q =
         unsafe { lookup_probe_qual_cb(join.ptrs[2], (&raw mut lookup).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     let mut sqr = requests::PlanAction::default();
     sqr.arg0 = inner;
     sqr.arg1 = perms;

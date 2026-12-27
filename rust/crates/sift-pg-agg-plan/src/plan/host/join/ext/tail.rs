@@ -1,4 +1,4 @@
-#![allow(unused_imports, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
 use crate::plan::host::{invoke, operations, pg};

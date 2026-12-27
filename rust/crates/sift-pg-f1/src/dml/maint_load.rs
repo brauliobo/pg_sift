@@ -12,11 +12,7 @@ const PASS_READS: f64 = 38.0;
 #[unsafe(no_mangle)]
 pub static sift_tbl_dead_rewrite_pct: AtomicI32 = AtomicI32::new(30);
 #[unsafe(no_mangle)]
-pub static sift_tbl_coalesce: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
 pub static sift_tbl_bulk_groups: AtomicBool = AtomicBool::new(true);
-#[unsafe(no_mangle)]
-pub static sift_tbl_load_from_copy: AtomicBool = AtomicBool::new(false);
 #[unsafe(no_mangle)]
 pub static sift_tbl_auto_defrag: AtomicBool = AtomicBool::new(true);
 #[unsafe(no_mangle)]

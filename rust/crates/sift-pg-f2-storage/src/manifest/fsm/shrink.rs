@@ -8,12 +8,11 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_standby_conflicts, sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
     sift_f2_pg_xid_unassignable,
 };
-use crate::manifest::err_from_buf;
 use crate::manifest::fsm_quarantine::{
     SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY, SHRINK_STILL_OPEN, quarantine_peek_inner,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_fsm::quarantine::{
     FsmHorizons, QuarantinePeek, TailCoarse, preview_horizon as fsm_preview_horizon,
     standby_feedback_pinned as fsm_standby_feedback_pinned, tail_enough,
@@ -82,9 +81,7 @@ unsafe fn try_lock_truncate_inner(
         }
         let (mut out, mut eb) = (CSiftTailShrinkResult::default(), SiftErrBuf::default());
         let st = sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(out)
     }
 }
@@ -135,9 +132,7 @@ unsafe fn may_shrink(rel: *mut HostRel, relocated: bool) -> Result<bool, SiftErr
     let nblocks = rel_nblocks(rel)?;
     let (mut eb, mut c) = (SiftErrBuf::default(), CSiftTailCoarse::default());
     let st3 = unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
-    if st3 != SiftStatus::Ok {
-        return Err(err_from_buf(st3, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st3, &eb)?;
     let tc = TailCoarse {
         reusable: c.reusable,
         quarantine: c.quarantine,
@@ -241,9 +236,7 @@ unsafe fn tail_shrink_pass(
         if cur_nblocks > new_hw {
             let mut trunc_ok = false;
             let st11 = sift_r3_fsm_truncate_main_try(rel, new_hw, &mut trunc_ok, &mut eb);
-            if st11 != SiftStatus::Ok {
-                return Err(err_from_buf(st11, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st11, &eb)?;
             res.standby_skipped = !trunc_ok;
             if trunc_ok {
                 res.pages_freed = u64::from(cur_nblocks - new_hw);

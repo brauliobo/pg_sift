@@ -7,7 +7,7 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
     sift_cd_pg_vis_filter,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
+use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
@@ -15,7 +15,7 @@ use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
@@ -64,7 +64,7 @@ unsafe fn host_load_options_impl(
         let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) =
             (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_cd_pg_host_load_info_try(
             rel,
             cx,
@@ -75,9 +75,7 @@ unsafe fn host_load_options_impl(
             &mut track,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut schema = ptr::null();
         sift_cd_pg_col_info(
             ptr::null_mut(),
@@ -159,11 +157,9 @@ unsafe fn host_load_options_impl(
         st_ref.has_keys = f.has_keys;
         st_ref.nkey = f.nkey;
         st_ref.key_cols = f.key_cols;
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let st2 = sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec, &mut eb2);
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb2));
-        }
+        sift_pg_base::pg::error::check_status(st2, &eb2)?;
         st_ref.spec.kinds = st_ref.kinds;
         st_ref.spec.hints = st_ref.hints;
         st_ref.spec.scales = st_ref.scales;
@@ -261,7 +257,7 @@ struct RestoreGuard {
 impl Drop for RestoreGuard {
     fn drop(&mut self) {
         if !self.rc.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = unsafe { sift_cd_pg_restore_close_try(self.rc, &mut eb) };
             self.rc = ptr::null_mut();
         }
@@ -277,11 +273,9 @@ unsafe fn restore_rows_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut rc = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let open_st = sift_cd_pg_restore_open_try(index, &mut rc, &mut eb);
-        if open_st != SiftStatus::Ok {
-            return Err(err_from_buf(open_st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(open_st, &eb)?;
         let guard = RestoreGuard { rc };
         while cd.is_null() || lo < hi {
             check_interrupts()?;
@@ -312,7 +306,7 @@ unsafe fn restore_rows_impl(
                 };
                 (new_tid, old_tid, by)
             };
-            let mut step_eb = SiftErrBuf::zeroed();
+            let mut step_eb = SiftErrBuf::default();
             let sst = sift_cd_pg_restore_step_try(
                 guard.rc,
                 st,
@@ -322,9 +316,7 @@ unsafe fn restore_rows_impl(
                 by,
                 &mut step_eb,
             );
-            if sst != SiftStatus::Ok {
-                return Err(err_from_buf(sst, &step_eb));
-            }
+            sift_pg_base::pg::error::check_status(sst, &step_eb)?;
         }
         Ok(())
     }
@@ -358,16 +350,14 @@ pub unsafe fn sift_cdi_fallback(
                 ptr::null_mut(),
             );
             let mut st_ptr = ptr::null_mut();
-            let mut seb = SiftErrBuf::zeroed();
+            let mut seb = SiftErrBuf::default();
             let gs = sift_r3_stage_get(
                 index,
                 (&(*f_ptr).spec as *const CSiftPartSpec).cast(),
                 &mut st_ptr,
                 &mut seb,
             );
-            if gs != SiftStatus::Ok {
-                return Err(err_from_buf(gs, &seb));
-            }
+            sift_pg_base::pg::error::check_status(gs, &seb)?;
             restore_rows_impl(index, st_ptr, cd, ord, lo, hi)
         }
     });

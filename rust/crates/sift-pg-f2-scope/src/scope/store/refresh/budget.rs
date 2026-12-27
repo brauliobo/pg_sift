@@ -23,7 +23,7 @@ pub struct CSiftScopeNewPart {
     pub pad1: u32,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2PartDiff {
     pub retired: *mut u64,
     pub nretired: u32,
@@ -47,7 +47,7 @@ pub struct CSiftF2PartDiff {
     pub pad1: [u8; 6],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeRefreshBudget {
     pub root_cx: *mut HostMemCtx,
     pub total_budget: u64,

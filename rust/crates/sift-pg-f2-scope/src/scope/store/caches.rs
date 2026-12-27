@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let mut h_grans = ptr::null_mut();
             let mut nhits = 0u32;
             let mut resolved = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2b_hook_tid_resolve(
                 p,
                 s,

@@ -10,7 +10,7 @@ pub use crate::abi::consts::{INDEX_MAX_KEYS, SIFT_AGG_MAX_COLS};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 pub use crate::plan::abi::unnest::CSiftAggInCol;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use sift_abi::pg::{
     BOOLOID as PG_BOOLOID, JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID,
@@ -31,106 +31,59 @@ use sift_pg_agg_abi::vector::CSiftVec;
 pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_vec::VEC_WORDS;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVxArgs {
-    pub ptr_a: *mut c_void,
-    pub ptr_b: *mut c_void,
-    pub ptr_c: *mut c_void,
-    pub ptr_d: *mut c_void,
-    pub str_a: *const c_char,
-    pub str_b: *const c_char,
-    pub u64_a: u64,
-    pub u64_b: u64,
-    pub i64_a: i64,
-    pub u32_a: u32,
-    pub u32_b: u32,
-    pub u32_c: u32,
-    pub u32_d: u32,
-    pub i32_a: c_int,
-    pub i32_b: c_int,
-    pub i32_c: c_int,
-    pub flag_a: bool,
-    pub flag_b: bool,
-    pub flag_c: bool,
+#[derive(Default)]
+struct ExprArgs {
+    ptr_a: *mut c_void,
+    ptr_b: *mut c_void,
+    ptr_c: *mut c_void,
+    ptr_d: *mut c_void,
+    str_a: *const c_char,
+    u64_a: u64,
+    u64_b: u64,
+    i64_a: i64,
+    u32_a: u32,
+    u32_b: u32,
+    u32_c: u32,
+    u32_d: u32,
+    i32_a: c_int,
+    i32_b: c_int,
+    i32_c: c_int,
+    flag_a: bool,
+    flag_b: bool,
+    flag_c: bool,
 }
-impl Default for CVxArgs {
-    fn default() -> Self {
-        Self {
-            ptr_a: ptr::null_mut(),
-            ptr_b: ptr::null_mut(),
-            ptr_c: ptr::null_mut(),
-            ptr_d: ptr::null_mut(),
-            str_a: ptr::null(),
-            str_b: ptr::null(),
-            u64_a: 0,
-            u64_b: 0,
-            i64_a: 0,
-            u32_a: 0,
-            u32_b: 0,
-            u32_c: 0,
-            u32_d: 0,
-            i32_a: 0,
-            i32_b: 0,
-            i32_c: 0,
-            flag_a: false,
-            flag_b: false,
-            flag_c: false,
-        }
-    }
-}
-pub const VXO_INSPECT: u32 = 1;
-pub const VXO_INPUT_HOLDS: u32 = 5;
-pub const VXO_NUMERIC_DATUM: u32 = 7;
-pub const VXO_NUMERIC_CONST: u32 = 8;
-pub const VXO_PARAM_EVAL: u32 = 10;
-pub const VXO_ZONE_RESOLVE: u32 = 13;
-pub const VXO_DATE_COERCED: u32 = 14;
-pub const VXO_UNWRAP_CONST: u32 = 15;
-pub const VXO_LIST_NTH: u32 = 16;
-pub const VXO_CASE_WHEN_NTH: u32 = 17;
-pub const VXO_QUAL_PREPASS: u32 = 19;
-pub const VXO_TEXT_CONST: u32 = 22;
 #[inline]
-pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
-    let mapped = match op {
-        VXO_INSPECT => VexprHostOp::Inspect as u32,
-        VXO_INPUT_HOLDS => VexprHostOp::InputHolds as u32,
-        VXO_NUMERIC_DATUM => VexprHostOp::DatumCopyVarlena as u32,
-        VXO_NUMERIC_CONST => VexprHostOp::NumericConst as u32,
-        VXO_PARAM_EVAL => VexprHostOp::ParamEval as u32,
-        VXO_ZONE_RESOLVE => VexprHostOp::ZoneResolve as u32,
-        VXO_DATE_COERCED => VexprHostOp::DateCoerced as u32,
-        VXO_UNWRAP_CONST => VexprHostOp::UnwrapConst as u32,
-        VXO_LIST_NTH => VexprHostOp::ListNth as u32,
-        VXO_CASE_WHEN_NTH => VexprHostOp::CaseWhenNth as u32,
-        VXO_QUAL_PREPASS => VexprHostOp::QualPrepass as u32,
-        VXO_TEXT_CONST => VexprHostOp::TextConst as u32,
-        _ => return Ok(()),
-    };
+fn text_const(node: *const c_void) -> Result<Option<*const c_char>, SiftError> {
+    let mut io = CTgvIo::default();
+    io.p[0] = node.cast_mut();
+    unsafe { host_result!(vector_leaf(VexprHostOp::TextConst as u32, &mut io)) }?;
+    Ok(io.b[0].then_some(io.p[1].cast::<c_char>().cast_const()))
+}
+#[inline]
+fn vx_op(op: VexprHostOp, a: &mut ExprArgs) -> Result<(), SiftError> {
     let mut io = CTgvIo::default();
     io.p[0] = a.ptr_a;
-    io.p[1] = if op == VXO_ZONE_RESOLVE {
+    io.p[1] = if op == VexprHostOp::ZoneResolve {
         a.str_a.cast_mut().cast()
     } else {
         a.ptr_b
     };
     io.p[2] = a.ptr_c;
     io.p[3] = a.ptr_d;
-    io.i[0] = if op == VXO_NUMERIC_CONST {
+    io.i[0] = if op == VexprHostOp::NumericConst {
         a.i64_a
     } else {
         i64::from(a.i32_a)
     };
     io.u[0] = match op {
-        VXO_INPUT_HOLDS | VXO_QUAL_PREPASS => u64::from(a.u32_a),
+        VexprHostOp::InputHolds | VexprHostOp::QualPrepass => u64::from(a.u32_a),
         _ => a.u64_a,
     };
     io.u[1] = a.u64_a;
     io.b[0] = a.flag_a;
-    unsafe { host_result!(vector_leaf(mapped, &mut io)) }?;
+    unsafe { host_result!(vector_leaf(op as u32, &mut io)) }?;
     match op {
-        VXO_INSPECT => {
+        VexprHostOp::Inspect => {
             (a.i32_a, a.i32_b, a.i32_c) = (io.i[0] as c_int, io.i[1] as c_int, io.i[2] as c_int);
             (a.u32_a, a.u32_b, a.u32_c, a.u32_d) = (
                 io.u[0] as u32,
@@ -142,33 +95,23 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
             a.str_a = io.p[4].cast::<c_char>().cast_const();
             (a.flag_a, a.flag_b) = (io.b[0], io.b[1]);
         }
-        VXO_INPUT_HOLDS | VXO_QUAL_PREPASS => a.flag_a = io.b[0],
-        VXO_NUMERIC_DATUM => a.u64_b = io.u[1],
-        VXO_NUMERIC_CONST => {
+        VexprHostOp::InputHolds | VexprHostOp::QualPrepass => a.flag_a = io.b[0],
+        VexprHostOp::DatumCopyVarlena => a.u64_b = io.u[1],
+        VexprHostOp::NumericConst => {
             (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (io.b[0], io.b[1], io.i[1] as c_int, io.i[2]);
         }
-        VXO_PARAM_EVAL | VXO_UNWRAP_CONST => {
+        VexprHostOp::ParamEval | VexprHostOp::UnwrapConst => {
             (a.flag_a, a.flag_b, a.u64_a) = (io.b[0], io.b[1], io.u[0])
         }
-        VXO_ZONE_RESOLVE => (a.flag_b, a.flag_c, a.ptr_b) = (io.b[1], io.b[2], io.p[2]),
-        VXO_DATE_COERCED => (a.u32_a, a.ptr_b) = (io.u[0] as u32, io.p[1]),
-        VXO_LIST_NTH => a.ptr_b = io.p[1],
-        VXO_CASE_WHEN_NTH => (a.ptr_b, a.ptr_c) = (io.p[1], io.p[2]),
-        VXO_TEXT_CONST => {
-            a.flag_a = io.b[0];
-            a.str_a = io.p[1].cast::<c_char>().cast_const();
-        }
+        VexprHostOp::ZoneResolve => (a.flag_b, a.flag_c, a.ptr_b) = (io.b[1], io.b[2], io.p[2]),
+        VexprHostOp::DateCoerced => (a.u32_a, a.ptr_b) = (io.u[0] as u32, io.p[1]),
+        VexprHostOp::ListNth => a.ptr_b = io.p[1],
+        VexprHostOp::CaseWhenNth => (a.ptr_b, a.ptr_c) = (io.p[1], io.p[2]),
         _ => {}
     }
     Ok(())
 }
-#[inline]
-pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 pub fn input_add_inner(
     input: *mut CSiftAggInput,
     attno: i16,
@@ -190,13 +133,13 @@ pub fn input_add_inner(
     if ncols >= SIFT_AGG_MAX_COLS {
         return Ok(-1);
     }
-    let mut ha = CVxArgs {
+    let mut ha = ExprArgs {
         ptr_a: input.cast(),
         i32_a: i32::from(col.attno),
         u32_a: cls,
-        ..CVxArgs::default()
+        ..ExprArgs::default()
     };
-    vx_op(VXO_INPUT_HOLDS, &mut ha)?;
+    vx_op(VexprHostOp::InputHolds, &mut ha)?;
     if !ha.flag_a {
         return Ok(-1);
     }

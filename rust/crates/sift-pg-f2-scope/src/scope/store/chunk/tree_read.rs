@@ -56,7 +56,7 @@ pub(crate) fn packed_read(
     }
 }
 pub(crate) fn cx_alloc(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
@@ -162,7 +162,7 @@ pub(crate) fn reader_hot_hdr_read(
         } else {
             let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
             packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             host_result!(sift_f2b_hook_colz_require(
                 i32::from(SIFT_CC_ALG_LZ4),
                 c"scope hot header".as_ptr()
@@ -354,7 +354,7 @@ fn decode_sub_raw(
             crate::scope::store::call_eb(|eb| {
                 sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr(), eb)
             })?;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let dst_st = sift_host_zstd_decompress(
                 packed.as_ptr(),
                 packed.len(),

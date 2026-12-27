@@ -29,7 +29,6 @@ pub(crate) use crate::consts::{
     SIFT_BIND_CAPPED, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SIFT_PREFIX_SEP,
 };
 pub(crate) const SIFT_BIND_NO_READS: c_int = 0x04;
-#[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SIFT_TIDPROBE_NO;
 pub(crate) const WIDE_MAX_MAX: c_int = 64;
 
@@ -433,7 +432,7 @@ pub struct CTopTerms {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWbufDoc {
     pub tid: CItemPointerData,
     pub dl: u16,
@@ -489,7 +488,6 @@ pub(crate) const fn sift_key_to_tid(k: u64) -> CItemPointerData {
 
 pub(crate) use crate::eval_direct::*;
 
-#[allow(unused_imports)]
 pub(crate) use crate::dispatch::eval::eval_call_group_verify;
 pub(crate) use crate::dispatch::eval::eval_call_next_range;
 pub(crate) use crate::dispatch::eval::eval_call_page_fn;
@@ -519,7 +517,6 @@ pub(crate) use crate::dispatch::eval::eval_wbuf_finish;
 pub(crate) use crate::dispatch::eval::eval_wbuf_has_field_totals;
 pub(crate) use crate::dispatch::eval::eval_wbuf_next;
 pub(crate) use crate::dispatch::eval::eval_wbuf_open;
-#[allow(unused_imports)]
 pub(crate) use crate::dispatch::stats::eval_prefix_stat;
 pub(crate) use crate::dispatch::stats::eval_tail_stat;
 

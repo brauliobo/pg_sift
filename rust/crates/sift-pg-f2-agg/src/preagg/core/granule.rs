@@ -87,14 +87,14 @@ pub(crate) unsafe fn preagg_matches_inner(
         );
         if has_err(err) || pa.is_null() || (*pa).quals_unusable {
             if !pa.is_null() {
-                let mut ce = SiftErrBuf::zeroed();
+                let mut ce = SiftErrBuf::default();
                 preagg_end_inner(pa, &mut ce);
             }
             return false;
         }
         let sr = &*spec;
         let dr = &*def;
-        let mut offer: CSiftF2GranOffer = core::mem::zeroed();
+        let mut offer = CSiftF2GranOffer::default();
         offer.rel = base.cast();
         offer.schema = stv.schema;
         offer.preds = preds;
@@ -608,7 +608,7 @@ unsafe fn read_and_fold_inner(
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let pb_ptr: *const CPartBind = &par.pb;
-        let mut gran: CSiftPreaggGran = core::mem::zeroed();
+        let mut gran = CSiftPreaggGran::default();
         if nexcl == 0 && or.patch.is_null() {
             if (*(*pb_ptr).pp).wire_layout == SIFT_PAG_WIRE_SOA {
                 let mut rspec = [0u8; 840];

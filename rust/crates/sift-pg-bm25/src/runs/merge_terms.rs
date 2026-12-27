@@ -296,9 +296,7 @@ unsafe fn runs_merge_terms_rs(
                 }
                 nterms = nterms.wrapping_add(1);
                 let tm_st = runs_test_merge_term(nterms, df, err);
-                if tm_st != SiftStatus::Ok {
-                    return Err(tm_st);
-                }
+                tm_st.into_result()?;
                 if nterms.is_multiple_of(1024) {
                     check_interrupts(err)?;
                 }

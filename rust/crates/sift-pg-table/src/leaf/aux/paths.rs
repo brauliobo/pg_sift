@@ -56,7 +56,7 @@ pub unsafe fn pth_table_paths_try(
     }
     let joined = ctx.out.join(", ");
     let c_joined = CString::new(joined).unwrap_or_default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let dup = unsafe { sift_r3_host_pstrdup_in_cur(c_joined.as_ptr(), &mut eb) };
     if dup.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -244,7 +244,7 @@ pub unsafe fn pth_add_leaves_try(
         let d = unsafe { &mut *store.path_def.add(idx) };
         unsafe { sift_col_shred_leaf(store.paths, a, i, ptr::from_mut(d).cast()) };
         let old_cx = unsafe { sift_r3_mcxt_switch(store.cx) };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name, &mut eb) };
         unsafe { sift_r3_mcxt_switch(old_cx) };
         if dup_name.is_null() {
@@ -416,7 +416,7 @@ pub unsafe fn blob_decompress_datum_try(
     out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(cx, ptr::null_mut(), rlen as usize, 8, false, &mut eb);
         if raw.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));

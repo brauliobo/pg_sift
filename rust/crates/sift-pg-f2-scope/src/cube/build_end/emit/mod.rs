@@ -197,10 +197,10 @@ unsafe fn build_end_emit(
         } else {
             em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
         }
-        let mut out_pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
+        let mut out_pcw = SiftPartContribWriterC::default();
         let l1_lim = (*v.l1pool).limit;
         let st_pc =
-            sift_rs_f2a_sbld_pcontrib_prepare(b, out_pcw.as_mut_ptr(), l1_lim.min(pool_limit), err);
+            sift_rs_f2a_sbld_pcontrib_prepare(b, &raw mut out_pcw, l1_lim.min(pool_limit), err);
         if !st_pc.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
             return st_pc;
@@ -299,7 +299,7 @@ unsafe fn build_end_emit(
             let l2_years = l2_years.assume_init_mut();
             let mut excl_rec = MaybeUninit::<SiftKeyExclC>::zeroed();
             let excl_rec = excl_rec.assume_init_mut();
-            let mut final_node = MaybeUninit::<NodeRecC>::zeroed();
+            let mut final_node = NodeRecC::default();
             let mut final_blk = StringInfoDataC::default();
             let mut has_final = false;
             let mut final_g = 0u32;
@@ -328,7 +328,7 @@ unsafe fn build_end_emit(
                     status = sift_rs_f2a_sbld_encode_l1_node(
                         b,
                         k,
-                        final_node.as_mut_ptr(),
+                        &raw mut final_node,
                         &mut final_blk,
                         err,
                     );
@@ -345,7 +345,7 @@ unsafe fn build_end_emit(
                 status = sift_rs_f2a_sbld_pcontrib_fold_key(
                     b,
                     k,
-                    out_pcw.as_mut_ptr(),
+                    &raw mut out_pcw,
                     ki,
                     &mut pc_folded,
                     err,
@@ -371,7 +371,7 @@ unsafe fn build_end_emit(
                         &ev_nodes,
                         ev_n,
                         if has_final {
-                            final_node.as_ptr()
+                            (&raw const final_node)
                         } else {
                             ptr::null()
                         },
@@ -400,13 +400,11 @@ unsafe fn build_end_emit(
                             break;
                         }
                         let node = node.assume_init();
-                        if pending
-                            && node_ord(&node, final_node.assume_init_ref()) != Ordering::Less
-                        {
+                        if pending && node_ord(&node, &final_node) != Ordering::Less {
                             status = emit_node_direct(
                                 st,
                                 &l1_sec,
-                                final_node.assume_init_ref(),
+                                &final_node,
                                 final_blk.data.cast_const(),
                                 remap,
                                 &mut final_g,
@@ -434,7 +432,7 @@ unsafe fn build_end_emit(
                         status = emit_node_direct(
                             st,
                             &l1_sec,
-                            final_node.assume_init_ref(),
+                            &final_node,
                             final_blk.data.cast_const(),
                             remap,
                             &mut final_g,
@@ -666,9 +664,9 @@ unsafe fn build_end_emit(
             em.part_owners = *v.part_ids_ptr;
             em.part_phys_first = *v.part_phys_first_ptr;
         }
-        if (*out_pcw.as_ptr()).inited {
+        if out_pcw.inited {
             status = sift_rs_f2a_pcw_finish(
-                out_pcw.as_mut_ptr(),
+                &raw mut out_pcw,
                 sp.shape,
                 has_time,
                 (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0,
@@ -710,11 +708,11 @@ unsafe fn build_end_emit(
         }
         sift_f2a_mcxt_switch(v.out_cx);
         status = sift_rs_f2a_emit_stream_finish(st, em, err);
-        let mut eb_c = SiftErrBuf::zeroed();
+        let mut eb_c = SiftErrBuf::default();
         if mp_active {
             sift_scpool_close(mp_pool.as_mut_ptr());
         }
-        let _ = sift_rs_f2a_pcw_close(out_pcw.as_mut_ptr(), &mut eb_c);
+        let _ = sift_rs_f2a_pcw_close(&raw mut out_pcw, &mut eb_c);
         let _ = sift_rs_f2a_pcw_close(v.pcw, &mut eb_c);
         sift_scsort_close(homes_parts);
         let _ = sift_rs_f2a_mpost_close(v.mpost, &mut eb_c);

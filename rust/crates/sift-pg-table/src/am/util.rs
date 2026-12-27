@@ -17,7 +17,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
 const RELKIND_PARTITIONED_INDEX: u8 = b'I';
 const SHARE_UPDATE_EXCL: i64 = 4;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::ACCESS_SHARE;
 const ACCESS_EXCL: i64 = 8;
 use sift_pg_base::abi::consts::RELATION_RELATION_ID;
@@ -210,7 +209,7 @@ pub fn val_alloc_leaf(scan: *mut c_void) -> Result<*mut c_void, SiftError> {
     let cx = a.context;
     if !scan.is_null() {
         let mut snap = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_r3_f2_validation_capture(scan, cx, &mut snap, &mut eb) };
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -235,7 +234,7 @@ pub fn val_run_scan_leaf(
     let snap = pre;
     let mut wb = 0u64;
     if !snap.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_r3_f2_validate_concurrent(
                 heap, index, info, snapshot, state, snap, &mut wb, &mut eb,
@@ -725,7 +724,7 @@ pub fn check_alter_deps_leaf(
         for &col in &dnn {
             let att = crate::f2::pg::attnum(col, h)?;
             if att > 0 {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = unsafe { sift_f2s3_jrnl_check_drop_nn_try(h, att, &mut eb) };
                 if !st.is_ok() {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -736,7 +735,7 @@ pub fn check_alter_deps_leaf(
             if !cn.is_null() {
                 let att = crate::f2::pg::constraint_attr(cn, h)?;
                 if att > 0 {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     let st = unsafe { sift_f2s3_jrnl_check_drop_nn_try(h, att, &mut eb) };
                     if !st.is_ok() {
                         return Err(SiftError::from_err_buf(st, &eb));

@@ -173,7 +173,7 @@ unsafe fn granule_bytes_fast(
         let mut encs = vec![0u16; nc.max(1)];
         let mut lens = vec![0u64; nc.max(1)];
         let mut has_cs = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_insp_col_stats_try(
             rel,
             part,
@@ -183,9 +183,7 @@ unsafe fn granule_bytes_fast(
             ncols,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         if has_cs {
             for col in 0..nc {
                 c.add_column(col, encs[col], lens[col]);
@@ -247,7 +245,7 @@ unsafe fn stream_bytes(
         sift_f2s3_insp_part_hdr(part, &mut stream_len, &mut nsec, &mut ncols, &mut ngranules);
         let mut pages = payload_pages(stream_len);
         let mut counted = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..nsec {
             let mut s: CInspSecInfo = zeroed();
             sift_f2s3_insp_part_sec(part, i, &mut s);
@@ -269,9 +267,7 @@ unsafe fn stream_bytes(
                         &mut cov,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     got = cov;
                 } else {
                     got = granule_bytes_fast(rel, part, ncols, s.len, c)?;
@@ -289,9 +285,7 @@ unsafe fn stream_bytes(
                         &mut ne,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     for ex in sift_pg_base::guard::opt_slice(exts, ne as usize) {
                         if ex.extent_count > 0 {
                             got += ex.len;
@@ -339,7 +333,7 @@ unsafe extern "C" fn census_derived_cb(
             return;
         }
         let mut part = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_tail_part_open_desc_try(rel, d, part_id as u32, &mut part, &mut eb);
         if st != SiftStatus::Ok {
             ctx.err = Some(err_from_buf(st, &eb));
@@ -358,7 +352,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
         }
         let (rel, mut guarded) = (info.rel, false);
         let mut fm: CInspFastMeta = zeroed();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_f2s3_insp_begin_census_try(rel, info.is_derived, &mut guarded, &mut fm)?;
         let mut all_ents = ptr::null_mut();
         let mut nents: c_int = 0;
@@ -392,7 +386,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 nents = mr.n;
                 let mut lp = 0u64;
                 super::walk_entry_parts(rel, all_ents, nents, c"sift size census part", |e, d| {
-                    let mut ceb = SiftErrBuf::zeroed();
+                    let mut ceb = SiftErrBuf::default();
                     check_eb(sift_f2_pg_check_interrupts_try(&mut ceb), &ceb)?;
                     if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
                         let mut part = ptr::null_mut();
@@ -431,9 +425,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                         &mut scopes,
                         &mut eb,
                     );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
                     for i in 0..usize::try_from(nscopes).unwrap_or(0) {
                         let sc = &*scopes.add(i);
                         if (sc.flags & SIFT_SCOPEREF_HELD) != 0
@@ -447,9 +439,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                                 &mut part,
                                 &mut eb,
                             );
-                            if st != SiftStatus::Ok {
-                                return Err(err_from_buf(st, &eb));
-                            }
+                            sift_pg_base::pg::error::check_status(st, &eb)?;
                             lp += stream_bytes(rel, part, c)?;
                         }
                     }
@@ -469,9 +459,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                     &mut data_pages,
                     &mut eb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 c.bytes[Category::FsmFree as usize] +=
                     data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
             } else {
@@ -511,7 +499,7 @@ fn with_insp_rel<T: Default>(
             run_ffi(eb, || {
                 let mut handle = [0u8; 128];
                 let mut info: CInspRelInfo = zeroed();
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 check_eb(
                     sift_f2s3_insp_open_try(
                         relid,

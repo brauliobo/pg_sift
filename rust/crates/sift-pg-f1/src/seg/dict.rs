@@ -155,7 +155,7 @@ pub(crate) unsafe fn dict_load_impl(
         let mut data = vec![0u8; len as usize];
         seg_read_impl(seg, at, len as usize, data.as_mut_ptr())?;
         let mut used = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let d = sift_rs_cdict_parse(mcxt, data.as_ptr().cast(), len as usize, &mut used, &mut eb);
         if d.is_null() {
             return Err(seg_corrupt(format!(

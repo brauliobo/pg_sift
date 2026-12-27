@@ -182,7 +182,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             SIFT_TIER_HOT_L0
         };
         let mut ok = true;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if rb.n == 0 {
             (*d).header_blk = INVALID_BLOCK_NUMBER;
             if !admission.is_null() {
@@ -216,9 +216,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
                 let pgen = if admission.is_null() {
                     let mut g = 0u64;
                     let stg = sift_r3_pf_manifest_new_gen_try(rel, &mut g, &mut eb);
-                    if stg != SiftStatus::Ok {
-                        return Err(err_from_buf(stg, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(stg, &eb)?;
                     g
                 } else {
                     0
@@ -250,9 +248,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
         }
         if ok && rb.dropped_refs {
             let st = sift_r3_l0c_slab_dropped_refs_conflict_try(rel, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         write_opt(out, ok);
         Ok(())
@@ -292,7 +288,7 @@ pub unsafe fn sift_r3_l0_slab_append(
         let (mut lens, mut sbufs) = (ptr::null_mut(), ptr::null_mut());
         let mut nrecs: c_int = 0;
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_l0c_encode_batches_try(
             rows.cast(),
             &mut recs,
@@ -302,9 +298,7 @@ pub unsafe fn sift_r3_l0_slab_append(
             &mut ok,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let _guard = EncodedBatchesGuard {
             sbufs,
             recs,
@@ -330,9 +324,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                 let mut ready = false;
                 while !ready {
                     let st_i = sift_host_check_interrupts(&mut eb);
-                    if st_i != SiftStatus::Ok {
-                        return Err(err_from_buf(st_i, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st_i, &eb)?;
                     let hot = if hot_ok {
                         let (mut applied, mut h) = (0u32, SIFT_L0_NOT_HOT);
                         sift_r3_l0_hot_batches(
@@ -472,9 +464,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                         &mut eb,
                     );
                     sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                    if st_w != SiftStatus::Ok {
-                        return Err(err_from_buf(st_w, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(st_w, &eb)?;
                     let lim = sift_host_limit_get(
                         c"l0_slab_flush_rows".as_ptr(),
                         i64::from(WIRE_FLUSH_ROWS),

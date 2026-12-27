@@ -267,7 +267,7 @@ fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftE
             }
             let (v, min_v, max_v) = (io.i1, io.i2, io.u32_0 as c_int);
             let unit_kind = io.p1 as usize as c_int;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             if sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v, &mut eb) != SiftStatus::Ok {
                 let det = CStr::from_bytes_until_nul(&eb.detail)
                     .ok()

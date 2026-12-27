@@ -1,6 +1,6 @@
-use crate::crt::entry::{
-    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_OBJECT_NOT_IN_PREREQ, PG_ERROR, core_ereport,
-};
+#[cfg(feature = "testing")]
+use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
+use crate::crt::entry::{ERRCODE_CONFIG_LIMIT_EXCEEDED, PG_ERROR, core_ereport};
 use crate::crt::pg_rs_call;
 use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
@@ -11,6 +11,7 @@ use crate::csys::shm_dsmreg::{
 use crate::csys::shm_dsmreg::{sift_rs_dsm_test_leak_user, sift_rs_dsm_test_magic};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+#[cfg(feature = "testing")]
 use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
 use std::ffi::CString;
 #[unsafe(no_mangle)]

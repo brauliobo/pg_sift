@@ -346,7 +346,7 @@ pub struct CSiftHybridCtx {
 }
 /// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformEvent {
     pub magic: u32,
     pub version: u16,
@@ -381,7 +381,7 @@ pub struct CSiftTransformState {
 }
 /// C-ABI mirror of `SiftTransformEventView` (`src/col/f2/journal.h`, 184 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformEventView {
     pub hdr: CSiftTransformEvent,
     pub srcs: *const c_void,

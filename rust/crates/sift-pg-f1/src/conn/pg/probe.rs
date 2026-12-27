@@ -186,10 +186,10 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                             }
                         }
                     }
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     let _ = pg::raw::ixscan_end(ix.as_mut_ptr().cast(), &mut eb2).0;
                 }
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let _ = pg::raw::index_close(idx, &mut eb2).0;
             }
         } else {
@@ -200,7 +200,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 let scan = bc;
                 let (st, slc) = pg::raw::snapshot_slot_create(rel, err);
                 if st != SiftStatus::Ok {
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     let _ = pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0;
                     out_st = st;
                 } else {
@@ -220,7 +220,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                             break;
                         }
                     }
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     let _ = pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0;
                     pg::raw::snapshot_slot_drop(slot, tmp_snap, &mut eb2);
                 }
@@ -228,7 +228,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
         }
         for km in [km1, km2] {
             if !km.is_null() {
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let _ = pg::raw::keymap_release(km, &mut eb2).0;
             }
         }
@@ -334,9 +334,7 @@ unsafe fn probe_key_datum(
 ) -> Result<Option<(u64, u32)>, SiftStatus> {
     if !p.km.is_null() {
         let (st, kc) = unsafe { pg::raw::keymap_datum(p.km, k, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let eq = if p.keytype == UUIDOID { 2956 } else { 67 };
         return Ok(Some((kc, eq)));
     }

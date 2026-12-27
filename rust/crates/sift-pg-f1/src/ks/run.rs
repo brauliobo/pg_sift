@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_cdict_find_ordered(dict: *mut c_void, s: *const c_char
 }
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == SiftStatus::Ok && ok
 }
@@ -203,11 +203,11 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
                 })?;
                 let ks =
                     Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
                 if st2 != SiftStatus::Ok {
                     sift_rs_ks_view_drop(ks);
-                    let mut eb3 = SiftErrBuf::zeroed();
+                    let mut eb3 = SiftErrBuf::default();
                     let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
                     return Err(err_from_buf(st2, &eb2));
                 }

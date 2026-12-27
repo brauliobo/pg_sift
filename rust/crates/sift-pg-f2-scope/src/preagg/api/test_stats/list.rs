@@ -48,7 +48,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             let fact_bins_off =
                 meas_base + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>();
             for g in 0..(*pa).hdr.ngranules {
-                let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+                let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(rel, pa, k, g, &mut gran);
                 for i in 0..(gran.ncells as usize) {
                     let cell = gran.cells.cast::<u8>().add(i * csz);

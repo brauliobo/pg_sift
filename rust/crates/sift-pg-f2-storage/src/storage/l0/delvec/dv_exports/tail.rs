@@ -17,12 +17,10 @@ pub unsafe fn sift_r3_dv_release(
         let mut exts = ptr::null_mut();
         let n = dv_extents_impl(rel, d, &mut exts)?;
         if n > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_r3_dv_fsm_release_try(rel, exts, n, &mut eb);
             scope_free(exts);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         Ok(())
     }
@@ -39,12 +37,10 @@ pub unsafe fn sift_r3_dv_extents_push(
         if ne <= 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_dv_ext_append_try(v, n, exts, ne, &mut eb);
         scope_free(exts);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }
@@ -116,7 +112,7 @@ pub unsafe fn sift_r3_dv_read_masks(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let caller = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let scratch = sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr(), &mut eb);
         if scratch.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -243,11 +239,9 @@ pub unsafe fn sift_r3_dv_image_merge(
         let nimg = if !img.is_null() { (*img).n } else { 0 };
         let mut t = marks_sorted(marks, n, ngranules, granule_rows)?;
         let mut hz = core::mem::zeroed::<CDvHorizon>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_dv_horizon_open_try(&mut hz, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let b = sift_dvb_new(&hz.ops, ngranules, part_gen, dv_gen);
         let mut a = 0u32;
         let mut i = 0usize;

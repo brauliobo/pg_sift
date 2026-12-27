@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::SIFT_PAG_ENUM_SLOTS;
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf};
-use crate::f2::storage::common::{corrupt_err, err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
 use crate::f2::storage::compact::dict::CPartDict;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::runner::hybrid::dict_api::hyb_adopt_codecs_try;
@@ -92,9 +92,7 @@ fn build_col_dict_inner(
         for hin in cins {
             let mut dptr = ptr::null();
             let st = sift_f2d_part_dict_load_str_try(rel, hin.part, c, &mut dptr, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             loaded_dicts.push((!dptr.is_null()).then(|| *dptr));
         }
         let mut part_slices: Vec<Option<Vec<&[u8]>>> = Vec::with_capacity(np);
@@ -330,9 +328,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                     &mut eb,
                 )
             };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             if dom_d.is_null() && any_part_has_pass {
                 if need_codes {
                     return Ok(());
@@ -351,9 +347,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 let st = unsafe {
                     sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as c_int, &mut pd, &mut eb)
                 };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 if !pd.is_null() {
                     need_pass = true;
                 }
@@ -510,9 +504,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         let body_sl = opt_slice(bd, bl);
         let wire = assemble_point_dir_wire(&kept, body_sl);
         let st = sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         *ok_out = true;
         Ok(())
     }

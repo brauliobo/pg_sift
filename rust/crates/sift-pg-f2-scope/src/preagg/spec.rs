@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
         let mut all_ok = true;
         for (leaf, s) in missing {
             let mut ok = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let rc = intern_cb(
                 cb_ctx,
                 leaf as c_int,

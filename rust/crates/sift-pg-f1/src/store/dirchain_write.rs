@@ -15,14 +15,14 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 use sift_host::SiftError;
 use std::collections::HashMap;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
 fn no_free_below_err(index: *mut HostRel, below: u32) -> SiftError {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = sift_f1c_err_no_free_below_try(index, below, &mut eb);
     err_from_buf(st, &eb)
 }
@@ -60,7 +60,7 @@ impl ChainOut {
         if self.npending == 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f1c_write_new_pages_try(
                 self.index,
@@ -71,9 +71,7 @@ impl ChainOut {
             )
         };
         self.npending = 0;
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
     fn alloc_page(&mut self, ptype: SiftPageType) -> Result<(u32, usize), SiftError> {

@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let cm = SIFT_TEST_F2_SCOPE_CAS_MISSES.as_ptr();
                 *cm = misses;
                 let mut n = 0i32;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = host_try_copy(&mut eb, || {
                     n = test_scope_refresh_do(oid, true);
                 });

@@ -21,13 +21,9 @@ pub(super) unsafe fn sc_attnames2(
     unsafe {
         let (mut m, mut k) = (ptr::null_mut(), ptr::null_mut());
         let st = sift_cpg_get_attname(relid, a1, &mut m, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let st = sift_cpg_get_attname(relid, a2, &mut k, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         Ok((m, k))
     }
 }
@@ -52,18 +48,12 @@ pub(super) unsafe fn jstmt_str(
             &mut qtbl,
             eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let (mut qm, mut qk) = (ptr::null(), ptr::null());
         let st = sift_r3_proj_quote_ident(m, &mut qm, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let st = sift_r3_proj_quote_ident(k, &mut qk, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let cstr = if conc { "CONCURRENTLY " } else { "" };
         Ok(format!(
             "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid')",
@@ -86,16 +76,12 @@ pub(super) unsafe fn resolve_tagatt_rs(
         let outer = sift_cpg_mcxt_current();
         let mut cx = ptr::null_mut();
         let st = sift_cpg_mcxt_create(outer, c"sift scope journal tag".as_ptr(), true, &mut cx, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         sift_cpg_mcxt_switch(cx);
         let att = journal_tagatt(owner, heap, index, eb);
         sift_cpg_mcxt_switch(outer);
         let st = sift_host_pg_mcxt_delete(cx, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         att
     }
 }
@@ -109,9 +95,7 @@ unsafe fn journal_tagatt(
         let (mut specs, mut fact, mut count) = (ptr::null_mut(), 0, 0);
         let st =
             super::ffi::sift_sc_owner_specs(owner, index, &mut fact, &mut count, &mut specs, eb);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let (mut att, n) = (0i16, count as usize);
         let hoid = sift_cpg_rel_oid(heap);
         let iinfo = cm_rel_info(index);

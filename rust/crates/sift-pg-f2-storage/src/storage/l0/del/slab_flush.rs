@@ -85,7 +85,7 @@ fn collect_slab_tids(
 ) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let mut is_href = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href)?;
         let mut tids = if is_href {
             let (mut n, mut refs_ptr) = (0u32, ptr::null_mut());
@@ -103,9 +103,7 @@ fn collect_slab_tids(
                 &mut rb_ptr,
                 &mut eb,
             );
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st2, &eb)?;
             let _rbg = RowBufGuard(rb_ptr);
             crate::f2::storage::l0::ops::slab::read_slab_rows_into(
                 rel,
@@ -179,7 +177,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
             .collect();
         let (is_dir, is_href) =
             crate::f2::storage::l0::ops::slab::check_slab_dir_href(rel, part_id, tail)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if is_dir || !is_href {
             let tids = collect_slab_tids(rel, part_id, tail, spec)?;
             let (nhit, _) = del_slab_hits(&tids, &pd_recs);
@@ -232,9 +230,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
             &mut got_lock,
             &mut eb,
         );
-        if st_l != SiftStatus::Ok {
-            return Err(err_from_buf(st_l, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st_l, &eb)?;
         if !got_lock {
             return Ok(SIFT_DEL_SLAB_BUSY);
         }
@@ -248,9 +244,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let mut rb_ptr = ptr::null_mut();
         let st_rb =
             sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb);
-        if st_rb != SiftStatus::Ok {
-            return Err(err_from_buf(st_rb, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st_rb, &eb)?;
         let rb_guard = RowBufGuard(rb_ptr);
         sift_r3_href_rows(
             rel,
@@ -286,17 +280,13 @@ pub(crate) unsafe fn del_slab_flush_impl(
             &mut have_entry,
             &mut eb,
         );
-        if st_fe != SiftStatus::Ok {
-            return Err(err_from_buf(st_fe, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st_fe, &eb)?;
         drop(rb_guard);
         drop(px_guard);
         drop(lock_guard);
         if have_entry {
             let st_nf = sift_r3_del_note_flushes_try(rel, &entry, &mut eb);
-            if st_nf != SiftStatus::Ok {
-                return Err(err_from_buf(st_nf, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st_nf, &eb)?;
         }
         Ok(nsettled)
     }
@@ -317,7 +307,7 @@ unsafe extern "C" fn slab_grace_cb(arg: *mut c_void, tail: u32) {
         }
         sift_r3_del_grace_visit();
         let mut buf = HostBuf::INVALID;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_host_buf_read(g.rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
         if st != SiftStatus::Ok {
             g.err = Some(err_from_buf(st, &eb));
@@ -344,11 +334,9 @@ pub(crate) unsafe fn l0_slab_due_impl(
 ) -> Result<CSlabDue, SiftError> {
     unsafe {
         let mut tv = CPartTailViewBuf([0; 264]);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_del_part_tail_read_try(rel, entry, &mut tv, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let head = tv.l0_head();
         let mut d = CSlabDue {
             state: SIFT_SLAB_ABSENT,

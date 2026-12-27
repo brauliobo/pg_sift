@@ -33,12 +33,12 @@ unsafe fn coalesce_run(
             spec_shape
         };
         ptr::write_bytes(out, 0, 1);
-        let mut c_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        crate::try_status!(scube_init_inner(c_all.as_mut_ptr(), l1_sh, err));
-        let mut c_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        let mut c_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-        sift_smonth_init(c_months.as_mut_ptr());
-        sift_sday_init(c_days.as_mut_ptr());
+        let mut c_all = SiftScopeCubeAccC::default();
+        crate::try_status!(scube_init_inner(&raw mut c_all, l1_sh, err));
+        let mut c_months = SiftScopeMonthTableC::default();
+        let mut c_days = SiftScopeDayTableC::default();
+        sift_smonth_init(&raw mut c_months);
+        sift_sday_init(&raw mut c_days);
         let mut c_excl: *mut SiftKeyExclC = ptr::null_mut();
         out.node.flags = SIFT_L1_ALL_PURE;
         out.node.member_lo = ns[start].nd.member_lo;
@@ -93,9 +93,9 @@ unsafe fn coalesce_run(
                     &mut rec.excl
                 },
                 l1_sh,
-                c_all.as_mut_ptr(),
-                c_months.as_mut_ptr(),
-                c_days.as_mut_ptr(),
+                &raw mut c_all,
+                &raw mut c_months,
+                &raw mut c_days,
                 &mut c_excl,
                 err,
             );
@@ -189,9 +189,9 @@ unsafe fn coalesce_run(
                 ncmembers,
                 cbloom,
                 cbloom_len,
-                c_all.as_ptr(),
-                c_months.as_ptr(),
-                c_days.as_ptr(),
+                &raw const c_all,
+                &raw const c_months,
+                &raw const c_days,
                 excl,
                 None,
                 err,
@@ -207,9 +207,9 @@ unsafe fn coalesce_run(
             pfree(cmembers);
             pfree(cbloom);
             key_excl_free(&mut c_excl);
-            sift_scube_free(c_all.as_mut_ptr());
-            sift_smonth_free(c_months.as_mut_ptr());
-            sift_sday_free(c_days.as_mut_ptr());
+            sift_scube_free(&raw mut c_all);
+            sift_smonth_free(&raw mut c_months);
+            sift_sday_free(&raw mut c_days);
         }
         *end_k_out = k;
         status
@@ -304,8 +304,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 .then_with(|| a.origin.cmp(&b.origin))
                 .then_with(|| a.idx.cmp(&b.idx))
         });
-        let mut all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        crate::try_status!(scube_init_inner(all.as_mut_ptr(), spec_shape, err));
+        let mut all = SiftScopeCubeAccC::default();
+        crate::try_status!(scube_init_inner(&raw mut all, spec_shape, err));
         let mut months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
         sift_smonth_init(months.as_mut_ptr());
         let mut rec = MaybeUninit::<SiftKeyRecC>::zeroed();
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 spec,
                 src_ptr,
                 nsrc,
-                all.as_mut_ptr(),
+                &raw mut all,
                 months.as_mut_ptr(),
                 rec.l2_days,
                 &mut rec.excl,
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     &mut cur,
                     &mut next,
                     nr,
-                    all.as_mut_ptr(),
+                    &raw mut all,
                     months.as_mut_ptr(),
                     rec.l2_days,
                     rec,
@@ -458,7 +458,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                         &ns[i].nd,
                         cur.blk,
                         cur.blk_len,
-                        all.as_mut_ptr(),
+                        &raw mut all,
                         months.as_mut_ptr(),
                         rec.l2_days,
                         &mut rec.excl,
@@ -490,7 +490,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             );
         }
         if status.is_ok() {
-            let (all_r, mo_r) = (all.assume_init_ref(), months.assume_init_ref());
+            let (all_r, mo_r) = ((&all), months.assume_init_ref());
             rec.root.scope_key = key;
             rec.root.row_count = all_r.row_count;
             rec.root.member_count = members.min(u64::from(u32::MAX)) as u32;
@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 status = sift_rs_f2a_l2_block_ex(
                     &mut l2,
                     &mut rec.root,
-                    all.as_ptr(),
+                    &raw const all,
                     months.as_ptr(),
                     opt,
                     top2_min,
@@ -579,7 +579,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
         }
         sift_key_rec_free(rec, false);
-        sift_scube_free(all.as_mut_ptr());
+        sift_scube_free(&raw mut all);
         sift_smonth_free(months.as_mut_ptr());
         if status.is_ok() {
             *emitted_out = true;

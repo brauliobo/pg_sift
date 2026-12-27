@@ -1,9 +1,6 @@
 use crate::am::col_opts::sift_skip_index_syntax;
 use crate::am::leaf::{opt_invalidate_rs, read_option_rows_rs, sift_cat_oid_rs};
-use crate::am::opts_orch::{
-    COptsOp, f1_opt_require_rs, sift_tbl_opt_stored_rs, sift_tbl_reset_option_rs,
-    sift_tbl_set_option_rs,
-};
+use crate::am::opts_orch::COptsOp;
 use crate::common::CScopeDecl;
 use crate::common::{
     INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM,
@@ -305,7 +302,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                         io.cp1 = why;
                     }
                     8 => {
-                        let mut eb = SiftErrBuf::zeroed();
+                        let mut eb = SiftErrBuf::default();
                         err_st(
                             crate::guard::run_ffi(&mut eb, || sift_rs_f2_kll_validate(io.cp0)),
                             &eb,
@@ -342,7 +339,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.b0 = ok;
                     io.cp1 = why;
                 } else if io.i0 == 8 {
-                    let mut eb = SiftErrBuf::zeroed();
+                    let mut eb = SiftErrBuf::default();
                     err_st(
                         crate::guard::run_ffi(&mut eb, || {
                             sift_rs_f2_kll_columns(rel.cast(), ptr::null(), io.cp0, ptr::null_mut())
@@ -637,7 +634,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
             } else {
                 st.epoch_kind = 0;
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             err_st(sift_rs_tbl_f2_define_leaves(rel, store, &mut eb), &eb)
         });
     }
@@ -860,13 +857,4 @@ pub fn f1_opt_str_rs(opts: *const SiftTblOptsRs, id: usize) -> *const c_char {
             (2 << 8) | (id as i64),
         )
     }
-}
-#[allow(dead_code)]
-fn _keep_imports() {
-    let _ = (
-        f1_opt_require_rs as fn(*const c_char) -> Result<c_int, SiftError>,
-        sift_tbl_set_option_rs as unsafe extern "C" fn(u32, *const c_char, *const c_char),
-        sift_tbl_reset_option_rs as unsafe extern "C" fn(u32, *const c_char),
-        sift_tbl_opt_stored_rs as unsafe extern "C" fn(u32, *const c_char, bool) -> *mut c_void,
-    );
 }

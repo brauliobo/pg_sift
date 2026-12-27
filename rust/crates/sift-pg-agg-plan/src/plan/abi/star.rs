@@ -1,4 +1,3 @@
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_STAR_MAX_PAY;
 use crate::plan::consts::END_TIMESTAMP;
 pub use crate::plan::consts::{
@@ -18,27 +17,19 @@ pub const SIFT_STAR_EXACT_MAX: u32 = 1024;
 pub const SIFT_STAR_EXACT_KEY_BYTES: u64 = 16;
 pub const SIFT_STAR_RANGE_LIST_MAX: i32 = 16;
 pub const SIFT_STAR_NULL_KEY_HASH: u64 = 0x517c_c1b7_2722_0a95;
-#[allow(unused_imports)]
 pub use crate::abi::consts::MAXIMUM_ALIGNOF;
 pub const SAGG_J_ANTI_EQUI: u32 = 4;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SAGG_J_RANGE_SMALL;
 pub const SAGG_J_RANGE_SEMI: u32 = 8;
 pub const SAGG_J_RANGE_ANTI: u32 = 9;
 pub const SAGG_J_RANGE_LEFT: u32 = 12;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SSC_F64;
 pub const SSP_NONE: u32 = 0;
 pub const SSP_RANGE: u32 = 2;
-#[allow(unused_imports)]
 use crate::abi::consts::DATEVAL_NOBEGIN;
-#[allow(unused_imports)]
 use crate::abi::consts::DATEVAL_NOEND;
-#[allow(unused_imports)]
 use crate::abi::consts::DT_NOBEGIN;
-#[allow(unused_imports)]
 use crate::abi::consts::DT_NOEND;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SSP_RANGE_LIST;
 const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;

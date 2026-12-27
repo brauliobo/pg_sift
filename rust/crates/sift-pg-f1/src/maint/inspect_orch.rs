@@ -18,7 +18,6 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -114,7 +113,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
             }
             gate_cb(15);
             let seg = cseg_open_impl(index, e, mcxt)?;
-            let mut a: SiftLiveAuditC = MaybeUninit::zeroed().assume_init();
+            let mut a = SiftLiveAuditC::default();
             let r = if dry {
                 sift_rs_cseg_live_audit(seg, &mut a)
             } else {

@@ -72,7 +72,7 @@ unsafe fn sample_hash_hatt(
     Ok(c)
 }
 unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut sift_abi::HostSlot) {
-    let mut eb2 = SiftErrBuf::zeroed();
+    let mut eb2 = SiftErrBuf::default();
     unsafe { pg::raw::heap_scan_end(slot.cast(), scan, &mut eb2) };
 }
 pub(crate) unsafe fn sift_r3_kc_cube_sample(
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                 (*cands.add(i)).groups += u64::from(seen[i]);
             }
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = crate::abi::bm::sift_r3_mcxt_delete(row_cx, &mut eb2);
         out_st
     }
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 }
                 rows += 1;
             }
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let _ = pg::raw::heap_scan_end(slot, scan, &mut eb2).0;
             if out_st != SiftStatus::Ok {
                 break;
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 }
             }
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = crate::abi::bm::sift_r3_mcxt_delete(row_cx, &mut eb2);
         out_st
     }
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                             break;
                         }
                     }
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     pg::raw::slot_drop(slot, &mut eb2);
                 }
             }
@@ -452,7 +452,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                 }
             }
         }
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         let _ = crate::abi::bm::sift_r3_mcxt_delete(row_cx, &mut eb2);
         out_st
     }

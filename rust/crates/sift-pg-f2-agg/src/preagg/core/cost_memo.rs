@@ -235,7 +235,7 @@ pub(crate) unsafe fn scan_preds_inner(
     unsafe {
         let mut cols = [0u8; 256]; // ColKeys (actual size verified by sift_r3_rs_f2_scan_col_keys)
         sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), err);
-        let mut quals: CSiftStoreQuals = core::mem::zeroed();
+        let mut quals = CSiftStoreQuals::default();
         quals.possible = true;
         if has_err(err) {
             quals.possible = false;
@@ -311,7 +311,7 @@ pub(super) unsafe fn bindable_quals(
         }
         return_on_error!(err, false);
         let mut match_spec = spec;
-        let mut quals: CSiftStoreQuals = core::mem::zeroed();
+        let mut quals = CSiftStoreQuals::default();
         quals.possible = true;
         let mut param_atts = Vec::new();
         if !(*spec).derived_quals_implied
@@ -623,7 +623,7 @@ unsafe fn read_cost_facts(
 }
 fn plan_memo_ctx() -> (*mut c_void, u64) {
     let (mut plan, mut cx) = (0u64, ptr::null_mut());
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb) };
     (cx.cast(), plan)
 }

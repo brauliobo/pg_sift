@@ -38,17 +38,14 @@ pub unsafe fn bit_at(m: *const u64, i: u32) -> bool {
     ((w >> (i & 63)) & 1) != 0
 }
 #[inline]
-#[allow(dead_code)]
 pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut c_void {
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()) }
 }
 #[inline]
-#[allow(dead_code)]
 pub unsafe fn host_realloc_ptr(p: *mut c_void, new_bytes: usize) -> *mut c_void {
     unsafe { sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), ptr::null_mut()) }
 }
 #[inline]
-#[allow(dead_code)]
 pub unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
         unsafe { sift_host_free(p) };
@@ -73,7 +70,6 @@ unsafe extern "C" {
 pub use crate::hooks::{sift_explain_wanted, sift_json_build_object_calls};
 pub use crate::ile::keys_src::sift_agg_rel_scannable;
 pub use crate::ile::safety::agg_query_reads_rls;
-#[allow(unused_imports)]
 pub use crate::pg::externs::sift_rs_owned_drop;
 pub use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 pub use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;

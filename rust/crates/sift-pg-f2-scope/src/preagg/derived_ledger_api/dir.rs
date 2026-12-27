@@ -139,7 +139,7 @@ const _: () = assert!(offset_of!(CSiftDerivedCursor, branch) == 120);
 const _: () = assert!(offset_of!(CSiftDerivedCursor, fence) == 24384);
 const _: () = assert!(offset_of!(CSiftDerivedCursor, result) == 26960);
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(super) struct PendingPart {
     pgen: u64,
     block: u32,
@@ -326,8 +326,8 @@ unsafe fn read_cursor_node(
         crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PROBE_LEAF);
     }
     unsafe {
-        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
+        let mut io = SiftDerivedPgIoCtxC::default();
+        let host = sift_derived_io_host_make(&raw mut io, index, ptr::null_mut());
         let mut out = SiftCursorNodeOutC::default();
         let slot_lvl = if level > 0 { (level - 1) as usize } else { 0 };
         #[cfg(feature = "testing")]
@@ -597,8 +597,8 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         let slices = (mi.compat_flags & SIFT_F24_DERIVED_PAYLOAD_SLICES) != 0;
         let v4 = (mi.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE) != 0;
         let v3 = v4 || (mi.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
-        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
+        let mut io = SiftDerivedPgIoCtxC::default();
+        let host = sift_derived_io_host_make(&raw mut io, index, ptr::null_mut());
         let (mut pg_read, mut ep_read) = (0u64, 0u64);
         let sink_put: Option<SiftRecPutTryFn> = if (*ledger).input.is_null() {
             None
@@ -682,13 +682,13 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
             let old = MemoryContextSwitchTo(cleanup.cast());
             sift_spool_rewind(out.pending);
             for _ in 0..out.written {
-                let mut part = MaybeUninit::<PendingPart>::zeroed();
+                let mut part = PendingPart::default();
                 sift_spool_read(
                     out.pending,
-                    part.as_mut_ptr().cast(),
+                    (&raw mut part).cast(),
                     size_of::<PendingPart>(),
                 );
-                let p = part.assume_init();
+                let p = part;
                 sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
                 MemoryContextReset(cleanup.cast());
             }

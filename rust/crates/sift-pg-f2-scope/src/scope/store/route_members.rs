@@ -34,7 +34,7 @@ pub struct CSiftPairBlockV2 {
     pub flags: u16,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopePck2Cursor {
     pub s: *const CSiftScopeSection,
     pub h: CSiftPairCkptV2Hdr,
@@ -548,7 +548,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
             return Ok(());
         }
         let use_pck2 = (*pck2_ptr).len > 0;
-        let mut pcur = core::mem::MaybeUninit::<CSiftScopePck2Cursor>::zeroed();
+        let mut pcur = CSiftScopePck2Cursor::default();
         let mut pcur_open = false;
         let mut keys_vec: Vec<i64> = Vec::with_capacity((nmembers as usize).max(16));
         let mut keyless_vec: Vec<i64> = Vec::new();
@@ -562,7 +562,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
         let (mut h_nentities, mut h_nhome, mut h_nfences, mut h_noverflow) =
             (0u32, 0u32, 0u32, 0u32);
         if use_pck2 {
-            sift_rs_f2b_pck2_cursor_open(pcur.as_mut_ptr(), pck2_ptr)?;
+            sift_rs_f2b_pck2_cursor_open(&raw mut pcur, pck2_ptr)?;
             pcur_open = true;
         } else {
             let slen = (*s_ptr).len;
@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                 check_interrupts()?;
                 tmp.clear();
                 if use_pck2 {
-                    let cur_ref = pcur.assume_init_mut();
+                    let cur_ref = &mut pcur;
                     tmp.resize(16, 0);
                     let cnt = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), 16)?;
                     if cnt == 0 {
@@ -716,7 +716,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
             }
         }
         if pcur_open {
-            sift_scope_pck2_cursor_close(pcur.as_mut_ptr());
+            sift_scope_pck2_cursor_close(&raw mut pcur);
         }
         if all_keyless {
             let (kbuf, klbuf) = (

@@ -93,7 +93,7 @@ unsafe fn plan_base_impact(
             pad: 0,
             version: plan.manifest_version,
         };
-        let mut diff: CSiftF2PartDiff = core::mem::zeroed();
+        let mut diff = CSiftF2PartDiff::default();
         crate::try_status!(sift_rs_f2b_diff_parts_with_mode(
             base.cast(),
             core::ptr::from_ref(meta),

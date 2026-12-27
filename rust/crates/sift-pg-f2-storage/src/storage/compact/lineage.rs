@@ -23,7 +23,7 @@ pub struct CSiftCompactLineageDict {
 const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
 /// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/f2.h`, 120 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactLineageView {
     pub hdr: CSiftCompactLineageHdr,
     pub sources: *const CSiftCompactLineageSrc,

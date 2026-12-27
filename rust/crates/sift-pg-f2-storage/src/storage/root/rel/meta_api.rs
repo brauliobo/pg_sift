@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_col_meta_shm(
 }
 pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
     let mut c = 0;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { leaf::f2r_manifest_version(rel, &mut c, &mut eb) };
     check_pg(st, &eb);
     c
@@ -498,7 +498,7 @@ fn prepare_build_arg(
     state_flags: u32,
 ) -> BuildPagesArg {
     let mut c = leaf::RootNewFormat::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { leaf::f2r_new_format(am, &mut c, &mut eb) };
     check_pg(st, &eb);
     let blcksz = c.block_size as i32;
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     state_flags: u32,
 ) {
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         leaf::f2r_write_pages(
             rel,
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     state_flags: u32,
 ) {
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         leaf::f2r_write_pages(
             core::ptr::null_mut(),

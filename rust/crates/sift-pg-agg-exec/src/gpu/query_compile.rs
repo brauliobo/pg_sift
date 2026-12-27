@@ -121,9 +121,7 @@ impl GpuQueryBox {
                     .integers(&[i64::from(attno)]);
                 let st =
                     crate::shared::externs::sift_gpu_pg_family(io.p[0], io.i[0], &raw mut io.u[0]);
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+                st.into_result()?;
                 let [operator_id, ..] = io.u;
                 operator_id as u32
             } else {
@@ -137,9 +135,7 @@ impl GpuQueryBox {
                 &raw mut cio.i[1],
                 eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let [strategy_value, comparison, ..] = cio.i;
             Ok(sift_rs_gpu_cmp_op(
                 strategy_value as c_int,
@@ -187,9 +183,7 @@ impl GpuQueryBox {
                 &raw mut vc.u[2],
                 &raw mut vc.u[3],
             );
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
             let [matched, valid_constant, ..] = vc.b;
             if !matched || (kind == 1 && !valid_constant) {
                 return Ok(None);
@@ -238,9 +232,7 @@ impl GpuQueryBox {
                 }
                 let mut ci = CTgvIo::default().unsigned(&[u64::from(collid)]);
                 let cs = vector_leaf(VexprHostOp::CollInfo as u32, &mut ci, eb);
-                if cs != SiftStatus::Ok {
-                    return Err(cs);
-                }
+                cs.into_result()?;
                 let [_, collation_ok, ..] = ci.b;
                 if !collation_ok {
                     return Ok(ptr::null());
@@ -251,9 +243,7 @@ impl GpuQueryBox {
                 }
                 let mut tp = CTgvIo::default().unsigned(&[constval]);
                 let ts = vector_leaf(VexprHostOp::TextParts as u32, &mut tp, eb);
-                if ts != SiftStatus::Ok {
-                    return Err(ts);
-                }
+                ts.into_result()?;
                 let [_, text_len, ..] = tp.u;
                 let slen = text_len as u32;
                 let dst = pg_alloc_cx(self.cx, slen as usize, false, eb)?.cast::<u8>();
@@ -330,9 +320,7 @@ impl GpuQueryBox {
                 &raw mut uio.i[0],
                 eb,
             );
-            if ust != SiftStatus::Ok {
-                return Err(ust);
-            }
+            ust.into_result()?;
             let [_, variable_type, ..] = uio.u;
             let elemtype = variable_type as u32;
             let [element_type, ..] = uio.i;
@@ -376,9 +364,7 @@ impl GpuQueryBox {
             self.zones = scan;
             let mut li = CTgvIo::default().ptrs((quals.cast_mut(),));
             let lst = vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb);
-            if lst != SiftStatus::Ok {
-                return Err(lst);
-            }
+            lst.into_result()?;
             let [qual_count, ..] = li.i;
             let nq = qual_count as c_int;
             for i in 0..nq {
@@ -386,9 +372,7 @@ impl GpuQueryBox {
                     .ptrs((quals.cast_mut(),))
                     .integers(&[i64::from(i)]);
                 let nst = vector_leaf(VexprHostOp::ListNth as u32, &mut ni, eb);
-                if nst != SiftStatus::Ok {
-                    return Err(nst);
-                }
+                nst.into_result()?;
                 let qual = ni.p[1];
                 let mut tag = 0;
                 crate::shared::externs::sift_gpu_pg_tag(qual, &mut tag);

@@ -44,9 +44,7 @@ unsafe fn sql_table_major(relid: u32, err: *mut SiftErrBuf) -> Result<u16, SiftS
     unsafe {
         let mut oc_res = ptr::null_mut();
         let st = access::sift_cm_try_open(relid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let rel = oc_res;
         if rel.is_null() {
             return Ok(0);
@@ -77,17 +75,13 @@ pub unsafe fn sql_resolve_major(indexoid: u32, err: *mut SiftErrBuf) -> Result<u
         let mut amc_b0: bool = false;
         let mut amc_u1 = 0u64;
         let st = access::sift_cm_derived_am(indexoid as u64, &mut amc_u1, &mut amc_b0, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let (derived, mut idx_maj) = (amc_b0, 0u16);
         if !derived {
             let st = crate::guard::run_ffi(err, || {
                 sift_rs_col_oid_format(indexoid, false, &mut idx_maj)
             });
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            st.into_result()?;
         }
         let tbl_maj = if !derived && idx_maj == 0 {
             sql_table_major(indexoid, err)?

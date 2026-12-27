@@ -21,7 +21,7 @@ use crate::shred::pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
 use crate::shred::recheck::{sift_rs_shred_recheck_create, sift_shred_recheck_begin};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::time::Instant;
@@ -586,8 +586,6 @@ pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
         total
     }
 }
-#[allow(dead_code)]
-fn _unused_mcxt(_: *mut HostMemCtx) {}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
     rsi: *mut c_void,

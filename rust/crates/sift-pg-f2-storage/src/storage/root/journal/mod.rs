@@ -15,11 +15,10 @@ use self::prims::{
     sift_jrnl_set_full_mask, xid_is_normal, xid_precedes,
 };
 use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
-use crate::f2::storage::common::err_from_buf;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::held::{Held, resolve_changes};
 use sift_f2_wire::key_journal::read::{self, Cache as JrnlShmCache};
@@ -94,7 +93,7 @@ impl Drop for PgJournal<'_> {
 impl Pages for PgJournal<'_> {
     type Error = SiftError;
     fn lock(&mut self, slot: usize, exclusive: bool) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let blk = self.hdr.slot_blk[slot];
         let st = unsafe {
             sift_f2s3_jrnl_lock_page_try(
@@ -106,9 +105,7 @@ impl Pages for PgJournal<'_> {
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
     fn page(&self) -> &[u8] {
@@ -127,17 +124,15 @@ impl Xids for PgJournal<'_> {
     type Error = SiftError;
     fn aborted(&mut self, xid: u32) -> Result<bool, SiftError> {
         let mut out = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2s3_jrnl_xid_status_try(xid, &mut out, ptr::null_mut(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(out)
     }
 }
 impl PgJournal<'_> {
     fn store_buf(&self, buf: c_int, payload: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2s3_jrnl_store_page_try(self.index, buf, payload.as_ptr(), payload.len(), &mut eb)
         };
@@ -147,11 +142,9 @@ impl PgJournal<'_> {
 impl Writer for PgJournal<'_> {
     fn horizon(&mut self) -> Result<u32, SiftError> {
         let mut info = CJrnlXactInfo::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2s3_jrnl_xid_info_try(false, false, false, &mut info, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(age_horizon_from(info.next_xid))
     }
     fn wrote(&mut self, payload: Option<&[u8]>, compared: u32) -> Result<(), SiftError> {
@@ -173,11 +166,9 @@ impl Writer for PgJournal<'_> {
 impl Trimmer for PgJournal<'_> {
     fn committed(&mut self, xid: u32) -> Result<bool, SiftError> {
         let mut out = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_f2s3_jrnl_xid_status_try(xid, ptr::null_mut(), &mut out, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(out)
     }
     fn store(&mut self, payload: &[u8]) -> Result<(), SiftError> {
@@ -216,21 +207,15 @@ pub(crate) unsafe fn track_state(
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut gen_val = 0u64;
         let st = sift_jrnl_memo_begin(false, &mut gen_val, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let (mut hm, mut im) = (CJrnlRelMeta::default(), CJrnlRelMeta::default());
         let st = sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut hm, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let st = sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut im, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let cached = TRACK_MEMO.with(|cell| {
             let (arr, _) = *cell.borrow();
             arr.iter()
@@ -256,9 +241,7 @@ pub(crate) unsafe fn track_state(
             ptr::null_mut(),
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let trackable = id.status == SIFT_JID_OK && !deaf;
         let mut ok = [false; 2];
         let mut witness = [0u32; 2];
@@ -272,9 +255,7 @@ pub(crate) unsafe fn track_state(
                 ptr::null_mut(),
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         let valid = sift_jrnl_memo_valid(false, gen_val);
         if valid {
@@ -322,23 +303,17 @@ pub(crate) unsafe fn append_run(
     flushed: &mut i32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
             let st = sift_f2s3_jrnl_raise_trim_try(index, 0, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         let (mut has, mut rc) = (false, CJrnlColRelCache::default());
         let st = sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut full_mask = if rc.hint_lineage != h.lineage {
             let st = sift_jrnl_reset_hint(index, h.lineage, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             0u16
         } else {
             rc.full_mask
@@ -354,9 +329,7 @@ pub(crate) unsafe fn append_run(
         let res = app.run(&mut j, start_slot, run);
         let probes = app.probes;
         let st = sift_jrnl_set_full_mask(index, full_mask, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         sift_f2s3_jrnl_test_add(0, probes);
         res
     }
@@ -379,7 +352,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         let n = resolve_changes(recs);
         recs.truncate(n);
         let mut flushed = 0i32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let flush_res = (|| -> Result<(), SiftError> {
             let mut i = 0usize;
             while i < recs.len() {
@@ -390,9 +363,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                 }
                 let mut rel = ptr::null_mut();
                 let st = sift_jrnl_index_open(idx_oid, &mut rel, &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st, &eb)?;
                 if rel.is_null() {
                     flushed += (j - i) as i32;
                 } else {
@@ -405,9 +376,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                             &mut meta,
                             &mut eb,
                         );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &eb)?;
                         if meta.skip_write {
                             flushed += (j - i) as i32;
                             return Ok(());
@@ -431,9 +400,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                     let ok_queue = ires.is_ok();
                     let cst = sift_jrnl_index_close(rel.cast(), ok_queue, &mut eb);
                     ires?;
-                    if cst != SiftStatus::Ok {
-                        return Err(err_from_buf(cst, &eb));
-                    }
+                    sift_pg_base::pg::error::check_status(cst, &eb)?;
                 }
                 i = j;
             }
@@ -468,16 +435,12 @@ pub(crate) fn hold_edit_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(6, 1);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut xinfo = CJrnlXactInfo::default();
         let st = sift_f2s3_jrnl_xid_info_try(true, false, false, &mut xinfo, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let st = sift_f2s3_jrnl_xact_hook_try(&mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let full = HELD.with(|cell| cell.borrow().recs.len() >= KJ_HOLD_MAX);
         if full {
             flush_held_impl()?;

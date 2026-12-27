@@ -67,7 +67,7 @@ pub use crate::{
 const JBV_SCRATCH_WORDS: usize = 8;
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_host_check_interrupts(&mut eb) };
     if st.is_ok() {
         Ok(())
@@ -315,7 +315,7 @@ unsafe fn walk_plain(
                 if !shred_enter_impl(sh, is_array)? {
                     return Ok(());
                 }
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_r3_check_stack_depth(&mut eb);
                 if !st.is_ok() {
                     sift_shred_leave(sh);
@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_shred_array(
                     return Ok(());
                 }
                 let (mut elem_oid, mut it) = (0u32, ptr::null_mut());
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb);
                 if !st.is_ok() {
                     sift_shred_leave(sh);

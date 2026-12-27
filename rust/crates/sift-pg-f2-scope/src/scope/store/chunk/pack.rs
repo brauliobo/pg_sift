@@ -171,7 +171,7 @@ pub(crate) fn pack_single_blob(
     unsafe {
         let rlen_u = rlen as usize;
         let mut raw = vec![0u8; rlen_u];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         crate::scope::store::read_section_into(
             raw_obj,
             start,

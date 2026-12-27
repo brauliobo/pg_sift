@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, oom_err};
+use crate::f2::storage::common::oom_err;
 use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted,
     sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window, sift_f2_time_window_leaf,
@@ -111,11 +111,9 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         let win_ptr = ptr::from_mut(&mut prr.win);
         let plan_ptr = ptr::from_mut(&mut prr.plan).cast::<c_void>();
         let mut ks_ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_f2_key_set(index, f.cast(), pred, npred, keys_ptr, &mut ks_ok, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let tw_ok = ks_ok && sift_f2_time_window(f.cast(), pred, npred, win_ptr);
         sift_f2d_key_plan_try(
             f.cast(),

@@ -245,15 +245,11 @@ pub unsafe fn sift_r3_l0_href_first(
     unsafe {
         let mut blk = INVALID_BLOCK_NUMBER;
         let mut pg = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_l0h_io_alloc_try(io, &mut blk, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let rc = sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, &mut pg, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         sift_l0_href_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
         sift_l0_href_add(pg, refs, n);
         *out = blk;
@@ -268,13 +264,11 @@ pub unsafe fn sift_r3_l0_href_chain_append(
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while n > 0 {
             let mut pg_r = ptr::null();
             let rc = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB, &mut pg_r, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let sl = sift_r3_pf_page_data(pg_r.cast_mut()).cast::<L0SlabPageHeader>();
             let tail_sealed = (((*sl).flags) & SIFT_L0_SLAB_SEALED) != 0;
             let mut prev_pages = (*sl).chain_pages;
@@ -290,14 +284,10 @@ pub unsafe fn sift_r3_l0_href_chain_append(
             let mut fresh = [INVALID_BLOCK_NUMBER; SIFT_L0_REC_PAGES];
             for slot in &mut fresh[..nfresh] {
                 let rc = sift_r3_l0h_io_alloc_try(io, slot, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             let rc = sift_r3_l0h_io_rec_begin_try(io, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut last_blk = tail;
             let mut last = ptr::null_mut();
             if !tail_sealed {
@@ -309,9 +299,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                     &mut last,
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let take = n.min(href_room(last));
                 if take > 0 {
                     sift_l0_href_add(last, refs, take);
@@ -326,9 +314,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                 let mut np = ptr::null_mut();
                 let rc =
                     sift_r3_l0h_io_rec_page_try(io, nb, SIFT_PT_L0_SLAB, true, &mut np, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if !last.is_null() {
                     sift_l0_href_seal(last);
                     let lsl = sift_r3_pf_page_data(last).cast::<L0SlabPageHeader>();
@@ -344,9 +330,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                 last_blk = nb;
             }
             let rc = sift_r3_l0h_io_rec_done_try(io, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             tail = last_blk;
         }
         *out = tail;

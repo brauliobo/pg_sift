@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_proj_source_qualname(source_oid, output, eb)
             })?;

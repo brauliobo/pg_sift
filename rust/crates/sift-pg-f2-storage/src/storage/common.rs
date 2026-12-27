@@ -23,7 +23,7 @@ pub(crate) unsafe fn host_alloc_raw(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) }
 }
@@ -47,7 +47,7 @@ pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
     }
 }
 pub(crate) unsafe fn host_repalloc(ptr_arg: *mut c_void, new_bytes: usize) -> *mut u8 {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb).cast::<u8>() }
 }
 pub(crate) unsafe fn host_pfree<T>(ptr_arg: *mut T) {
@@ -236,7 +236,7 @@ pub fn pg_alloc_in(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, 0, zero, &mut eb) };
     if ptr.is_null() {
@@ -473,7 +473,7 @@ pub(crate) fn status_from_eb(eb: &SiftErrBuf, fallback: SiftStatus) -> SiftStatu
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn scope_alloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe {
         crate::f2::storage::abi::granule::sift_f2d_scope_alloc(bytes.max(1), zero, &mut eb)
     };
@@ -489,7 +489,7 @@ pub fn mcxt_alloc(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -502,7 +502,7 @@ pub(crate) unsafe fn host_realloc(
     ptr_arg: *mut c_void,
     bytes: usize,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let q = unsafe { crate::c::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, &mut eb) };
     if q.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -512,7 +512,7 @@ pub(crate) unsafe fn host_realloc(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn scope_alloc_huge(bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe {
         crate::f2::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes.max(1), &mut eb)
     };

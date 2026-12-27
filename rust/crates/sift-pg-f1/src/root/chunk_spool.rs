@@ -33,13 +33,9 @@ const CHUNK_ROWS_MAX: u32 = 16384;
 use crate::abi::consts::SEEK_SET;
 use crate::consts::SIFT_COL_PAD;
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    static sift_test_col_spool_layer: c_int;
-    static sift_test_col_spool_chunk_rows: c_int;
-    static sift_test_col_spool_share_kb: c_int;
-    static sift_test_col_spool_unbounded: c_int;
-    static mut sift_test_col_spool_used_rows: c_int;
-}
+use core::sync::atomic::Ordering;
+#[cfg(feature = "testing")]
+use sift_pg_col::test::gucs;
 #[derive(Debug)]
 pub struct SiftChunkPlanRs {
     sc: *const SiftColSchema,
@@ -288,7 +284,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
     fn over_share(&self, cap: usize) -> bool {
         #[cfg(feature = "testing")]
         {
-            if unsafe { sift_test_col_spool_unbounded } != 0 {
+            if gucs::sift_test_col_spool_unbounded.load(Ordering::Relaxed) != 0 {
                 return false;
             }
         }
@@ -575,18 +571,19 @@ pub unsafe fn sift_rs_chunkplan_make(
         sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()))?;
         #[cfg(feature = "testing")]
         let (tlayer, tunb, tchunk) = {
-            if sift_test_col_spool_share_kb > 0 {
-                share = (sift_test_col_spool_share_kb as usize) * 1024;
+            let kb = gucs::sift_test_col_spool_share_kb.load(Ordering::Relaxed);
+            if kb > 0 {
+                share = (kb as usize) * 1024;
             }
             (
-                sift_test_col_spool_layer,
-                sift_test_col_spool_unbounded != 0,
-                sift_test_col_spool_chunk_rows,
+                gucs::sift_test_col_spool_layer.load(Ordering::Relaxed),
+                gucs::sift_test_col_spool_unbounded.load(Ordering::Relaxed) != 0,
+                gucs::sift_test_col_spool_chunk_rows.load(Ordering::Relaxed),
             )
         };
         #[cfg(not(feature = "testing"))]
         let (tlayer, tunb, tchunk) = (0, false, 0);
-        let zero_pol = MaybeUninit::<SiftCcPolicy>::zeroed().assume_init();
+        let zero_pol = SiftCcPolicy::default();
         let plan_box = Box::into_raw(Box::new(SiftChunkPlanRs {
             sc,
             pol: vec![zero_pol; ncols],
@@ -641,7 +638,8 @@ pub unsafe fn sift_rs_chunkplan_make(
                 (*plan_box).state = st;
                 #[cfg(feature = "testing")]
                 {
-                    sift_test_col_spool_used_rows = (*plan_box).chunk_rows as c_int;
+                    gucs::sift_test_col_spool_used_rows
+                        .store((*plan_box).chunk_rows as c_int, Ordering::Relaxed);
                 }
                 let mut slot = ptr::null_mut();
                 let reg = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
@@ -660,7 +658,7 @@ pub unsafe fn sift_rs_chunkplan_make(
             None => {
                 #[cfg(feature = "testing")]
                 {
-                    sift_test_col_spool_used_rows = 0;
+                    gucs::sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
                 }
                 drop(Box::from_raw(plan_box));
                 *out = ptr::null_mut();

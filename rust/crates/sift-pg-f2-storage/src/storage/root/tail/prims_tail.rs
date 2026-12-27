@@ -57,7 +57,7 @@ pub(super) unsafe fn tail_fsm_u64(
     a: u64,
     b: u64,
 ) -> Result<u64, sift_host::SiftError> {
-    let (mut out, mut eb) = (0u64, SiftErrBuf::zeroed());
+    let (mut out, mut eb) = (0u64, SiftErrBuf::default());
     let st = unsafe {
         sift_f2s3_tail_fsm_action_try(rel, action, a, b, &mut out, core::ptr::null_mut(), &mut eb)
     };

@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_alloc,
     sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, oom_err, unsupported_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
@@ -121,36 +121,26 @@ pub(crate) unsafe fn sift_rs_frames_put(
                 let start = (f * GRANULE_FRAME_ROWS) as c_int;
                 let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - start);
                 put_fn(&mut frames, start, cnt, arg);
-                let mut peb = SiftErrBuf::zeroed();
+                let mut peb = SiftErrBuf::default();
                 let pst = sift_f2d_gran_sb_pad8(&mut frames, &mut peb);
-                if pst != SiftStatus::Ok {
-                    return Err(err_from_buf(pst, &peb));
-                }
+                sift_pg_base::pg::error::check_status(pst, &peb)?;
                 off[(f as usize) + 1] = frames.len as u32;
             }
             let hdr = [nframes, GRANULE_FRAME_ROWS];
             let table = maxalign64(u64::from(nframes + 1) * 4) as usize;
             let raw_tbl = ((nframes as usize) + 1) * 4;
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let st1 = sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 8, &mut aeb);
-            if st1 != SiftStatus::Ok {
-                return Err(err_from_buf(st1, &aeb));
-            }
+            sift_pg_base::pg::error::check_status(st1, &aeb)?;
             let st2 = sift_f2d_gran_sb_append(s, off.as_ptr().cast::<u8>(), raw_tbl, &mut aeb);
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &aeb));
-            }
+            sift_pg_base::pg::error::check_status(st2, &aeb)?;
             if table > raw_tbl {
                 let st3 = sift_f2d_gran_sb_spaces(s, (table - raw_tbl) as c_int, &mut aeb);
-                if st3 != SiftStatus::Ok {
-                    return Err(err_from_buf(st3, &aeb));
-                }
+                sift_pg_base::pg::error::check_status(st3, &aeb)?;
             }
             let st4 =
                 sift_f2d_gran_sb_append(s, frames.data.cast::<u8>(), frames.len as usize, &mut aeb);
-            if st4 != SiftStatus::Ok {
-                return Err(err_from_buf(st4, &aeb));
-            }
+            sift_pg_base::pg::error::check_status(st4, &aeb)?;
             Ok(())
         })();
         sift_f2d_scope_free(frames.data.cast::<c_void>());
@@ -167,11 +157,9 @@ pub(crate) unsafe fn sift_rs_frame_strs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (blob, blen, cnt) = frame_str_blob(&*c, f)?;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_gran_cc_decode_strs_dict_try(blob, blen, cnt, off, bytes, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         *cnt_out = cnt;
         Ok(())
     }
@@ -206,7 +194,7 @@ pub(crate) unsafe fn sift_rs_frames_strs(
                 f1 - f0 + 1
             )));
         }
-        let mut aeb = SiftErrBuf::zeroed();
+        let mut aeb = SiftErrBuf::default();
         let all = sift_f2d_scope_alloc_huge((total + 1) as usize, &mut aeb).cast::<c_char>();
         if all.is_null() {
             return Err(oom_err());
@@ -216,7 +204,7 @@ pub(crate) unsafe fn sift_rs_frames_strs(
         for f in f0..=f1 {
             let base = (f * GRANULE_FRAME_ROWS) as c_int;
             let (blob, blen, cnt) = frame_str_blob(cr, f)?;
-            let mut deb = SiftErrBuf::zeroed();
+            let mut deb = SiftErrBuf::default();
             let dst = sift_f2d_gran_cc_decode_strs_into_try(
                 blob,
                 blen,
@@ -226,9 +214,7 @@ pub(crate) unsafe fn sift_rs_frames_strs(
                 total - at + 1,
                 &mut deb,
             );
-            if dst != SiftStatus::Ok {
-                return Err(err_from_buf(dst, &deb));
-            }
+            sift_pg_base::pg::error::check_status(dst, &deb)?;
             let lo = (k0 - base).max(0);
             let hi = (k1 - base).min(cnt);
             for k in lo..hi {
@@ -266,13 +252,11 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
             let mut off = ptr::null_mut();
             let mut bytes = ptr::null_mut();
             let mut fcnt: c_int = 0;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
             });
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
                 while i < cnt_n && islice[i] / GRANULE_FRAME_ROWS == frame {
                     let k = islice[i] - base;
@@ -302,7 +286,7 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
         let nn = (*c).nnonnull as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); nn.max(1)];
         let mut l_arr: Vec<u32> = vec![0u32; nn.max(1)];
-        let mut aeb = SiftErrBuf::zeroed();
+        let mut aeb = SiftErrBuf::default();
         let o = sift_f2d_scope_alloc((nn + 1) * 4, false, &mut aeb).cast::<u32>();
         if o.is_null() {
             return Err(oom_err());
@@ -318,7 +302,7 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
                 &mut all,
             )?;
         } else {
-            let mut zeb = SiftErrBuf::zeroed();
+            let mut zeb = SiftErrBuf::default();
             all = sift_f2d_scope_alloc(1, true, &mut zeb);
             if all.is_null() {
                 return Err(oom_err());

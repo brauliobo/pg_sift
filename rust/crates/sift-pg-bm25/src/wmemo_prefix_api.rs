@@ -23,7 +23,7 @@ use crate::wmemo::{
     sift_rs_wmemo_store,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::AtomicBool;
 use sift_abi::ffi::CRelFileLocator;
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_wide_memo_check(
             return false;
         }
         let (mut len, mut name) = (0usize, ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = memo_name_key(&*(p), key, keylen, &mut len, &mut name, &mut eb);
         check_r3(st, &eb);
         let hit = sift_rs_wmemo_check(name, len, lim as u64);
@@ -148,7 +148,7 @@ unsafe fn with_memo_name(
             return;
         }
         let (mut len, mut name) = (0usize, ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = memo_name_key(
             &*(p),
             (*l).wide_key,
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             return false;
         }
         let (nsegs, mut mb_raw) = ((*p).nsegs as usize, ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st0 = pg_alloc(pg_mcxt_current(), nsegs, false, false, &mut mb_raw, &mut eb);
         check_r3(st0, &eb);
         let mb = mb_raw.cast::<u8>();
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             pg_pfree(mb_raw);
             check_r3(st1, &eb);
         }
-        let mut m = MaybeUninit::<SiftWideMemo>::zeroed().assume_init();
+        let mut m = SiftWideMemo::default();
         let hit = sift_rs_wmemo_find(name, len, nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
             return false;
         }
         let mut live_ndocs = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = seg_live_ndocs_status(seg.cast_mut(), &mut live_ndocs, &mut eb);
         check_r3(st, &eb);
         let probe = make_prefix_probe(

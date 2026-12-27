@@ -255,10 +255,10 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
     host: u32,
     chg: *const SiftNameChange,
 ) -> *mut c_char {
-    let mut it = core::mem::MaybeUninit::<CListLookupItem>::zeroed();
+    let mut it = CListLookupItem::default();
     let mut eb = SiftErrBuf::default();
     if unsafe {
-        access::sift_cm_names_lookup_list(text as *mut c_void, it.as_mut_ptr().cast(), &mut eb)
+        access::sift_cm_names_lookup_list(text as *mut c_void, (&raw mut it).cast(), &mut eb)
     } != SiftStatus::Ok
     {
         return ptr::null_mut();
@@ -267,7 +267,7 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
     unsafe {
         sift_rs_names_rewrite_list_lookup(
             sift_cpg_mcxt_current(),
-            it.as_ptr(),
+            &raw const it,
             host,
             ns,
             chg.cast(),

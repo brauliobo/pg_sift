@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     unsafe {
         Phase::AbsorbedVerify.visit();
         let m = &*m_ptr;
-        let mut a: SiftScopeAbsorbedC = core::mem::zeroed();
+        let mut a = SiftScopeAbsorbedC::default();
         let rs = sift_rs_f2a_scope_absorbed_read((&raw const m.absorbed), &mut a, err);
         if rs != SiftStatus::Ok || a.nentries == 0 {
             return rs;
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
         if !(absorbs_flags(old.hdr.flags) && sift_pg_f24_ext_write_allowed() && bloom != 0) {
             return SiftStatus::Ok;
         }
-        let mut a: SiftScopeAbsorbedC = core::mem::zeroed();
+        let mut a = SiftScopeAbsorbedC::default();
         let rs = sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut a, err);
         sift_pg_base::try_status!(rs);
         let mut hz = 0u64;
@@ -508,7 +508,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
         sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast(), err)
     });
     let bloom = unsafe { counted_bloom(store, &cfg, meta) };
-    let mut a: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
+    let mut a = SiftScopeAbsorbedC::default();
     let rs = unsafe { sift_rs_f2a_scope_absorbed_read((&raw const meta.absorbed), &mut a, err) };
     sift_pg_base::try_status!(rs);
     let plan = unsafe { &*plan_ptr };

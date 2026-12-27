@@ -18,9 +18,9 @@ use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::consts::{SIFT_DIR_WIDE_MAX, SIFT_SEG_ROOTS};
 use core::ffi::{CStr, c_char, c_int};
-#[cfg(feature = "testing")]
-use core::sync::atomic::AtomicI64;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+#[cfg(feature = "testing")]
+pub use sift_pg_col::settings::sift_col_fold_counts;
 const MAINT_MEM_RATIO: f64 = 2.1;
 use crate::consts::MAINT_HALF;
 const MAINT_BLOCK_READ: f64 = 20000.0;
@@ -28,14 +28,6 @@ const ROW_PRICE: f64 = 9000.0;
 const UNIT_PRICE: f64 = 26000.0 + MAINT_BLOCK_READ;
 const UNIT_ROW_PRICE: f64 = 20.0;
 const SEG_PRICE: f64 = 15600.0;
-#[unsafe(no_mangle)]
-pub static sift_col_auto_merge_fragmentation: AtomicU64 = AtomicU64::new(2.0_f64.to_bits());
-#[unsafe(no_mangle)]
-pub static sift_col_auto_merge_buffer_pct: AtomicU64 = AtomicU64::new(1.0_f64.to_bits());
-#[unsafe(no_mangle)]
-pub static sift_col_auto_merge_wal_pct: AtomicU64 = AtomicU64::new(5.0_f64.to_bits());
-#[unsafe(no_mangle)]
-pub static sift_col_unit_floor: AtomicI32 = AtomicI32::new(2048);
 #[unsafe(no_mangle)]
 pub static maint_part_kb: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
@@ -54,37 +46,10 @@ pub static maint_pass_bytes: AtomicU64 = AtomicU64::new(0);
 pub static maint_pass_gen: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_partition_kb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_pass_kb: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_floor_sbs: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_col_fold_counts: AtomicI64 = AtomicI64::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub static sift_test_col_rollup_panic_armed: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_merge_panic: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_record_partitions: AtomicBool = AtomicBool::new(true);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_merge_error: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub static sift_test_col_refresh_sleep_armed: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_scope_merges: AtomicI32 = AtomicI32::new(0);
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_col_scope_merge_limit: AtomicI32 = AtomicI32::new(0);
 pub(crate) unsafe extern "C" fn sift_rs_maint_part_kb_for(
     bytes: u64,
     vac_cap: u64,
@@ -257,3 +222,14 @@ pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<21> = sift_pg_base::FnTable
     ops::sift_rs_col_maint_sql as *const ::core::ffi::c_void,
     ops::sift_rs_maint_worker_step as *const ::core::ffi::c_void,
 ]);
+
+pub use sift_pg_col::settings::{
+    sift_col_auto_merge_buffer_pct, sift_col_auto_merge_fragmentation, sift_col_auto_merge_wal_pct,
+    sift_col_unit_floor,
+};
+#[cfg(feature = "testing")]
+pub use sift_pg_col::test::gucs::{
+    sift_test_col_floor_sbs, sift_test_col_merge_error, sift_test_col_merge_panic,
+    sift_test_col_partition_kb, sift_test_col_pass_kb, sift_test_col_record_partitions,
+    sift_test_col_scope_merge_limit, sift_test_col_scope_merges,
+};

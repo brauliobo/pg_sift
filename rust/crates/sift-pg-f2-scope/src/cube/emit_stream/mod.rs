@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
         b.closed = true;
         b.close_all_pools(true);
         if !b.opt.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_rs_f2a_opt_writers_close(b.opt, true, &mut eb);
         }
     }
@@ -411,7 +411,7 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         b.free_tmp_arrays();
         b.close_all_pools(unwind);
         if !b.opt.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let _ = sift_rs_f2a_opt_writers_close(b.opt, unwind, &mut eb);
         }
         sift_f2a_mcxt_delete(b.mcxt);

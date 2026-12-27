@@ -4,8 +4,8 @@ use crate::c::{
 };
 use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
+use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::host::{
     SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack,
@@ -17,8 +17,8 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::compact::pack_granule;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, WireLayout};
 use sift_host::SiftError;
@@ -88,7 +88,7 @@ fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
         let bound = sift_host_colz_bound(alg as u8, src.len());
         let mut dst = vec![0u8; bound.max(1)];
         let mut out_len = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             sift_host_zstd_compress(
                 src.as_ptr(),
@@ -109,16 +109,14 @@ fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         dst.truncate(out_len);
         Ok(dst)
     }
 }
 fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             sift_host_zstd_decompress(
                 src.as_ptr(),
@@ -136,9 +134,7 @@ fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), Si
                 &mut eb,
             )
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }

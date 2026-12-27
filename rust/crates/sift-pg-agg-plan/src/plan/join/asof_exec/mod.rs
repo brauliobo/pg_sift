@@ -254,7 +254,7 @@ pub extern "C" fn sift_agg_asof_paths(
             };
             id.shape.on_true = join_host::structs::tail::join_extra(ex)?[0] == 0 && ir0[2] == 0;
             let drte0 = join_host::complex::tail::range_table(ir3[0], 1, 0, &[0])?;
-            let mut spec: SiftAsofSpec = core::mem::zeroed();
+            let mut spec = SiftAsofSpec::default();
             let fact_pt = join_host::structs::tail::path_keys(fact)?[0];
             let ok_shape = describe(or, subq, &mut id)?
                 && sift_shape_asof(&id.shape, &mut spec) == 0

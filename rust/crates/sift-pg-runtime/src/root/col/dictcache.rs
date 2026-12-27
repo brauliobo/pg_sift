@@ -200,7 +200,7 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
             if !need {
                 return;
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let cx = sift_r3_cache_create_context_in_try(parent, name.as_ptr(), &mut eb);
             if !cx.is_null()
                 && let Ok(mut st) = state().lock()

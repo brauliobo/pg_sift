@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 pub use crate::abi::sift_types::SiftApArgs;
 use crate::plan::host::pg as host_pg;
 use core::ffi::{c_int, c_void};

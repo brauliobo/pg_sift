@@ -360,7 +360,7 @@ fn pack_dict_block(
         }
         let mut clen = 0usize;
         if zip {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_host_zstd_compress(
                 raw.as_ptr(),
                 rawlen,
@@ -435,7 +435,7 @@ unsafe fn serialize_blocks(
             let mut wrote_lz4 = false;
             if fast && clen > 0 && clen < rawlen {
                 let mut llen = 0usize;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let st = sift_host_lz4_compress(
                     raw.as_ptr(),
                     rawlen,

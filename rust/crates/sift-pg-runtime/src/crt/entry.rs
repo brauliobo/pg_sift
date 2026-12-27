@@ -354,7 +354,7 @@ pub unsafe fn core_ereport_err(
 }
 pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
     let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 5;
     r.b0 = free_it;
     let _ = unsafe { r.call(&mut eb) };
@@ -362,7 +362,7 @@ pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
 }
 pub unsafe fn core_limits() -> [i64; 4] {
     let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 6;
     let _ = unsafe { r.call(&mut eb) };
     [r.i64s_0, r.i64s_1, r.i64s_2, r.i64s_3]

@@ -256,21 +256,21 @@ pub(crate) unsafe fn f2_op_err(op: u32, r: &mut SiftF2AsPgReq, err: *mut SiftErr
 }
 pub(crate) fn cbs_main() -> [*mut c_void; 12] {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[0] = 4;
     let _ = unsafe { f2_op_err(2, &mut r, &mut eb) };
     r.p
 }
 pub(crate) fn cbs_main2() -> [*mut c_void; 12] {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[0] = 5;
     let _ = unsafe { f2_op_err(2, &mut r, &mut eb) };
     r.p
 }
 pub(crate) fn cbs_ext() -> SiftF2AsPgReq {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2as_costs(&mut r, &mut eb) };
     r
 }
@@ -306,7 +306,7 @@ pub(crate) unsafe fn f2_palloc_aligned(
 }
 pub(crate) unsafe fn f2_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[0] = 0;
     r.p[0] = cx.cast();
     let _ = unsafe { f2_op_err(0, &mut r, &mut eb) };
@@ -314,7 +314,7 @@ pub(crate) unsafe fn f2_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
 }
 pub(crate) fn f2_cur_mcxt() -> *mut HostMemCtx {
     let mut r = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     r.i32s[0] = 9;
     let _ = unsafe { f2_op_err(0, &mut r, &mut eb) };
     r.p[0].cast()

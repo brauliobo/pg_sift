@@ -19,7 +19,7 @@ fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
         }
         let bytes = core::mem::size_of_val(items);
         let align = core::mem::align_of::<T>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),

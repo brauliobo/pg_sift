@@ -17,7 +17,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
         }
         let hdrlen = part_granule_hdrlen(part);
         let mut hdr = vec![0u8; hdrlen as usize];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_gp_part_read_bytes_try(
             rel,
             part,
@@ -76,9 +76,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             let st3 = crate::guard::run_ffi(&mut eb, || {
                 sift_r3_granule_nonnull_rows(&v, col, out_rows, cap, &mut cnt)
             });
-            if st3 != SiftStatus::Ok {
-                return Err(err_from_buf(st3, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st3, &eb)?;
             *out = cnt;
             return Ok(());
         }

@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
             {
                 return Ok(());
             }
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let locked = sift_r3_kc_try_lock_heap(index)?;
             if !locked {
                 return Ok(());

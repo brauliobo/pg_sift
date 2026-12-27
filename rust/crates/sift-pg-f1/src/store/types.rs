@@ -17,7 +17,7 @@ pub struct CSiftDirInner {
 const _: () = assert!(size_of::<CSiftDirInner>() == 72);
 /// C-ABI `SiftDirChain` matching `src/core/f1/dirchain/dirchain.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDirChain {
     pub root: u32,
     pub nall: u32,

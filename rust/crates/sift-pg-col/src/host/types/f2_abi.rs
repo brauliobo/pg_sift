@@ -15,7 +15,7 @@ use sift_shred::dyn_jsonb::{DynStats, DynZone};
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColIn` (120 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CColIn {
     pub kind: i32,
     pub _pad0: u32,
@@ -43,7 +43,7 @@ pub struct CColIn {
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColPred` (32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CColPred {
     pub col: i32,
     pub op: i32,
@@ -150,7 +150,7 @@ pub struct CSecDirEntry {
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftChunk` (88 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CChunk {
     pub ref_: *const CChunkRef,
     pub view: *const CGranuleView,
@@ -188,7 +188,7 @@ pub struct CChunkOpts {
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftExcReader` (128 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CExcReader {
     pub chunk: CChunk,
     pub entries: *const CVariantExcEntry,
@@ -243,7 +243,7 @@ pub struct CGranuleHeader {
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranuleIn` (96 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CGranuleIn {
     pub nrows: c_int,
     pub ncols: c_int,
@@ -469,7 +469,7 @@ pub struct CDictEnc {
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColValue` (48 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CColValue {
     pub v_bits: u64,
     pub len: u32,

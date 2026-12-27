@@ -103,7 +103,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     let (mut subcol_bytes, mut residual_bytes, mut recon_ok) = (0i64, 0i64, true);
     for_each_part_rs(rel.raw(), |e, pd| unsafe {
         let mut raw_pin = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_rs_f2_scan_pin(
             rel.raw(),
             (&raw const *pd).cast::<CPartDesc>(),
@@ -149,7 +149,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 if st_dyn.nrows > 0 {
                     let (mut found, mut out_ptr, mut out_len) = (false, ptr::null_mut(), 0usize);
                     let mut out_cap = 0usize;
-                    let mut reb = SiftErrBuf::zeroed();
+                    let mut reb = SiftErrBuf::default();
                     let rst = crate::guard::run_ffi(&mut reb, || {
                         sift_rs_dyn_reconstruct_jsonb(
                             dp,

@@ -103,7 +103,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
     unsafe {
         let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
         let mut tv = [0u64; 36];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = sift_r3_l0_part_tail_read_try(
             rel,
             entry,
@@ -112,9 +112,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
             tv.as_mut_ptr().cast(),
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if l0_head == INVALID_BLOCK_NUMBER {
             *out = true;
             return Ok(());
@@ -123,9 +121,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
         let mut got = false;
         let rc =
             sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true, &mut got, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if got {
             sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH);
         }
@@ -166,7 +162,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let (mut skip, mut started, mut active) = (false, 0u64, false);
         let rc = sift_r3_l0_slab_flush_at_prep_try(
             rel,
@@ -176,9 +172,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             &mut active,
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if skip {
             *out = false;
             return Ok(());
@@ -195,9 +189,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                 entry.as_mut_ptr().cast(),
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
             let mut tv = [0u64; 36];
             if let Err(e) = read_part_tail(
@@ -248,9 +240,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                 &mut dummy,
                 &mut eb,
             );
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
             key_lo = start_lo;
             part_id = requested;
@@ -258,9 +248,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
         let body_res = (|| -> Result<bool, SiftError> {
             let mut href = false;
             let rc = sift_r3_l0_slab_is_href_try(rel, part_id, head, &mut href, &mut eb);
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut is_dir = false;
             sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)?;
             let flushed = if is_dir {
@@ -270,9 +258,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                 let rc = sift_r3_l0_slab_flush_cold_try(
                     rel, part_id, key_lo, spec, head, admission, &mut f, &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
                 f
             };
             if flushed {
@@ -283,9 +269,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                     entry.as_mut_ptr().cast(),
                     &mut eb,
                 );
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
             Ok(flushed)
         })();
@@ -295,17 +279,13 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
         sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
         let flushed = body_res?;
         let rc = sift_r3_l0_pace_pay_try(&mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         if !flushed {
             *out = false;
             return Ok(());
         }
         let rc = sift_r3_l0_post_flush_try(rel, entry.as_ptr().cast(), &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         *out = true;
         Ok(())
     }

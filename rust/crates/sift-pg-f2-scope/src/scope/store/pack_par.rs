@@ -153,7 +153,7 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
             raw_ptr
         };
         let mut clen = 0usize;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let zst = sift_host_zstd_compress(
             src_ptr,
             len as usize,

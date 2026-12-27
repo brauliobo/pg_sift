@@ -33,7 +33,7 @@ unsafe fn read_granule_hdr_buf(
     unsafe {
         let (mut ng, mut ncols, mut part_gen, mut has_sec) = (0u32, 0u32, 0u64, false);
         let (mut sec_off, mut sec_len, mut gdir) = (0u64, 0u64, ptr::null_mut());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_maint_gran_meta_try(
             index,
             part,
@@ -100,7 +100,7 @@ pub unsafe fn sift_f2_part_chunk_refs(
                 else {
                     return Ok(());
                 };
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 for g in 0..ng {
                     let base = (g as usize) * (hdrlen as usize);
                     let magic =
@@ -144,27 +144,21 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
             run_ffi(eb, || {
                 let mut errctx = [0u64; 64];
                 let mut index = ptr::null_mut();
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_maint_check_open_try(
                     indexoid,
                     errctx.as_mut_ptr().cast(),
                     &mut index,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let res = (|| -> Result<(), SiftError> {
                     check_rel_steps(ck, index)?;
                     let st = f2e_check_journal(ck, index, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     if heapallindexed {
                         let st = f2e_check_heap(ck, index, &mut ceb);
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &ceb));
-                        }
+                        sift_pg_base::pg::error::check_status(st, &ceb)?;
                     }
                     Ok(())
                 })();
@@ -178,19 +172,17 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
     unsafe {
         let mut index = ptr::null_mut();
         let mut ncols: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_f2s3_maint_leaves_begin_try(fcinfo, &mut index, &mut ncols)?;
         let nc = usize::try_from(ncols).unwrap_or(0);
         let mut lc = vec![LeafCensusC::default(); nc.max(1)];
         let mut mr: CSiftManifestRead = zeroed();
         let st = sift_f2_pg_mf_read_range_try(index, ptr::null(), ptr::null(), &mut mr, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let (ents, nents) = (mr.entries, mr.n);
         let walk_res = super::walk_entry_parts(index, ents, nents, c"sift leaves part", |e, d| {
             let mut part = ptr::null_mut();
-            let mut ceb = SiftErrBuf::zeroed();
+            let mut ceb = SiftErrBuf::default();
             check_eb(
                 sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32, &mut part, &mut ceb),
                 &ceb,
@@ -234,9 +226,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         sift_host_free(ents);
         walk_res?;
         let st = sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols, &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(0)
     }
 }
@@ -251,19 +241,15 @@ pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo)
                     *out = run_f2_leaves(fcinfo)?;
                     return Ok(());
                 }
-                let mut ceb = SiftErrBuf::zeroed();
+                let mut ceb = SiftErrBuf::default();
                 if fn_id == SIFT_SQL_VERIFY {
                     let st = sift_f2s3_maint_verify_try(fcinfo, &mut ceb);
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &ceb));
-                    }
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
                     *out = 0;
                     return Ok(());
                 }
                 let st = sift_f2s3_maint_sql_dispatch_try(fn_id, fcinfo, out, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
                 Ok(())
             })
         })

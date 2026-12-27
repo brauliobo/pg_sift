@@ -6,7 +6,7 @@ use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
 use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_reset};
+use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NO_CRED,
     SIFT_TIER_E_NO_CURL, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI,
@@ -121,11 +121,9 @@ unsafe extern "C" {
     pub(crate) fn sift_tier_pg_info(op: c_int, a: *mut CTierPgOp);
 }
 pub(crate) fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_tier_pg_op_try(op, a, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
 pub(crate) fn tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {

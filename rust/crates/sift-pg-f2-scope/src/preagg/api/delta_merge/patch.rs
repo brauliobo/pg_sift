@@ -250,7 +250,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
         let mut result = ptr::null_mut();
         MemoryContextSwitchTo(cx.cast());
         'done: {
-            let mut prior_in = MaybeUninit::<SiftContribPatchInputC>::zeroed().assume_init();
+            let mut prior_in = SiftContribPatchInputC::default();
             if !load_patch_input(index, prior_part, ncols, &mut prior_in) {
                 break 'done;
             }

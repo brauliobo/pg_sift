@@ -63,7 +63,7 @@ fn parse_value_rs(
     cbs: &QueryTestCbs,
 ) -> Result<SiftColValueC, SiftError> {
     unsafe {
-        let mut v: SiftColValueC = MaybeUninit::zeroed().assume_init();
+        let mut v = SiftColValueC::default();
         let lanes = (cbs.value_lanes)(def);
         if lanes > 1 || (def.store == SIFT_COLS_STR && def.col_type == SIFT_COLT_UUID) {
             let mut cbuf = Vec::with_capacity(tok.len() + 1);
@@ -324,9 +324,9 @@ pub unsafe fn sift_rs_test_col_tids(
                 emit_keys(&lazy[..m as usize])?;
             }
         }
-        let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+        let mut unit = SiftColUnitC::default();
         while next_unit(src.cast(), &mut unit, cb)? {
-            let mut sel: SiftColSelC = MaybeUninit::zeroed().assume_init();
+            let mut sel = SiftColSelC::default();
             if !select_unit(&unit, top, ntop, grp, ngrp, flags, &mut sel)? {
                 continue;
             }
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
     unsafe {
         let _f = || {
             let cb = &*cbs;
-            let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+            let mut unit = SiftColUnitC::default();
             while next_unit(src.cast(), &mut unit, cb)? {
                 let z: SiftColZoneC =
                     host_out(MaybeUninit::zeroed().assume_init(), |output, eb| {
@@ -407,9 +407,9 @@ pub unsafe fn sift_rs_test_col_types(
             });
         }
         let cb = &*cbs;
-        let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+        let mut unit = SiftColUnitC::default();
         while next_unit(src.cast(), &mut unit, cb)? {
-            let mut sel: SiftColSelC = MaybeUninit::zeroed().assume_init();
+            let mut sel = SiftColSelC::default();
             let nwords = crate::abi::ws::col_nwords(unit.nrows as usize);
             let mut ovf = vec![0u64; nwords.max(1)];
             let (mut known, mut dummy) = (false, false);
@@ -471,7 +471,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
         let mut grps: Vec<(u64, i64, i128)> = Vec::new();
         let (mut units, mut answered, mut rows) = (0i64, 0i64, 0i64);
         let mut total = 0i128;
-        let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+        let mut unit = SiftColUnitC::default();
         while next_unit(src.cast(), &mut unit, cb)? {
             units += 1;
             host_mcxt_reset(unitcx)?;
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
         let _f = || {
             let cb = &*cbs;
             let (mut units, mut jnull) = (0i64, 0i64);
-            let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+            let mut unit = SiftColUnitC::default();
             while next_unit(src.cast(), &mut unit, cb)? {
                 let (mut seg_p, mut u) = (ptr::null_mut(), 0u32);
                 if !(sift_col_unit_stored(&unit, &mut seg_p, &mut u)) {
@@ -548,7 +548,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
                 units += 1;
                 let mut flagged = false;
                 for col in 0..ncols {
-                    let mut z: SiftCZoneC = MaybeUninit::zeroed().assume_init();
+                    let mut z = SiftCZoneC::default();
                     (sift_rs_cseg_zone(seg, col, u, &mut z))?;
                     if (z.flags & SIFT_COLZ_JNULL) != 0 {
                         flagged = true;

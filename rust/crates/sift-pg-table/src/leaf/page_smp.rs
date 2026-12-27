@@ -136,7 +136,7 @@ fn alloc_blob_ref(rb: &CSiftRowBuf, v: &WideVal, fl: u16, ne: u16) -> Result<*mu
             } else {
                 0
             };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let ptr_r = sift_host_alloc(rb.cx, ptr::null_mut(), sz, 8, true, &mut eb);
         if ptr_r.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -601,7 +601,7 @@ pub unsafe fn smp_collect_parts_try(
         }
         let arr = if tot > 0 {
             let cur = sift_r3_mcxt_current();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = sift_host_alloc(
                 cur,
                 ptr::null_mut(),

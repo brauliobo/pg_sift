@@ -272,7 +272,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
             let mut segs = [ptr::null_mut::<SiftColSegmentC>(); 32];
             let mut stream = [false; 32];
             let mut rel_ext: Vec<SiftExtent> = Vec::new();
-            let mut neu = MaybeUninit::<SiftSegEntry>::zeroed();
+            let mut neu = SiftSegEntry::default();
             let mut opened = 0usize;
             let step = (|| -> Result<(), SiftError> {
                 for i in 0..n {
@@ -338,7 +338,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     ptr::null_mut(),
                     &mut written,
                 )?;
-                sift_rs_colw_finish(w, neu.as_mut_ptr())?;
+                sift_rs_colw_finish(w, &raw mut neu)?;
                 Ok(())
             })();
             sift_cpg_mcxt_switch(old);
@@ -365,7 +365,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                         keep += 1;
                     }
                 }
-                *(*env.segs).add(keep) = neu.assume_init();
+                *(*env.segs).add(keep) = neu;
                 *env.lvl.add(keep) = (level + 1) as u8;
                 *env.nsegs = (keep + 1) as c_int;
             }
@@ -701,8 +701,8 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
 ) -> Result<(), SiftError> {
     unsafe {
         let (e, or) = (&*env, &mut *o);
-        let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-        let row_p = row.as_mut_ptr();
+        let mut row = SiftColRowC::default();
+        let row_p = &raw mut row;
         let step = (|| -> Result<(), SiftError> {
             for &ba in sift_pg_base::guard::opt_slice(batches, nbatches.max(0) as usize) {
                 let nr = (*ba).nrows;

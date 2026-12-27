@@ -330,9 +330,7 @@ unsafe fn read_one_source(
                     }
                     scube_free(st.pcubes.add(i));
                 }
-                if emit_err != SiftStatus::Ok {
-                    return Err(emit_err);
-                }
+                emit_err.into_result()?;
                 ok_ovf && !st.inexact
             } else if sp.list_cube {
                 list_cube_run(st_ptr, sc, w, &os.keys, err)?

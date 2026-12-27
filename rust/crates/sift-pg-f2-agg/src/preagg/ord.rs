@@ -317,7 +317,7 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
             return;
         }
         let words = ((b.n.max(0) as usize) + 63) / 64;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let any = f2_palloc_in(ptr::null_mut(), words.max(1) * 8, false, &mut eb).cast::<u64>();
         if crate::common::err_failed(&eb) {
             pg_rs_call(ptr::null_mut(), |_| crate::common::err_status(&eb));

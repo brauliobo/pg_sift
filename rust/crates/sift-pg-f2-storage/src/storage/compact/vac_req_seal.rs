@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{PgFreePtr, err_from_buf, invalid_err};
+use crate::f2::storage::common::{PgFreePtr, invalid_err};
 use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
@@ -15,7 +15,7 @@ use crate::host::sift_xid_horizon_init;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::vac::request::{
     AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
     find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
@@ -216,7 +216,7 @@ fn settle_or_seal_parts_impl(
             prechecked,
         )?;
         if nupd > 0 {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_f2_pg_mf_commit_update_try(
                 rel,
                 e.part_id,
@@ -228,9 +228,7 @@ fn settle_or_seal_parts_impl(
                 host.nrelease,
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
         Ok(())
     }

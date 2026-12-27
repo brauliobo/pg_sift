@@ -108,7 +108,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         if lookup.is_null() {
             return false;
         }
-        let mut predicate = MaybeUninit::<CDerivedPredicate>::zeroed().assume_init();
+        let mut predicate = CDerivedPredicate::default();
         let mut input = CPreaggPartInput {
             base,
             part: base_part,

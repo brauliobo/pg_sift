@@ -296,9 +296,7 @@ pub(crate) fn find_segment_rs(
     unsafe {
         let mut snap = ptr::null_mut();
         let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
-        if !st.is_ok() {
-            return Err(st);
-        }
+        st.into_result()?;
         let hit = ((*snap).segs_slice())
             .iter()
             .copied()

@@ -44,7 +44,7 @@ pub(super) fn alloc_in(
     zero: bool,
     huge: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -63,7 +63,7 @@ fn str_chunks(
         let sec = sift_r3_del_part_section(part, SEC_DICTS);
         let nchunks = (e.nchunks & 0x0FFF) as u32;
         let (mut pos, mut total, mut used) = (0u64, 0u32, 0usize);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for _ in 0..nchunks {
             if e.len - pos < 8 {
                 return Err(corrupt_err(
@@ -80,9 +80,7 @@ fn str_chunks(
                 head.as_mut_ptr().cast(),
                 &mut eb,
             );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st, &eb)?;
             pos += 8;
             let blen = head[0];
             let nstr = head[1];
@@ -101,14 +99,10 @@ fn str_chunks(
                 blob.as_mut_ptr().cast(),
                 &mut eb,
             );
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st2, &eb)?;
             let mut len = 0usize;
             let st3 = sift_r3_gp_cc_strs_bytes_try(blob.as_ptr(), blen, nstr, &mut len, &mut eb);
-            if st3 != SiftStatus::Ok {
-                return Err(err_from_buf(st3, &eb));
-            }
+            sift_pg_base::pg::error::check_status(st3, &eb)?;
             if len > capacity - used {
                 return Err(corrupt_err(
                     "A dictionary of the part exceeds the maximum allocation size.".to_string(),
@@ -125,9 +119,7 @@ fn str_chunks(
                     len + 1,
                     &mut eb,
                 );
-                if st4 != SiftStatus::Ok {
-                    return Err(err_from_buf(st4, &eb));
-                }
+                sift_pg_base::pg::error::check_status(st4, &eb)?;
                 for j in 0..=nstr as usize {
                     *dr.off.add(total as usize + j) += used as u32;
                 }
@@ -213,7 +205,7 @@ pub(super) fn read_zstd_dict(
         let zbytes = alloc_in(dst, e.len as usize, false, true)?.cast::<c_char>();
         ptr::copy_nonoverlapping(sec, zbytes.cast::<u8>(), e.len as usize);
         let mut ddict = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_gp_zstd_create_ddict_try(dst.cast(), zbytes, e.len, &mut ddict, &mut eb);
         if st != SiftStatus::Ok {
             scope_free(zbytes);
@@ -255,7 +247,7 @@ pub(crate) fn part_dicts_impl(
             ));
         }
         let mut hdr = [0u32; 2];
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_del_part_read_sec_bytes_try(
             rel,
             part,
@@ -265,9 +257,7 @@ pub(crate) fn part_dicts_impl(
             hdr.as_mut_ptr().cast(),
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let ncols = part_ncols(part) as u32;
         let len = (hdr[0] as u64) * (core::mem::size_of::<CDictsEntry>() as u64);
         if hdr[0] > ncols || len > slen - 8 {
@@ -287,9 +277,7 @@ pub(crate) fn part_dicts_impl(
         )?
         .cast::<CPartDict>();
         let st2 = sift_r3_del_part_read_sec_bytes_try(rel, part, sec, 8, len, dir.cast(), &mut eb);
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st2, &eb)?;
         for i in 0..hdr[0] as usize {
             let e = &*dir.add(i);
             if (e.col as u32) >= ncols || e.off < 8 + len || e.off > slen || e.len > slen - e.off {

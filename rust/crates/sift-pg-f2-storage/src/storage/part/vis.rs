@@ -185,11 +185,9 @@ pub unsafe fn sift_rs_part_inserts_visible(
                 continue;
             }
             let mut vers = ptr::null_mut();
-            let mut veb = SiftErrBuf::zeroed();
+            let mut veb = SiftErrBuf::default();
             let vst = sift_f2d_part_read_vers_try(rel, part, dir_ptr, g, &mut vers, &mut veb);
-            if vst != SiftStatus::Ok {
-                return Err(err_from_buf(vst, &veb));
-            }
+            sift_pg_base::pg::error::check_status(vst, &veb)?;
             let mut vis = true;
             for &rv in sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) {
                 if !sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), rv.xmin, rv.cmin) {
@@ -219,7 +217,7 @@ pub unsafe fn sift_rs_part_try_seal(
     if !unsafe { sift_part_seal_due(d, horizon) } {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let cx = unsafe { sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr(), &mut eb) };
     if cx.is_null() {
         return Err(err_from_buf(SiftStatus::ErrOom, &eb));
@@ -229,13 +227,11 @@ pub unsafe fn sift_rs_part_try_seal(
         let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, d, part_id)? };
         for g in 0..ng {
             let mut vers = ptr::null_mut();
-            let mut veb = SiftErrBuf::zeroed();
+            let mut veb = SiftErrBuf::default();
             let vst = unsafe {
                 sift_f2d_part_read_vers_try(rel, part_ptr.cast(), dir_ptr, g, &mut vers, &mut veb)
             };
-            if vst != SiftStatus::Ok {
-                return Err(err_from_buf(vst, &veb));
-            }
+            sift_pg_base::pg::error::check_status(vst, &veb)?;
             let nrows = usize::from(unsafe { (*dir_ptr.add(g as usize)).nrows });
             if !vers.is_null() {
                 let mut all_ok = true;
@@ -333,7 +329,7 @@ pub unsafe fn sift_rs_part_count_visible(
     let mut tix = ptr::null_mut();
     if !px.is_null() {
         let mut tlen = 0u64;
-        let mut teb = SiftErrBuf::zeroed();
+        let mut teb = SiftErrBuf::default();
         let tst = unsafe {
             sift_f2d_part_read_sec_try(
                 rel,
@@ -344,21 +340,17 @@ pub unsafe fn sift_rs_part_count_visible(
                 &mut teb,
             )
         };
-        if tst != SiftStatus::Ok {
-            return Err(err_from_buf(tst, &teb));
-        }
+        sift_pg_base::pg::error::check_status(tst, &teb)?;
         if tix.is_null() || tlen != u64::from(ng) * (TID_INDEX_ENTRY_SIZE as u64) {
             return Err(corrupt_err("The part has no usable TID index."));
         }
     }
     let mut dv = ptr::null_mut();
     if d.dv_blk != INVALID_BLOCK_NUMBER {
-        let mut dveb = SiftErrBuf::zeroed();
+        let mut dveb = SiftErrBuf::default();
         let dvst =
             unsafe { sift_f2d_dv_read_try(rel, &d, part_id, grows.as_ptr(), &mut dv, &mut dveb) };
-        if dvst != SiftStatus::Ok {
-            return Err(err_from_buf(dvst, &dveb));
-        }
+        sift_pg_base::pg::error::check_status(dvst, &dveb)?;
         let dvr = unsafe { &*dv };
         d.dv_max_xid = dvr.stream_xid_max;
         d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
@@ -403,17 +395,15 @@ pub unsafe fn sift_rs_part_count_visible(
         }
         let mut vers = ptr::null_mut();
         if !granule_inserts_settled(&d, gd, sx) {
-            let mut veb = SiftErrBuf::zeroed();
+            let mut veb = SiftErrBuf::default();
             let vst = unsafe {
                 sift_f2d_part_read_vers_try(rel, part_ptr.cast(), dir_ptr, g, &mut vers, &mut veb)
             };
-            if vst != SiftStatus::Ok {
-                return Err(err_from_buf(vst, &veb));
-            }
+            sift_pg_base::pg::error::check_status(vst, &veb)?;
         }
         let mut tids = ptr::null_mut();
         if hit {
-            let mut teb = SiftErrBuf::zeroed();
+            let mut teb = SiftErrBuf::default();
             let tst = unsafe {
                 sift_f2d_part_read_tids_try(rel, part_ptr.cast(), dir_ptr, g, &mut tids, &mut teb)
             };

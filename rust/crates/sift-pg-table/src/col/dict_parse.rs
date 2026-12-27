@@ -166,7 +166,7 @@ unsafe fn parse_blocks(
                     );
                     return ptr::null_mut();
                 }
-                let mut de_eb = SiftErrBuf::zeroed();
+                let mut de_eb = SiftErrBuf::default();
                 let st = if alg == SIFT_CC_ALG_ZSTD {
                     sift_host_zstd_decompress(
                         src_comp.as_ptr(),

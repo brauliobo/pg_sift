@@ -247,7 +247,7 @@ pub(crate) fn read_stream_impl(
                 }
                 let blk = (ext.start as u64 + p as u64) as u32;
                 let mut u = 0u32;
-                let mut eb2 = SiftErrBuf::zeroed();
+                let mut eb2 = SiftErrBuf::default();
                 let st2 = unsafe {
                     sift_r3_dv_read_page_try(
                         rel,
@@ -297,7 +297,7 @@ pub(crate) fn read_stream_impl(
         } else {
             let blk = (dv_blk as u64 + p) as u32;
             let mut u = 0u32;
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             let st2 = unsafe {
                 sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr(), &mut u, &mut eb2)
             };
@@ -539,7 +539,7 @@ pub(crate) fn dv_read_stream_impl(
             *desc_u64_mut(desc.cast_mut(), DESC_DV_GEN_OFF),
         );
         let mut hz = core::mem::zeroed::<CDvHorizon>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_r3_dv_horizon_open_try(&mut hz, &mut eb);
         if st != SiftStatus::Ok {
             scope_free(bytes);

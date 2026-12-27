@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
                 for _ in 0..s.tie_spilled {
                     check_interrupts(&host)?;
                     let mut row = SiftTopNWinRow::default();
-                    let mut eb2 = SiftErrBuf::zeroed();
+                    let mut eb2 = SiftErrBuf::default();
                     let st2 = sift_host_buffile_read_exact(
                         s.tie_spill,
                         (&raw mut row).cast::<u8>(),
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
     }
 }
 fn host_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     if st.is_ok() {
         Ok(())

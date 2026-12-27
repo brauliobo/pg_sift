@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_par_grp_fill(
     unsafe {
         let (spec, shape) = (&*sp, &*sh);
         let o = &mut *out;
-        let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
+        let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
         let Some(nact) =
             load_granule_knulls(sh, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn)
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_par_dist_fill(
     unsafe {
         let (spec, shape) = (&*sp, &*sh);
         let out = &mut *b;
-        let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
+        let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
         let Some(nact) =
             load_granule_knulls(sh, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn)
@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_par_rows_fill(
         let shape = &*sh;
         let sl = sift_pin_win_slot(win, lo);
         let nk = shape.rs.nkeys as usize;
-        let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
+        let mut ld = CParLoad::default();
         if !par_load(sh, sl, sc, err, &mut ld) {
             return false;
         }

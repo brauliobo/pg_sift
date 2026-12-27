@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
                 if !bit_test(cr.nulls, i) {
                     let s0 = off[i as usize] as usize;
                     let s1 = off[i as usize + 1] as usize;
-                    let mut ieb = SiftErrBuf::zeroed();
+                    let mut ieb = SiftErrBuf::default();
                     let code = sift_rs_cdict_intern(
                         dict,
                         bytes.as_ptr().add(s0).cast::<c_char>(),

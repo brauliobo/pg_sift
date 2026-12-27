@@ -361,7 +361,6 @@ pub(crate) fn unit_mask_pages(
     }
     (pages[0] | pages[1] | pages[2] | pages[3]) != 0
 }
-#[allow(unused_imports)]
 pub(crate) use crate::dispatch::eval::rank_bridge_intersect_pages;
 pub(crate) use crate::dispatch::eval::{
     rank_budget_check, rank_cur_reset_ops, rank_cur_rewind_list, rank_hitspill_begin,
@@ -369,7 +368,6 @@ pub(crate) use crate::dispatch::eval::{
     rank_limit_batch_leaves, rank_limit_batch_units, rank_test_mode, rank_visit_phase,
     rank_work_mem_kb,
 };
-#[allow(unused_imports)]
 pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;
 pub(crate) use crate::rank_direct::*;

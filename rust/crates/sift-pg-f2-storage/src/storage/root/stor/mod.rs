@@ -202,6 +202,6 @@ pub(crate) unsafe fn stor_mcxt_reg_cb(
 #[inline]
 pub(crate) unsafe fn stor_mcxt_delete(cx: *mut HostMemCtx) {
     let mut r = st_req(4, 0, cx.cast(), ptr::null_mut());
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_pg_f2_stor_op_mcxt(&mut r, &mut eb) };
 }

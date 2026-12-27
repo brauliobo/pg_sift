@@ -40,7 +40,7 @@ pub(super) unsafe fn leader_end(
     unwind: bool,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         if live {
             sift_r3_par_barrier_leave(phase);
             sift_r3_par_stop(ldr);
@@ -355,7 +355,7 @@ pub(super) unsafe fn worker_end(
     unwind: bool,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         sift_r3_par_cv_cancel_sleep();
         sift_r3_par_barrier_leave(phase);
         sift_r3_par_worker_clear_abort();

@@ -51,7 +51,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
             }
             f.t = (*pd).fsst;
         } else {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let own = sift_f2d_scope_alloc(SIFT_FSST_SIZE, false, &mut eb);
             if own.is_null() {
                 return Err(err_from_buf(SiftStatus::ErrOom, &eb));
@@ -168,11 +168,9 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
         }
         let n = nn as usize;
         ensure_fsst_clen_off(fr, n)?;
-        let mut deb = SiftErrBuf::zeroed();
+        let mut deb = SiftErrBuf::default();
         let dst = sift_f2d_gran_cc_decode_try(fr.lens, fr.clen, &mut deb);
-        if dst != SiftStatus::Ok {
-            return Err(err_from_buf(dst, &deb));
-        }
+        sift_pg_base::pg::error::check_status(dst, &deb)?;
         bump_fsst_len_decoded(u64::from(nn));
         *fr.off = 0;
         for (k, &cl) in sift_pg_base::guard::opt_slice(fr.clen, n)
@@ -199,7 +197,7 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
 fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         if fr.clen.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = sift_f2d_scope_alloc((n + COLUMN_PADDING_BYTES / 8) * 8, false, &mut eb);
             if p.is_null() {
                 return Err(err_from_buf(SiftStatus::ErrOom, &eb));
@@ -207,7 +205,7 @@ fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::
             fr.clen = p.cast::<i64>();
         }
         if fr.off.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let p = sift_f2d_scope_alloc((n + 1) * 4, false, &mut eb);
             if p.is_null() {
                 return Err(err_from_buf(SiftStatus::ErrOom, &eb));
@@ -286,7 +284,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             } else {
                 fr.coded_bytes
             };
-            let mut deb = SiftErrBuf::zeroed();
+            let mut deb = SiftErrBuf::default();
             let dst = sift_f2d_gran_cc_decode_range_try(
                 fr.lens,
                 base,
@@ -294,9 +292,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
                 fr.clen.add(base as usize),
                 &mut deb,
             );
-            if dst != SiftStatus::Ok {
-                return Err(err_from_buf(dst, &deb));
-            }
+            sift_pg_base::pg::error::check_status(dst, &deb)?;
             bump_fsst_len_decoded(u64::from(cnt));
             let base_off = if fr_idx == 0 {
                 0
@@ -338,11 +334,9 @@ fn checkpoint_offsets(
         } else {
             *f.checkpoint.add(frame as usize)
         };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let st = sift_f2d_gran_cc_decode_range_try(f.lens, base, n, len.as_mut_ptr(), &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
             if len[j] < 0 || (len[j] as u64) > u64::from(f.coded_bytes - off[j]) {
@@ -432,7 +426,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
                 cap += u64::from(l) * 8;
             }
             cap = cap.min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let bytes = sift_f2d_scope_alloc(cap as usize, false, &mut aeb).cast::<u8>();
             if bytes.is_null() {
                 return Err(oom_err());
@@ -511,7 +505,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 ));
             }
             let cap = (u64::from(off[cnt]) * 8).min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
-            let mut aeb = SiftErrBuf::zeroed();
+            let mut aeb = SiftErrBuf::default();
             let bytes = sift_f2d_scope_alloc(cap as usize, false, &mut aeb).cast::<u8>();
             if bytes.is_null() {
                 return Err(oom_err());

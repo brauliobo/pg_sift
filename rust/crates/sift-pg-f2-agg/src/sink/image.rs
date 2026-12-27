@@ -152,7 +152,7 @@ pub unsafe fn sift_f2_pull_image_elems(
         };
         let data_bytes = (total as usize).max(1) * elem_w + VEC_PAD;
         let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let data = sift_host_alloc_huge(ptr::null_mut(), data_bytes, 64, true, &mut eb);
         let valid =
             sift_host_alloc_huge(ptr::null_mut(), valid_bytes, 8, true, &mut eb).cast::<u64>();

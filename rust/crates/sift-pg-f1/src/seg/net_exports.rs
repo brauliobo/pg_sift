@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_cseg_net_build(
         let mut blobs: Vec<u8> = Vec::new();
         let mut cube = zero_si();
         let mut ecube = zero_si();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cur = sift_r3_mcxt_current();
         let cx = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(cur, c"sift_col net unit".as_ptr(), false, output, err)
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_cseg_net_build(
             Ok(())
         })();
         if let Err(e) = init_res {
-            let mut eb2 = SiftErrBuf::zeroed();
+            let mut eb2 = SiftErrBuf::default();
             {
                 let _ = sift_r3_mcxt_delete(cx, &mut eb2);
                 host_free(cube.data);
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_cseg_net_build(
             }
             Ok(())
         })();
-        let mut eb2 = SiftErrBuf::zeroed();
+        let mut eb2 = SiftErrBuf::default();
         {
             let _ = sift_r3_mcxt_delete(cx, &mut eb2);
             host_free(cube.data);

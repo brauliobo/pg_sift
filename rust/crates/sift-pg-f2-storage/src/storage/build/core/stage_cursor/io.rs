@@ -78,7 +78,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
             let res = if !cur.scratch_buf.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let q = sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap, &mut eb);
                 if q.is_null() {
                     Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb))
@@ -244,7 +244,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
                 }
             } else {
                 sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 check_host(
                     sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0, &mut eb),
                     &eb,
@@ -300,7 +300,7 @@ pub(crate) unsafe fn stage_cursor_close_impl(
         let ext = &mut *cur_ptr.cast::<CStageSliceCursorExt>();
         let cur = &mut ext.pub_;
         if cur.owns_file && !cur.spill_file.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             check_host(sift_r3_st_buffile_close_try(cur.spill_file, &mut eb), &eb)?;
         }
         scope_free(cur.io_buf);
@@ -464,7 +464,7 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
                         let bytes = (ncap as usize) * core::mem::size_of::<CCell>();
                         let prev = *ext.emit_elem_buf.add(c);
                         let res = if !prev.is_null() {
-                            let mut eb = SiftErrBuf::zeroed();
+                            let mut eb = SiftErrBuf::default();
                             let q = sift_host_realloc(prev.cast(), ptr::null_mut(), bytes, &mut eb);
                             if q.is_null() {
                                 Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb))

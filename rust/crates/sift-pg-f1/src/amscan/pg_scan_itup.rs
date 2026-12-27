@@ -64,7 +64,7 @@ unsafe fn am_scan_source(
     unsafe {
         if !so.src.is_null() {
             let mut cur = false;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_current(so.src, &mut cur, &mut eb);
             crate::common::check_host_st(st, &eb)?;
             if so.sflags != flags || so.ssnap != snap || !cur || !sift_col_covers(so.src, keys) {
@@ -76,7 +76,7 @@ unsafe fn am_scan_source(
         }
         if so.src.is_null() {
             let mut out = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_open(
                 so.heap,
                 idx,
@@ -478,7 +478,7 @@ unsafe fn bms_member(bms: *mut sift_abi::PgBitmapset, x: i32) -> bool {
 }
 unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { amcanreturn_pg_try(index, attno, &mut ans, &mut eb) };
     crate::common::check_host_st(st, &eb)?;
     Ok(ans)
@@ -569,7 +569,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
             }
             if (*so).fast > 0 {
                 let mut ovf = false;
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 for j in 0..(*so).nfast as usize {
                     let col = *(*so).first.add((*so).fatt[j] as usize);
                     let st =
@@ -584,7 +584,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                 (*so).vals = palloc_cur(total * size_of::<usize>(), true)?.cast::<usize>();
                 (*so).nulls = palloc_cur(total * size_of::<bool>(), false)?.cast::<bool>();
                 ptr::write_bytes((*so).nulls, 1, total);
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 for a in 1..=(*so).natts {
                     if !am_can_return_bool(idx.cast(), a)?
                         || ((*so).project && !bms_member((*so).want.cast(), a))
@@ -594,7 +594,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                     let col = *(*so).first.add(a as usize);
                     let def = &*(*so).defs.add(col as usize);
                     let isstr = def.store == SIFT_COLS_STR;
-                    let mut vec: SiftColVecC = core::mem::zeroed();
+                    let mut vec = SiftColVecC::default();
                     let st = if isstr {
                         sift_rs_col_read_text(unit, col, sel, &mut vec, &mut eb)
                     } else {

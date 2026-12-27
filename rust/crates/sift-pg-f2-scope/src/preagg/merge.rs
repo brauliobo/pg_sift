@@ -49,7 +49,8 @@ unsafe fn read_dist_via_cb(
             mode: dref.mode,
             count: dref.count,
         };
-        let (mut ptr_out, mut need_free, mut eb) = (core::ptr::null(), false, SiftErrBuf::zeroed());
+        let (mut ptr_out, mut need_free, mut eb) =
+            (core::ptr::null(), false, SiftErrBuf::default());
         let rc = dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, &mut eb);
         if rc != SiftStatus::Ok {
             return Err(host_err_from_buf(rc, &eb));
@@ -168,11 +169,9 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
             let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
             let mut read_sketch_cb = |off: u32, len: u32| -> Result<Vec<u8>, SiftError> {
                 let mut ptr_out = core::ptr::null();
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let rc = sketch_read(io_ctx, off, len, &mut ptr_out, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
                 if ptr_out.is_null() || len == 0 {
                     return Ok(Vec::new());
                 }
@@ -372,11 +371,9 @@ impl MergeRunHost for CMergeRunHost {
     ) -> Result<Option<(usize, DerivedRecMeta)>, SiftError> {
         let mut meta = SiftDerivedRecMetaC::default();
         let mut found = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.find_rec)(self.ctx, src_gen, sg, &mut meta, &mut found, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         if !found {
             return Ok(None);
         }
@@ -399,22 +396,18 @@ impl MergeRunHost for CMergeRunHost {
     }
     fn check_dv_aligned(&mut self, si: u32) -> Result<bool, SiftError> {
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.dv_align)(self.ctx, si, &mut ok, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(ok)
     }
     fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<i32, SiftError> {
         let mut st: c_int = 3;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe {
             (self.lookup_slot)(self.ctx, self.recs[rec_slot], phys_off, &mut st, &mut eb)
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(st)
     }
     fn check_cd_folded(
@@ -427,7 +420,7 @@ impl MergeRunHost for CMergeRunHost {
         dv_aligned: bool,
     ) -> Result<bool, SiftError> {
         let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe {
             (self.cd_folded)(
                 self.ctx,
@@ -441,19 +434,15 @@ impl MergeRunHost for CMergeRunHost {
                 &mut eb,
             )
         };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(ok)
     }
     fn check_dict_remap(&mut self, si: u32) -> Result<Option<bool>, SiftError> {
         let mut ok = false;
         let mut needs_remap = false;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.dict_remap)(self.ctx, si, &mut ok, &mut needs_remap, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(ok.then_some(needs_remap))
     }
 }

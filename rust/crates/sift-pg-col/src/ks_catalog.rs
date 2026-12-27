@@ -95,9 +95,7 @@ pub(super) unsafe fn ks_store_of_col(
         }
         let mut an = ptr::null_mut();
         let st = sift_cpg_get_attname(relid, 1, &mut an, err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        st.into_result()?;
         let eq = !an.is_null()
             && core::ffi::CStr::from_ptr(an).to_bytes()
                 == core::ffi::CStr::from_ptr(col).to_bytes();

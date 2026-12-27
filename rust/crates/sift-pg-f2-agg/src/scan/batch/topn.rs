@@ -399,7 +399,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
         let mut order = vec![0u32; ncand];
         sort_dev_row_order(&gens, &grans, &mut order);
         let mut at: *const CSiftGpuCand = ptr::null();
-        let mut g: CF2AggGran = core::mem::zeroed();
+        let mut g = CF2AggGran::default();
         let mut cur_slot = 0u32;
         for &oi in &order {
             let c = cand.add(oi as usize);

@@ -506,8 +506,8 @@ pub(crate) fn cwbuf_next_impl(
     row: &mut SiftColRowC,
     deleted: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut rec: RawRecC = core::mem::zeroed();
+    {
+        let mut rec = RawRecC::default();
         if !next_rec(r, &mut rec)? {
             return Ok(false);
         }
@@ -538,7 +538,7 @@ pub(crate) fn wbuf_read_lane_impl<F>(
 where
     F: FnMut(&mut SiftCWbufReaderC, &RawRecC) -> Result<(), SiftError>,
 {
-    unsafe {
+    {
         let startblk = if l.blk != INVALID_BLOCK_NUMBER {
             l.blk
         } else {
@@ -570,7 +570,7 @@ where
             }
             let (rowblk, rowpos) = (r.it.blk, r.cur.pos);
             r.torn = false;
-            let mut rec: RawRecC = core::mem::zeroed();
+            let mut rec = RawRecC::default();
             if !next_rec(r, &mut rec)? {
                 if r.torn {
                     wblk = rowblk;

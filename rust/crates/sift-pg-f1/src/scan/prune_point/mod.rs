@@ -189,7 +189,7 @@ unsafe fn emit_tids(
         }
         let mut last = u32::MAX;
         let mut k = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         while k < n {
             let (u, e) = next_tid_unit_run(seg, tids, n, k, &mut last, &mut has)?;
             let run_len = e - k;

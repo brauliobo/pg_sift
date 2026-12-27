@@ -139,7 +139,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         ];
         let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let track_st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as c_int)
         });
@@ -177,7 +177,7 @@ pub fn sql_f2_release_uncommitted(
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let mut blk = INVALID_BLOCK_NUMBER;
         let st = (0..arg_i32(fcinfo, 1)?).fold(sift_abi::SiftStatus::Ok, |st, _| match st {
             sift_abi::SiftStatus::Ok => crate::guard::run_ffi(&mut eb, || {
@@ -246,7 +246,7 @@ pub fn sql_f2_bulk_extent(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 pub fn sql_f2_tail_shrink(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut r = CSiftTailShrinkResult::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_fsm_tail_shrink(rel.raw(), false, &mut r)

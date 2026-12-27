@@ -496,8 +496,8 @@ pub(super) unsafe fn granule_cut(
                     break;
                 }
             }
-            let mut thin = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            status = scube_init_inner(thin.as_mut_ptr(), sp.shape, err);
+            let mut thin = SiftScopeCubeAccC::default();
+            status = scube_init_inner(&raw mut thin, sp.shape, err);
             if !status.is_ok() {
                 break;
             }
@@ -516,7 +516,7 @@ pub(super) unsafe fn granule_cut(
                                 mf,
                                 false,
                                 if stored {
-                                    thin.as_mut_ptr()
+                                    (&raw mut thin)
                                 } else {
                                     ptr::null_mut()
                                 },
@@ -540,7 +540,7 @@ pub(super) unsafe fn granule_cut(
                         }
                         if stored {
                             status = sift_rs_f2a_scube_add_rows(
-                                thin.as_mut_ptr(),
+                                &raw mut thin,
                                 rows,
                                 rids.as_ptr(),
                                 rn.len as u32,
@@ -591,7 +591,7 @@ pub(super) unsafe fn granule_cut(
             let mut slice = SIFT_SCOPE_PURE_GRANULE;
             if status.is_ok() {
                 if stored {
-                    status = store_slice(b, v, sp, gidx, thin.as_ptr(), &mut slice, err);
+                    status = store_slice(b, v, sp, gidx, &raw const thin, &mut slice, err);
                 } else if nkey_inc != h.nrows {
                     slice = SIFT_SCOPE_INLINE_SCAN;
                 }
@@ -605,7 +605,7 @@ pub(super) unsafe fn granule_cut(
             if status.is_ok() {
                 status = close_ref(b, v, k, err);
             }
-            sift_scube_free(thin.as_mut_ptr());
+            sift_scube_free(&raw mut thin);
         }
         if !folds.is_null() {
             sift_rs_f2a_sbld_free_member_folds(b);

@@ -130,7 +130,7 @@ fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
 }
 pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_mcxt_current();
         let p = sift_r3_rb_alloc(cx, bytes.max(1), zero, true, &mut eb);
         if p.is_null() {

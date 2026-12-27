@@ -424,7 +424,7 @@ pub(crate) unsafe fn ref_fetch_try(
         let mut res = SiftStatus::Ok;
         for i in 0..(n.max(0) as usize) {
             let x = &mut **ord.add(i);
-            let mut row: SiftColRowC = core::mem::zeroed();
+            let mut row = SiftColRowC::default();
             let fc;
             res = {
                 let (status, value) = pg::raw::fetch_tuple(

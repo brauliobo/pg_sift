@@ -40,7 +40,7 @@ pub(crate) fn active_unlock(rel: *mut HostRel) -> Result<(), sift_host::SiftErro
 }
 #[inline]
 pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     unsafe { sift_host_alloc(cx, core::ptr::null_mut(), req, 8, zero, &mut eb) }
 }

@@ -257,7 +257,7 @@ impl Default for CSecInput {
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftTidHashBuild` (32 bytes).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CTidHashBuild {
     pub hdr: *mut sift_f2_part::tid::TidHashHdr,
     pub bkt: *mut u32,

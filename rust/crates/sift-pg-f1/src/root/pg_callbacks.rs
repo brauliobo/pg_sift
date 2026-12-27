@@ -316,7 +316,7 @@ pub unsafe fn relation_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftErr
     unsafe { r.try_call() }
 }
 pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     let p = unsafe {
         crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb)

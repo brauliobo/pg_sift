@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
             ];
             let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
             let nsl = usize::try_from(nslots).unwrap_or(0);
-            let mut ceb = SiftErrBuf::zeroed();
+            let mut ceb = SiftErrBuf::default();
             for run in runs {
                 let pslot = usize::from(run.part_slot);
                 if pslot >= nsl {
@@ -164,9 +164,7 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
                     run.count as c_int,
                     &mut ceb,
                 );
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
             }
             Ok(())
         })
@@ -222,12 +220,10 @@ unsafe fn try_settled_manifest_impl(
     out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
     let mut mr: CSiftManifestRead = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st =
         unsafe { sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    sift_pg_base::pg::error::check_status(st, &eb)?;
     let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
     let mut defer_slabs = false;
     let nu = usize::try_from(mr.n).unwrap_or(0);
@@ -312,9 +308,7 @@ unsafe fn try_settled_manifest_impl(
         let st = unsafe {
             sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb)
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
     }
     *out = mr;
     Ok(true)
@@ -351,11 +345,9 @@ pub(crate) unsafe fn track_probe_heap_try(
 ) -> SiftStatus {
     unsafe {
         run_ffi(eb, || {
-            let mut ceb = SiftErrBuf::zeroed();
+            let mut ceb = SiftErrBuf::default();
             let st = sift_f2_pg_horizon_vac_begin_try(rel, &mut ceb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ceb));
-            }
+            sift_pg_base::pg::error::check_status(st, &ceb)?;
             let mut stats = [0u8; 128];
             let st = sift_f2s3_wr_probe_index_parts_try(
                 rel,
@@ -368,9 +360,7 @@ pub(crate) unsafe fn track_probe_heap_try(
                 &mut ceb,
             );
             sift_horizon_vacuum_read_end(rel);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &ceb));
-            }
+            sift_pg_base::pg::error::check_status(st, &ceb)?;
             Ok(())
         })
     }

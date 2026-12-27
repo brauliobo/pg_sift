@@ -81,7 +81,7 @@ impl CxScopeGuard {
     }
     pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let cx = unsafe { sift_r3_rb_ctx_create(old, name, &mut eb) };
         if cx.is_null() {
             return Err(err_from_buf(SiftStatus::ErrOom, &eb));
@@ -116,7 +116,7 @@ pub(super) struct UncommittedGuard {
 impl UncommittedGuard {
     pub(super) unsafe fn new(rel: *mut HostRel) -> Result<Self, SiftError> {
         let mut p = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(
             unsafe { sift_r3_del_guard_new_try(rel, &mut p, &mut eb) },
             &eb,
@@ -157,7 +157,7 @@ impl Drop for PartLockRelease {
     fn drop(&mut self) {
         if self.active {
             if self.is_pair {
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let _ =
                     unsafe { sift_r3_del_lock_pair_try(self.rel, self.part_id, false, &mut eb) };
             } else {
@@ -188,7 +188,7 @@ impl Drop for PendRollbackGuard {
                     self.pend_head,
                     self.pend_base,
                 );
-                let mut eb = SiftErrBuf::zeroed();
+                let mut eb = SiftErrBuf::default();
                 let _ = sift_r3_del_pend_release_trimmed_try(
                     self.rel,
                     self.part_id,

@@ -185,7 +185,7 @@ pub(super) fn encode_and_open_one(
         pad: 0,
     };
     let mut desc = CGranuleDesc::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     check_st(unsafe { sift_f2d_gran_sb_init(&mut out, &mut eb) }, &eb)?;
     let st = unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, &mut eb) };
     check_st(st, &eb)?;

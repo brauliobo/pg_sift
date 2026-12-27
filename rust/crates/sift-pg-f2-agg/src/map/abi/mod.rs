@@ -17,7 +17,7 @@ pub use sift_pg_f2_scope::shared::{
 pub use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CMapCellPlan {
     pub cells: *mut u32,
     pub mult: *mut u32,

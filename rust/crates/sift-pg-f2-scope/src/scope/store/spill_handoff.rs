@@ -15,7 +15,7 @@ pub struct CSiftHandoffLen {
     pub disk_len: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopePoolBudget {
     pub used: u64,
     pub peak: u64,
@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     f: *mut HostBufFile,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_f2b_hook_spill_init(w, f, mcxt, &mut eb) };
     let _ = (
         SIFT_LZ4F_MAGIC,

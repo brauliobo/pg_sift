@@ -37,7 +37,6 @@ const SIFT_VK_ACT_IN_SET: u32 = 40;
 const SIFT_VK_T_NUM: u32 = 2;
 const SIFT_VK_AK_COUNT: u8 = 1;
 const SIFT_VK_AK_SUM_I: u8 = 2;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 /// C-ABI mirror of `SiftGpuEmit` (`src/agg/ext.h`, size 67776).
 #[repr(C)]
@@ -59,7 +58,6 @@ pub struct CSiftGpuEmit {
 use crate::abi::win_topn::CSiftStoreSchema;
 use crate::gpu::wire::CSiftVkAgg;
 /// C-ABI mirror of `SiftGpuIn` (`src/agg/ext.h`, size 24).
-#[allow(unused_imports)]
 use crate::shared::col_f2_gpu_plan::CSiftGpuIn;
 /// C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]

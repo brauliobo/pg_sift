@@ -1,4 +1,5 @@
 use super::*;
+#[derive(Default)]
 pub(super) struct SbldPcontribInfo {
     pub(super) track: bool,
     pub(super) has_part_ids: bool,
@@ -23,8 +24,10 @@ pub(super) struct SbldPcontribInfo {
 pub(super) unsafe fn sbld_pcontrib_info(
     b: *mut crate::cube::abi::RustScopeBuild,
 ) -> SbldPcontribInfo {
-    let mut info: SbldPcontribInfo = unsafe { core::mem::zeroed() };
-    info.time_leaf = -1;
+    let mut info = SbldPcontribInfo {
+        time_leaf: -1,
+        ..Default::default()
+    };
     unsafe {
         sift_f2a_sbld_pcontrib_info(
             b,
@@ -403,6 +406,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
 }
 pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRefreshJob) -> bool {
     unsafe {
+        #[derive(Default)]
         struct DirtyPartsInfo {
             parts: *const SiftScopePartMapEntryC,
             part_ids: *const u64,
@@ -410,7 +414,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRef
             dirty_part_ids: *const u64,
             ndirty_part_ids: u32,
         }
-        let mut info: DirtyPartsInfo = core::mem::zeroed();
+        let mut info = DirtyPartsInfo::default();
         {
             let DirtyPartsInfo {
                 parts,
@@ -517,47 +521,15 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             let mut shape = SiftScopeShapeC::default();
             let mut sflags = 0u32;
             sift_f2a_spec_join_info(spec, &mut shape, &mut sflags);
-            let mut kc = ptr::null_mut();
-            let mut km = ptr::null_mut();
-            let mut kd = ptr::null_mut();
-            let mut ke = ptr::null_mut();
-            let mut cok = false;
-            let st = sift_rs_f2a_pcontrib_load_cold(
-                old,
-                pr.old,
-                pr.old_ord,
-                dparts.as_ptr(),
-                dparts.len() as u32,
-                shape,
-                &mut kc,
-                &mut km,
-                &mut kd,
-                &mut ke,
-                &mut cok,
-                err,
-            );
-            if !st.is_ok() || !cok {
-                if !kc.is_null() {
-                    sift_scube_free(kc);
-                    pfree(kc);
-                }
-                if !km.is_null() {
-                    sift_smonth_free(km);
-                    pfree(km);
-                }
-                if !kd.is_null() {
-                    sift_sday_free(kd);
-                    pfree(kd);
-                }
-                if !ke.is_null() {
-                    sift_pcontrib_free_excl(&mut ke);
-                }
-                return st;
-            }
-            pr.kept_cube = kc;
-            pr.kept_months = km;
-            pr.kept_days = kd;
-            pr.kept_excl = ke;
+            let mut tables = match load_cold(old, pr.old, pr.old_ord, &dparts, shape, err) {
+                Ok(Some(tables)) => tables,
+                Ok(None) => return SiftStatus::Ok,
+                Err(st) => return st,
+            };
+            pr.kept_cube = core::mem::take(&mut tables.all);
+            pr.kept_months = core::mem::take(&mut tables.months);
+            pr.kept_days = core::mem::take(&mut tables.days);
+            pr.kept_excl = core::mem::take(&mut tables.excl);
         }
         for (i, &pid) in node_pids.iter().enumerate() {
             if dparts.binary_search(&pid).is_ok() {

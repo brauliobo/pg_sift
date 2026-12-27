@@ -121,7 +121,7 @@ impl TierManifestWalk {
         let all = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
         let old = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
         let mut cx = ptr::null_mut();
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = unsafe {
             sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), &mut cx, &mut eb)
         };
@@ -722,13 +722,11 @@ impl TierPartitions for TierOutRunner<'_> {
     fn upload(&mut self, part: usize) -> Result<TierMove, SiftError> {
         let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
         let mut cx = ptr::null_mut();
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = unsafe {
             sift_r3_host_alloc_exact_cx(cur, c"sift tier part".as_ptr(), &mut cx, &mut eb)
         };
-        if st != sift_abi::SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let _cg = crate::f2::storage::store::types::StoreMcxtGuard {
             cx,
             prev: ptr::null_mut(),

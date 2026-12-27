@@ -9,7 +9,6 @@ use core::ptr;
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
-#[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::PAGE_DATA_OFF;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::page;

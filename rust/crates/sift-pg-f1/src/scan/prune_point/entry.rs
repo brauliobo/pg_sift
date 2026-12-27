@@ -272,7 +272,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         }
         let schema = (*(seg as *const SiftColSegmentC)).schema;
         let def = (*schema).cols.add(p.col as usize);
-        let mut t: SiftCTestC = core::mem::zeroed();
+        let mut t = SiftCTestC::default();
         if (*def).store == SIFT_COLS_STR {
             seg_test_impl(src, seg, def, p, &mut t)?;
         } else {

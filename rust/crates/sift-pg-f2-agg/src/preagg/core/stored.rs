@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
                 return false;
             }
             return_on_error!(err, false);
-            let mut offer: CSiftF2GranOffer = core::mem::zeroed();
+            let mut offer = CSiftF2GranOffer::default();
             offer.rel = (*pa).base.cast();
             offer.schema = schema.cast();
             offer.desc = part.cast();
@@ -381,7 +381,7 @@ unsafe fn row_open_month_partner(
         }
         pg_list_free(indexes.cast());
         if heap != o.rel {
-            let mut ce = SiftErrBuf::zeroed();
+            let mut ce = SiftErrBuf::default();
             sift_pg_pp_rel_op(3, 0, heap, 0, ptr::null(), ptr::null(), &mut ce);
         }
         found && !has_err(err)
@@ -730,7 +730,7 @@ pub(crate) unsafe fn preagg_cover_inner(
             return ptr::null();
         }
         let schema = (*store.cast::<super::abi::CSiftF2StoreView>()).schema;
-        let mut filter: CSiftF2GranOffer = core::mem::zeroed();
+        let mut filter = CSiftF2GranOffer::default();
         filter.rel = base.cast();
         filter.schema = schema;
         filter.preds = preds;
@@ -837,7 +837,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             {
                 return ptr::null();
             }
-            let mut quals: CSiftStoreQuals = core::mem::zeroed();
+            let mut quals = CSiftStoreQuals::default();
             quals.possible = true;
             if nkeys > 0 && !(*(*pa).spec).derived_quals_implied {
                 quals = scan_preds_inner(index.cast(), keys, nkeys, err);

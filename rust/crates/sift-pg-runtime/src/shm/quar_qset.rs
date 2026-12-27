@@ -11,10 +11,10 @@ use sift_shm::RelFileLocator;
 const QSET_INLINE: usize = 256;
 pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
 fn qset_view() -> CQSetView {
-    let mut v = core::mem::MaybeUninit::<CQSetView>::zeroed();
+    let mut v = CQSetView::default();
     unsafe {
-        sift_quar_host_qset_view(v.as_mut_ptr());
-        v.assume_init()
+        sift_quar_host_qset_view(&raw mut v);
+        v
     }
 }
 unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {

@@ -23,7 +23,7 @@ const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkRunSpec {
     pub cx: *mut HostMemCtx,
     pub colsource: *mut crate::abi::src::SiftColSourceC,

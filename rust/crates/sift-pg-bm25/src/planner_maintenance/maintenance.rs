@@ -82,7 +82,7 @@ unsafe fn runlist_add(h: &mut HealCtx, r: *mut CSiftRun) {
     unsafe {
         if h.n == h.max {
             h.max *= 2;
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             let mut ptr_io = h.run.cast();
             check_st(
                 pg_repalloc(
@@ -140,7 +140,7 @@ unsafe extern "C" fn heal_docs_cb(
 ) {
     unsafe {
         let h = &mut *arg.cast::<HealCtx>();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         for i in 0..(n.max(0) as usize) {
             if let Err(ist) = check_interrupts(&mut eb) {
                 check_st(ist, &eb);
@@ -173,7 +173,7 @@ unsafe fn inv_create_for(
         let inv = sift_inv_create(budget, cx, positions);
         sift_inv_f21(inv, sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT));
         let mut cfg = SiftAnalyzerConfig::zeroed();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
         if cfg.nfields > 0 {
             sift_inv_fields(inv, c_int::from(cfg.nfields));
@@ -347,7 +347,7 @@ pub(super) fn run_ranges(
         if let Err(e) = ranges_stitch_impl(shared, index, sw.cast(), context.cast()) {
             let st = e.status();
             let msg = e.to_string();
-            let mut eb = SiftErrBuf::zeroed();
+            let mut eb = SiftErrBuf::default();
             crate::host::set_err(&mut eb, st, &msg);
             drop(msg);
             drop(e);
@@ -395,7 +395,7 @@ pub(super) fn finish_promotion(
     pg_try(|| unsafe {
         let sealed = &*sealed.cast::<SiftSegEntry>();
         mem_assert_within_opt(tracker);
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let info = host::sort_stats(index, sort);
         let mut rf = CSiftScoreRef {
             k1: info.k1 as f32,
@@ -483,7 +483,7 @@ pub(super) fn finish_promotion(
             }
         }
         sift_doctext_close(docs);
-        let mut neu = MaybeUninit::<SiftSegEntry>::zeroed().assume_init();
+        let mut neu = SiftSegEntry::default();
         let any = h.n > 0 || !sift_inv_empty(h.inv);
         if any {
             if h.n == 0 {

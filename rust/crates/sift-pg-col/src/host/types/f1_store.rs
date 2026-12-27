@@ -457,7 +457,7 @@ pub struct PointLeafC {
 }
 /// C-ABI mirror of `GOrdLeaf` (200 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct GOrdLeafC {
     pub at: u64,
     pub bytes: u64,
