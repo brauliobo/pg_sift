@@ -152,6 +152,18 @@ $(OUT)/tool/cpushim.o: $(COMMON)/cpushim.c $(wildcard $(COMMON)/*.h)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(TOOL_CFLAGS) -DSIFT_CPUSHIM_NO_SIFT_K -c -o $@ $<
 
+$(OUT)/tool/codec-%.o: ../../tools/codec/%.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
+$(OUT)/tool/kernels-test.o: ../../tools/kernels/test.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
+$(OUT)/tool/colwide-test.o: ../../tools/colwide/test.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
 $(OUT)/tool/gquant-test.o: ../../tools/gquant/test.c $(INC)/col/f1/portable.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC) $(SIFT_TEST_INC) -c -o $@ $<

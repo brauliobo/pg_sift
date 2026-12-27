@@ -38,7 +38,7 @@ message(STATUS "MariaDB headers: ${MDB_INC} (${MDB_VER})")
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION SIFT_VERSION LIMIT_COUNT 1)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
-set(SIFT_INCDIRS ${ROOT}/include)
+set(SIFT_INCDIRS ${ROOT}/include ${ROOT})
 
 # the host: the C library vocabulary of sqlite/host (its host.c and its regular expression engine as they are), the mapped store and the glue
 set(HOST ${ROOT}/sqlite/host/host.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c

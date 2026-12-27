@@ -27,7 +27,7 @@ override CC := $(SIFT_CCACHE_CC)$(CC)
 
 CFLAGS  = -O2 -g $(SIFT_PREFIX_MAP) -std=gnu11 -fPIC -ffp-contract=off -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -MMD -MP -MQ $@ -Wall -Werror \
           -Wno-declaration-after-statement -Wno-unused-function -Wno-misleading-indentation $(SIFT_BASE_ISA) $(SIFT_FMV_CPPFLAGS) \
-          -fvisibility=hidden -DSIFT_HOST_MARIADB -I$(HERE)/host -I$(HERE) $(SIFT_PORTABLE_INC) -DSIFT_MDB_SERVER_VERSION='"$(MDB_VER)"' \
+          -fvisibility=hidden -DSIFT_HOST_MARIADB -I$(HERE)/host -I$(HERE) $(SIFT_PORTABLE_INC) -I$(ROOT) -DSIFT_MDB_SERVER_VERSION='"$(MDB_VER)"' \
           -DSIFT_MDB_RELEASE='"$(SIFT_VERSION)"'
 LIBS    = -lm -lpthread -ldl
 # what the UDFs take from the server process (isa-check: nothing else may stay undefined)

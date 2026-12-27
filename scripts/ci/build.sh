@@ -64,7 +64,7 @@ rust_flavor() { # FLAVOR
 		.DEFAULT_GOAL := rust-lib
 		.PHONY: rust-lib FORCE
 		rust-lib:
-		include src/areas.mk
+		include scripts/build/flags.mk
 		SIFT_RUST_HOST_FEATURE ?= host-pg
 		include scripts/build/rust.mk
 		rust-lib: $(SIFT_RS_LIB)
