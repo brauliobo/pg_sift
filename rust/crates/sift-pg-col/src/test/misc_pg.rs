@@ -475,9 +475,12 @@ pub(super) fn select_unit(
     Ok(vok)
 }
 
-pub(super) fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), SiftError> {
-    let is_null = unsafe { ((*vec.nulls.add(k >> 6)) >> (k & 63)) & 1 != 0 };
-    if is_null {
+fn col_is_null(vec: &SiftColVecC, k: usize) -> bool {
+    !vec.nulls.is_null() && unsafe { *vec.nulls.add(k >> 6) & (1 << (k & 63)) != 0 }
+}
+
+fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), SiftError> {
+    if col_is_null(vec, k) {
         out.extend_from_slice(b"NULL");
     } else if vec.store == i32::from(SIFT_COLS_INT) {
         out.extend_from_slice(unsafe { *vec.i.add(k) }.to_string().as_bytes());
@@ -591,7 +594,7 @@ pub(super) fn run_col_read_or_counters(
             for r in 0..cnt {
                 let mut buf = Vec::<u8>::new();
                 let mut isnull = [false, false];
-                let r_null = unsafe { ((*vref.nulls.add(r >> 6)) >> (r & 63)) & 1 != 0 };
+                let r_null = vref.offsets.is_null() && col_is_null(vref, r);
                 if vlanes > 1 && !r_null {
                     let l0 = unsafe { lanes[0].assume_init_ref() };
                     let l1 = unsafe { lanes[1].assume_init_ref() };

@@ -13,9 +13,11 @@ use sift_f2_part::store_scan::{
     find_jsonb_map_value_leaf, float8_col_zones_bounded, is_value_leaf,
 };
 use sift_f2_part::store_state::JpathLocalCache;
+use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule::CExcReader;
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
     CSiftRowBuf,
@@ -24,9 +26,9 @@ use crate::f2::storage::abi::structs::{
 use super::pg_ops::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
 use super::scan::store_part_phys_impl;
 use super::types::{
-    CPlanSnapshot, CSiftExcReader, CStorePgOp, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK,
-    SIFT_CELL_F8, SIFT_SEC_VARIANT_EXC, StoreMcxtGuard, partentry_disk_tail_blk, path_tag_exact,
-    pg_alloc_huge, pg_check_interrupts, pg_free, pin_gdir, run_store, store_op,
+    CPlanSnapshot, CStorePgOp, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_CELL_F8,
+    SIFT_SEC_VARIANT_EXC, StoreMcxtGuard, partentry_disk_tail_blk, pg_alloc_huge,
+    pg_check_interrupts, pg_free, pin_gdir, run_store, store_op,
 };
 use super::{store_from_oid_impl, store_open_impl};
 
@@ -144,7 +146,7 @@ fn path_granule_exact_impl(
     // SAFETY: `gd` is a valid `CGranuleDesc`.
     let data_len = unsafe { (*gd).data_len as usize };
     let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
-    let mut reader = MaybeUninit::<CSiftExcReader>::zeroed();
+    let mut reader = MaybeUninit::<CExcReader>::zeroed();
     let mut op = CStorePgOp {
         n0: 3,
         p0: rel,

@@ -14,12 +14,15 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
+use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_mode, sift_agg_group_spill_parts,
     sift_agg_group_spill_stats,
 };
+use crate::host::sift_agg_explain_index;
 use crate::host::sift_agg_explain_parallel_strategy;
 use crate::host::sift_rs_build_batch_sel_mask;
 use crate::scan::open::{CSiftAggInCol, sift_rs_open_scan_bind_slots, sift_rs_open_scan_slot_of};
@@ -364,8 +367,15 @@ pub unsafe extern "C" fn exec_agg_explain(
             p1: es,
             ..SiftCoreBArgs::default()
         };
-        cb_explain(EXP_OP_PREAMBLE, &mut pa)?;
+        c_try(|| {
+            sift_agg_explain_index(
+                es,
+                sift_agg_spec_part_oid(sp, 0),
+                sift_agg_spec_part_is_table(sp, 0),
+            )
+        })?;
         explain_parts_inner(s.spec, es)?;
+        cb_explain(EXP_OP_PREAMBLE, &mut pa)?;
         if s.analyze && st.global_order_reads > 0 {
             explain_text(es, c"Read Order", c"Global index order".as_ptr())?;
             let mut fa = SiftCoreBArgs {

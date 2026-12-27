@@ -30,7 +30,8 @@ use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
 use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY;
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_RELATION_WORD as RTE_RELATION,
+    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
+    RTE_RELATION_WORD as RTE_RELATION,
 };
 const SIFT_CUT_NONE: u32 = 0;
 const SIFT_CUT_ROWS: u32 = 1;
@@ -38,7 +39,6 @@ use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 use crate::plan::consts::SIFT_LIKE_OTHER;
-const RELOPT_OTHER_JOINREL: u64 = 3;
 
 /// C-ABI mirror of `SiftCut` (`src/agg/order/cut.h`).
 #[repr(C)]
@@ -251,7 +251,7 @@ pub fn hybrid_par_shape_ok_rs(
         base_ok,
         for_agg,
         reloptkind == RELOPT_BASEREL,
-        reloptkind == RELOPT_OTHER_JOINREL,
+        reloptkind == RELOPT_OTHER_MEMBER_REL,
         bms_membership(all_baserels) == BMS_SINGLETON,
         fmt_ver >= u64::from(SIFT_F2_FMT_2_1),
     ))

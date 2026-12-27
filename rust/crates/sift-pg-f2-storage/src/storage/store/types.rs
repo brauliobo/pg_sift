@@ -316,29 +316,6 @@ pub struct CSiftScopeRouter {
 const _: () = assert!(size_of::<CSiftScopeRouter>() == 40);
 const _: () = assert!(offset_of!(CSiftScopeRouter, kept) == 16);
 
-/// Mirror of `SiftExcEntry` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftExcEntry {
-    pub _pad0: [u8; 7],
-    pub reserved: u8,
-}
-const _: () = assert!(size_of::<CSiftExcEntry>() == 8);
-
-/// Mirror of `SiftExcReader` (128 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftExcReader {
-    pub _pad0: [u8; 88],
-    pub entries: *const CSiftExcEntry,
-    pub _pad1: [u8; 16],
-    pub n_entries: u32,
-    pub _pad2: [u8; 12],
-}
-const _: () = assert!(size_of::<CSiftExcReader>() == 128);
-const _: () = assert!(offset_of!(CSiftExcReader, entries) == 88);
-const _: () = assert!(offset_of!(CSiftExcReader, n_entries) == 112);
-
 /// Mirror of `JpathKey` for shared and local JSONB path coverage caches.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -454,12 +431,6 @@ pub(crate) fn run_store<T>(
 #[inline]
 pub fn cd_att_bit(attno: i16) -> u64 {
     1u64 << ((attno as u32) & 63)
-}
-
-/// Pure helper matching `sift_f2_path_tag_exact`.
-#[inline]
-pub(crate) fn path_tag_exact(tag: u8) -> bool {
-    tag == 0 || tag == 1 || tag == 2
 }
 
 pub use crate::f2::storage::root::tail::prims::partentry_disk_tail_blk;

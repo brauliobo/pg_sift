@@ -79,7 +79,7 @@ struct CPathCostHead {
     total_cost: f64,
 }
 
-const ARM_NAME_TWO_LEVEL: *const c_char = c"two-level".as_ptr();
+const ARM_NAME_TWO_LEVEL: *const c_char = c"two_level".as_ptr();
 const SIFT_AGG_FUNC_SIZE: u64 = 132;
 const PROPARALLEL_SAFE: c_char = b's' as c_char;
 

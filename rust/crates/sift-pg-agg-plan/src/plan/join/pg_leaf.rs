@@ -35,15 +35,15 @@ pub const TEXT_EQUAL_OP: u32 = 98;
 pub use crate::abi::consts::F_JSONB_BUILD_ARRAY_ANY;
 pub use crate::plan::consts::F_JSONB_EQ;
 
+pub use crate::plan::consts::AGG_REFUSE_JOIN as SIFT_AGG_REFUSE_JOIN;
 pub use crate::plan::consts::INDEX_VAR;
 /// PostgreSQL special varno constants (`nodes/primnodes.h`, PG 16+ signed negative values).
 pub use crate::plan::consts::INNER_VAR;
 pub use crate::plan::consts::OUTER_VAR;
 pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
 pub use crate::plan::consts::SIFT_AGG_PGX_RELID;
-pub use crate::plan::consts::SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT;
-pub const SIFT_AGG_REFUSE_JOIN: u32 = 9;
 pub use crate::plan::consts::SIFT_AGG_REFUSE_JSON_ORDER;
+pub use crate::plan::consts::SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT;
 pub const SAGG_RCAT_EVAL_ORDER: u32 = 1;
 
 pub use crate::abi::consts::SVD_PG_EXPR;

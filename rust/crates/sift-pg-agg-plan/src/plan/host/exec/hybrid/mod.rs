@@ -8,6 +8,7 @@ use crate::plan::host::inlines::{guc_args, pack, read_fields, scalar_op};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use sift_col_am::preds::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 
@@ -106,7 +107,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn array_iterate(it: *mut c_void, val: *mut u64, isnull: *mut bool) -> bool;
     pub fn array_free_iterator(it: *mut c_void);
-    pub fn ArrayGetNItems(ndim: c_int, dims: *const c_int) -> c_int;
     pub fn addRTEPermissionInfo(list: *mut *mut c_void, rte: *mut c_void) -> *mut c_void;
     pub fn setup_simple_rel_arrays(r: *mut c_void);
     pub fn build_simple_rel(r: *mut c_void, relid: c_int, parent: *mut c_void) -> *mut c_void;
@@ -259,17 +259,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sub = FD_SCANKEYDATA_SK_SUBTYPE,
                 arg = FD_SCANKEYDATA_SK_ARGUMENT
             );
-            let sz: u32 = if (fl & 0x0004) != 0 && (fl & 0x0001) == 0 && arg != 0 {
-                let da = scalar_op(107, &[0, arg])?;
-                let arr = da.p[0].cast::<i32>();
-                // ArrayType layout: int32 vl_len_, int32 ndim, int32 dataoffset, Oid elemtype, int32 dims[]
-                let ndim = unsafe { *arr.add(1) };
-                let dims = unsafe { arr.add(4) };
-                tfn(
-                    400,
-                    ArrayGetNItems as *mut c_void,
-                    &[ndim as u64, p2u(dims.cast())],
-                )? as u32
+            let flags = fl as u32;
+            let sz = if flags & (SK_SEARCHARRAY | SK_ISNULL) == SK_SEARCHARRAY {
+                scalar_op(107, &[0, arg])?.i[1] as u64
             } else {
                 0
             };
@@ -284,7 +276,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 0
             };
-            let ex = if ix.is_null() || (fl & (0x0001 | 0x0010 | 0x0020 | 0x0004)) != 0 {
+            let ex = if ix.is_null()
+                || flags & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL | SK_SEARCHARRAY) != 0
+            {
                 true
             } else if ty == 1700 {
                 let cr = u2p(tfn(21, sift_col_rel as *mut c_void, &[p2])?);
@@ -306,7 +300,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 true
             };
-            *a = SiftApArgs::default().with_u(&[fl & 0xFFFF_FFFF, u64::from(sz), u64::from(ex)]);
+            *a = SiftApArgs::default().with_u(&[u64::from(flags), sz, u64::from(ex)]);
             Ok(true)
         }
         6 => {

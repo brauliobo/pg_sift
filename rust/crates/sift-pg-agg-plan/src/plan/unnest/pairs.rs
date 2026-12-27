@@ -8,6 +8,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_F64, SVEC_I64};
 use sift_abi::pg::{DATEOID, FLOAT8OID};
+use sift_agg_exec::unnest_plan::{DATEBIN_DAY, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR};
 use sift_host::SiftError;
 use sift_vec::VEC_LEN;
 
@@ -86,11 +87,10 @@ pub struct SiftUnPairs {
 
 fn calendar_unit_name(stride_us: i64) -> &'static CStr {
     match stride_us {
-        -1 => c"month",
-        -2 => c"quarter",
-        -3 => c"year",
-        -4 => c"week",
-        -5 => c"day",
+        DATEBIN_DAY => c"day",
+        DATEBIN_WEEK => c"week",
+        DATEBIN_QUARTER => c"quarter",
+        DATEBIN_YEAR => c"year",
         _ => c"month",
     }
 }

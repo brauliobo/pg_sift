@@ -272,10 +272,8 @@ pub(crate) unsafe fn scan_slab_impl(
         }
     }
     let _sg = SlabCxGuard(slab_cx);
-    let info = unsafe { CScanPgInfo::load(s) };
     let nc = unsafe { (*schema).ncols }.max(0) as usize;
     let views = pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
-    let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
     let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
     let mut all_used = false;
     unsafe { sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used) };
@@ -304,6 +302,8 @@ pub(crate) unsafe fn scan_slab_impl(
         ..Default::default()
     };
     pg_op(29, &mut vop)?;
+    let info = unsafe { CScanPgInfo::load(s) };
+    let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
     let bmask = vop.p3.cast::<u64>();
     let rbn = unsafe { (*rb).n }.max(0) as usize;
     for k in 0..info.npreds.max(0) as usize {
